@@ -1,6 +1,7 @@
 import { readerIsKnown } from "../goal/pdf.ts";
 import { planningChars } from "../space/space.ts";
 import { lessonDocumentTokens } from "../goal/document.ts";
+import { courseDocumentTokens } from "../course/documents.ts";
 import { subjectFit } from "../session/subject-fit.ts";
 import { estimateGoalPlan, goalPdfChoice, pdfChoice } from "../goal/plan-estimate.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -190,7 +191,8 @@ async function sendGoalEstimate(ctx: UsageContext): Promise<void> {
   const left = remainingHours(store, g);
   const sessions = left ? sessionsFor(left.hours, sessionMinutes(store, g.id)) : null;
   // A goal with a course document (D97): each lesson also reads the pages about its concept, counted by their length.
-  const docTokens = lessonDocumentTokens(store, g.id);
+  // So does one with a course's PDFs (SC2b): each lesson reads its row's pages.
+  const docTokens = lessonDocumentTokens(store, g.id) + courseDocumentTokens(store, g.id);
   const figures = nextLessonDraws(store, g);
   let roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null = null;
   if (left && sessions) {

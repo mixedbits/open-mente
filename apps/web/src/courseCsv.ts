@@ -4,7 +4,7 @@
  * chapter_title,pdf_url`); what matters is a group, the lesson's name and its resources. No model is asked.
  */
 
-export type CsvRole = "group" | "groupNumber" | "lesson" | "lessonNumber" | "resource" | "description" | "unused";
+export type CsvRole = "group" | "groupNumber" | "lesson" | "lessonNumber" | "resource" | "pages" | "description" | "unused";
 
 export const ROLE_LABELS: Record<CsvRole, string> = {
   group: "Group",
@@ -12,6 +12,7 @@ export const ROLE_LABELS: Record<CsvRole, string> = {
   lesson: "Lesson",
   lessonNumber: "Lesson number",
   resource: "Resource",
+  pages: "Pages",
   description: "Description",
   unused: "Not used",
 };
@@ -28,6 +29,8 @@ export interface OutlineLesson {
   description: string | null;
   /** Its row's links and file names, downloaded (or added) once the roadmap is approved (SC2a). */
   resources: string[];
+  /** The pages of its PDF it reads, "12–30" or "7" (SC2b). */
+  pages: string | null;
 }
 
 export interface CourseOutline {
@@ -116,6 +119,22 @@ const FILE_VALUE = /^[^\s/\\]+\.(?:pdf|html?|txt|md)$/i;
 /** A number or a short label beside a name: 1, 2.3, IV, A, 3a. */
 const LABEL_VALUE = /^(?:\d+(?:\.\d+)*[a-z]?|[ivxlcdm]+|[a-z])[.)]?$/i;
 
+/** A range of pages, as a course lists a reading's: "12-30", "pp. 4–9", "12 to 30". */
+const PAGES_VALUE = /^(?:pp?\.?\s*|pages?\s*)?\d{1,5}\s*(?:[-–—]|to)\s*\d{1,5}$/i;
+/** A pages column by its header: then one page alone ("7", "p. 7") counts too. */
+const PAGES_HEADER = /^\s*(?:pages?|pp\.?|page[ _-]?range|page[ _-]?numbers?)\s*$/i;
+const ONE_PAGE = /^(?:pp?\.?\s*|pages?\s*)?\d{1,5}$/i;
+
+/** A cell's pages as the outline gives them, "12–30" or "7"; null when it says none (or a range that runs backward). */
+export function pagesIn(cell: string): string | null {
+  const m = /^(?:pp?\.?\s*|pages?\s*)?(\d{1,5})\s*(?:(?:[-–—]|to)\s*(\d{1,5}))?$/i.exec(cell.trim());
+  if (!m) return null;
+  const from = Number(m[1]);
+  const to = m[2] ? Number(m[2]) : from;
+  if (from < 1 || to < from) return null;
+  return to === from ? String(from) : `${from}–${to}`;
+}
+
 const LESSON_WORDS = /title|lesson|topic|chapter|lecture|session|name|subject/i;
 const GROUP_WORDS = /part|unit|module|week|section|group|block|term/i;
 const DESCRIPTION_WORDS = /desc|objective|summary|note|about|outcome/i;
@@ -155,6 +174,11 @@ export function guessRoles({ header, rows }: CsvTable): CsvRole[] {
   header.forEach((h, c) => {
     if (share(values[c]!, URL_VALUE) >= 0.5 || (RESOURCE_WORDS.test(h) && share(values[c]!, FILE_VALUE) >= 0.5)) roles[c] = "resource";
   });
+  // A column of page ranges (or of pages, under a header that says so) names each row's pages of its PDF.
+  const pagesCol = header.findIndex(
+    (h, c) => free(c) && ((share(values[c]!, PAGES_VALUE) >= 0.8 && !inRuns(rows, c)) || (PAGES_HEADER.test(h) && values[c]!.every((v) => PAGES_VALUE.test(v) || ONE_PAGE.test(v)))),
+  );
+  if (pagesCol >= 0) roles[pagesCol] = "pages";
   const labels = header.map((_, c) => free(c) && share(values[c]!, LABEL_VALUE) === 1);
   const texts = header.map((_, c) => free(c) && !labels[c]);
 
@@ -217,10 +241,10 @@ export interface ReadCourse {
 export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]): ReadCourse {
   const col = (role: CsvRole) => roles.indexOf(role);
   const problems: string[] = [];
-  for (const role of ["group", "groupNumber", "lesson", "lessonNumber", "description"] as const) {
+  for (const role of ["group", "groupNumber", "lesson", "lessonNumber", "pages", "description"] as const) {
     if (roles.filter((r) => r === role).length > 1) problems.push(`Only one column can be ${ROLE_LABELS[role]}.`);
   }
-  const [g, gn, l, ln, d] = [col("group"), col("groupNumber"), col("lesson"), col("lessonNumber"), col("description")];
+  const [g, gn, l, ln, d, p] = [col("group"), col("groupNumber"), col("lesson"), col("lessonNumber"), col("description"), col("pages")];
   if (l < 0) problems.push("Choose the column that names the lessons.");
 
   const groups: CourseOutline["groups"] = [];
@@ -239,7 +263,7 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
     if (key !== lastKey || !groups.length) groups.push({ title: groupTitle, lessons: [] });
     lastKey = key;
     const lessonRef = labelled(ln >= 0 ? noun(header[ln]!) : "", cell(ln), title);
-    groups.at(-1)!.lessons.push({ title: title.slice(0, 120), ref: [groupTitle, lessonRef].filter(Boolean).join(", ").slice(0, 200), description: cell(d).slice(0, 500) || null, resources: resourcesOf(row, roles).filter((r) => r.length <= 2000).slice(0, MAX_RESOURCES) });
+    groups.at(-1)!.lessons.push({ title: title.slice(0, 120), ref: [groupTitle, lessonRef].filter(Boolean).join(", ").slice(0, 200), description: cell(d).slice(0, 500) || null, resources: resourcesOf(row, roles).filter((r) => r.length <= 2000).slice(0, MAX_RESOURCES), pages: pagesIn(cell(p)) });
     lessons++;
   });
   if (l >= 0) {

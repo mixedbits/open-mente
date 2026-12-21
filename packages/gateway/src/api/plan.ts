@@ -19,7 +19,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { buildDraft, cancelBuild } from "./plan-build.ts";
 import { rethrowStateError, type PlanContext, type PlanDeps } from "./plan-context.ts";
 import { redoPlan, redoPreview } from "./plan-redo.ts";
-import { draftFromOutline, OutlineSchema, outlineResources, outlineTimeFit } from "../planner/outline.ts";
+import { draftFromOutline, OutlineSchema, outlinePages, outlineResources, outlineTimeFit } from "../planner/outline.ts";
 import { queueCourseResources } from "../course/resources.ts";
 import { applyLowerTarget, approveExtension, discardExtension, extendPlan, suggestLowerTarget } from "./plan-target.ts";
 
@@ -183,7 +183,7 @@ async function draftFromCsv(ctx: PlanContext): Promise<void> {
   if (store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
   if (ctx.builds.status(goal.id).building) throw new HttpError(409, "building", "A roadmap is being built for this goal.");
   const draft = draftFromOutline(outline, goal);
-  const plan = store.saveDraftPlan(goal.id, { draft, timeFit: outlineTimeFit(draft, goal, store.learnerOf(goal.id)), model: "", madeFrom: "csv", resources: outlineResources(outline, draft), attempts: 0 });
+  const plan = store.saveDraftPlan(goal.id, { draft, timeFit: outlineTimeFit(draft, goal, store.learnerOf(goal.id)), model: "", madeFrom: "csv", resources: outlineResources(outline, draft), pages: outlinePages(outline, draft), attempts: 0 });
   store.addJournal(goal.id, "plan", `Draft roadmap made from your CSV: ${draft.concepts.length} lessons in ${draft.milestones.length} groups.`);
   await writeGoalWorkspace(store, ctx.home, goal.id);
   sendJson(ctx.res, 200, { plan });

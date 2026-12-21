@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { failCourseResource, fetchCourseResource, getCourseResource, keepCourseText, listCourseResources } from "../course/resources.ts";
+import { openmenteHome } from "../config.ts";
+import { addCourseFigure, stashCoursePdf } from "../course/documents.ts";
+import { failCourseResource, fetchCourseResource, getCourseResource, keepCourseDocument, keepCourseText, listCourseResources } from "../course/resources.ts";
+import { MAX_FIGURE_BYTES, MAX_PAGES } from "../goal/document.ts";
+import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 import type { Fetch } from "../library/safe-fetch.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -8,6 +12,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 export interface CourseResourcesDeps {
   store?: Store;
+  home?: string;
   /** The tests' stand-in for the web, under the learner's link (D151). */
   fetchPage?: Fetch;
 }
@@ -18,19 +23,46 @@ const TextSchema = z.strictObject({
   url: z.string().trim().max(8000).nullish(),
 });
 const FailedSchema = z.strictObject({ problem: z.string().trim().min(1).max(300) });
+const DocumentSchema = z.strictObject({
+  title: z.string().trim().min(2).max(300),
+  pages: z.array(z.string().max(40_000)).max(MAX_PAGES),
+  url: z.string().trim().max(8000).nullish(),
+});
+const FigureSchema = z.strictObject({
+  page: z.number().int().min(1).max(100_000),
+  caption: z.string().max(600).default(""),
+  width: z.number().int().min(1).max(20_000),
+  height: z.number().int().min(1).max(20_000),
+  contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  /** The image, base64. */
+  data: z.string().min(1).max(Math.ceil(MAX_FIGURE_BYTES * 1.4)),
+});
+
+/** A PDF the learner added for a resource: the file, base64, as a goal's PDF is sent (requests are JSON). */
+const FileSchema = z.strictObject({ data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)) });
+
+function pdfOf(data: string): Buffer {
+  const bytes = Buffer.from(data, "base64");
+  if (bytes.length > MAX_PDF_BYTES) throw new HttpError(413, "too_large", "That PDF is over 30 MB.");
+  if (!bytes.subarray(0, 1024).includes("%PDF-")) throw new HttpError(400, "invalid", "That file isn't a PDF.");
+  return bytes;
+}
 
 /**
  * A course's resources from its CSV (SC2a): `GET /api/goals/:id/course-resources` (the list),
  * `POST /api/course-resources/:id/download` (fetch one link, from the learner's own request: a page kept, or a PDF's
  * bytes for the page to read), `POST /api/course-resources/:id/text` (the text the page read from a PDF, or from a
  * file the learner added, kept for the lesson) and `POST /api/course-resources/:id/failed` (a PDF the page couldn't read).
+ * SC2b: `POST …/file` { data } (a PDF the learner added, base64), `POST …/document` { title, pages, url } (a PDF's text page by
+ * page: kept as its text is, and as a course document with the PDF) and `POST …/figures` (one figure cut from it).
  */
 export async function handleCourseResources(deps: CourseResourcesDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const list = /^\/api\/goals\/([A-Za-z0-9-]+)\/course-resources$/.exec(path);
-  const one = /^\/api\/course-resources\/(\d+)\/(download|text|failed)$/.exec(path);
+  const one = /^\/api\/course-resources\/(\d+)\/(download|text|failed|file|document|figures)$/.exec(path);
   if (!list && !one) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
+  const home = deps.home ?? openmenteHome();
   try {
     if (list && req.method === "GET") {
       sendJson(res, 200, { resources: listCourseResources(store, store.getGoal(list[1]!).id) });
@@ -38,14 +70,16 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
     }
     if (one && req.method === "POST") {
       const id = Number(one[1]);
-      getCourseResource(store, id);
+      const resource = getCourseResource(store, id);
       if (one[2] === "download") {
         const fetched = await fetchCourseResource(store, id, learnerLinkFetch(req, deps.fetchPage));
         if (fetched.kind === "kept") {
           sendJson(res, 200, { resource: fetched.resource });
           return true;
         }
-        // A PDF: the page reads it, as a chosen file is read (D50), and sends its text back.
+        // A PDF: kept until its pages are, for its document's file (SC2b); the page reads it, as a chosen file is
+        // read (D50), and sends its pages back.
+        await stashCoursePdf(home, resource.goalId, id, fetched.bytes);
         res.writeHead(200, { "content-type": "application/pdf", "content-length": fetched.bytes.length, "x-resource-url": encodeURI(fetched.url), "cache-control": "no-store", "x-content-type-options": "nosniff" });
         res.end(fetched.bytes);
         return true;
@@ -53,6 +87,25 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
       if (one[2] === "failed") {
         const body = FailedSchema.parse(await readJsonBody(req, 4_000));
         sendJson(res, 200, { resource: failCourseResource(store, id, body.problem) });
+        return true;
+      }
+      if (one[2] === "file") {
+        // A PDF the learner added for it (Add the file): kept until its pages are, as a downloaded one.
+        if (resource.status === "kept") throw new HttpError(409, "conflict", "That resource is kept already.");
+        await stashCoursePdf(home, resource.goalId, id, pdfOf(FileSchema.parse(await readJsonBody(req, Math.ceil(MAX_PDF_BYTES * 1.5))).data));
+        sendJson(res, 200, { resource });
+        return true;
+      }
+      if (one[2] === "document") {
+        const body = DocumentSchema.parse(await readJsonBody(req, 12_000_000));
+        sendJson(res, 200, { resource: await keepCourseDocument(store, home, id, { title: body.title, pages: body.pages, url: body.url ?? null }, new Date()) });
+        return true;
+      }
+      if (one[2] === "figures") {
+        if (resource.documentId === null) throw new HttpError(409, "conflict", "That resource has no document for the figure to be from.");
+        const body = FigureSchema.parse(await readJsonBody(req, Math.ceil(MAX_FIGURE_BYTES * 1.5)));
+        const figure = await addCourseFigure(store, home, resource.documentId, body, Buffer.from(body.data, "base64"), body.contentType, new Date());
+        sendJson(res, 200, { figure: { ...figure, image: `/api/figures/${figure.id}/image` } });
         return true;
       }
       const body = TextSchema.parse(await readJsonBody(req, 2_500_000));

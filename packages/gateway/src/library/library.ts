@@ -220,8 +220,8 @@ const EXCERPT_FOR_SECTIONS = 9000;
 
 /** The learner's confirmed sources for a concept, and the one assigned as this concept's reading (if any). */
 export function sourcesFor(store: Store, conceptId: string): { sources: LessonSource[]; reading: LessonSource | null } {
-  const rows = store.db.all<Row & { locator: string | null; assign: number }>(
-    `SELECT s.*, sc.locator, sc.assign FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
+  const rows = store.db.all<Row & { locator: string | null; assign: number; document: number }>(
+    `SELECT s.*, sc.locator, sc.assign, EXISTS (SELECT 1 FROM course_documents d WHERE d.source_id = s.id) AS document FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
      WHERE sc.concept_id = ? AND s.status = 'active' ORDER BY sc.assign DESC, s.created_at, s.id`,
     conceptId,
   );
@@ -234,7 +234,8 @@ export function sourcesFor(store: Store, conceptId: string): { sources: LessonSo
     note: r.note,
     // The sections the locator names, when the resource has a saved copy with those headings (a research
     // space's readings do): the lesson is told what the learner is actually reading, and only that is sent.
-    excerpt: sectionText(store, r.id, r.locator, EXCERPT_FOR_SECTIONS) ?? (r.excerpt ? r.excerpt.slice(0, EXCERPT_FOR_LESSON) : null),
+    // A course's PDF kept as a document (SC2b) is given as its pages, with their numbers (course/documents.ts), not its start.
+    excerpt: r.document ? null : (sectionText(store, r.id, r.locator, EXCERPT_FOR_SECTIONS) ?? (r.excerpt ? r.excerpt.slice(0, EXCERPT_FOR_LESSON) : null)),
   }));
   const assigned = rows.findIndex((r) => r.assign);
   return { sources, reading: assigned >= 0 ? sources[assigned]! : null };

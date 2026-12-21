@@ -42,9 +42,9 @@ export const figuresDir = (home: string) => join(home, "figures");
 export async function saveDocument(store: Store, home: string, goalId: string, doc: { title: string; pages: readonly string[] }, now: Date): Promise<DocumentInfo> {
   const pages = doc.pages.slice(0, MAX_PAGES).map((p) => p.replace(/\r\n?/g, "\n").trim().slice(0, MAX_PAGE_CHARS));
   if (!pages.some((p) => p.length >= 20)) throw new StateError("invalid", "That document has no text in it.");
-  const old = store.db.all<{ file: string }>("SELECT file FROM figures WHERE goal_id = ?", goalId);
+  const old = store.db.all<{ file: string }>("SELECT file FROM figures WHERE goal_id = ? AND document_id IS NULL", goalId);
   store.db.tx(() => {
-    store.db.run("DELETE FROM figures WHERE goal_id = ?", goalId);
+    store.db.run("DELETE FROM figures WHERE goal_id = ? AND document_id IS NULL", goalId);
     store.db.run("DELETE FROM document_pages WHERE goal_id = ?", goalId);
     store.db.run(
       "INSERT INTO documents (goal_id, title, created_at) VALUES (?, ?, ?) ON CONFLICT (goal_id) DO UPDATE SET title = excluded.title, created_at = excluded.created_at",
@@ -62,30 +62,37 @@ export function documentInfo(store: Store, goalId: string): DocumentInfo | null 
   const d = store.db.get<{ title: string }>("SELECT title FROM documents WHERE goal_id = ?", goalId);
   if (!d) return null;
   const p = store.db.get<{ n: number; chars: number | null }>("SELECT COUNT(*) AS n, SUM(length(text)) AS chars FROM document_pages WHERE goal_id = ?", goalId)!;
-  return { title: d.title, pages: p.n, chars: p.chars ?? 0, figures: store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM figures WHERE goal_id = ?", goalId)!.n };
+  return { title: d.title, pages: p.n, chars: p.chars ?? 0, figures: store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM figures WHERE goal_id = ? AND document_id IS NULL", goalId)!.n };
 }
 
-/** One figure cut from the document. The same picture sent twice is one figure. */
-export async function addFigure(store: Store, home: string, goalId: string, meta: { page: number; caption: string; width: number; height: number }, bytes: Buffer, contentType: string, now: Date): Promise<Figure> {
+/**
+ * One figure cut from the document: the goal's own, or (`documentId`) one of its course's documents (SC2b). The same
+ * picture sent twice for one document is one figure.
+ */
+export async function addFigure(store: Store, home: string, goalId: string, meta: { page: number; caption: string; width: number; height: number }, bytes: Buffer, contentType: string, now: Date, documentId: number | null = null): Promise<Figure> {
   const ext = FIGURE_TYPES[contentType];
   if (!ext) throw new StateError("invalid", "A figure is a JPEG, PNG or WebP image.");
   if (bytes.length > MAX_FIGURE_BYTES) throw new StateError("invalid", "That figure is over 3 MB.");
-  if (!documentInfo(store, goalId)) throw new StateError("conflict", "This goal has no document for the figure to be from.");
-  const id = `fig-${createHash("sha256").update(goalId).update(bytes).digest("hex").slice(0, 16)}`;
+  if (documentId === null && !documentInfo(store, goalId)) throw new StateError("conflict", "This goal has no document for the figure to be from.");
+  const hash = createHash("sha256").update(goalId);
+  // (The goal's own document's figures keep the ids they had.)
+  if (documentId !== null) hash.update(`:doc${documentId}:`);
+  const id = `fig-${hash.update(bytes).digest("hex").slice(0, 16)}`;
   if (!store.db.get("SELECT 1 FROM figures WHERE id = ?", id)) {
-    if (store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM figures WHERE goal_id = ?", goalId)!.n >= MAX_FIGURES) throw new StateError("conflict", `A document keeps at most ${MAX_FIGURES} figures.`);
+    if (store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM figures WHERE goal_id = ? AND document_id IS ?", goalId, documentId)!.n >= MAX_FIGURES) throw new StateError("conflict", `A document keeps at most ${MAX_FIGURES} figures.`);
     await mkdir(figuresDir(home), { recursive: true, mode: 0o700 });
     await writeFile(join(figuresDir(home), `${id}.${ext}`), bytes, { mode: 0o600 });
     store.db.run(
-      "INSERT INTO figures (id, goal_id, page, caption, width, height, file, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      id, goalId, Math.max(1, Math.round(meta.page)), meta.caption.replace(/\s+/g, " ").trim().slice(0, 300), Math.round(meta.width), Math.round(meta.height), `${id}.${ext}`, now.toISOString(),
+      "INSERT INTO figures (id, goal_id, page, caption, width, height, file, created_at, document_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id, goalId, Math.max(1, Math.round(meta.page)), meta.caption.replace(/\s+/g, " ").trim().slice(0, 300), Math.round(meta.width), Math.round(meta.height), `${id}.${ext}`, now.toISOString(), documentId,
     );
   }
   return store.db.get<Figure>("SELECT id, page, caption, width, height FROM figures WHERE id = ?", id)!;
 }
 
-export function figures(store: Store, goalId: string): Figure[] {
-  return store.db.all<Figure>("SELECT id, page, caption, width, height FROM figures WHERE goal_id = ? ORDER BY page, created_at, id", goalId);
+/** The figures of the goal's own document, or (`documentId`) of one of its course's documents. */
+export function figures(store: Store, goalId: string, documentId: number | null = null): Figure[] {
+  return store.db.all<Figure>("SELECT id, page, caption, width, height FROM figures WHERE goal_id = ? AND document_id IS ? ORDER BY page, created_at, id", goalId, documentId);
 }
 
 export function figureFile(store: Store, home: string, id: string): { path: string; contentType: string } | null {
@@ -158,19 +165,16 @@ export interface OfferedFigure extends Figure {
 }
 
 /**
- * What a lesson on a concept is given from the document: the pages most about the concept (by the
- * words of its title and of what mastering it means; the title's count for more), in page order,
- * within `budget` characters, and the figures on those pages (then others whose caption names the
- * concept), each with a code. Null when the goal has no document or nothing in it is about the concept.
+ * The pages most about a concept (by the words of its title and of what mastering it means; the title's count for
+ * more), best first, within `budget` characters: up to six, each up to 3,000 characters. Null when the concept has
+ * no words to go by.
  */
-export function documentForConcept(store: Store, goalId: string, concept: { title: string; masteryCriteria: string }, budget = 9000): { prompt: string; figures: OfferedFigure[] } | null {
-  const info = documentInfo(store, goalId);
-  if (!info) return null;
+export function pagesAbout(pages: readonly { page: number; text: string }[], concept: { title: string; masteryCriteria: string }, budget: number): { page: number; text: string }[] | null {
   const title = wordsOf(concept.title);
   // (LaTeX command names, like \right or \text, aren't words of the criteria.)
   const more = wordsOf(concept.masteryCriteria.replace(/\\[a-zA-Z]+/g, " ")).filter((w) => !title.includes(w));
   if (!title.length && !more.length) return null;
-  const scored = pagesOf(store, goalId)
+  const scored = pages
     .map((p) => {
       const text = ` ${p.text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()} `;
       // (At the start of a word, so "rate" isn't found in "generate"; plurals and other endings still count.)
@@ -180,14 +184,29 @@ export function documentForConcept(store: Store, goalId: string, concept: { titl
     // A page counts when it names the concept (most of its title's words) or shares a good deal with it.
     .filter((p) => p.text.length >= 40 && (p.named >= Math.max(1, Math.ceil(title.length / 2)) || p.score >= 6))
     .sort((a, b) => b.score - a.score || a.page - b.page);
-  const chosen: typeof scored = [];
+  const chosen: { page: number; text: string }[] = [];
   let room = budget;
   for (const p of scored) {
     if (chosen.length >= 6 || room < 400) break;
     const text = p.text.slice(0, Math.min(room, 3000));
-    chosen.push({ ...p, text });
+    chosen.push({ page: p.page, text });
     room -= text.length + 20;
   }
+  return chosen;
+}
+
+/**
+ * What a lesson on a concept is given from the document: the pages most about the concept (by the
+ * words of its title and of what mastering it means; the title's count for more), in page order,
+ * within `budget` characters, and the figures on those pages (then others whose caption names the
+ * concept), each with a code. Null when the goal has no document or nothing in it is about the concept.
+ */
+export function documentForConcept(store: Store, goalId: string, concept: { title: string; masteryCriteria: string }, budget = 9000): { prompt: string; figures: OfferedFigure[] } | null {
+  const info = documentInfo(store, goalId);
+  if (!info) return null;
+  const chosen = pagesAbout(pagesOf(store, goalId), concept, budget);
+  if (!chosen) return null;
+  const title = wordsOf(concept.title);
   const all = figures(store, goalId);
   const onPages = new Set(chosen.map((p) => p.page));
   // (Those of the pages most about the concept first.)

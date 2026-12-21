@@ -19,6 +19,7 @@ import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prom
 import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
+import { documentFilesOfSource, removeDocumentFiles } from "../course/documents.ts";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
 /** **Suggest resources** with the prompt chosen (PX4): fresh (none), the same as last time, or edited. */
@@ -216,7 +217,12 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
         return true;
       }
       if (one[2] === "confirm") confirmSource(store, id);
-      else if (one[2] === "delete") deleteSource(store, id);
+      else if (one[2] === "delete") {
+        // A course's PDF kept as its document (SC2b): its figures and its file go with it.
+        const files = documentFilesOfSource(store, id);
+        deleteSource(store, id);
+        await removeDocumentFiles(deps.home ?? openmenteHome(), files);
+      }
       else updateSource(store, id, SourceInputSchema.parse(await readJsonBody(req, MAX_BODY)));
       sendJson(res, 200, body(store, goalId));
       return true;

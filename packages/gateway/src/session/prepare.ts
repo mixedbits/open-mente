@@ -1,5 +1,6 @@
 import { sourcesFor, sourcesPrompt, sourceTextsFor, type LessonSource } from "../library/library.ts";
 import { documentForConcept } from "../goal/document.ts";
+import { courseDocumentsForConcept } from "../course/documents.ts";
 import { hasOutline } from "../goal/pdf.ts";
 import type { LessonReport } from "./correct.ts";
 import { tutorBrief } from "../standing/transcript.ts";
@@ -58,6 +59,9 @@ const forSession = ({ excerpt: _excerpt, ...s }: LessonSource): SessionSource =>
 /** What a lesson on a concept is written from, as the goal and the learner's material are now. */
 function lessonOptions(store: Store, goal: Goal, concept: ConceptView, concepts: ConceptView[], blueprint: Blueprint, own: ReturnType<typeof sourcesFor>): LessonOptions {
   const fromDocument = documentForConcept(store, goal.id, concept);
+  // The PDFs of the lesson's own row in the course's CSV (SC2b): the pages it names, and their figures, coded on.
+  const fromCourse = courseDocumentsForConcept(store, concept, (fromDocument?.figures.length ?? 0) + 1);
+  const offered = [...(fromDocument?.figures ?? []), ...(fromCourse?.figures ?? [])];
   return {
     programming: hasProgramming(concept),
     minutes: blueprint.plan.learnMin,
@@ -68,8 +72,8 @@ function lessonOptions(store: Store, goal: Goal, concept: ConceptView, concepts:
     focus: blueprint.context ?? null,
     // The learner's notes travel with their sources: material to build on, never instructions (D55).
     // So does the course document the goal was built with (D97): the pages about this concept, and their figures.
-    sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id), fromDocument?.prompt].filter(Boolean).join("\n\n") || null,
-    ...(fromDocument?.figures.length ? { figures: fromDocument.figures } : {}),
+    sources: [sourcesPrompt(own), notesPrompt(store, goal, concept.id), fromDocument?.prompt, fromCourse?.prompt].filter(Boolean).join("\n\n") || null,
+    ...(offered.length ? { figures: offered } : {}),
     // The syllabus unit or exam area the planner tied this concept to: only for a goal that has a syllabus or
     // exam specification of the learner's own (without one, the planner's units are its own invention).
     standard: hasOutline(store, goal)

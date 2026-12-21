@@ -173,6 +173,8 @@ export interface LessonFigure {
   id: string;
   caption: string;
   page: number;
+  /** The course reading it is from (SC2b), when not the goal's own document. */
+  from?: string;
 }
 export const figureImage = (id: string) => withToken(`/api/figures/${encodeURIComponent(id)}/image`);
 export const saveDocument = (slug: string, title: string, pages: string[]) => send<{ document: DocumentInfo }>("POST", `/api/goals/${encodeURIComponent(slug)}/document`, { title, pages });
