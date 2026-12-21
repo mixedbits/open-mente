@@ -4,7 +4,7 @@ import { guessRoles, readCourse, readCsvTable, type CsvRole } from "../courseCsv
 import { gradeInText } from "../gradeInText.ts";
 import type { ChosenPdf } from "../pdfChoice.ts";
 import { useChosenPdfChoice } from "../PdfOptions.tsx";
-import { blankDraft, browserStorage, clearDraft, isBlank, keepPdf, keptPdf, readDraft, writeDraft, type GoalDraft } from "./draft.ts";
+import { blankDraft, browserStorage, clearDraft, isBlank, keepCsvFiles, keepPdf, keptCsvFiles, keptPdf, readDraft, writeDraft, type GoalDraft } from "./draft.ts";
 
 export interface GoalFormProps {
   first: boolean;
@@ -63,8 +63,15 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
   const [csvRoles, setCsvRoles] = useState<CsvRole[] | null>(null);
   /** "Use it as text instead": a CSV in the box is notes, not a course's rows. */
   const [csvOff, setCsvOff] = useState(false);
-  /** The files chosen with a CSV (SC2c): those its rows name are kept for them once the goal is made. Not kept in the draft. */
-  const [csvFiles, setCsvFiles] = useState<File[]>([]);
+  /** The files chosen with a CSV (SC2c): those its rows name are kept for them once the goal is made. The draft keeps their names. */
+  const [csvFiles, setChosenCsvFiles] = useState<File[]>(() => (restored ? keptCsvFiles(learnerId) : []));
+  /** The restored draft had files chosen with its CSV, but the app was closed since: they have to be chosen again. */
+  const [csvFilesLost, setCsvFilesLost] = useState<string[]>(() => (restored?.csvFiles?.length && !keptCsvFiles(learnerId).length ? restored.csvFiles : []));
+  const setCsvFiles = (files: File[]) => {
+    setChosenCsvFiles(files);
+    setCsvFilesLost([]);
+  };
+  const csvFileNames = csvFiles.length ? csvFiles.map((f) => f.name) : csvFilesLost;
   const [busy, setBusy] = useState(false);
   /** A PDF chosen as the goal's document: kept with the goal once it exists, for planning (D133) and, read whole, for lessons (D97). */
   const [pdf, setPdf] = useState<ChosenPdf | null>(() => (restored ? keptPdf(learnerId) : null));
@@ -82,6 +89,8 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     kind, statement, why, deadline, hours, start, startNote, target, targetNote,
     // A PDF still to be chosen again after a restart stays in the draft, so its note shows on every visit until it is.
     grade: chosenGrade, gradeTouched, mode, noOutsideHelp, sourceText, hadPdf: pdf !== null || pdfLost,
+    // So are the names of files still to be chosen again.
+    ...(csvFileNames.length ? { csvFiles: csvFileNames } : {}),
   };
   const draftJson = JSON.stringify(draft);
   // Kept as it is typed, so leaving the page (or closing the app) finds it again. (The deps are the fields, as text.)
@@ -91,10 +100,11 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     // (Not a dependency: the draft is written when a field changes, never just because saving ended.)
     if (busy) return;
     keepPdf(learnerId, pdf);
+    keepCsvFiles(learnerId, csvFiles);
     if (isBlank(draft, blank)) clearDraft(browserStorage(), learnerId);
     else writeDraft(browserStorage(), learnerId, draft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftJson, pdf]);
+  }, [draftJson, pdf, csvFiles]);
 
   /** "Clear form": back to a blank form, and no draft. */
   function clearForm() {
@@ -154,7 +164,7 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     kind, setKind, statement, setStatement, why, setWhy, deadline, setDeadline, hours, setHours,
     start, setStart, startNote, setStartNote, target, setTarget, targetNote, setTargetNote,
     setGrade, setGradeTouched, namedGrade, grade, mode, setMode, noOutsideHelp, setNoOutsideHelp,
-    sourceText, setSourceText, setCsvRoles, setCsvOff, csvCourse, csvFiles, setCsvFiles, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,
+    sourceText, setSourceText, setCsvRoles, setCsvOff, csvCourse, csvFiles, setCsvFiles, csvFilesLost, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,
     confirmDelete, setConfirmDelete, error, setError, pdfLost, setPdfLost, draftShown, clearForm,
     dated, wholePdf, started, scope, rescoped, today,
   };

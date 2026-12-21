@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { CourseResource } from "./api.ts";
-import { ACCEPT, FileTextError, readFileText } from "./fileText.ts";
+import { COURSE_ACCEPT, FileTextError, readFileText } from "./fileText.ts";
 import { base64 } from "./phone/encoding.ts";
 
 /** Most of a resource's text read into its copy (the gateway's own limit). */
@@ -158,7 +158,7 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
                 <label className={`btn ghost small file-pick ${progress ? "disabled" : ""}`}>
                   <input
                     type="file"
-                    accept={ACCEPT}
+                    accept={COURSE_ACCEPT}
                     disabled={!!progress}
                     onChange={(e) => {
                       const file = e.target.files?.[0];
