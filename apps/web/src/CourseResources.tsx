@@ -6,6 +6,8 @@ import { base64 } from "./phone/encoding.ts";
 
 /** Most of a resource's text read into its copy (the gateway's own limit). */
 const MAX_TEXT = 600_000;
+/** The largest PDF the gateway keeps as a file (goal/pdf.ts). */
+const MAX_PDF_BYTES = 30 * 1024 * 1024;
 
 /** How many links come from each site, the most first. */
 function bySite(resources: readonly CourseResource[]): [string, number][] {
@@ -57,7 +59,8 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
     const { readCourseDocument } = await import("./pdfFigures.ts");
     // (pdf.js takes the bytes it is given: a copy is read, and the file sent whole.)
     const doc = await readCourseDocument(bytes.slice(0), (page, pages) => setProgress(`Reading ${pdf.name}: page ${page} of ${pages}…`));
-    if (added) await api.addCourseFile(r.id, base64(new Uint8Array(bytes)));
+    // Over the gateway's 30 MB its pages are still kept, without the file.
+    if (added && bytes.byteLength <= MAX_PDF_BYTES) await api.addCourseFile(r.id, base64(new Uint8Array(bytes)));
     const kept = (await api.keepCourseDocument(r.id, { title: `${r.lesson}: ${pdf.name}`.slice(0, 300), pages: doc.pages, url })).resource;
     put(kept);
     if (kept.status !== "kept" || !kept.documentId) return null;

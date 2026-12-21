@@ -97,6 +97,13 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     // Its pages stand for its text in the lesson: the source's start isn't given as well.
     const own = sourcesFor(store, concept("Induction").id);
     expect(own.sources).toMatchObject([{ locator: "page 3", excerpt: null }]);
+
+    // Pages the PDF doesn't have (printed numbers, another reading's range): the lesson reads it all, not nothing.
+    store.db.run("UPDATE source_concepts SET locator = 'pages 300–320' WHERE concept_id = ?", concept("Induction").id);
+    const missing = courseDocumentsForConcept(store, concept("Induction"))!;
+    expect(missing.prompt).not.toContain("as the course's list gives");
+    expect(missing.prompt).toContain("<<<page 1\nPropositions.");
+    expect(missing.prompt).toContain("<<<page 3\nInduction.");
   });
 
   it("keeps a PDF the learner added for a row a download can't reach, and its files go with its source", async () => {

@@ -155,17 +155,20 @@ export function courseDocumentsForConcept(
   const lines: string[] = [];
   const offered: (OfferedFigure & { from: string })[] = [];
   for (const d of docs) {
-    const range = pageRange(d.locator);
+    const named = pageRange(d.locator);
     const all = store.db.all<{ page: number; text: string }>("SELECT page, text FROM course_document_pages WHERE document_id = ? ORDER BY page", d.id);
-    const pages = range ? all.filter((p) => p.page >= range.from && p.page <= range.to) : all;
+    const inRange = named ? all.filter((p) => p.page >= named.from && p.page <= named.to && p.text.trim()) : [];
+    // Pages the document doesn't have (printed numbers, or another reading's range on the same row): read it all instead.
+    const range = inRange.length ? named : null;
+    const pages = range ? inRange : all;
     const total = pages.reduce((n, p) => n + p.text.length + 20, 0);
     const whole = total <= share;
     let chosen: { page: number; text: string }[];
     if (whole) chosen = pages;
     else {
       chosen = pagesAbout(pages, concept, share) ?? [];
-      // The pages its row names, about the lesson or not: from their start, as far as there is room.
-      if (!chosen.length && range) {
+      // None about the lesson: the pages from their start (the row's, or the document's), as far as there is room.
+      if (!chosen.length) {
         let room = share;
         for (const p of pages) {
           if (room < 400) break;
