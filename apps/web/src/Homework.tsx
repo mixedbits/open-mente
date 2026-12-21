@@ -164,7 +164,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
   );
 }
 
-/** Saves each question's working a moment after it is written (and at once when the page goes). */
+/** Saves each question's working a moment after it is written (and at once when the assignment is closed). */
 function useWorkingSaver(id: number, onError: (message: string) => void) {
   const pending = useRef(new Map<number, { text: string; timer: ReturnType<typeof setTimeout> }>());
   const save = (position: number, text: string) => {
@@ -251,18 +251,22 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
                 </label>
                 <label>
                   Question
-                  <textarea rows={Math.min(10, q.prompt.split("\n").length + 1)} value={q.prompt} onChange={(e) => put(i, { prompt: e.target.value })} />
+                  <textarea rows={Math.min(10, q.prompt.split("\n").length + 1)} value={q.prompt} maxLength={api.MAX_ASSIGNMENT_TEXT} onChange={(e) => put(i, { prompt: e.target.value })} />
                 </label>
                 <div className="actions">
                   {i < editing.length - 1 && <button type="button" className="btn ghost small" onClick={() => setEditing(mergeNext(editing, i))}>Join with the next</button>}
-                  {editing.length > 1 && <button type="button" className="btn ghost small" onClick={() => setEditing(editing.filter((_, j) => j !== i))}>Remove</button>}
+                  {editing.length > 1 && (
+                    <ConfirmButton key={`${i}:${editing.length}`} className="btn ghost small" ask="Remove it, with your working on it?" yes="Remove it" skip={!q.working.trim()} onConfirm={() => setEditing(editing.filter((_, j) => j !== i))}>
+                      Remove
+                    </ConfirmButton>
+                  )}
                 </div>
               </li>
             ))}
           </ol>
           <div className="actions">
-            <button type="button" className="btn ghost small" onClick={() => setEditing([...editing, { label: String(editing.length + 1), prompt: "", working: "" }])}>Add a question</button>
-            <button type="button" className="btn primary small" disabled={busy || editing.some((q) => !q.prompt.trim())} onClick={() => void saveSplit(editing)}>{busy ? "Saving…" : "Save the questions"}</button>
+            <button type="button" className="btn ghost small" disabled={editing.length >= api.MAX_ASSIGNMENT_QUESTIONS} onClick={() => setEditing([...editing, { label: String(editing.length + 1), prompt: "", working: "" }])}>Add a question</button>
+            <button type="button" className="btn primary small" disabled={busy || editing.some((q) => !q.prompt.trim()) || editing.reduce((n, q) => n + q.prompt.trim().length, 0) > api.MAX_ASSIGNMENT_TEXT} onClick={() => void saveSplit(editing)}>{busy ? "Saving…" : "Save the questions"}</button>
             <button type="button" className="btn ghost small" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
           </div>
         </div>

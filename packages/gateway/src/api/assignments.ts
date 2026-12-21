@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { addAssignment, AssignmentPatchSchema, deleteAssignment, getAssignment, listAssignments, MAX_MATERIAL, NewAssignmentSchema, saveWorking, updateAssignment } from "../homework/assignments.ts";
+import { addAssignment, AssignmentPatchSchema, deleteAssignment, getAssignment, listAssignments, MAX_MATERIAL, MAX_QUESTIONS, MAX_WORKING, NewAssignmentSchema, saveWorking, updateAssignment } from "../homework/assignments.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
@@ -8,6 +8,10 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
  * Homework (HW1a): `/api/goals/:id/assignments` (list, `?concept=` for one lesson's; add), `/api/assignments/:id`
  * (read, change, delete), `/api/assignments/:id/questions/:n/working` (the working on one question).
  */
+/** In bytes: a character is up to 3 in UTF-8 (JSON escapes a newline as 2). */
+const ADD_BODY = MAX_MATERIAL * 3 + 10_000;
+const PATCH_BODY = (MAX_MATERIAL + MAX_QUESTIONS * MAX_WORKING) * 3 + 50_000;
+
 export async function handleAssignments(deps: { store?: Store }, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const path = url.pathname;
   const ofGoal = /^\/api\/goals\/([A-Za-z0-9-]+)\/assignments$/.exec(path);
@@ -24,7 +28,7 @@ export async function handleAssignments(deps: { store?: Store }, req: IncomingMe
         return true;
       }
       if (method === "POST") {
-        const input = NewAssignmentSchema.parse(await readJsonBody(req, MAX_MATERIAL * 2));
+        const input = NewAssignmentSchema.parse(await readJsonBody(req, ADD_BODY));
         sendJson(res, 201, { assignment: addAssignment(store, goalId, input) });
         return true;
       }
@@ -32,7 +36,7 @@ export async function handleAssignments(deps: { store?: Store }, req: IncomingMe
       const id = Number(one[1]);
       if (one[2] !== undefined) {
         if (method === "PUT") {
-          const { working } = z.strictObject({ working: z.string().max(20_000) }).parse(await readJsonBody(req));
+          const { working } = z.strictObject({ working: z.string().max(MAX_WORKING) }).parse(await readJsonBody(req, MAX_WORKING * 3 + 1000));
           saveWorking(store, id, Number(one[2]), working);
           sendJson(res, 200, { ok: true });
           return true;
@@ -41,7 +45,7 @@ export async function handleAssignments(deps: { store?: Store }, req: IncomingMe
         sendJson(res, 200, { assignment: getAssignment(store, id) });
         return true;
       } else if (method === "PATCH") {
-        const patch = AssignmentPatchSchema.parse(await readJsonBody(req, 1_000_000));
+        const patch = AssignmentPatchSchema.parse(await readJsonBody(req, PATCH_BODY));
         sendJson(res, 200, { assignment: updateAssignment(store, id, patch) });
         return true;
       } else if (method === "DELETE") {

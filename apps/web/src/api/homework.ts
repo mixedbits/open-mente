@@ -26,6 +26,8 @@ export interface Assignment extends AssignmentSummary {
 
 /** The longest assignment text the gateway takes. */
 export const MAX_ASSIGNMENT_TEXT = 200_000;
+/** The most questions an assignment has. */
+export const MAX_ASSIGNMENT_QUESTIONS = 60;
 
 export const listAssignments = (slug: string, conceptId?: string | null) =>
   call<{ assignments: AssignmentSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/assignments${conceptId ? `?concept=${encodeURIComponent(conceptId)}` : ""}`).then((r) => r.assignments);

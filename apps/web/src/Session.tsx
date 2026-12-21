@@ -98,6 +98,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [session, setSession] = useState<SessionView | null>(null);
   /** The lesson, or its homework (HW1a). */
   const [tab, setTab] = useState<"lesson" | "homework">("lesson");
+  // Another lesson (the next one taken in this page) opens at its lesson.
+  const tabLesson = session?.blueprint.focus?.conceptId ?? null;
+  useEffect(() => setTab("lesson"), [tabLesson]);
   // The lesson as the tutor changed it, or a version brought back (LC1): its text and its versions.
   const lessonChanged = (next: SessionView) => setSession((now) => (now && now.id === next.id ? { ...now, lesson: next.lesson, versions: next.versions ?? [] } : now));
   const versions = useLessonVersions(session, lessonChanged);
@@ -707,7 +710,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         )}
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
-        {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
+        {!summary && step && tab === "lesson" && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
         {!summary && session?.lesson && <MadeLine target={{ kind: "lesson", id: session.id, what: "lesson" }} extra={versions.control} />}
       </div>
 
