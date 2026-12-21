@@ -111,12 +111,14 @@ export const COMMON = new Set("what which when where does this that these those 
 
 const wordsOf = (t: string) => t.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
 
-/** Every passage of a goal's saved copies, copy by copy, with its place in its copy. */
-function passagesOf(store: Store, goalId: string): { p: Passage; seq: number }[] {
+/** Every passage of a goal's saved copies (or of one of them), copy by copy, with its place in its copy. */
+function passagesOf(store: Store, goalId: string, sourceId: number | null = null): { p: Passage; seq: number }[] {
   const out: { p: Passage; seq: number }[] = [];
   for (const s of store.db.all<{ id: number; title: string; blocks: string }>(
-    "SELECT s.id, s.title, sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ORDER BY s.id",
+    "SELECT s.id, s.title, sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' AND (? IS NULL OR s.id = ?) ORDER BY s.id",
     goalId,
+    sourceId,
+    sourceId,
   )) {
     let blocks: Block[];
     try {
@@ -133,11 +135,11 @@ function passagesOf(store: Store, goalId: string): { p: Passage; seq: number }[]
  * The passages of a goal's saved copies that share the question's words, most shared first, at most
  * `limit`. A passage counts when it has all the question's words or one of its telling ones.
  */
-export function passagesFor(store: Store, goalId: string, query: string, limit: number): Passage[] {
+export function passagesFor(store: Store, goalId: string, query: string, limit: number, sourceId: number | null = null): Passage[] {
   const qWords = [...new Set(wordsOf(query.trim().slice(0, 500)))];
   if (!qWords.length) return [];
   const rated: { p: Passage; shared: number }[] = [];
-  for (const { p } of passagesOf(store, goalId)) {
+  for (const { p } of passagesOf(store, goalId, sourceId)) {
     // A word counts when a word of the passage starts with it: "limit" finds "limits", "art" doesn't find "start".
     const words = [...new Set(wordsOf(`${p.where ?? ""} ${p.passage}`))];
     const has = (w: string) => words.some((x) => x.startsWith(w));

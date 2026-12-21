@@ -20,13 +20,16 @@ import { CHANGE_RULES, holdBackChange, lessonForTutor, makeChange, readChange, s
 import { keepVersion, lessonVersions, textOf, withGradingFrozen, withText, type LessonVersion } from "../session/lesson-versions.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import { friendlyModelError } from "./setup.ts";
+import { readingNote } from "../session/lesson-reading.ts";
 
 const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
   /** A passage the learner highlighted in the session and is asking about, or a problem of the lesson put to the tutor from its card. */
   quote: z.string().trim().max(6000).optional().nullable(),
-  /** The quote is a problem the learner is working on, or a graph they drew (GC6), not a passage of the lesson. */
-  about: z.enum(["problem", "graph"]).optional(),
+  /** The quote is a problem the learner is working on, a graph they drew (GC6), or a passage of the reading open beside the tutor (RL1a), not a passage of the lesson. */
+  about: z.enum(["problem", "graph", "reading"]).optional(),
+  /** One of the lesson's resources open in the lesson (RL1a): which, and the block of its copy at the top of the view. */
+  reading: z.strictObject({ sourceId: z.number().int().positive(), block: z.number().int().min(0).nullable() }).optional(),
   /** The learner says this is about graded work (DESIGN §11). */
   graded: z.boolean().optional(),
   /** The page's name for the turn (JB1): Stop names it so before the page knows its id. */
@@ -35,6 +38,7 @@ const AskSchema = z.strictObject({
 
 const PROBLEM_NOTE = "\n\n(The lines starting with > just above are a problem of this lesson that the learner is working on and may not have answered yet; this question is about it. Help with a hint or a guiding question; don't work it out for them or give its answer.)";
 const GRAPH_NOTE = "\n\n(The lines starting with > just above are a graph the learner drew in the Graph tab, as a graph block: its functions one a line, and the range of x. This question is about it. You may draw it, or a graph that helps, in a graph block of your own.)";
+const READING_PASSAGE_NOTE = "\n\n(The lines starting with > just above are a passage the learner selected in the reading open beside you; this question is about it.)";
 const PASSAGE_NOTE = "\n\n(The lines starting with > just above are a passage the learner highlighted in this lesson; this question is about it.)";
 
 /** One question put to the tutor: what the model is told, and where its words go. */
@@ -46,6 +50,8 @@ interface TutorTurn {
   asked: string;
   /** What the tutor is told about the quote after the question (empty with no quote). */
   quoteNote: string;
+  /** The reading open beside the tutor (RL1a): what is on screen and the passages the question is about; else empty. */
+  readingNote: string;
   /** The figures help, when the question asks for a picture (SK2, FE4); else empty. */
   figureHelp: string;
   /** The conversation so far, as text. */
@@ -70,9 +76,10 @@ function withQuote(asked: string, quote: string | null | undefined): string {
 }
 
 /** What the tutor is told the quoted lines are. */
-function quoteNoteFor(quote: string | null | undefined, about: "problem" | "graph" | undefined): string {
+function quoteNoteFor(quote: string | null | undefined, about: "problem" | "graph" | "reading" | undefined): string {
   if (!quote) return "";
   if (about === "problem") return PROBLEM_NOTE;
+  if (about === "reading") return READING_PASSAGE_NOTE;
   if (about === "graph") return GRAPH_NOTE;
   return PASSAGE_NOTE;
 }
@@ -109,7 +116,7 @@ function withCheckGuard(ctx: LessonContext, prompt: string): string {
 function tutorMessage(turn: TutorTurn): string {
   const { transcript } = turn;
   const before = transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : "";
-  return `${before}${turn.question}${turn.quoteNote}${turn.figureHelp}`;
+  return `${before}${turn.question}${turn.quoteNote}${turn.readingNote}${turn.figureHelp}`;
 }
 
 /** What the tutor is told when a change can't be made now: the lesson's own check is under way. */
@@ -286,7 +293,7 @@ function askErrorMessage(err: unknown): string {
 }
 
 /** One question answered, and its change made, for the turn `run`. */
-async function answer(ctx: LessonContext, { question: asked, quote, graded, about }: Asked, run: TurnRun): Promise<void> {
+async function answer(ctx: LessonContext, { question: asked, quote, graded, about, reading }: Asked, run: TurnRun): Promise<void> {
   const { store } = ctx;
   const sessionId = ctx.session.id;
   // Worked out before anything is kept or streamed: a closed-book check open refuses the question.
@@ -299,7 +306,9 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   const history = store.tutorMessages(sessionId).slice(-10);
   const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${m.text}`).join("\n\n");
   // The learner's own words are read for a request to draw, not the passage they quote.
-  const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal };
+  const lessonSources = [...(ctx.assets.sources ?? []), ...(ctx.assets.reading ? [ctx.assets.reading] : [])].map((s) => s.id);
+  const readingText = reading ? readingNote(store, ctx.goal.id, reading, `${asked}\n${quote ?? ""}`, lessonSources) : "";
+  const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), readingNote: readingText, figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal };
   const reply = await tutorReply(turn, graded);
   const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
   // The words have stopped while the change is proved and checked: the page says it is being made.

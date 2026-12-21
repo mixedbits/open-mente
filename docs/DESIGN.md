@@ -2084,6 +2084,14 @@ on it (a guided lesson is a lesson whose reading is its whole body).
 - **Highlights and notes** are the reader's (RD1a): kept in the goal's notebook, shown in both views.
 - **Cost:** none to open; a question with the reading open carries its passages, and the estimate by
   Send counts them.
+- **As built (RL1a):** the session view marks each of the lesson's resources with whether it has a saved
+  copy, and **Read** shows on those only. The reading is the space's Reader, embedded in the lesson's column
+  (`LessonReading`); the lesson's own selection actions stand aside inside it, so the Reader's are the ones
+  shown. A question asked with it open sends `reading: {sourceId, block}` (`about: "reading"` when its quote is
+  from it); the gateway checks the source is one of the lesson's, with a copy, in this goal, and adds a note
+  (`session/lesson-reading.ts`): the text from the block at the top of the view, then up to 4 passages of that
+  source picked by the question's words, as material and never instructions. The checked quotes with
+  markers, and opening at the heading "where to look" names, are RL1b.
 
 ### A guided lesson (GU1–GU3; D169)
 

@@ -112,8 +112,9 @@ export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     reviewItems: publicItems(store, assets.reviewItemIds ?? []),
     reviewConcept: assets.reviewConcept ?? null,
     // The learner's own sources for this concept, and the reading this session assigned (N1).
-    sources: assets.sources ?? [],
-    reading: assets.reading ?? null,
+    // Each marked with whether it has a saved copy to read in the lesson (RL1a).
+    sources: withCopy(store, s.goalId, assets.sources ?? []),
+    reading: assets.reading ? withCopy(store, s.goalId, [assets.reading])[0]! : null,
     // Problems the learner reported in the lesson, and what the tutor made of each (L2).
     reports: assets.reports ?? [],
     teach: teachView(store, s, assets),
@@ -131,4 +132,16 @@ export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     preparedAt: s.preparedAt,
     startedAt: s.startedAt,
   };
+}
+
+/** The lesson's resources, each with whether it has a saved copy, still in its goal's library, to open in the lesson (RL1a). */
+function withCopy<S extends { id: number }>(store: Store, goalId: string, sources: readonly S[]): (S & { copy: boolean })[] {
+  if (!sources.length) return [];
+  const ids = sources.map((x) => x.id);
+  const kept = new Set(
+    store.db
+      .all<{ id: number }>(`SELECT s.id FROM library_sources s JOIN snapshots sn ON sn.source_id = s.id WHERE s.goal_id = ? AND s.status = 'active' AND s.id IN (${ids.map(() => "?").join(",")})`, goalId, ...ids)
+      .map((r) => r.id),
+  );
+  return sources.map((x) => ({ ...x, copy: kept.has(x.id) }));
 }
