@@ -18,8 +18,7 @@ export type LessonMode = "guided" | "written";
 export function guidedReadings(store: Store, goalId: string, conceptId: string): number[] {
   return store.db
     .all<{ id: number }>(
-      `SELECT s.id FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id JOIN snapshots sn ON sn.source_id = s.id
-       WHERE sc.concept_id = ? AND s.goal_id = ? AND s.status = 'active' ORDER BY sc.assign DESC, s.created_at, s.id`,
+      `SELECT s.id FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id WHERE EXISTS (SELECT 1 FROM snapshots sn WHERE sn.source_id = s.id) AND sc.concept_id = ? AND s.goal_id = ? AND s.status = 'active' ORDER BY sc.assign DESC, s.created_at, s.id`,
       conceptId,
       goalId,
     )
@@ -51,6 +50,29 @@ const ReplySchema = z.object({
   checkQuestions: z.array(z.object({ question: z.string(), rubric: z.array(z.string()), objective: z.unknown().optional() })),
 });
 
+/**
+ * The reply, checked as any lesson's parts are (lengths, at least one key idea, card and question) while the model can
+ * still be asked again. The lesson schema wants a section, which a guided lesson hasn't (its readings are its body), so
+ * one stands in while it is read and is taken out after.
+ */
+const GuidedSchema = ReplySchema.transform((v, ctx) => {
+  const lesson = LessonSchema.safeParse({
+    title: v.title,
+    objectives: v.objectives,
+    intro: v.read,
+    sections: [{ heading: "The reading", body: "This lesson is its reading." }],
+    keyIdeas: v.keyIdeas,
+    commonMistakes: v.commonMistakes,
+    cards: v.cards,
+    checkQuestions: v.checkQuestions.map((q) => ({ ...q, kind: "explain" as const })),
+    tooBig: null,
+  });
+  if (lesson.success) return lesson.data;
+  // Said by the reply's own names, for the model asked again.
+  for (const i of lesson.error.issues) ctx.addIssue({ code: "custom", message: i.message, path: i.path.map((k) => (k === "intro" ? "read" : k)) as PropertyKey[] });
+  return z.NEVER;
+});
+
 const SYSTEM = [
   "You set up a guided lesson. The learner reads the course's own material for this lesson (given below, page by page) with a tutor beside them: you don't teach it or write a lesson. From that material only, write:",
   '- "title": the lesson\'s title.',
@@ -72,21 +94,8 @@ function request(goal: Goal, concept: ConceptView, opts: LessonOptions): string 
 /** The guided lesson: its frame written from the readings, as a lesson whose sections are its readings (none of its own text). */
 export async function writeGuidedLesson(deps: LlmDeps, goal: Goal, concept: ConceptView, opts: LessonOptions): Promise<{ lesson: VerifiedLesson; model: string }> {
   if (!opts.sources) throw new Error("This lesson has no reading to be guided by.");
-  const { value, model } = await jsonCall(deps, "tutor", "lesson_guided", SYSTEM, request(goal, concept, opts), ReplySchema, { maxTokens: 4000 });
-  // Checked as any lesson's parts are (lengths, at least one key idea, card and question): the schema wants a section,
-  // which a guided lesson hasn't (its readings are its body), so one stands in while it is read and is taken out.
-  const parsed = LessonSchema.parse({
-    title: value.title,
-    objectives: value.objectives,
-    intro: value.read,
-    sections: [{ heading: "The reading", body: "This lesson is its reading." }],
-    keyIdeas: value.keyIdeas,
-    commonMistakes: value.commonMistakes,
-    cards: value.cards,
-    checkQuestions: value.checkQuestions.map((q) => ({ ...q, kind: "explain" })),
-    tooBig: null,
-  });
-  return { lesson: { ...parsed, sections: [], workedExamples: [], checkQuestions: parsed.checkQuestions, guided: true }, model };
+  const { value, model } = await jsonCall(deps, "tutor", "lesson_guided", SYSTEM, request(goal, concept, opts), GuidedSchema, { maxTokens: 4000 });
+  return { lesson: { ...value, sections: [], workedExamples: [], guided: true }, model };
 }
 
 /** About what the readings add to the guided writer's prompt, until it is calibrated. */

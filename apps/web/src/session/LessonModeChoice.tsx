@@ -10,7 +10,7 @@ const LABEL = { guided: "Guided by the reading", written: "Written for me" } as 
  * lesson, with the tutor beside them, or a lesson written for the learner. Switching keeps the other, so switching
  * back costs nothing; the way chosen is the concept's from now.
  */
-export function LessonModeChoice({ session, onChanged }: { session: SessionView; onChanged: (next: SessionView) => void }) {
+export function LessonModeChoice({ session, onChanged, onBusy }: { session: SessionView; onChanged: (next: SessionView) => void; onBusy?: (busy: boolean) => void }) {
   const [mode, setMode] = useState<LessonMode | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +28,7 @@ export function LessonModeChoice({ session, onChanged }: { session: SessionView;
   if (!mode?.guidable || !mode.canSwitch) return null;
   async function pick(to: "guided" | "written") {
     setBusy(true);
+    onBusy?.(true);
     setError(null);
     try {
       onChanged((await api.setLessonMode(session.id, to)).session);
@@ -35,6 +36,7 @@ export function LessonModeChoice({ session, onChanged }: { session: SessionView;
       setError((e as Error).message);
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
   const other = mode.other;

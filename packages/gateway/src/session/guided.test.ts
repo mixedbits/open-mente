@@ -11,6 +11,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
+import { mainPromptOf, recordOfSession } from "../state/build-records.ts";
 import { lessonModeFor, setLessonMode } from "./guided.ts";
 import { SessionPreparer, type SessionAssets } from "./prepare.ts";
 
@@ -28,14 +29,17 @@ const GUIDED = {
 };
 
 /** A model that sets up guided lessons, and says what it was sent. */
-function model(): Streamer & { sent: { system: string; user: string }[] } {
+function model(): Streamer & { sent: { system: string; user: string }[]; replies: string[] } {
   const sent: { system: string; user: string }[] = [];
+  /** Replies to give first, in order; then the guided lesson. */
+  const replies: string[] = [];
   return {
     sent,
+    replies,
     streamSimple: (_m, c) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         sent.push({ system: String(c.systemPrompt ?? ""), user: String(c.messages[0]!.content) });
-        yield { type: "text_delta", delta: JSON.stringify(GUIDED) };
+        yield { type: "text_delta", delta: replies.shift() ?? JSON.stringify(GUIDED) };
         yield { type: "done", reason: "stop" };
       })(),
   };
@@ -123,5 +127,33 @@ describe("a guided lesson (GU1b)", () => {
     await fetch(`${base}/api/sessions/${ready.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect((await post("written")).status).toBe(409);
     expect((await (await fetch(`${base}/api/sessions/${ready.id}/lesson-mode`)).json()).canSwitch).toBe(false);
+  });
+
+  it("asks again when the reply is short of what a lesson needs (no card)", async () => {
+    keepReading();
+    asCsvCourse();
+    streamer.replies.push(JSON.stringify({ ...GUIDED, cards: [] }));
+    const ready = await preparer.prepare(goal.id, undefined, conceptId);
+    expect(ready.status).toBe("ready");
+    expect(streamer.sent).toHaveLength(2);
+    expect(streamer.sent[1]!.user).toContain("couldn't be used: cards");
+    // How it was made names the guided writer's prompt (PX3).
+    expect(mainPromptOf(recordOfSession(store.db, ready.id)!)?.system).toContain("You set up a guided lesson");
+  });
+
+  it("keeps the concept's way only once the lesson is taught so, and switches one at a time", async () => {
+    keepReading();
+    asCsvCourse();
+    const ready = await preparer.prepare(goal.id, undefined, conceptId);
+    // The written lesson can't be written: the switch fails, and the concept stays guided.
+    streamer.replies.push("not json", "not json either");
+    const res = await fetch(`${base}/api/sessions/${ready.id}/lesson-mode`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "written" }) });
+    expect(res.ok).toBe(false);
+    expect(store.db.get<{ lesson_mode: string | null }>("SELECT lesson_mode FROM concepts WHERE id = ?", conceptId)?.lesson_mode).toBeNull();
+    expect((store.session(ready.id).assets as unknown as SessionAssets).lesson!.guided).toBe(true);
+    // A second switch while one is under way is refused, not built twice.
+    const first = preparer.switchMode(store.session(ready.id), "written");
+    await expect(preparer.switchMode(store.session(ready.id), "written")).rejects.toThrow(/already/);
+    await first.catch(() => {});
   });
 });

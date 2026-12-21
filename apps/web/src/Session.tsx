@@ -140,6 +140,10 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [readingChosen, setReadingOpen] = useState<{ id: number; title: string; locator: string | null } | null>(null);
   /** A guided lesson's readings (GU1b): its body, the first open until another is chosen. */
   const guidedReadings = session?.lesson?.guided ? lessonReadings(session) : [];
+  // Another session (a lesson built again, the next one): its own readings.
+  useEffect(() => setReadingOpen(null), [session?.id]);
+  /** The lesson is being set up the other way (GU2): Start waits. */
+  const [switching, setSwitching] = useState(false);
   const readingOpen = readingChosen ?? (guidedReadings[0] ? { id: guidedReadings[0].id, title: guidedReadings[0].title, locator: guidedReadings[0].locator ?? null } : null);
   /** A quote of the tutor's from it, to open it at (RL1b); `seq` goes there again. */
   const [readingFind, setReadingFind] = useState<{ quote: string; seq: number } | null>(null);
@@ -572,7 +576,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     }
     const current = session!;
     if (!active) {
-      return lessonOverview({ session: current, dueCards, items, reviewItems, busy, onStart: () => void start(steps[0] ?? "wrapup"), modeChoice: <LessonModeChoice session={current} onChanged={(next) => setSession(next)} /> });
+      return lessonOverview({ session: current, dueCards, items, reviewItems, busy, onStart: () => void start(steps[0] ?? "wrapup"), startHeld: switching, modeChoice: <LessonModeChoice session={current} onChanged={(next) => setSession(next)} onBusy={setSwitching} /> });
     }
     if (step === "learn" && current.lesson && readingOpen) {
       const reading = (

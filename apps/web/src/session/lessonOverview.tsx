@@ -23,7 +23,7 @@ function lessonContents({ session, dueCards, items, reviewItems }: { session: Se
 }
 
 /** A lesson that is ready and not started: what it holds, and Start. */
-export function lessonOverview({ session, dueCards, items, reviewItems, busy, onStart, modeChoice }: {
+export function lessonOverview({ session, dueCards, items, reviewItems, busy, onStart, modeChoice, startHeld = false }: {
   session: SessionView;
   dueCards: DueCard[];
   items: PracticeItem[];
@@ -32,6 +32,8 @@ export function lessonOverview({ session, dueCards, items, reviewItems, busy, on
   onStart: () => void;
   /** Guided by the reading · Written for me (GU2), when the lesson has a reading. */
   modeChoice?: ReactNode;
+  /** Start waits while the lesson is being set up the other way. */
+  startHeld?: boolean;
 }) {
   const bp = session.blueprint;
   return (
@@ -49,7 +51,7 @@ export function lessonOverview({ session, dueCards, items, reviewItems, busy, on
         {modeChoice}
       </div>
       <div className="cta">
-        <button type="button" className="btn" disabled={busy} onClick={onStart}>
+        <button type="button" className="btn" disabled={busy || startHeld} onClick={onStart}>
           {busy ? "Starting…" : "Start"}
         </button>
       </div>

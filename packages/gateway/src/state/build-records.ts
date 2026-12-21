@@ -407,7 +407,8 @@ export function recordById(db: Db, id: number): BuildRecord | null {
 }
 
 /** The ledger's purpose of a kind's main step: the call that writes what is kept. */
-const MAIN_PURPOSE: Partial<Record<RecordKind, string>> = { lesson: "lesson", plan: "plan" };
+/** (A lesson guided by its reading is written by its own call, GU1b.) */
+const MAIN_PURPOSE: Partial<Record<RecordKind, readonly string[]>> = { lesson: ["lesson", "lesson_guided"], plan: ["plan"] };
 
 function promptOfStep(step: ModelStep): { system: string; user: string; pdf: boolean } {
   return { system: step.system, user: step.messages.map((m) => m.text).join("\n\n"), pdf: !!step.pdf };
@@ -430,7 +431,7 @@ export function mainPromptOf(record: BuildRecord): { system: string; user: strin
     if (!marked) return null;
     return promptOfStep(marked);
   }
-  const calls = record.steps.filter((s): s is ModelStep => s.kind === "model" && s.purpose === purpose);
+  const calls = record.steps.filter((s): s is ModelStep => s.kind === "model" && s.purpose != null && purpose.includes(s.purpose));
   const main = calls.find((s) => s.status === "ok") ?? calls[0];
   if (!main) return null;
   return promptOfStep(main);

@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { loadConfig } from "../config.ts";
-import { courseDocumentsForConcept } from "../course/documents.ts";
+import { sourcesFor } from "../library/library.ts";
 import type { Blueprint } from "../session/blueprint.ts";
 import { guidedLessonEstimate, lessonModeFor, setLessonMode, writtenLessonEstimate, type LessonMode } from "../session/guided.ts";
-import type { SessionAssets } from "../session/prepare.ts";
+import { lessonOptions, type SessionAssets } from "../session/prepare.ts";
 import { StateError, type SessionRow } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import type { SessionContext } from "./session-context.ts";
@@ -34,8 +34,10 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
     let estimate = null;
     if (guidable && !kept && s.status === "ready") {
       const config = await loadConfig(ctx.home);
-      const concept = store.concepts(s.goalId).find((c) => c.id === focus.conceptId);
-      const chars = concept ? (courseDocumentsForConcept(store, concept)?.prompt.length ?? 0) : 0;
+      const concepts = store.concepts(s.goalId);
+      const concept = concepts.find((c) => c.id === focus.conceptId);
+      // What the readings add to its prompt: the course's pages, the saved pages' text, the learner's notes.
+      const chars = concept ? (lessonOptions(store, store.getGoal(s.goalId), concept, concepts, s.blueprint as Blueprint, sourcesFor(store, concept.id), other === "guided").sources?.length ?? 0) : 0;
       const ectx = { db: store.db, config, openrouter: ctx.deps.openrouterPrices };
       estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars) : writtenLessonEstimate(ectx, chars)) : null;
     }
@@ -47,8 +49,9 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
   if (s.status !== "ready") throw new HttpError(409, "not_ready", "A lesson under way is taught as it was: choose for the next one.");
   if (mode === "guided" && !lessonModeFor(store, s.goalId, focus.conceptId).guidable) throw new HttpError(409, "conflict", "This lesson has no reading kept to be guided by.");
   try {
-    setLessonMode(store, focus.conceptId, mode);
     const done = await ctx.preparer.switchMode(s, mode);
+    // The concept's from now, once this lesson is taught so.
+    setLessonMode(store, focus.conceptId, mode);
     sendJson(ctx.res, 200, { session: sessionView(store, done, true) });
   } catch (err) {
     if (err instanceof StateError) throw new HttpError(409, err.code, err.message);
