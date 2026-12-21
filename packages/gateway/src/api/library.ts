@@ -39,7 +39,9 @@ export interface LibraryApiDeps {
 function body(store: Store, goalId: string) {
   // With whether each has a saved copy to read (RD1); the copy's text itself is read on its own.
   const saved = snapshotInfos(store, goalId);
-  return { sources: listSources(store, goalId).map((x) => ({ ...x, vettingQuestion: vettingQuestion(x), snapshot: saved.get(x.id) ?? null })), vettingRubric: VETTING_RUBRIC };
+  // A scan's copy is its pages (GU3a): read as they are, with no text.
+  const info = (x: { id: number; createdAt: string }) => saved.get(x.id) ?? (isScanSource(store, x.id) ? { site: null, retrievedAt: x.createdAt, words: 0, via: "link" as const } : null);
+  return { sources: listSources(store, goalId).map((x) => ({ ...x, vettingQuestion: vettingQuestion(x), snapshot: info(x) })), vettingRubric: VETTING_RUBRIC };
 }
 
 function toHttp(err: unknown): never {

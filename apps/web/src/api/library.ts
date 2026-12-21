@@ -46,6 +46,8 @@ export interface SessionSource {
   note: string | null;
   /** It has a saved copy to read in the lesson (RL1a). */
   copy?: boolean;
+  /** Its copy is a scan's pages, with no text (GU3a). */
+  scan?: boolean;
 }
 const lib = (r: { sources: LibrarySource[] }) => r.sources;
 export const getLibrary = (slug: string) => call<{ sources: LibrarySource[]; vettingRubric: string[]; usage: FeatureUsage; estimates: { suggest: Estimate; vet: Estimate } | null }>(`/api/goals/${encodeURIComponent(slug)}/library`);

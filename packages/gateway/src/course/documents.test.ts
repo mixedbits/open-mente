@@ -152,6 +152,9 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     const { snapshot } = await (await fetch(`${base}/api/library/${scan.sourceId}/snapshot`)).json();
     expect(snapshot).toMatchObject({ pdf: true, scan: true, blocks: [] });
     expect((await fetch(`${base}/api/library/${scan.sourceId}/pdf`)).status).toBe(200);
+    // The library's page has it to read too.
+    const { sources } = await (await fetch(`${base}/api/goals/${goal.slug}/library`)).json();
+    expect(sources.find((s: { id: number }) => s.id === scan.sourceId).snapshot).toMatchObject({ words: 0 });
     expect(courseDocumentsForConcept(store, concept("Propositions"))).toBeNull();
     const note = readingNote(store, goal.id, { sourceId: scan.sourceId, block: null, page: 2 }, "what does it say", [scan.sourceId]);
     expect(note).toContain("at page 2. It is a scan");

@@ -6,10 +6,10 @@ import { stepLabel } from "./SessionSteps.tsx";
 
 const src = (id: number, copy = true): SessionSource => ({ id, title: `Reading ${id}`, locator: id === 1 ? "page 3" : null, copy }) as unknown as SessionSource;
 const lesson = { title: "Induction", objectives: ["Prove a statement by induction."], intro: "Read page 3.", sections: [], guided: true };
-const session = (over: Partial<SessionView> = {}) => ({ lesson, reading: src(1), sources: [src(1), src(2), src(3, false)], ...over }) as unknown as SessionView;
+const session = (over: Partial<SessionView> = {}) => ({ lesson, reading: src(1), sources: [src(1), src(2), src(3, false), { ...src(4), scan: true }], ...over }) as unknown as SessionView;
 
 describe("a guided lesson (GU1b)", () => {
-  it("reads its assigned reading first, then its other resources with a copy, each once", () => {
+  it("reads its assigned reading first, then its other resources with a copy of text, each once", () => {
     expect(lessonReadings(session()).map((s) => s.id)).toEqual([1, 2]);
     expect(lessonReadings(session({ reading: null } as never)).map((s) => s.id)).toEqual([1, 2]);
   });
