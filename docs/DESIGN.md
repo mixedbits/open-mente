@@ -2111,8 +2111,11 @@ sent (`POST /api/goals/:id/course-files`, migration 84 `course_files`: a PDF up 
 text) and waits for the roadmap's approval. **Download** then reads it with the links: a PDF goes back to the page as a
 downloaded one does (SC2b), a text file is kept at once, and the chosen file is let go. A file name on several rows is
 kept once: the first row to keep it (by **Download** or **Add the file**) attaches the same source to every row
-naming it, each at its own pages. The chosen files aren't in the form's draft: closed before **Create**, they are
-chosen again.
+naming it, each at its own pages. The form's draft keeps the chosen files' names, and the files themselves in memory
+while the app is open, as a chosen PDF is: closed before **Create**, the form names the files to choose again
+(**Go on without them** lets their rows wait for **Add the file**). A file may be a web page saved as `.html`: it is
+kept as its text (`htmlText`: its words paragraph by paragraph, without its scripts, styles or menus), as is one
+added with **Add the file**.
 
 ### A lesson's resources, read in the lesson (RL1; D171)
 

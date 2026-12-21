@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blankDraft, clearDraft, isBlank, keepPdf, keptPdf, readDraft, writeDraft, type DraftStorage, type GoalDraft } from "./draft.ts";
+import { blankDraft, clearDraft, isBlank, keepCsvFiles, keepPdf, keptCsvFiles, keptPdf, readDraft, writeDraft, type DraftStorage, type GoalDraft } from "./draft.ts";
 import type { ChosenPdf } from "../pdfChoice.ts";
 
 function memoryStorage(): DraftStorage & { items: Map<string, string> } {
@@ -50,6 +50,20 @@ describe("the new-goal form's draft", () => {
     clearDraft(storage, "a");
     expect(readDraft(storage, "a")).toBeNull();
     expect(keptPdf("a")).toBeNull();
+  });
+
+  it("keeps the names of a CSV course's chosen files, and the files in memory until it is cleared (SC2c)", () => {
+    const storage = memoryStorage();
+    writeDraft(storage, "a", { ...typed, csvFiles: ["book.pdf", "notes.html"] });
+    expect(readDraft(storage, "a")?.csvFiles).toEqual(["book.pdf", "notes.html"]);
+    storage.setItem("openmente.goalDraft.a", JSON.stringify({ version: 1, draft: { ...typed, csvFiles: [3] } }));
+    expect(readDraft(storage, "a")).toBeNull();
+    const files = [new File(["%PDF"], "book.pdf")];
+    keepCsvFiles("a", files);
+    expect(keptCsvFiles("a")).toBe(files);
+    expect(keptCsvFiles("b")).toEqual([]);
+    clearDraft(storage, "a");
+    expect(keptCsvFiles("a")).toEqual([]);
   });
 
   it("keeps a chosen PDF in memory for its learner only", () => {

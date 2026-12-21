@@ -20,6 +20,8 @@ export interface GoalDraft {
   sourceText: string;
   /** A PDF was chosen. The file itself is kept only in memory (`keptPdf`): after the app closes it is gone. */
   hadPdf: boolean;
+  /** The names of the files chosen with a CSV course (SC2c). The files are kept only in memory (`keptCsvFiles`). */
+  csvFiles?: string[];
 }
 
 /** The part of `localStorage` a draft uses (a stand-in in tests). */
@@ -72,6 +74,7 @@ function isDraft(value: unknown): value is GoalDraft {
   const flags = ["gradeTouched", "noOutsideHelp", "hadPdf"];
   if (!flags.every((k) => typeof d[k] === "boolean")) return false;
   if (typeof d.hours !== "number" || !Number.isFinite(d.hours)) return false;
+  if (d.csvFiles !== undefined && !(Array.isArray(d.csvFiles) && d.csvFiles.every((n) => typeof n === "string"))) return false;
   if (!isOneOf(d.kind, KINDS.map((k) => k.value))) return false;
   if (!isOneOf(d.start, STARTS.map((s) => s.value))) return false;
   if (!isOneOf(d.target, TARGETS.map((t) => t.value))) return false;
@@ -104,6 +107,7 @@ export function writeDraft(storage: DraftStorage | null, learnerId: string, draf
 export function clearDraft(storage: DraftStorage | null, learnerId: string): void {
   storage?.removeItem(draftKey(learnerId));
   pdfs.delete(learnerId);
+  csvFileSets.delete(learnerId);
 }
 
 /** The PDF chosen in each learner's draft, for as long as the app is open: a file can't be stored as text. */
@@ -116,6 +120,18 @@ export function keptPdf(learnerId: string): ChosenPdf | null {
 export function keepPdf(learnerId: string, pdf: ChosenPdf | null): void {
   if (pdf) pdfs.set(learnerId, pdf);
   else pdfs.delete(learnerId);
+}
+
+/** The files chosen with a CSV course in each learner's draft, for as long as the app is open (SC2c), as the PDF is. */
+const csvFileSets = new Map<string, File[]>();
+
+export function keptCsvFiles(learnerId: string): File[] {
+  return csvFileSets.get(learnerId) ?? [];
+}
+
+export function keepCsvFiles(learnerId: string, files: File[]): void {
+  if (files.length) csvFileSets.set(learnerId, files);
+  else csvFileSets.delete(learnerId);
 }
 
 /** The browser's `localStorage`, or null where there is none (or it is turned off). */
