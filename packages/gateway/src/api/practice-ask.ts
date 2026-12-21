@@ -172,7 +172,8 @@ export function openCheckGuard(store: Store, goal: Goal): string | null {
  * with no lesson behind it; the conversation is the page's and is not kept.
  */
 export async function askPracticeTutor({ deps, store, home, req, res }: PracticeContext, slug: string): Promise<void> {
-  const body = PracticeAskSchema.parse(await readJsonBody(req, 200_000));
+  // (Room for a photo from the phone, PT1b.)
+  const body = PracticeAskSchema.parse(await readJsonBody(req, PHOTO_MAX + 200_000));
   const { goal, concept } = goalAndConcept(store, slug, body.conceptId);
   const systemPrompt = instructionsFor(store, goal, concept, body);
   const config = await loadConfig(home);

@@ -33,17 +33,13 @@ export function usePracticeTutor({
   /** The panel is showing: the page makes room for it. */ open: boolean;
   /** The strip and the panel, to put in the page. */ node: ReactNode;
   /** Put a problem to the tutor. */ askAbout: (text: string) => void;
-  /** The turns asked of this tutor from the phone link's page, as its status lists them (PT1b): shown in the panel. */
+  /** Turns newly asked of this tutor from the phone link's page (PT1b): shown in the panel. */
   fromPhone: (turns: { question: string; reply: string }[]) => void;
 } {
   const [open, setOpen] = useState(false);
-  /** Turns asked from the phone, all of them so far; and how many of the open link's were seen (a new link lists from none). */
+  /** Turns asked from the phone, all of them so far (the phone's link hands on each once). */
   const [elsewhere, setElsewhere] = useState<TutorMessage[]>([]);
-  const phoneSeen = useRef(0);
-  const fromPhone = (turns: { question: string; reply: string }[]) => {
-    if (turns.length < phoneSeen.current) phoneSeen.current = 0;
-    const fresh = turns.slice(phoneSeen.current);
-    phoneSeen.current = turns.length;
+  const fromPhone = (fresh: { question: string; reply: string }[]) => {
     if (!fresh.length) return;
     const ts = new Date().toISOString();
     setElsewhere((was) => [...was, ...fresh.flatMap((x) => [{ role: "user" as const, text: `${x.question}${WITH_PHOTO}`, ts }, { role: "assistant" as const, text: x.reply, ts }])]);

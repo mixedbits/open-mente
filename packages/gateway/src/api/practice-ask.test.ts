@@ -129,7 +129,8 @@ describe("a photo of the learner's work, to the tutor beside practice (PT1b)", (
       await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test", providers: { ollama: { baseUrl: `http://127.0.0.1:${port}/v1` } } } }), home);
       const goal = store.createGoal({ kind: "competence", statement: "Algebra", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
       const conceptId = store.addConcept(goal.id, { title: "Linear equations", pack: "math", masteryCriteria: "Solve one" });
-      const photo = Buffer.from("a phone's jpeg").toString("base64");
+      // A phone's photo, near the largest the phone sends.
+      const photo = Buffer.alloc(900_000, 7).toString("base64");
       const res = await ask(goal.slug, { question: "Where did I go wrong?", photo, conceptId });
       expect(res.status).toBe(200);
       expect(await res.text()).toContain("event: done");

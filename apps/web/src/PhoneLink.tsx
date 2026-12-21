@@ -218,6 +218,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
   /** An answer submitted on the phone was graded: the page is read again (PH4). */
   onGraded?: () => void;
   /** The phone asked the lesson's tutor about a photo (PT1): the tutor's reply is followed. */
+  /** (Beside practice or a worksheet, PT1b: with the turns asked since, that page's tutor not keeping them.) */
   onTutorAsked?: (turns: { question: string; reply: string }[]) => void;
   /** The phone kept a photo in the notebook (PT2): the note it went to. */
   onNoted?: (noteId: number) => void;
@@ -235,6 +236,8 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
   const tutorRef = useRef(0);
   const onTutorRef = useRef(onTutorAsked);
   onTutorRef.current = onTutorAsked;
+  /** The turns of the open link already handed on (PT1b): only newer ones are. A link picked up again starts from its own. */
+  const turnsRef = useRef(0);
   /** How many photos the phone had kept in the notebook, as last seen (PT2). */
   const notedRef = useRef(0);
   const onNotedRef = useRef(onNoted);
@@ -259,6 +262,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
         if (!live || !s.open) return;
         gradedRef.current = s.graded ?? 0;
         tutorRef.current = s.tutorAsks ?? 0;
+        turnsRef.current = s.tutorTurns?.length ?? 0;
         notedRef.current = s.noted ?? 0;
         setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [], asked: s.asked ?? null });
         if (s.sees) setSees(s.sees);
@@ -286,7 +290,9 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
           // The phone asked the tutor since (PT1): its turn is followed here.
           if (s.open && (s.tutorAsks ?? 0) !== tutorRef.current) {
             tutorRef.current = s.tutorAsks ?? 0;
-            onTutorRef.current?.(s.tutorTurns ?? []);
+            const turns = s.tutorTurns ?? [];
+            onTutorRef.current?.(turns.slice(turnsRef.current));
+            turnsRef.current = turns.length;
           }
           // The phone kept a photo in the notebook since (PT2): its note is opened, read again with the page.
           if (s.open && (s.noted ?? 0) !== notedRef.current) {
@@ -320,6 +326,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
       setLink(await api.openPhoneLink(target, ask));
       gradedRef.current = 0;
       tutorRef.current = 0;
+      turnsRef.current = 0;
       notedRef.current = 0;
       setStatus({ connected: false, drafts: [], photos: [], asked: ask ?? null });
       setShown(true);
