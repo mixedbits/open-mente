@@ -157,6 +157,7 @@ export function TutorDrawer({
   askNow = null,
   onOpenQuote,
   showModel = false,
+  lookAgain = 0,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -208,6 +209,8 @@ export function TutorDrawer({
   onOpenQuote?: (sourceId: number, quote: string) => void;
   /** The tutor's model by Send, changed there (MI2). */
   showModel?: boolean;
+  /** A turn was asked elsewhere (the phone, PT1): when this changes, the one under way is followed, or the conversation read again. */
+  lookAgain?: number;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -330,6 +333,23 @@ export function TutorDrawer({
     if (turn.state === "failed") setFailed(turn);
     else void followBack(turn);
   }
+
+  // A turn asked elsewhere (PT1): followed once this panel's own turn, if any, has ended.
+  const lookedFor = useRef(lookAgain);
+  useEffect(() => {
+    if (!rejoin || busy || lookAgain === lookedFor.current) return;
+    lookedFor.current = lookAgain;
+    void rejoin
+      .current()
+      .catch(() => null)
+      .then(async (turn) => {
+        if (turn) return takeTurnBack(turn);
+        // It ended before it was looked for: as kept.
+        const saved = await reread?.().catch(() => null);
+        if (saved) setMessages(saved);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookAgain, busy]);
 
   // Back to a conversation whose turn is still under way, or failed (JB1): it is followed, or said.
   useEffect(() => {

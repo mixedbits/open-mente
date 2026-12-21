@@ -211,7 +211,15 @@ function Qr({ modules }: { modules: boolean[][] }) {
  * questions and shows its QR code. While the link is open, what the phone sends is read every
  * couple of seconds and offered beside each answer box (through `PhoneDraft`).
  */
-export function PhoneAnswers({ target, children, onGraded }: { /** The page's address (a lesson's, a practice page's, a worksheet's: see `api.phonePath`), or null when there is nothing to answer. */ target: string | null; children: (button: ReactNode) => ReactNode; /** An answer submitted on the phone was graded: the page is read again (PH4). */ onGraded?: () => void }) {
+export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
+  /** The page's address (a lesson's, a practice page's, a worksheet's: see `api.phonePath`), or null when there is nothing to answer. */
+  target: string | null;
+  children: (button: ReactNode) => ReactNode;
+  /** An answer submitted on the phone was graded: the page is read again (PH4). */
+  onGraded?: () => void;
+  /** The phone asked the lesson's tutor about a photo (PT1): the tutor's reply is followed. */
+  onTutorAsked?: () => void;
+}) {
   const [link, setLink] = useState<Link | null>(null);
   const [status, setStatus] = useState<{ connected: boolean; drafts: Draft[]; photos: Photo[]; asked?: string | null } | null>(null);
   /** What a photo can be used for here (PH9), as the gateway last said. */
@@ -221,6 +229,10 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
   const gradedRef = useRef(0);
   const onGradedRef = useRef(onGraded);
   onGradedRef.current = onGraded;
+  /** How many questions the phone had put to the tutor, as last seen (PT1). */
+  const tutorRef = useRef(0);
+  const onTutorRef = useRef(onTutorAsked);
+  onTutorRef.current = onTutorAsked;
   /** The page shown now: a reply that comes back after it changed is for the old one (PH12). */
   const targetRef = useRef(target);
   targetRef.current = target;
@@ -240,6 +252,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
       .then((s) => {
         if (!live || !s.open) return;
         gradedRef.current = s.graded ?? 0;
+        tutorRef.current = s.tutorAsks ?? 0;
         setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [], asked: s.asked ?? null });
         if (s.sees) setSees(s.sees);
       })
@@ -262,6 +275,11 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
           if (s.open && (s.graded ?? 0) !== gradedRef.current) {
             gradedRef.current = s.graded ?? 0;
             onGradedRef.current?.();
+          }
+          // The phone asked the tutor since (PT1): its turn is followed here.
+          if (s.open && (s.tutorAsks ?? 0) !== tutorRef.current) {
+            tutorRef.current = s.tutorAsks ?? 0;
+            onTutorRef.current?.();
           }
           if (s.open) {
             setStatus({ connected: s.connected, drafts: s.drafts, photos: s.photos ?? [], asked: s.asked ?? null });
@@ -289,6 +307,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
     try {
       setLink(await api.openPhoneLink(target, ask));
       gradedRef.current = 0;
+      tutorRef.current = 0;
       setStatus({ connected: false, drafts: [], photos: [], asked: ask ?? null });
       setShown(true);
     } catch (e) {
@@ -365,7 +384,7 @@ export function PhoneAnswers({ target, children, onGraded }: { /** The page's ad
                 <strong>{status?.connected ? "Your phone is connected." : "Scan this with your phone's camera."}</strong>
               </p>
               <p className="hint">
-                It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here. The link works on the first phone that opens it, for this page, for 3 hours.
+                It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here, or, in a lesson, shown to your tutor there. The link works on the first phone that opens it, for this page, for 3 hours.
               </p>
             </>
           ) : (

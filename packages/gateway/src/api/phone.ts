@@ -3,7 +3,7 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { visionChain } from "../models/vision.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
-import type { PhoneLinks, PhoneQuestion, PhoneRead, PhoneSubmit } from "../phone/phone.ts";
+import type { PhoneLinks, PhoneQuestion, PhoneRead, PhoneSubmit, PhoneTutor } from "../phone/phone.ts";
 import { readHandwriting } from "../phone/read.ts";
 import { withUsage } from "../usage/scope.ts";
 import { offersTeachBack } from "../learner/band.ts";
@@ -170,7 +170,7 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
  * on the computer do: the same graders and reader, evidence, usage records and integrity rules.
  * And what one model grading and one reading cost, for the phone to show by its buttons.
  */
-export function phoneGrading(base: () => string, token: string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown> } {
+export function phoneGrading(base: () => string, token: string): { submit: PhoneSubmit; gradeCost: () => Promise<unknown>; read: PhoneRead; readCost: () => Promise<unknown>; photoCost: () => Promise<unknown>; tutor: PhoneTutor; tutorCost: () => Promise<unknown> } {
   const cached = new Map<string, { at: number; value: unknown }>();
   const toGateway = egressFetch("phone");
   const local = async <T>(path: string, body?: unknown): Promise<T> => {
@@ -202,15 +202,42 @@ export function phoneGrading(base: () => string, token: string): { submit: Phone
     read: (sessionId, key) => local<{ text: string; at: string | null }>(`${phoneRoute(sessionId)}/read/${encodeURIComponent(key)}`, {}),
     readCost: () => cost("handwriting"),
     photoCost: () => cost("gradePhoto"),
+    // Asked in the lesson's tutor (PT1), as Send there asks: the turn's events are read to its end, for its reply.
+    tutor: async (sessionId, question, photo, graded) => {
+      const res = await toGateway(`${base()}/api/sessions/${encodeURIComponent(sessionId)}/ask`, {
+        method: "POST",
+        headers: { [TOKEN_HEADER]: token, "content-type": "application/json" },
+        body: JSON.stringify({ question, photo: photo.toString("base64"), ...(graded ? { graded: true } : {}) }),
+      });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `The tutor couldn't answer (${res.status}).`);
+      return { reply: replyOfTurn(await res.text()) };
+    },
+    tutorCost: () => cost("lessonTutorPhoto"),
   };
   // Worked out at most once a minute: the phone asks every few seconds.
-  async function cost(action: "grade" | "handwriting" | "gradePhoto"): Promise<unknown> {
+  async function cost(action: "grade" | "handwriting" | "gradePhoto" | "lessonTutorPhoto"): Promise<unknown> {
     const had = cached.get(action);
     if (had && Date.now() - had.at < 60_000) return had.value;
     const value = await local<{ actions: Record<string, unknown> | null }>("/api/usage/actions").then((r) => r.actions?.[action] ?? null);
     if (value) cached.set(action, { at: Date.now(), value });
     return value ?? had?.value ?? null;
   }
+}
+
+/** A tutor's turn, as its events were sent (JB1): its reply as written, or why there is none. */
+export function replyOfTurn(events: string): string {
+  let reply = "";
+  for (const block of events.split("\n\n")) {
+    const event = /^event: (.+)$/m.exec(block)?.[1];
+    const data = /^data: (.*)$/m.exec(block)?.[1];
+    if (!event || data === undefined) continue;
+    const value = JSON.parse(data) as { text?: string; message?: string };
+    if (event === "delta") reply += value.text ?? "";
+    else if (event === "replace") reply = value.text ?? "";
+    else if (event === "error") throw new Error(value.message ?? "The tutor couldn't answer.");
+    else if (event === "stopped") throw new Error("The reply was stopped on your computer.");
+  }
+  return reply.trim();
 }
 
 type PhoneDeps = { store?: Store; phone?: PhoneLinks; streamer?: Streamer; home?: string; openrouterPrices?: OpenRouterPrices };

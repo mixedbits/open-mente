@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { Estimate, SessionView } from "../api.ts";
 import { ActionCost } from "../CostEstimate.tsx";
 import { FormulaText } from "../MathText.tsx";
@@ -36,7 +36,7 @@ export function reportedProblems(reports: Reports) {
 }
 
 /** The explanation, and the way on to its questions. */
-export function learnStep({ session, lesson, lessonText, missing, practiceNext, practiceCost, onNext, onRead }: {
+export function learnStep({ session, lesson, lessonText, missing, practiceNext, practiceCost, onNext, onRead, phoneButton = null }: {
   session: SessionView;
   lesson: NonNullable<SessionView["lesson"]>;
   /** The explanation's own text: where notes are marked. */
@@ -49,6 +49,8 @@ export function learnStep({ session, lesson, lessonText, missing, practiceNext, 
   onNext: () => void;
   /** Read one of the lesson's resources in the lesson, with the tutor beside it (RL1a). */
   onRead: (source: NonNullable<SessionView["sources"]>[number]) => void;
+  /** Answer on my phone, where the tutor can be shown a photo of work on paper (PT1). */
+  phoneButton?: ReactNode;
 }) {
   return (
     <>
@@ -60,6 +62,7 @@ export function learnStep({ session, lesson, lessonText, missing, practiceNext, 
       <div className="actions">
         <button type="button" className="btn" onClick={onNext}>I've got it, check me</button>
         {practiceNext && <ActionCost estimate={practiceCost} />}
+        {phoneButton && <span className="row-end">{phoneButton}</span>}
       </div>
     </>
   );

@@ -119,6 +119,8 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     // a worked example written again), whose new figures may need one call to fix them; and it may draw, as above. A
     // lesson that drew figures (FE4) carries their specs in its text: counted at the high end.
     ["lessonTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS, mayAddInput: FIGURE_HELP_TOKENS + LESSON_SUBJECT_GUIDANCE_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureLooks(2)]],
+    // A lesson's tutor asked about a photo of the learner's work from the phone (PT1): as above, with the picture.
+    ["lessonTutorPhoto", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS + 1600, mayAddInput: FIGURE_HELP_TOKENS + LESSON_SUBJECT_GUIDANCE_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureLooks(2)]],
     // The advisor (not a lesson's instructions: no rule to draw unasked); its page's own estimate, when it is quick enough, counts its instructions.
     ["advisor", [{ ...one("tutor"), mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.

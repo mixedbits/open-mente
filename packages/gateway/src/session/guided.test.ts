@@ -197,4 +197,43 @@ describe("the page on screen, seen as a picture (GU3b)", () => {
       await new Promise((r) => ollama.close(r));
     }
   });
+
+  it("asks about a photo of the learner's work from the phone, and keeps the question saying so (PT1)", async () => {
+    let vision = true;
+    const { createServer } = await import("node:http");
+    const ollama = createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ capabilities: vision ? ["completion", "vision"] : ["completion"] }));
+    });
+    const port = await listen(ollama, 0);
+    try {
+      const { forgetVision } = await import("../models/vision.ts");
+      const { replyOfTurn } = await import("../api/phone.ts");
+      forgetVision();
+      await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test", providers: { ollama: { baseUrl: `http://127.0.0.1:${port}/v1` } } } }), home);
+      keepReading();
+      asCsvCourse();
+      const ready = await preparer.prepare(goal.id, undefined, conceptId);
+      await fetch(`${base}/api/sessions/${ready.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const photo = Buffer.from("a phone's jpeg").toString("base64");
+      const ask = async () => (await fetch(`${base}/api/sessions/${ready.id}/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: "Where did I go wrong?", photo }) })).text();
+      streamer.replies.push("Your second line drops a sign.");
+      const events = await ask();
+      expect(replyOfTurn(events)).toBe("Your second line drops a sign.");
+      const sent = streamer.sent.at(-1)!;
+      expect(sent.content).toEqual([expect.objectContaining({ type: "image", data: photo }), expect.objectContaining({ type: "text" })]);
+      expect(sent.user).toContain("a photo of the learner's own work, taken on their phone");
+      expect(store.tutorMessages(ready.id).map((m) => m.text)).toEqual(["Where did I go wrong?\n\n*With a photo of my work, from my phone.*", "Your second line drops a sign."]);
+
+      // No model of the tutor's sees pictures: it says so, and nothing is asked or kept.
+      vision = false;
+      forgetVision();
+      const calls = streamer.sent.length;
+      await expect(ask().then(replyOfTurn)).rejects.toThrow(/can't see pictures/);
+      expect(streamer.sent).toHaveLength(calls);
+      expect(store.tutorMessages(ready.id)).toHaveLength(2);
+    } finally {
+      await new Promise((r) => ollama.close(r));
+    }
+  });
 });
