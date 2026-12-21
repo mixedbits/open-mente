@@ -216,7 +216,7 @@ export function SpaceTutor({
     return () => {
       live = false;
     };
-  }, [models]);
+  }, [models, slug]);
   // A question asking for a change: what it would cost, by what it asks of, read once typing pauses. The last one read
   // stays until then (see offerWhileTyping).
   const asked = question.trim();
@@ -236,7 +236,7 @@ export function SpaceTutor({
       live = false;
       clearTimeout(t);
     };
-  }, [asked, current?.sourceId, copyEdits]);
+  }, [asked, current?.sourceId, copyEdits, models]);
   // Opened on the latest message; a new turn is followed while the learner is at the latest, with an arrow back when they scrolled up.
   const turnsSent = (messages ?? []).filter((m) => m.role === "user").length + (waiting ? 1 : 0);
   const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}`, turnsSent, shown);

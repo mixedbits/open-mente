@@ -56,7 +56,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     return () => {
       current = false;
     };
-  }, [models]);
+  }, [models, slug]);
 
   const ask = async () => {
     const q = question.trim();

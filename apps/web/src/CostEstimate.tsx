@@ -123,11 +123,9 @@ export type ActionEstimates = Record<"tutor" | "lessonTutor" | "advisor" | "repo
 
 let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | null = null;
 
-/**
- * What each kind of action costs with the configured models (GET /api/usage/actions), shared by
- * every button on the page and refreshed after a minute. Null while loading or without a model.
- */
-/** `version`: worked out again when it changes (the page changed a model, MI1). */
+/** The estimates on the page, each asked to be worked out again when the models change. */
+const whenModelsChange = new Set<() => void>();
+
 /**
  * Counts the changes to the models made while the page is open (the Model page, or a picker where the job runs,
  * MI1–MI3): an estimate the page was given with its view is asked for again when it changes.
@@ -142,6 +140,11 @@ export function useModelsChanged(): number {
   return changes;
 }
 
+/**
+ * What each kind of action costs with the configured models (GET /api/usage/actions), shared by
+ * every button on the page and refreshed after a minute. Null while loading or without a model.
+ */
+/** `version`: worked out again when it changes (the page changed a model, MI1). */
 export function useActionEstimates(version: unknown = null): ActionEstimates | null {
   const [actions, setActions] = useState<ActionEstimates | null>(null);
   // A model changed anywhere: worked out again here too.
@@ -165,9 +168,6 @@ export function useActionEstimates(version: unknown = null): ActionEstimates | n
 }
 
 /** After the models change, estimates are worked out again. */
-/** The estimates on the page, each asked to be worked out again when the models change. */
-const whenModelsChange = new Set<() => void>();
-
 export function invalidateActionEstimates(): void {
   actionsCache = null;
   for (const changed of whenModelsChange) changed();

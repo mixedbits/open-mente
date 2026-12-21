@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { invalidateActionEstimates } from "./CostEstimate.tsx";
+import { invalidateActionEstimates, useModelsChanged } from "./CostEstimate.tsx";
 import * as api from "./api/setup.ts";
 
 /** A model's name without its provider: "anthropic/claude-opus-5-5" reads as claude-opus-5-5. */
@@ -33,6 +33,8 @@ export function ModelChoice({ role, onChanged, disabled = false, compact = false
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
+  // Changed by another picker on the page, or the Model page: read again.
+  const models = useModelsChanged();
   useEffect(() => {
     let live = true;
     api
@@ -42,7 +44,7 @@ export function ModelChoice({ role, onChanged, disabled = false, compact = false
     return () => {
       live = false;
     };
-  }, []);
+  }, [models]);
   // A job's model that is no longer connected isn't used: the main model is, as the Model page says.
   const own = roles?.roles[role];
   const current = roles ? (own && roles.available.some((m) => m.ref === own) ? own : roles.primary) : null;

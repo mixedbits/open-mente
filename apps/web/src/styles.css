@@ -1801,3 +1801,6 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 /* By a chat box's Send (MI2): the name alone, the list above it. */
 .model-choice.compact > .btn { padding-inline: 6px; color: var(--muted); }
 .model-choice.compact .model-choice-list { top: auto; bottom: calc(100% + 4px); }
+.tutor-foot .model-choice { margin-left: auto; }
+.model-choice { flex-wrap: wrap; }
+.model-choice > .error-text { flex-basis: 100%; font-size: 12px; }
