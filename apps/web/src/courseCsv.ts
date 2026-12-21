@@ -1,0 +1,217 @@
+/**
+ * A course given as a CSV (SC1, D168): its rows read by code, in the browser, and the role each column plays
+ * guessed from its header and its values. Columns vary per course (MIT 6.042's: `part,part_title,chapter,
+ * chapter_title,pdf_url`); what matters is a group, the lesson's name and its resources. No model is asked.
+ */
+
+export type CsvRole = "group" | "groupNumber" | "lesson" | "lessonNumber" | "resource" | "description" | "unused";
+
+export const ROLE_LABELS: Record<CsvRole, string> = {
+  group: "Group",
+  groupNumber: "Group number",
+  lesson: "Lesson",
+  lessonNumber: "Lesson number",
+  resource: "Resource",
+  description: "Description",
+  unused: "Not used",
+};
+
+export interface CsvTable {
+  header: string[];
+  rows: string[][];
+}
+
+/** A lesson as it is sent to make the roadmap: its name, where it sits in the course, and what it covers. */
+export interface OutlineLesson {
+  title: string;
+  ref: string;
+  description: string | null;
+}
+
+export interface CourseOutline {
+  groups: { title: string | null; lessons: OutlineLesson[] }[];
+}
+
+/** What a roadmap can hold (the planner's own limits, DESIGN §8.2). */
+export const MIN_LESSONS = 3;
+export const MAX_LESSONS = 60;
+export const MAX_GROUPS = 16;
+
+/** Splits CSV text into rows of fields (RFC 4180: quoted fields, doubled quotes, line breaks inside quotes). */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  const src = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!;
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (src[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else quoted = false;
+    } else if (ch === '"' && field === "") quoted = true;
+    else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && src[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += ch;
+  }
+  if (field !== "" || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.map((r) => r.map((f) => f.trim())).filter((r) => r.some((f) => f !== ""));
+}
+
+/**
+ * The text as a table: a header and rows of the same width. Null when it isn't one (one column, fewer than
+ * two rows under the header, or rows of different widths), so notes that hold a comma stay notes.
+ */
+export function readCsvTable(text: string): CsvTable | null {
+  const [header, ...rows] = parseCsv(text);
+  if (!header || header.length < 2 || rows.length < 2) return null;
+  if (header.some((h) => h === "")) return null;
+  if (!rows.every((r) => r.length === header.length)) return null;
+  return { header, rows };
+}
+
+const URL_VALUE = /^https?:\/\/\S+$/i;
+const FILE_VALUE = /^[^\s/\\]+\.(?:pdf|html?|txt|md)$/i;
+/** A number or a short label beside a name: 1, 2.3, IV, A, 3a. */
+const LABEL_VALUE = /^(?:\d+(?:\.\d+)*[a-z]?|[ivxlcdm]+|[a-z])[.)]?$/i;
+
+const LESSON_WORDS = /title|lesson|topic|chapter|lecture|session|name|subject/i;
+const GROUP_WORDS = /part|unit|module|week|section|group|block|term/i;
+const DESCRIPTION_WORDS = /desc|objective|summary|note|about|outcome/i;
+
+function filled(rows: readonly string[][], c: number): string[] {
+  return rows.map((r) => r[c] ?? "").filter((v) => v !== "");
+}
+
+function share(values: readonly string[], test: RegExp): number {
+  return values.length ? values.filter((v) => test.test(v)).length / values.length : 0;
+}
+
+/** The rows at which a column's value changes from the row above (row 0 always counts). */
+function changes(rows: readonly string[][], c: number): string {
+  return rows.map((r, i) => (i === 0 || r[c] !== rows[i - 1]![c] ? "1" : "0")).join("");
+}
+
+/** A column's values come in runs down the rows: each value once, in one stretch, and fewer values than rows. */
+function inRuns(rows: readonly string[][], c: number): boolean {
+  const values = rows.map((r) => r[c] ?? "");
+  const distinct = new Set(values).size;
+  return distinct < values.length && changes(rows, c).split("1").length - 1 === distinct;
+}
+
+/**
+ * Which column plays which role, guessed from headers and values: a column of addresses (or file names) is a
+ * resource; a label column (I, II; 1, 2) numbers whichever column changes on the same rows; a text column
+ * whose values come in runs is the group; the text column that changes on every row is the lesson's name,
+ * one with a lesson-like header first; a remaining column of long text is a description.
+ */
+export function guessRoles({ header, rows }: CsvTable): CsvRole[] {
+  const roles: CsvRole[] = header.map(() => "unused");
+  const values = header.map((_, c) => filled(rows, c));
+  const free = (c: number) => roles[c] === "unused" && values[c]!.length > 0;
+
+  header.forEach((h, c) => {
+    if (share(values[c]!, URL_VALUE) >= 0.5 || (/url|link|pdf|reading|resource|file/i.test(h) && share(values[c]!, FILE_VALUE) >= 0.5)) roles[c] = "resource";
+  });
+  const labels = header.map((_, c) => free(c) && share(values[c]!, LABEL_VALUE) === 1);
+  const texts = header.map((_, c) => free(c) && !labels[c]);
+
+  const byHeader = (cs: number[], words: RegExp) => [...cs.filter((c) => words.test(header[c]!)), ...cs.filter((c) => !words.test(header[c]!))];
+  const textCols = header.map((_, c) => c).filter((c) => texts[c]);
+
+  const group = byHeader(textCols.filter((c) => inRuns(rows, c)), GROUP_WORDS)[0];
+  if (group !== undefined) roles[group] = "group";
+  const everyRow = textCols.filter((c) => roles[c] === "unused" && new Set(values[c]).size >= rows.length * 0.8);
+  const lesson = byHeader(everyRow, LESSON_WORDS)[0];
+  if (lesson !== undefined) roles[lesson] = "lesson";
+
+  header.forEach((_, c) => {
+    if (!labels[c]) return;
+    const at = changes(rows, c);
+    if (group !== undefined && roles.indexOf("groupNumber") < 0 && at === changes(rows, group)) roles[c] = "groupNumber";
+    else if (lesson !== undefined && roles.indexOf("lessonNumber") < 0 && at === changes(rows, lesson)) roles[c] = "lessonNumber";
+  });
+
+  const description = byHeader(
+    textCols.filter((c) => roles[c] === "unused"),
+    DESCRIPTION_WORDS,
+  ).find((c) => DESCRIPTION_WORDS.test(header[c]!) || values[c]!.reduce((s, v) => s + v.length, 0) / values[c]!.length > 40);
+  if (description !== undefined) roles[description] = "description";
+  return roles;
+}
+
+/** A header as a word to put before a number: "part" → "Part", "unit_no" → "Unit". */
+function noun(header: string): string {
+  const word = header.replace(/[_-]+/g, " ").replace(/\b(?:no|num|number|id|#)\b/gi, "").trim().split(/\s+/)[0] ?? "";
+  return word ? word[0]!.toUpperCase() + word.slice(1).toLowerCase() : "";
+}
+
+function labelled(noun: string, number: string, name: string): string {
+  const num = [noun, number].filter(Boolean).join(" ");
+  if (num && name) return `${num}: ${name}`;
+  return num || name;
+}
+
+/** A row's resources: each resource column's cell, several in one cell split at ";". */
+export function resourcesOf(row: readonly string[], roles: readonly CsvRole[]): string[] {
+  return roles.flatMap((r, c) => (r === "resource" ? (row[c] ?? "").split(";").map((v) => v.trim()).filter(Boolean) : []));
+}
+
+export interface ReadCourse {
+  outline: CourseOutline;
+  lessons: number;
+  /** Why the course can't be made as the roles stand: shown above Create, which waits for none. */
+  problems: string[];
+  /** What is left out, said on its row. */
+  skipped: { row: number; why: string }[];
+}
+
+/** The course as the roles read it: lessons in the CSV's order, grouped where the group changes. */
+export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]): ReadCourse {
+  const col = (role: CsvRole) => roles.indexOf(role);
+  const problems: string[] = [];
+  for (const role of ["group", "groupNumber", "lesson", "lessonNumber", "description"] as const) {
+    if (roles.filter((r) => r === role).length > 1) problems.push(`Only one column can be ${ROLE_LABELS[role]}.`);
+  }
+  const [g, gn, l, ln, d] = [col("group"), col("groupNumber"), col("lesson"), col("lessonNumber"), col("description")];
+  if (l < 0) problems.push("Choose the column that names the lessons.");
+
+  const groups: CourseOutline["groups"] = [];
+  const skipped: ReadCourse["skipped"] = [];
+  let lastKey: string | null = null;
+  let lessons = 0;
+  rows.forEach((row, i) => {
+    const cell = (c: number) => (c >= 0 ? row[c]! : "");
+    const title = cell(l);
+    if (l >= 0 && !title) {
+      skipped.push({ row: i + 2, why: "No lesson name: left out." });
+      return;
+    }
+    const groupTitle = labelled(gn >= 0 ? noun(header[gn]!) : "", cell(gn), cell(g)) || null;
+    const key = `${cell(gn)}\u0000${cell(g)}`;
+    if (key !== lastKey || !groups.length) groups.push({ title: groupTitle, lessons: [] });
+    lastKey = key;
+    const lessonRef = labelled(ln >= 0 ? noun(header[ln]!) : "", cell(ln), title);
+    groups.at(-1)!.lessons.push({ title: title.slice(0, 120), ref: [groupTitle, lessonRef].filter(Boolean).join(", ").slice(0, 200), description: cell(d).slice(0, 500) || null });
+    lessons++;
+  });
+  if (l >= 0) {
+    if (lessons < MIN_LESSONS) problems.push(`A course needs at least ${MIN_LESSONS} lessons; this has ${lessons}.`);
+    if (lessons > MAX_LESSONS) problems.push(`A roadmap holds up to ${MAX_LESSONS} lessons; this has ${lessons}. Split the CSV into two goals.`);
+    if (groups.length > MAX_GROUPS) problems.push(`A roadmap holds up to ${MAX_GROUPS} groups; this has ${groups.length}.`);
+  }
+  return { outline: { groups }, lessons, problems, skipped };
+}

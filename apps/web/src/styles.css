@@ -1770,3 +1770,14 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .lesson-versions li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .lesson-version-actions { display: flex; gap: 10px; flex-shrink: 0; }
 .lesson-version-view { margin-top: 12px; max-height: 50vh; overflow: auto; border-top: 1px solid var(--line); }
+
+/* A course's CSV read as rows (SC1): the role of each column above it. */
+.csv-course { margin-top: 10px; }
+.csv-table th label { display: grid; gap: 4px; font-weight: normal; }
+.csv-table .csv-header { font-weight: 600; font-size: 12.5px; }
+.csv-table td { max-width: 260px; overflow-wrap: anywhere; }
+.csv-table select { min-width: 9.5em; }
+/* A link is long and says little: one line, the whole of it on hover. */
+.csv-table td.csv-link { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.csv-table tr.csv-skipped td { text-decoration: line-through; opacity: 0.6; }
+.csv-table tr.csv-skipped td.hint { text-decoration: none; opacity: 1; }

@@ -11,6 +11,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { buildDraft, cancelBuild } from "./plan-build.ts";
 import { rethrowStateError, type PlanContext, type PlanDeps } from "./plan-context.ts";
 import { redoPlan, redoPreview } from "./plan-redo.ts";
+import { draftFromOutline, OutlineSchema, outlineTimeFit } from "../planner/outline.ts";
 import { applyLowerTarget, approveExtension, discardExtension, extendPlan, suggestLowerTarget } from "./plan-target.ts";
 
 const SourceSchema = z.strictObject({
@@ -21,7 +22,7 @@ const SourceSchema = z.strictObject({
 
 const SOURCE_TITLE = { syllabus: "Course syllabus", exam_spec: "Exam specification", notes: "Notes" } as const;
 
-const ROUTE = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/cancel|plan\/reopen|plan\/(\d+)\/(?:approve|reject)|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo)$/;
+const ROUTE = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/cancel|plan\/reopen|plan\/(\d+)\/(?:approve|reject)|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo|plan\/outline)$/;
 
 /**
  * Handles `/api/goals/:id/plan*` and `/api/goals/:id/sources`: finds the goal, then hands the request
@@ -46,6 +47,7 @@ export async function handlePlan(deps: PlanDeps, req: IncomingMessage, res: Serv
   if (route === "plan/redo" && method === "GET") return done(redoPreview(ctx));
   if (route === "plan/redo" && method === "POST") return done(redoPlan(ctx));
   if (route === "plan/reopen" && method === "POST") return done(reopenPlan(ctx));
+  if (route === "plan/outline" && method === "POST") return done(draftFromCsv(ctx));
   if (route === "plan/extend" && method === "POST") return done(extendPlan(ctx));
   if (route === "plan/lower" && method === "POST") return done(suggestLowerTarget(ctx));
   if (route === "plan/lower/apply" && method === "POST") return done(applyLowerTarget(ctx));
@@ -103,6 +105,22 @@ async function saveSource(ctx: PlanContext): Promise<void> {
   store.addJournal(goal.id, "source", `${source.title} added (${source.text.length.toLocaleString("en")} characters).`);
   await writeGoalWorkspace(store, ctx.home, goal.id);
   sendJson(ctx.res, 200, { source });
+}
+
+/**
+ * POST /plan/outline — a course given as a CSV (SC1, D168): the rows the page read become the draft roadmap,
+ * made by code. No model is called; the draft is reviewed and approved as a planner's is.
+ */
+async function draftFromCsv(ctx: PlanContext): Promise<void> {
+  const { store, goal } = ctx;
+  const outline = OutlineSchema.parse(await readJsonBody(ctx.req));
+  if (store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
+  if (ctx.builds.status(goal.id).building) throw new HttpError(409, "building", "A roadmap is being built for this goal.");
+  const draft = draftFromOutline(outline, goal);
+  const plan = store.saveDraftPlan(goal.id, { draft, timeFit: outlineTimeFit(draft, goal, store.learnerOf(goal.id)), model: "", madeFrom: "csv", attempts: 0 });
+  store.addJournal(goal.id, "plan", `Draft roadmap made from your CSV: ${draft.concepts.length} lessons in ${draft.milestones.length} groups.`);
+  await writeGoalWorkspace(store, ctx.home, goal.id);
+  sendJson(ctx.res, 200, { plan });
 }
 
 /** POST /plan/reopen — "Rebuild roadmap": back to the draft review while nothing has been studied. */
