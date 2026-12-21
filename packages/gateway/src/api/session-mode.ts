@@ -2,9 +2,8 @@ import { z } from "zod";
 import { loadConfig } from "../config.ts";
 import { sourcesFor } from "../library/library.ts";
 import type { Blueprint } from "../session/blueprint.ts";
-import { scanPagesForConcept } from "../course/documents.ts";
 import { guidedLessonEstimate, lessonModeFor, setLessonMode, writtenLessonEstimate, type LessonMode } from "../session/guided.ts";
-import { lessonOptions, type SessionAssets } from "../session/prepare.ts";
+import { guidedScans, lessonOptions, type SessionAssets } from "../session/prepare.ts";
 import { StateError, type SessionRow } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import type { SessionContext } from "./session-context.ts";
@@ -29,20 +28,21 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
   if (!focus || !assets.lesson) throw new HttpError(409, "conflict", "This lesson has nothing to teach another way.");
   const now: LessonMode = assets.lesson.guided ? "guided" : "written";
   if (method === "GET") {
-    const { guidable } = lessonModeFor(store, s.goalId, focus.conceptId);
+    // (Not by a scan none of the tutor's models can see, GU3c.)
+    const config = await loadConfig(ctx.home);
+    const read = await guidedScans(store, ctx.home, s.goalId, focus.conceptId, config, ctx.deps.openrouterPrices, false);
+    const guidable = lessonModeFor(store, s.goalId, focus.conceptId).guidable && read.readable;
     const other: LessonMode = now === "guided" ? "written" : "guided";
     const kept = assets.otherLesson?.mode === other;
     let estimate = null;
     if (guidable && !kept && s.status === "ready") {
-      const config = await loadConfig(ctx.home);
       const concepts = store.concepts(s.goalId);
       const concept = concepts.find((c) => c.id === focus.conceptId);
       // What the readings add to its prompt: the course's pages, the saved pages' text, the learner's notes.
       const chars = concept ? (lessonOptions(store, store.getGoal(s.goalId), concept, concepts, s.blueprint as Blueprint, sourcesFor(store, concept.id), other === "guided").sources?.length ?? 0) : 0;
       const ectx = { db: store.db, config, openrouter: ctx.deps.openrouterPrices };
       // And a scan's pages, as pictures (GU3c).
-      const scanPages = other === "guided" ? ((await scanPagesForConcept(store, ctx.home, focus.conceptId))?.pages ?? 0) : 0;
-      estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars, scanPages) : writtenLessonEstimate(ectx, chars)) : null;
+      estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars, read.pages) : writtenLessonEstimate(ectx, chars)) : null;
     }
     sendJson(ctx.res, 200, { mode: now, guidable, canSwitch: guidable && s.status === "ready", other: { mode: other, kept, estimate } });
     return;

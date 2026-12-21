@@ -19,6 +19,8 @@ export interface CourseResource {
   chosen: boolean;
   /** Its PDF is a scan (GU3a): its pages are kept as pictures for its lesson (GU3c). */
   scan?: boolean;
+  /** A scan's pages its lesson reads that have no picture yet (GU3c): to draw. */
+  pictures?: number[];
 }
 
 export const listCourseResources = (slug: string) => call<{ resources: CourseResource[] }>(`/api/goals/${encodeURIComponent(slug)}/course-resources`);

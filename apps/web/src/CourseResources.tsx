@@ -10,20 +10,6 @@ const MAX_TEXT = 600_000;
 const MAX_PDF_BYTES = 30 * 1024 * 1024;
 
 /** How many links come from each site, the most first. */
-/** The most pages of a scan kept as pictures (as the gateway keeps). */
-const SCAN_PICTURES = 30;
-
-/** A scan's pages kept as pictures (GU3c): those its row names ("12–30", "p. 4") when the PDF has them, else its first. */
-export function scanPages(pages: string | null, count: number): number[] {
-  const m = /^\s*(?:pages?|pp?\.?)?\s*(\d{1,5})\s*(?:(?:[-–—]|to)\s*(\d{1,5}))?\s*$/i.exec(pages ?? "");
-  const from = m ? Number(m[1]) : 1;
-  const to = m ? Number(m[2] ?? m[1]) : count;
-  const named = m && from >= 1 && to >= from && from <= count;
-  const start = named ? from : 1;
-  const end = Math.min(named ? to : count, count, start + SCAN_PICTURES - 1);
-  return Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => start + i);
-}
-
 function bySite(resources: readonly CourseResource[]): [string, number][] {
   const counts = new Map<string, number>();
   for (const r of resources) if (r.site) counts.set(r.site, (counts.get(r.site) ?? 0) + 1);
@@ -65,8 +51,6 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
   const waiting = resources.filter((r) => r.status === "waiting" && (r.kind === "link" || r.chosen));
   const sites = bySite(waiting);
   const chosen = waiting.filter((r) => r.kind === "file").length;
-  /** Read afresh: a file named on several rows is kept for all of them at once. */
-  const relist = () => api.listCourseResources(slug).then((r) => setResources(r.resources), () => {});
 
   /**
    * A PDF kept for the lesson as a course document (SC2b): read here page by page with its figures, as a goal's
@@ -83,9 +67,8 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
     const kept = (await api.keepCourseDocument(r.id, { title: `${r.lesson}: ${pdf.name}`.slice(0, 300), pages: doc.pages, url })).resource;
     put(kept);
     if (kept.status !== "kept" || !kept.documentId) return null;
-    // A scan (no text on any page, kept with its file): the pages its row names, else its first, kept as pictures for
-    // its lesson to be written from (GU3c).
-    if (kept.scan) return keepScanPictures(r, kept, bytes, doc.pages.length, pdf.name);
+    // A scan's pages are drawn once its rows are read again (GU3c): each lesson reading it, its own pages.
+    if (kept.scan) return null;
     let lost = 0;
     for (const [i, figure] of doc.figures.entries()) {
       setProgress(`Keeping the figures of ${pdf.name}: ${i + 1} of ${doc.figures.length}…`);
@@ -94,16 +77,45 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
     return lost ? `${r.lesson}: ${lost} of the ${doc.figures.length} figures of ${pdf.name} couldn't be kept.` : null;
   }
 
-  async function keepScanPictures(r: CourseResource, kept: CourseResource, bytes: ArrayBuffer, count: number, name: string): Promise<string | null> {
-    const pages = scanPages(kept.pages ?? r.pages, count);
+  /**
+   * A scan's pages kept as pictures (GU3c), for its lessons to be written from: of each kept scan, the pages each lesson
+   * reading it reads that have none yet, as the gateway says; drawn here from its PDF. Says how many couldn't be.
+   */
+  async function drawScans(list: CourseResource[]): Promise<string | null> {
+    const rows = list.filter((r) => r.status === "kept" && r.scan && r.sourceId !== null && r.pictures?.length);
+    if (!rows.length) return null;
     const { drawPages } = await import("./pdfFigures.ts");
-    const drawn = await drawPages(bytes.slice(0), pages, (i, of) => setProgress(`Drawing the pages of ${name}, a scan: ${i} of ${of}…`));
-    let lost = pages.length - drawn.length;
-    for (const [i, p] of drawn.entries()) {
-      setProgress(`Keeping the pages of ${name}: ${i + 1} of ${drawn.length}…`);
-      await api.addScanPicture(r.id, p).catch(() => lost++);
+    const pdfs = new Map<number, ArrayBuffer>();
+    let lost = 0;
+    let all = 0;
+    for (const r of rows) {
+      const pages = r.pictures!;
+      all += pages.length;
+      try {
+        if (!pdfs.has(r.sourceId!)) {
+          const res = await fetch(api.pdfUrl(r.sourceId!));
+          if (!res.ok) throw new Error("Its PDF couldn't be read.");
+          pdfs.set(r.sourceId!, await res.arrayBuffer());
+        }
+        const drawn = await drawPages(pdfs.get(r.sourceId!)!.slice(0), pages, (i, of) => setProgress(`Drawing the pages of ${r.lesson}'s scan: ${i} of ${of}…`));
+        lost += pages.length - drawn.length;
+        for (const p of drawn) await api.addScanPicture(r.id, p).catch(() => lost++);
+      } catch {
+        lost += pages.length;
+      }
     }
-    return lost ? `${r.lesson}: ${lost} of the ${pages.length} pages of ${name} (a scan) couldn't be kept as pictures for its lesson.` : null;
+    const fresh = await api.listCourseResources(slug).then((x) => x.resources, () => null);
+    if (fresh) setResources(fresh);
+    return lost ? `${lost} of the ${all} pages of your scans couldn't be kept as pictures for their lessons.` : null;
+  }
+
+  /** Draw what scans still need, after rows were kept; anything that went wrong is said. */
+  async function afterKept() {
+    const list = await api.listCourseResources(slug).then((x) => x.resources, () => null);
+    if (!list) return;
+    setResources(list);
+    const note = await drawScans(list);
+    if (note) setError(note);
   }
 
   async function downloadAll() {
@@ -126,7 +138,7 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
         setError(`${r.lesson}: ${(err as Error).message}`);
       }
     }
-    await relist();
+    await afterKept();
     setProgress(null);
     setListOpen(true);
     onKept();
@@ -143,8 +155,8 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
         const read = await readFileText(file, MAX_TEXT);
         put((await api.keepCourseText(r.id, { title: `${r.lesson}: ${file.name.replace(/\.[^.]+$/, "")}`.slice(0, 300), text: read.text, url: null })).resource);
       }
-      // The same file named on other rows is theirs too now.
-      if (r.kind === "file") await relist();
+      // The same file named on other rows is theirs too now; a scan's pages are drawn for each (GU3c).
+      await afterKept();
       onKept();
     } catch (err) {
       setError(`${r.lesson}: ${err instanceof FileTextError ? err.message : (err as Error).message || "That file couldn't be read."}`);
@@ -183,6 +195,21 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
               {r.pages && <span className="hint">{/–/.test(r.pages) ? `pages ${r.pages}` : `page ${r.pages}`}</span>}{" "}
               <span className="muted course-resource-address" title={r.address}>{r.address}</span>
               <span className={r.status === "failed" ? "error-text" : "hint"}>{statusLine(r)}</span>
+              {r.status === "kept" && r.scan && !!r.pictures?.length && (
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={!!progress}
+                  onClick={() => {
+                    setError(null);
+                    void drawScans([r])
+                      .then((note) => note && setError(note))
+                      .finally(() => setProgress(null));
+                  }}
+                >
+                  Keep its pages as pictures
+                </button>
+              )}
               {r.status !== "kept" && (r.status === "failed" || r.kind === "file") && (
                 <label className={`btn ghost small file-pick ${progress ? "disabled" : ""}`}>
                   <input

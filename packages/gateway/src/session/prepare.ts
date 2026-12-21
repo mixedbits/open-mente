@@ -105,15 +105,19 @@ export interface PreparerDeps {
 }
 
 /**
- * A guided lesson's scans (GU3c): their pages' pictures and the tutor's models that can see them; and whether the lesson
- * can be guided at all (`readable`): by a reading with text, or by a scan a model sees. Without, it is written instead.
+ * A guided lesson's scans (GU3c): their pages' pictures and the tutor's models that can see them; whether the lesson
+ * can be guided at all (`readable`: by a reading with text, or by a scan a model sees; without, it is written
+ * instead); and how many pictures it is written from. With `read` false, the pictures aren't read (only counted).
  */
-export async function guidedScans(store: Store, home: string, goalId: string, conceptId: string, config: Config, openrouter?: OpenRouterPrices): Promise<{ scans: GuidedScans | null; readable: boolean }> {
-  const texts = guidedReadings(store, goalId, conceptId).some((id) => !isScanSource(store, id));
-  const pages = await scanPagesForConcept(store, home, conceptId);
-  if (!pages) return { scans: null, readable: texts };
+export async function guidedScans(store: Store, home: string, goalId: string, conceptId: string, config: Config, openrouter?: OpenRouterPrices, read = true): Promise<{ scans: GuidedScans | null; readable: boolean; pages: number }> {
+  const readings = guidedReadings(store, goalId, conceptId);
+  const texts = readings.some((id) => !isScanSource(store, id));
+  // (A scan among them has pictures of the pages the lesson reads.)
+  if (!readings.some((id) => isScanSource(store, id))) return { scans: null, readable: texts, pages: 0 };
   const chain = await visionChain(config, "tutor", { openrouter });
-  return { scans: chain.length ? { prompt: pages.prompt, images: pages.images, chain } : null, readable: texts || chain.length > 0 };
+  if (!chain.length) return { scans: null, readable: texts, pages: 0 };
+  const pages = await scanPagesForConcept(store, home, conceptId, read);
+  return { scans: pages && read ? { prompt: pages.prompt, images: pages.images, chain } : null, readable: true, pages: pages?.pages ?? 0 };
 }
 
 /**

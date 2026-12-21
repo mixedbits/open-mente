@@ -238,7 +238,38 @@ describe("the page on screen, seen as a picture (GU3b)", () => {
   });
 });
 
+/** A lesson written for the learner, as the writer answers. */
+const WRITTEN = { title: "Induction", objectives: ["You will be able to prove a statement by induction."], intro: "Induction proves a statement for every number, one step at a time.", explore: [], sections: [{ heading: "The idea", body: "Show the first case, then show that each case gives the next one. Together they reach every number." }], workedExamples: [], keyIdeas: ["Base case and step."], commonMistakes: ["Forgetting the base case."], cards: [{ front: "Base case?", back: "Where the chain starts." }], checkQuestions: [{ kind: "explain", question: "Why a base case?", rubric: ["chain starts"], objective: "O1" }], tooBig: null };
+
 describe("a lesson guided by a scan (GU3c)", () => {
+  it("reads the pages its locator names when the scan has them, else its first, at most thirty", async () => {
+    const { scanRange } = await import("../course/documents.ts");
+    expect(scanRange("12–14", 40)).toEqual([12, 13, 14]);
+    expect(scanRange("p. 4", 40)).toEqual([4]);
+    expect(scanRange("pages 30-90", 40)).toEqual(Array.from({ length: 11 }, (_, i) => 30 + i));
+    expect(scanRange(null, 3)).toEqual([1, 2, 3]);
+    expect(scanRange("Chapter 2", 50)).toHaveLength(30);
+    // Printed numbers past the PDF's end: its first pages instead.
+    expect(scanRange("120–130", 20)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  });
+
+  it("gives each lesson reading a shared scan its own pages, to draw and to be written from", async () => {
+    const { scanPicturesWanted, scanPagesForConcept, addScanPicture } = await import("../course/documents.ts");
+    const { source, doc } = await keepScan([], "pages 1–2");
+    const other = store.addConcept(goal.id, { title: "Strong induction", pack: "general", masteryCriteria: "Use strong induction." });
+    store.db.run("INSERT INTO source_concepts (source_id, concept_id, locator, assign) VALUES (?, ?, 'pages 3–4', 0)", source.id, other);
+    expect(scanPicturesWanted(store, source.id, conceptId)).toEqual([1, 2]);
+    expect(scanPicturesWanted(store, source.id, other)).toEqual([3, 4]);
+    const jpeg = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, n)]);
+    for (const page of [1, 2]) await addScanPicture(store, home, doc.id, page, jpeg(page));
+    // The other lesson's pages aren't drawn yet: it isn't guided by the first lesson's.
+    expect(scanPicturesWanted(store, source.id, conceptId)).toEqual([]);
+    expect(lessonModeFor(store, goal.id, other).guidable).toBe(false);
+    expect(await scanPagesForConcept(store, home, other)).toBeNull();
+    for (const page of [3, 4]) await addScanPicture(store, home, doc.id, page, jpeg(page));
+    expect((await scanPagesForConcept(store, home, other))!.images.map((b) => b.at(-1))).toEqual([3, 4]);
+  });
+
   /** A scan kept for the lesson (no text on its pages), with pictures of `pictured` of its pages. */
   async function keepScan(pictured: number[], locator: string | null = "pages 2–3") {
     const { stashCoursePdf, saveCourseDocument, addScanPicture } = await import("../course/documents.ts");
@@ -257,9 +288,10 @@ describe("a lesson guided by a scan (GU3c)", () => {
     expect(lessonModeFor(store, goal.id, conceptId).guidable).toBe(true);
     await expect(addScanPicture(store, home, doc.id, 2, Buffer.from("not a picture".repeat(20)))).rejects.toThrow(/JPEG/);
     await expect(addScanPicture(store, home, doc.id, 9, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200)]))).rejects.toThrow(/page/);
-    // The pages its row names, in order, each said to be which.
+    // The pages it reads ("pages 2–3"), in order, each said to be which.
     const pages = await scanPagesForConcept(store, home, conceptId);
     expect(pages!.images.map((b) => b.at(-1))).toEqual([2, 3]);
+    expect(await scanPagesForConcept(store, home, conceptId, false)).toMatchObject({ pages: 2, images: [] });
     expect(pages!.prompt).toContain("picture 1 is page 2, picture 2 is page 3");
     expect(documentFilesOfSource(store, source.id)!.pictures).toEqual([`d${doc.id}-p1.jpg`, `d${doc.id}-p2.jpg`, `d${doc.id}-p3.jpg`]);
     // A document with text isn't a scan: its pages aren't kept as pictures.
@@ -291,15 +323,25 @@ describe("a lesson guided by a scan (GU3c)", () => {
       expect((sent.content as { type: string }[]).map((c) => c.type)).toEqual(["image", "image", "text"]);
       expect(sent.user).toContain("a scan, so its pages are the pictures attached");
 
-      // None of the tutor's models sees pictures: it isn't guided by the scan (a lesson is written instead).
+      // Guided, it can be switched to written; and back, while a model sees the pictures.
+      expect(await (await fetch(`${base}/api/sessions/${ready.id}/lesson-mode`)).json()).toMatchObject({ mode: "guided", guidable: true });
+
+      // None of the tutor's models sees pictures: it isn't guided by the scan (a lesson is written instead), nor offered so.
       vision = false;
       forgetVision();
       store.db.run("DELETE FROM sessions");
       const calls = streamer.sent.length;
-      await preparer.prepare(goal.id, undefined, conceptId).catch(() => null);
-      expect(streamer.sent.length).toBeGreaterThan(calls);
+      streamer.replies.push(JSON.stringify(WRITTEN));
+      const written = await preparer.prepare(goal.id, undefined, conceptId);
       expect(streamer.sent[calls]!.system).not.toContain("You set up a guided lesson");
       expect(streamer.sent[calls]!.content).toEqual(expect.any(String));
+      const lesson = (written.assets as unknown as SessionAssets).lesson!;
+      expect(lesson.guided).toBeFalsy();
+      expect(lesson.sections.length).toBeGreaterThan(0);
+      expect(await (await fetch(`${base}/api/sessions/${written.id}/lesson-mode`)).json()).toMatchObject({ mode: "written", guidable: false, canSwitch: false });
+      const post = await fetch(`${base}/api/sessions/${written.id}/lesson-mode`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "guided" }) });
+      expect(post.status).toBe(409);
+      expect((await post.json()).message).toMatch(/none of your tutor's models can see pictures/);
     } finally {
       await new Promise((r) => ollama.close(r));
     }

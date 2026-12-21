@@ -164,10 +164,14 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     expect(seen).toContain("a scan, at page 2. That page is attached as a picture");
     // Marked as a scan on its row, and its pages kept as pictures for its lesson (GU3c).
     expect(scan.scan).toBe(true);
+    // The pages its lesson reads, still to draw.
+    expect(scan.pictures).toEqual([1, 2]);
     const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300)]).toString("base64");
     expect((await post(`/api/course-resources/${resources[0]!.id}/pictures`, { page: 2, data: jpeg })).status).toBe(200);
     expect((await post(`/api/course-resources/${resources[0]!.id}/pictures`, { page: 2, data: Buffer.from("no picture here".repeat(20)).toString("base64") })).status).toBe(400);
     expect(await readdir(courseDocsDir(home, goal.id))).toContain(`d${scan.documentId}-p2.jpg`);
+    const listed = (await (await fetch(`${base}/api/goals/${goal.slug}/course-resources`)).json()).resources;
+    expect(listed.find((r: { id: number }) => r.id === resources[0]!.id).pictures).toEqual([1]);
     expect((await post(`/api/library/${scan.sourceId}/delete`)).status).toBe(200);
     expect(await readdir(courseDocsDir(home, goal.id))).toEqual([]);
   });

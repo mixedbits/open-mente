@@ -2221,13 +2221,14 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   none, the picture goes unused and a scan's note says it can't be seen. Only the page on screen is sent; a figure
   is seen on its page, as drawn on screen (so a narrow column on a 1× display sends a small picture).
 - **As built (GU3c):** chosen (Joel, 2026-12-21): page pictures first, the PDF itself to a model that reads PDFs later
-  if scans are misread. As a scan is kept, the browser draws the pages its row names (else its first), at most 30, as
-  JPEGs at most 1,600 pixels across, and the gateway keeps them beside its PDF (a document with text isn't drawn).
-  A scan with pictures is a reading that guides its lesson. Its frame and check are written from its pages' pictures,
-  at most 20 (the row's pages, else the first), each said to be which page, by the tutor's models that see pictures;
-  with none, and no reading with text, the lesson is written for the learner instead (and switching to guided says
-  why). Each picture adds about 1,600 tokens to the estimate until calibrated. A scan kept before this has no
-  pictures: added again, it has.
+  if scans are misread. The gateway decides which pages each lesson reading a scan reads (`scanRange`: those its
+  "where to look" names when the PDF has them, else its first, at most 30), and lists those still without a picture on
+  the course's rows; once rows are kept the browser draws them from the PDF as JPEGs at most 1,600 pixels across, kept
+  beside it (a textbook shared by lessons gets each lesson's own pages; a scan kept before this has **Keep its pages
+  as pictures**). A scan with pictures of the pages a lesson reads guides that lesson: its frame and check are written
+  from those pictures (at most 20), each said to be which page, by the tutor's models that see pictures; with none, and
+  no reading with text, the lesson is written for the learner instead and guided isn't offered. Each picture adds
+  about 1,600 tokens to the estimate until calibrated.
 
 ### Homework (HW1–HW3; D170)
 

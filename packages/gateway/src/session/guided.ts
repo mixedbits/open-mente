@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isScanSource, scanPictured } from "../course/documents.ts";
 import type { ConceptView, Goal, Store } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import type { LessonOptions } from "./lesson-prompt.ts";
@@ -23,7 +24,9 @@ export function guidedReadings(store: Store, goalId: string, conceptId: string):
       conceptId,
       goalId,
     )
-    .map((r) => r.id);
+    .map((r) => r.id)
+    // A scan guides it only with pictures of the pages this lesson reads.
+    .filter((id) => !isScanSource(store, id) || scanPictured(store, id, conceptId));
 }
 
 /** A course read from a CSV (SC1): its lessons are guided by their readings unless the learner chose otherwise. */
