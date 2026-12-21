@@ -217,7 +217,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D168 | 2026-12-20 | A course given as a CSV is its roadmap: one lesson a row, in its order, with the resources it links, PDFs or pages (SC1–SC3; planned; changes D97: many documents a goal, and a syllabus taught from) | Asked for: a course's breakdown as a CSV, with links to its resources, turned into lessons. Read by code in the browser; columns vary per course, so code finds the three roles that matter (a group, the lesson's name, its resources) from headers and values, and the learner corrects the guess; what was read shown row by row before anything is made. The planner only fills what a row leaves out and can't add, drop, merge, rename or reorder rows (code checks). Resource links (a PDF; a page holding one PDF, followed on its site; any other page, saved as research saves it; a PDF link is refused by the reader today) are fetched through D151's `learner_link` reason (widened to links listed in a file the learner gave, and, from a page so listed, its one PDF link on the same site), once, after the list is shown, and read in the browser; a goal can now have many documents (D97 had one). An exam row closes its milestone; dates build §7's `ExternalEvent`. Homework and exam rows become assignments and checkpoints; dates become due dates. Links behind a sign-in get **Add the file**, nothing more. §13m. |
 | D169 | 2026-12-20 | A guided lesson: its resources (a PDF's pages, a saved page) are the lesson, read with the tutor beside them (GU1–GU3; planned; changes D50 and D97 for scans) | Asked for: a lesson that points to a PDF, as research does, to follow along and ask the tutor about, instead of generated text. A PDF shown as its pages (pdf.js) or as text, a page as Reader or Original (OV2); the research tutor's rules as built (RN2g: checked quotes behind numbered markers; a sentence without one is its own); evidence only from the lesson's check, written from the lesson's resources. Guided or written chosen per lesson, where a resource is kept (a PDF file or a saved page; a space's copy is text only). Scans read through a model that sees pictures. §13m. |
 | D170 | 2026-12-20 | Homework: a lesson's Homework tab, assignments uploaded or made, and a tutor who never gives the answers (HW1–HW3; planned; applies §11 to every assignment) | Asked for: upload a PDF or take a picture of an assignment and work on it with the tutor, who doesn't answer for the learner but lets them drill down until they understand. §11's graded-work policy, at its strictest, for every assignment; each reply read by a grader-role call before it is shown, and checked by code against the proved answers of an assignment the app made. Assignments the app makes are proved problems, as worksheets are, graded when handed in. An uploaded assignment records nothing once it is back (no teacher's grade). §13m. |
-| D171 | 2026-12-21 | A lesson's resources are read in the lesson, with the tutor beside them, as in a research space (RL1; planned; before GU1) | Asked for: "resources should get the research treatment in a lesson, like viewing and the tutor being available". A concept's resources (N1) that have a saved copy open in the lesson's strip as a Reading tool, as a space shows them (Reader or Original, a PDF's pages); the lesson's tutor gets the research tutor's reading: selection actions, the passages and the one on screen, checked quotes that open their place. Resources without a copy stay a line. GU1's guided lesson is this with no lesson text written. §13m. |
+| D171 | 2026-12-21 | A lesson's resources are read in the lesson, with the tutor beside them, as in a research space (RL1; planned; before GU1) | Asked for: "resources should get the research treatment in a lesson, like viewing and the tutor being available". A concept's resources (N1) that have a saved copy open in the lesson's strip as a Reading tool, as a space shows them (Reader or Original; text for a resource given only its text); the lesson's tutor gets the research tutor's reading: selection actions, the passages and the one on screen, checked quotes that open their place. The reading takes the lesson's column, the tutor stays in the panel. Resources without text stay a line; a PDF resource is its text until SC2 and GU1 keep files and show pages. GU1's guided lesson is this with no lesson text written. §13m. |
 
 ## 4. Architecture
 
@@ -2032,7 +2032,9 @@ makes · SC3 due dates from the CSV.
     it looks, OV2).
   A file name in a cell is matched to the files chosen with the CSV. This changes D97 twice: a goal
   can have many documents (a migration: `documents` and `goal_pdfs` are keyed by the goal today),
-  each tied to its row; and a course's syllabus, given as a CSV, now has resources taught from. A row with a `pages` range uses those pages;
+  each tied to its row; and a course's syllabus, given as a CSV, now has resources taught from. Each
+  resource kept is also a source in the goal's library (N1), attached to its row's concept, so a lesson
+  reads it as any resource (RL1). A row with a `pages` range uses those pages;
   without one, the whole PDF when it fits a lesson's budget, else the pages most about the row
   (`documentForConcept`, reading the row's own documents). A link that can't be downloaded (a sign-in, as Canvas or Drive ask) is marked
   on its row with **Add the file**, which is all a sign-in gets (no window to download it in); the
@@ -2061,16 +2063,21 @@ guide to the reading, and the lesson only names it ("Read first: …"); its save
 goal's page, with no tutor beside it. RL1 brings the research space's reading into the lesson, and GU1 builds
 on it (a guided lesson is a lesson whose reading is its whole body).
 
-- **Which resources:** the concept's own: those attached to it in the goal's library (N1), whatever
-  added them (a saved article, a PDF given as a resource, and from SC2 a CSV row's resources). One the
-  app can't show (a book, a video, a person: only a title and where to look) stays a line, as today.
+- **Which resources:** the concept's own: those attached to it in the goal's library (N1) that have
+  text to show: a saved article (its snapshot, RD1a), or a resource given its text, a PDF's included
+  ("Text from it" keeps the text in the resource's excerpt and not the file, so it is shown as text). From
+  SC2, a CSV row's resources are library sources too (SC2 attaches each to its row's concept). One the app
+  can't show (a book, a video, a person: only a title and where to look) stays a line, as today.
 - **Viewing:** **Read** beside each of them in the lesson (on "Read first" and "From your resources")
-  opens it in the lesson's strip as a **Reading** tool (L5), docked beside the lesson or across the
-  width, as a space shows it: a saved page as Reader or Original (OV2), a PDF as its pages or its text
-  (GU1's view), at the place its "where to look" names when that is a heading or a page.
+  shows it in the lesson's column in place of the lesson's text, with **Back to the lesson**, so the
+  tutor stays in the strip's panel beside it (L5 opens one tool at a time); as a space shows it: a saved
+  page as Reader or Original (OV2), **Full width** as OV6; text as the reader shows it; at the place its
+  "where to look" names when that is a heading in the copy. A PDF as its pages needs the file kept: that
+  view is built with SC2 and GU1 (pdf.js), for the PDFs they keep.
 - **The tutor:** the lesson's tutor, with the research tutor's reading (RN2a as RN2g shows it): a
   selection in the reading offers **Ask the tutor**, **Explain simply** and **Add note** (the goal's
-  notebook); while the reading is open the tutor is given its passages (D87) and the one on screen; a
+  notebook); while the reading is open the tutor is given its passages (D87) and, new (as GU1 plans
+  it), the passage on screen; a
   sentence saying what the reading says ends in a numbered marker, its quote checked by code against the
   copy, that opens its place in the reading. Its other rules stay the lesson tutor's (the lesson, the
   learner's standing; nothing about an open check, CT1).
