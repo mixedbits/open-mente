@@ -172,18 +172,25 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
 export function phoneNote(store: Store): PhoneNote {
   return (sessionId, photo, title, noteId) => {
     const image = { type: "image", attrs: { src: `data:image/jpeg;base64,${photo.toString("base64")}` } };
-    if (noteId !== null) {
-      const cur = getNote(store, noteId);
+    const s = store.session(sessionId);
+    const notebookId = goalNotebook(store, s.goalId).id;
+    // A note deleted or moved out of the goal's notebook on the computer since: this page starts a new one.
+    let cur: ReturnType<typeof getNote> | null = null;
+    try {
+      if (noteId !== null) cur = getNote(store, noteId);
+    } catch (err) {
+      if (!(err instanceof StateError)) throw err;
+    }
+    if (cur && cur.notebookId === notebookId) {
       const content = [...(((cur.doc as { content?: unknown[] }).content) ?? []), image];
       const doc = { ...(cur.doc as object), type: "doc", content };
       if (JSON.stringify(doc).length > MAX_DOC_CHARS) throw new Error("This note is full: start a new note for more pages.");
-      updateNote(store, noteId, { doc });
-      return { noteId, pages: content.filter((n) => (n as { type?: string }).type === "image").length };
+      updateNote(store, cur.id, { doc });
+      return { noteId: cur.id, pages: content.filter((n) => (n as { type?: string }).type === "image").length };
     }
-    const s = store.session(sessionId);
     const focus = (s.blueprint as { focus?: { title?: string; conceptId?: string } | null }).focus;
     const label = (focus?.title ?? "Your lesson").slice(0, 200);
-    const note = addNote(store, goalNotebook(store, s.goalId).id, {
+    const note = addNote(store, notebookId, {
       title: title || `Notes: ${label}`.slice(0, 200),
       doc: { type: "doc", content: [image] },
       origin: { kind: "session", label, sessionId, ...(focus?.conceptId ? { conceptId: focus.conceptId } : {}) },

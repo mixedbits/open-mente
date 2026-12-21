@@ -93,6 +93,8 @@ export function NotebookPane({
   // What's typed but not yet saved, by note, and the timer that will save it.
   const pending = useRef(new Map<number, NoteInput>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The copy of each note its editor started from (PT2): a save from an older one keeps the pictures added since, and the note is read again.
+  const base = useRef(new Map<number, string>());
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -110,7 +112,15 @@ export function NotebookPane({
     let ok = true;
     for (const [id, input] of batch) {
       try {
-        const saved = await api.updateNote(id, input);
+        const { note: saved, stale } = await api.saveNote(id, { ...input, ...(base.current.has(id) ? { base: base.current.get(id) } : {}) });
+        if (!stale) base.current.set(id, saved.updatedAt);
+        else if (live.current && !pending.current.has(id))
+          // The note gained a page while this was typed: the editor shown starts again from what was saved, with the page.
+          setNote((n) => {
+            if (n?.id !== id) return n;
+            base.current.set(id, saved.updatedAt);
+            return saved;
+          });
         // Only what the gateway works out comes back: what's on screen is newer than what was sent.
         if (live.current) setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: saved.text, updatedAt: saved.updatedAt } : n)));
       } catch (e) {
@@ -150,6 +160,8 @@ export function NotebookPane({
     if (id === null) return setNote(null);
     try {
       const full = await api.getNote(id);
+      // Typed while it was read: that went to the editor shown before, so the copy it came from stays its base.
+      if (!pending.current.has(id)) base.current.set(id, full.updatedAt);
       if (live.current) setNote(full);
     } catch (e) {
       if (live.current) setError((e as Error).message);
@@ -188,6 +200,7 @@ export function NotebookPane({
       const { doc: _doc, ...summary } = made;
       setNotes((list) => [summary, ...list]);
       setFresh(made.id);
+      base.current.set(made.id, made.updatedAt);
       setNote(made);
       onChanged?.();
     } catch (e) {

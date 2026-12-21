@@ -14,7 +14,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { lessonQuestions, phoneGrading, phoneNote, phoneQuestions } from "./phone.ts";
-import { getNote, listNotes, goalNotebook, MAX_DOC_CHARS } from "../notes/notes.ts";
+import { deleteNote, getNote, listNotes, goalNotebook, MAX_DOC_CHARS } from "../notes/notes.ts";
 import { setGatewayHost } from "../net/egress.ts";
 import { sessionView } from "./session-view.ts";
 import { SessionPreparer } from "../session/prepare.ts";
@@ -282,6 +282,30 @@ describe("the computer's side of answering from a phone", () => {
     keep(sessionId, big, "", first.noteId);
     expect(() => keep(sessionId, big, "", first.noteId)).toThrow(/new note/);
     expect((getNote(store, first.noteId).doc as { content: unknown[] }).content).toHaveLength(3);
+    // Deleted on the computer since: the page starts a new note.
+    deleteNote(store, first.noteId);
+    const again = keep(sessionId, jpeg, "", first.noteId);
+    expect(again.noteId).not.toBe(first.noteId);
+    expect(again.pages).toBe(1);
+  });
+
+  it("keeps the pictures added from the phone when the computer saves a note edited before them (PT2)", async () => {
+    const keep = phoneNote(store);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
+    const { noteId } = keep(sessionId, jpeg, "", null);
+    const opened = getNote(store, noteId);
+    await new Promise((r) => setTimeout(r, 5));
+    keep(sessionId, Buffer.from([0xff, 0xd8, 0xff, 9]), "", noteId);
+    // Typed on the computer from the copy with one page: saved, the second page is kept after it.
+    const typed = { type: "doc", content: [...(opened.doc as { content: unknown[] }).content, { type: "paragraph", content: [{ type: "text", text: "Base case first" }] }] };
+    const put = (from: string) => fetch(`${base}/api/notes/${noteId}`, { method: "PUT", headers: { ...json, "x-openmente-token": TEST_TOKEN }, body: JSON.stringify({ doc: typed, base: from }) }).then((r) => r.json() as Promise<{ note: { doc: { content: { type: string }[] }; updatedAt: string }; stale: boolean }>);
+    const r = await put(opened.updatedAt);
+    expect(r.stale).toBe(true);
+    expect(r.note.doc.content.map((n) => n.type)).toEqual(["image", "paragraph", "image"]);
+    // From the copy saved, an image taken out stays out.
+    const fresh = await put(r.note.updatedAt);
+    expect(fresh.stale).toBe(false);
+    expect(fresh.note.doc.content.map((n) => n.type)).toEqual(["image", "paragraph"]);
   });
 
   it("leaves out the teach-back for a student in kindergarten to grade 2 (LR5)", async () => {

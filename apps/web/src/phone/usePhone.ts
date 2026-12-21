@@ -247,7 +247,8 @@ export function usePhone() {
     try {
       const bytes = await shrink(file, NOTE_PAGE);
       const r = await send<{ noteId: number; pages: number }>(key.current, { op: "note", data: base64(bytes), ...(more && noting ? { noteId: noting.noteId } : { title }) });
-      setNoting({ noteId: r.noteId, pages: r.pages, title: more && noting ? noting.title : title });
+      // A note deleted on the computer since: the page started a new one, unnamed.
+      setNoting({ noteId: r.noteId, pages: r.pages, title: more && noting ? (r.noteId === noting.noteId ? noting.title : "") : title });
       return true;
     } catch (e) {
       fail(e);
