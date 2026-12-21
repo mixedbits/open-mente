@@ -88,6 +88,7 @@ export function useCheckTools({ slug, assessmentId, tutor, onOpenGoal }: {
       {graph.open && <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} />}
       {tutor && (
         <TutorDrawer
+          showModel
           initial={[]}
           send={send}
           concept={null}

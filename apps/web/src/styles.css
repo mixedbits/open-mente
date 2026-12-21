@@ -1798,3 +1798,6 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .model-choice-list code { color: var(--muted); font-size: 12px; }
 /* At the foot of a dialog, the list opens upward, inside it. */
 .modal-body .model-choice-list { top: auto; bottom: calc(100% + 4px); }
+/* By a chat box's Send (MI2): the name alone, the list above it. */
+.model-choice.compact > .btn { padding-inline: 6px; color: var(--muted); }
+.model-choice.compact .model-choice-list { top: auto; bottom: calc(100% + 4px); }

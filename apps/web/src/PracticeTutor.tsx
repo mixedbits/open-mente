@@ -74,6 +74,7 @@ export function usePracticeTutor({
       </nav>
       {open && <PanelResizer {...panel} />}
       <TutorDrawer
+        showModel
         initial={[]}
         send={send}
         concept={concept}

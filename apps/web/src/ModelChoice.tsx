@@ -12,7 +12,13 @@ const JOB: Record<api.Role, string> = { planner: "Planner", tutor: "Tutor", grad
  * the job's model, the same as on the Model page: kept, and used everywhere the job runs. `onChanged`: the costs
  * shown beside it follow the new model.
  */
-export function ModelChoice({ role, onChanged, disabled = false }: { role: api.Role; onChanged?: () => void; disabled?: boolean }) {
+export function ModelChoice({ role, onChanged, disabled = false, compact = false }: {
+  role: api.Role;
+  onChanged?: () => void;
+  disabled?: boolean;
+  /** By a chat box's Send (MI2): the model's name alone, and the list opens upward. */
+  compact?: boolean;
+}) {
   const [roles, setRoles] = useState<Awaited<ReturnType<typeof api.getRoles>> | null>(null);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -63,7 +69,7 @@ export function ModelChoice({ role, onChanged, disabled = false }: { role: api.R
   return (
     <span
       ref={box}
-      className="model-choice"
+      className={compact ? "model-choice compact" : "model-choice"}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !open) return;
         // Only the list closes: a dialog around it stays open.
@@ -73,8 +79,8 @@ export function ModelChoice({ role, onChanged, disabled = false }: { role: api.R
         box.current?.querySelector<HTMLButtonElement>("button")?.focus();
       }}
     >
-      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} disabled={saving || disabled} title={`${JOB[role]} model: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
-        {JOB[role]} model: <code>{shortName(current)}</code> ▾
+      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} aria-label={`${JOB[role]} model: ${shortName(current)}. Change it`} disabled={saving || disabled} title={`${JOB[role]} model: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
+        {compact ? "" : `${JOB[role]} model: `}<code>{shortName(current)}</code> ▾
       </button>
       {open && (
         <ul className="model-choice-list" aria-label={`${JOB[role]} model`}>
