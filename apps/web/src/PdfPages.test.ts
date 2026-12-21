@@ -18,3 +18,14 @@ describe("a course PDF's pages (GU1a)", () => {
     expect(pageOf(pages, "A truth")).toBeNull();
   });
 });
+
+describe("a page sent to the tutor as a picture (GU3b)", () => {
+  it("goes with every question about a scan, and with one about what a page shows", async () => {
+    const { sendsPicture } = await import("./PdfPages.tsx");
+    expect(sendsPicture("what does it say?", true)).toBe(true);
+    expect(sendsPicture("What does Figure 2 show?", false)).toBe(true);
+    expect(sendsPicture("Explain the table on this page", false)).toBe(true);
+    expect(sendsPicture("Why is the base case needed?", false)).toBe(false);
+    expect(sendsPicture("Is this configurable?", false)).toBe(false);
+  });
+});

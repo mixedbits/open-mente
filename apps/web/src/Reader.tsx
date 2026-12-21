@@ -704,7 +704,7 @@ export function Reader({
         {/* In a space the page around the reader names the document. */}
         {!embedded && <h1>{snapshot.title}</h1>}
         <p className="muted">{[snapshot.byline, embedded ? null : snapshot.site, when].filter(Boolean).join(" · ")}</p>
-        {snapshot.scan && <p className="muted reader-scan">A scan: its pages are pictures, with no text to select, note or ask your tutor about. Type the words you mean to ask about them.</p>}
+        {snapshot.scan && <p className="muted reader-scan">A scan: its pages are pictures, with no text to select or note. Your tutor is shown the page you're on where its model can see pictures; otherwise, type the words you mean.</p>}
         {replay && <ReplayOfferView replay={replay} busy={replaying} onMake={() => void makeReplay()} onLeave={() => void leaveReplay()} />}
         <TakenOutHighlights highlights={now.takenOut} />
       </div>

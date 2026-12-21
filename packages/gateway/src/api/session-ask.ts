@@ -3,6 +3,7 @@ import { drawingTurn, figureHelpFor, subjectFigureGuidance } from "../draw/figur
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
 import { CancelledError, ModelCallError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { visionChain } from "../models/vision.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK, TUTOR_REPLY_TOKENS } from "../session/integrity.ts";
@@ -22,6 +23,9 @@ import type { VerifiedLesson } from "../session/lesson.ts";
 import { friendlyModelError } from "./setup.ts";
 import { asWritten, citedReading, readable, readingNote, withoutQuotes } from "../session/lesson-reading.ts";
 
+/** A page's picture, as the page sends it (about 1,600 pixels across). */
+const PICTURE_MAX = 3_000_000;
+
 const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
   /** A passage the learner highlighted in the session and is asking about, or a problem of the lesson put to the tutor from its card. */
@@ -29,7 +33,15 @@ const AskSchema = z.strictObject({
   /** The quote is a problem the learner is working on, a graph they drew (GC6), or a passage of the reading open beside the tutor (RL1a), not a passage of the lesson. */
   about: z.enum(["problem", "graph", "reading"]).optional(),
   /** One of the lesson's resources open in the lesson (RL1a): which, and the block of its copy at the top of the view. */
-  reading: z.strictObject({ sourceId: z.number().int().positive(), block: z.number().int().min(0).nullable(), page: z.number().int().min(1).max(100_000).nullable().optional() }).optional(),
+  reading: z
+    .strictObject({
+      sourceId: z.number().int().positive(),
+      block: z.number().int().min(0).nullable(),
+      page: z.number().int().min(1).max(100_000).nullable().optional(),
+      /** The PDF page on screen as a picture, a JPEG in base64 (GU3b): a scan's, or one with a figure asked about. */
+      picture: z.string().max(PICTURE_MAX).regex(/^[A-Za-z0-9+/]+=*$/).optional(),
+    })
+    .optional(),
   /** The learner says this is about graded work (DESIGN §11). */
   graded: z.boolean().optional(),
   /** The page's name for the turn (JB1): Stop names it so before the page knows its id. */
@@ -62,6 +74,8 @@ interface TutorTurn {
   send: (event: string, data: unknown) => void;
   /** Stop (JB1: only Stop; a page that goes away stops nothing). */
   signal: AbortSignal;
+  /** The page on screen as a picture (GU3b), and the tutor's models that can see it. */
+  picture?: { data: Buffer; chain: string[] };
   /** The model that wrote the reply. */
   model?: string;
   /** Passes on words held back as perhaps the start of a change's fence. */
@@ -166,16 +180,16 @@ function callTutor(turn: TutorTurn, extra: string | null, onDelta: (d: string) =
   return withUsage({ purpose: "tutor", role: "tutor", goalId: ctx.goal.id, sessionId: ctx.session.id }, () =>
     streamWithFallback(
       ctx.deps.streamer,
-      chainFor(ctx.config, "tutor"),
+      turn.picture?.chain ?? chainFor(ctx.config, "tutor"),
       ctx.config,
       {
         systemPrompt: extra ? `${turn.system}\n\n${extra}` : turn.system,
-        messages: [{ role: "user", content: tutorMessage(turn), timestamp: Date.now() }],
+        messages: [{ role: "user", content: turn.picture ? [{ type: "image" as const, data: turn.picture.data.toString("base64"), mimeType: "image/jpeg" }, { type: "text" as const, text: tutorMessage(turn) }] : tutorMessage(turn), timestamp: Date.now() }],
       },
       onDelta,
       resolveTarget,
       // A turn that asks for a picture is asked at high effort, with room for its thinking (D166).
-      { ...drawingTurn(turn.asked, replyTokens(turn.changes)), signal: turn.signal, live },
+      { ...drawingTurn(turn.asked, replyTokens(turn.changes)), signal: turn.signal, live, ...(turn.picture ? { images: true } : {}) },
     ),
   );
 }
@@ -271,7 +285,7 @@ type Asked = z.infer<typeof AskSchema>;
  * does, and then nothing of it is kept. One asked while another is under way waits for it.
  */
 export async function askTutor(ctx: LessonContext): Promise<void> {
-  const body = AskSchema.parse(await readJsonBody(ctx.req));
+  const body = AskSchema.parse(await readJsonBody(ctx.req, PICTURE_MAX + 64 * 1024));
   // A closed-book check open refuses the question at once, before a turn is started (and again when it starts).
   withCheckGuard(ctx, "");
   const turns = tutorTurnsFor(ctx.store);
@@ -308,8 +322,11 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${asWritten(m.text)}`).join("\n\n");
   // The learner's own words are read for a request to draw, not the passage they quote.
   const lessonSources = [...(ctx.assets.sources ?? []), ...(ctx.assets.reading ? [ctx.assets.reading] : [])].map((s) => s.id);
-  const readingText = reading ? readingNote(store, ctx.goal.id, reading, `${asked}\n${quote ?? ""}`, lessonSources) : "";
-  const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), readingNote: readingText, figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal };
+  // The page on screen, seen as a picture where one of the tutor's models can (GU3b); else it goes unseen.
+  const sees = reading?.picture && lessonSources.includes(reading.sourceId) ? await visionChain(ctx.config, "tutor", { openrouter: ctx.deps.openrouterPrices }) : [];
+  const picture = sees.length && reading?.picture ? { data: Buffer.from(reading.picture, "base64"), chain: sees } : undefined;
+  const readingText = reading ? readingNote(store, ctx.goal.id, reading, `${asked}\n${quote ?? ""}`, lessonSources, !!picture) : "";
+  const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), readingNote: readingText, figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal, ...(picture ? { picture } : {}) };
   const written = await tutorReply(turn, graded);
   // The quotes it marked from the reading, checked against the copy, and the page shown the reply as kept (RL1b).
   // (A quotes fence is code's: one in the model's words is dropped, with a reading open or not.)
