@@ -123,7 +123,7 @@ export function readingQuotes(text: string, streaming = false): { rest: string; 
     }
     return "";
   });
-  return { rest: streaming ? rest.replace(/\s*\[\[[^\]\n]*(?:\]\]|$)/g, "") : rest, cited };
+  return { rest: streaming ? rest.replace(/\s*\[\[[^[\]\n]*(?:\]\]|$)/g, "") : rest, cited };
 }
 
 /** A tutor's reply as the page shows it: the text, the goals to offer, the works to show, a worksheet to make and its quotes from the reading. */

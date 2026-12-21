@@ -144,7 +144,6 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [quoteFromReading, setQuoteFromReading] = useState(false);
   /** The reading's Explain simply: the tutor asks at once. */
   const [askNow, setAskNow] = useState<{ question: string; seq: number } | null>(null);
-  /** A selection in the reading, taken to the tutor: to ask about it, or explained simply at once. */
   /** A numbered quote in a reply (RL1b): the reading opened in the lesson at its words, if it is one of the lesson's resources. */
   function openQuote(sourceId: number, quote: string) {
     const lessonSources = [...(session?.sources ?? []), ...(session?.reading ? [session.reading] : [])];
@@ -155,6 +154,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setReadingOpen({ id: source.id, title: source.title, locator: source.locator ?? null });
     setReadingFind((f) => ({ quote, seq: (f?.seq ?? 0) + 1 }));
   }
+  /** A selection in the reading, taken to the tutor: to ask about it, or explained simply at once. */
   function askFromReading(text: string, explain: boolean) {
     setQuote(text.slice(0, 6000));
     setQuoteFromReading(true);

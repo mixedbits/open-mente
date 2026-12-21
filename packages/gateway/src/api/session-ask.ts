@@ -20,7 +20,7 @@ import { CHANGE_RULES, holdBackChange, lessonForTutor, makeChange, readChange, s
 import { keepVersion, lessonVersions, textOf, withGradingFrozen, withText, type LessonVersion } from "../session/lesson-versions.ts";
 import type { VerifiedLesson } from "../session/lesson.ts";
 import { friendlyModelError } from "./setup.ts";
-import { citedReading, readable, readingNote, withoutQuotes } from "../session/lesson-reading.ts";
+import { asWritten, citedReading, readable, readingNote, withoutQuotes } from "../session/lesson-reading.ts";
 
 const AskSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
@@ -304,14 +304,15 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   // and given to the tutor as the thing being asked about.
   const question = withQuote(asked, quote);
   const history = store.tutorMessages(sessionId).slice(-10);
-  const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${withoutQuotes(m.text)}`).join("\n\n");
+  const transcript = history.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${asWritten(m.text)}`).join("\n\n");
   // The learner's own words are read for a request to draw, not the passage they quote.
   const lessonSources = [...(ctx.assets.sources ?? []), ...(ctx.assets.reading ? [ctx.assets.reading] : [])].map((s) => s.id);
   const readingText = reading ? readingNote(store, ctx.goal.id, reading, `${asked}\n${quote ?? ""}`, lessonSources) : "";
   const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about), readingNote: readingText, figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal };
   const written = await tutorReply(turn, graded);
   // The quotes it marked from the reading, checked against the copy, and the page shown the reply as kept (RL1b).
-  const reply = readingText && reading ? citedReading(written, readable(store, ctx.goal.id, reading.sourceId, lessonSources), reading.sourceId) : written;
+  // (A quotes fence is code's: one in the model's words is dropped, with a reading open or not.)
+  const reply = readingText && reading ? citedReading(written, readable(store, ctx.goal.id, reading.sourceId, lessonSources), reading.sourceId) : withoutQuotes(written);
   if (reply !== written) run.emit("replace", { text: changes ? splitReply(reply).before : reply });
   const split: SplitReply = changes ? splitReply(reply) : { before: reply, block: null, after: "" };
   // The words have stopped while the change is proved and checked: the page says it is being made.

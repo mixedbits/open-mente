@@ -6,7 +6,7 @@ import { addSource, SourceInputSchema } from "../library/library.ts";
 import { pastedBlocks, saveSnapshot } from "../library/reader.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { citedReading, readingNote, withoutQuotes } from "./lesson-reading.ts";
+import { asWritten, citedReading, readingNote, withoutQuotes } from "./lesson-reading.ts";
 
 const ARTICLE = [
   "Induction",
@@ -67,5 +67,17 @@ describe("the reading open beside the lesson's tutor (RL1a)", () => {
     expect(JSON.parse(fence!.replace(/\n```$/, ""))).toEqual({ sourceId: 7, quotes: [{ n: 1, quote: "Strong induction assumes every earlier case" }, { n: 2, quote: "The base case is where the chain starts" }] });
     expect(withoutQuotes(cited)).toBe(text);
     expect(citedReading("Nothing [[A proof by induction shows a statement]].", null, 7)).toBe("Nothing.");
+  });
+
+  it("leaves code, math and a lesson change's block as written, and reads its numbers back as the marks (RL1b review)", () => {
+    const copy = { blocks: pastedBlocks(ARTICLE + "\n\nA `case` with ``` in it, as code, holds four words.") };
+    const change = '```lesson-change\n{"text":"It needs [[the base case is where the chain starts]]."}\n```';
+    const reply = `Use \`df[["a","b"]]\` and $M[[1]]$ here [[the base case is where the chain starts]].\n\n${change}`;
+    const cited = citedReading(reply, copy, 7);
+    expect(cited.startsWith(`Use \`df[["a","b"]]\` and $M[[1]]$ here [1].\n\n${change}`)).toBe(true);
+    expect(asWritten(cited)).toBe(`Use \`df[["a","b"]]\` and $M[[1]]$ here [[The base case is where the chain starts]].\n\n${change}`);
+    const ticks = citedReading("It says so [[with ``` in it, as code, holds]].", copy, 7);
+    expect(ticks).not.toMatch(/"quote":"[^"]*```/);
+    expect(asWritten(ticks)).toBe("It says so [[with ``` in it, as code, holds]].");
   });
 });

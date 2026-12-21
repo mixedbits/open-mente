@@ -76,27 +76,62 @@ export const QUOTES_FENCE = "reading-quotes";
 const MARKED = /\s*\[\[([^[\]\n]{1,800})\]\]/g;
 const FENCED = new RegExp("\\n*```" + QUOTES_FENCE + "\\n[\\s\\S]*?(?:```|$)", "g");
 
+/** What a mark is never looked for in: a fenced block (a lesson change, code, a figure), inline code, and math. */
+const KEPT_AS_WRITTEN = /```[\s\S]*?(?:```|$)|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]*\$/g;
+
+/** `reply` with `edit` applied only to the text outside code, fences and math. */
+function outsideCode(reply: string, edit: (prose: string) => string): string {
+  let out = "";
+  let at = 0;
+  for (const m of reply.matchAll(KEPT_AS_WRITTEN)) {
+    out += edit(reply.slice(at, m.index)) + m[0];
+    at = m.index + m[0].length;
+  }
+  return out + edit(reply.slice(at));
+}
+
 /**
  * The tutor's reply with the quotes it marked from the reading checked by code (RL1b, as RN2g): one of four words or
  * more that is in the copy (the tutor's own lines left out) becomes a number, [1], the same number for the same words,
  * and the quotes are kept after the reply, as the copy words them, for the page to open the reading at; one that isn't
- * is taken out, and the sentence stands as the tutor's own. Null copy: the marks are taken out.
+ * is taken out, and the sentence stands as the tutor's own. Null copy: the marks are taken out. Code, math and a
+ * lesson change's block are left as written: `[[1]]` there isn't a mark.
  */
 export function citedReading(reply: string, copy: { blocks: Block[] } | null, sourceId: number): string {
   const text = copy ? copy.blocks.filter((b) => !b.tutor).map((b) => b.text).join("\n") : "";
   const quotes: ReadingQuote[] = [];
-  const cited = reply.replace(FENCED, "").replace(MARKED, (_, marked: string) => {
-    const quote = marked.trim().replace(/^["“”']+|["“”']+$/g, "");
-    const words = quote.match(/[\p{L}\p{N}]+/gu) ?? [];
-    if (!copy || words.length < 4 || !quoteInText(text, quote)) return "";
-    const exact = quoteFrom(text, quote) ?? quote;
-    let found = quotes.find((q) => q.quote === exact);
-    if (!found) quotes.push((found = { n: quotes.length + 1, quote: exact }));
-    return ` [${found.n}]`;
-  });
+  const cited = outsideCode(withoutQuotes(reply), (prose) =>
+    prose.replace(MARKED, (_, marked: string) => {
+      const quote = marked.trim().replace(/^["“”']+|["“”']+$/g, "");
+      const words = quote.match(/[\p{L}\p{N}]+/gu) ?? [];
+      if (!copy || words.length < 4 || !quoteInText(text, quote)) return "";
+      const exact = quoteFrom(text, quote) ?? quote;
+      let found = quotes.find((q) => q.quote === exact);
+      if (!found) quotes.push((found = { n: quotes.length + 1, quote: exact }));
+      return ` [${found.n}]`;
+    }),
+  );
   if (!quotes.length) return cited;
-  return `${cited.trimEnd()}\n\n\`\`\`${QUOTES_FENCE}\n${JSON.stringify({ sourceId, quotes })}\n\`\`\``;
+  // (A backtick in a quote would end the fence: written as JSON's escape.)
+  return `${cited.trimEnd()}\n\n\`\`\`${QUOTES_FENCE}\n${JSON.stringify({ sourceId, quotes }).replace(/`/g, "\\u0060")}\n\`\`\``;
 }
 
-/** A reply as the tutor reads it back in the conversation: without the quotes kept for the page. */
+/** A reply without a quotes fence: the model's own words never hold one (it is code's), and the tutor doesn't read it back. */
 export const withoutQuotes = (reply: string) => reply.replace(FENCED, "");
+
+/** A reply as the tutor reads it back in the conversation: its numbers as the marked quotes they stand for, without the fence. */
+export function asWritten(reply: string): string {
+  const fence = new RegExp("```" + QUOTES_FENCE + "\\n([\\s\\S]*?)\\n```").exec(reply)?.[1];
+  let quotes: ReadingQuote[] = [];
+  try {
+    quotes = fence ? ((JSON.parse(fence) as { quotes?: ReadingQuote[] }).quotes ?? []) : [];
+  } catch {
+    // Not one code wrote: only taken out.
+  }
+  const rest = withoutQuotes(reply);
+  if (!quotes.length) return rest;
+  return outsideCode(rest, (prose) => prose.replace(/ \[(\d{1,3})\]/g, (all, n: string) => {
+    const q = quotes.find((x) => x.n === Number(n));
+    return q ? ` [[${q.quote}]]` : all;
+  }));
+}
