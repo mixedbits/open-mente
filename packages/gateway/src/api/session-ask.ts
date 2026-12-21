@@ -29,7 +29,7 @@ const AskSchema = z.strictObject({
   /** The quote is a problem the learner is working on, a graph they drew (GC6), or a passage of the reading open beside the tutor (RL1a), not a passage of the lesson. */
   about: z.enum(["problem", "graph", "reading"]).optional(),
   /** One of the lesson's resources open in the lesson (RL1a): which, and the block of its copy at the top of the view. */
-  reading: z.strictObject({ sourceId: z.number().int().positive(), block: z.number().int().min(0).nullable() }).optional(),
+  reading: z.strictObject({ sourceId: z.number().int().positive(), block: z.number().int().min(0).nullable(), page: z.number().int().min(1).max(100_000).nullable().optional() }).optional(),
   /** The learner says this is about graded work (DESIGN §11). */
   graded: z.boolean().optional(),
   /** The page's name for the turn (JB1): Stop names it so before the page knows its id. */

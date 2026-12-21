@@ -140,6 +140,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const [readingFind, setReadingFind] = useState<{ quote: string; seq: number } | null>(null);
   /** Where the learner is in it: the block of its copy at the top of the view, told to the tutor with a question. */
   const readingPlace = useRef<number | null>(null);
+  /** On a course PDF shown as its pages (GU1a): the page at the top of the view, told to the tutor instead. */
+  const readingPage = useRef<number | null>(null);
   /** The quote for the tutor was selected in the reading, not the lesson. */
   const [quoteFromReading, setQuoteFromReading] = useState(false);
   /** The reading's Explain simply: the tutor asks at once. */
@@ -150,7 +152,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     const source = lessonSources.find((s) => s.id === sourceId && s.copy);
     if (!source) return;
     if (step !== "learn") void go("learn");
-    if (readingOpen?.id !== source.id) readingPlace.current = null;
+    if (readingOpen?.id !== source.id) readingPlace.current = readingPage.current = null;
     setReadingOpen({ id: source.id, title: source.title, locator: source.locator ?? null });
     setReadingFind((f) => ({ quote, seq: (f?.seq ?? 0) + 1 }));
   }
@@ -577,6 +579,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           onPlace={(block) => {
             readingPlace.current = block;
           }}
+          onPage={(page) => {
+            readingPage.current = page;
+          }}
           onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
           onOpenNote={panels.openNote}
           onBack={() => setReadingOpen(null)}
@@ -587,7 +592,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (step === "learn" && current.lesson) {
       const practiceNext = nextAfter("learn") === "practice" && current.practicePending;
       return learnStep({ session: current, lesson: current.lesson, lessonText, missing: marks.missing.length, practiceNext, practiceCost: costs?.practice, onNext: () => void go(nextAfter("learn")), onRead: (s) => {
-        readingPlace.current = null;
+        readingPlace.current = readingPage.current = null;
         setReadingFind(null);
         setReadingOpen({ id: s.id, title: s.title, locator: s.locator ?? null });
       } });
@@ -723,7 +728,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             await api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
               made = change;
               lessonChanged(next);
-            }, o.onChanging, o.onQueued, readingOpen && step === "learn" ? { sourceId: readingOpen.id, block: readingPlace.current, quoted: !!o.quote && quoteFromReading } : null);
+            }, o.onChanging, o.onQueued, readingOpen && step === "learn" ? { sourceId: readingOpen.id, block: readingPlace.current, page: readingPage.current, quoted: !!o.quote && quoteFromReading } : null);
             return made;
           }}
           rejoin={lessonRejoin(session.id, lessonChanged, () => lessonNow(slug, session.id))}

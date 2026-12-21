@@ -19,7 +19,8 @@ import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prom
 import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
-import { documentFilesOfSource, removeDocumentFiles } from "../course/documents.ts";
+import { documentFileOfSource, documentFilesOfSource, removeDocumentFiles } from "../course/documents.ts";
+import { readFile } from "node:fs/promises";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
 /** **Suggest resources** with the prompt chosen (PX4): fresh (none), the same as last time, or edited. */
@@ -114,7 +115,7 @@ function sendOriginal(res: ServerResponse, html: string): void {
  */
 export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/library(\/suggest|\/link|\/page)?$/.exec(path);
-  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal|snapshot|original))?$/.exec(path);
+  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal|snapshot|original|pdf))?$/.exec(path);
   const image = /^\/api\/library\/(\d+)\/snapshot\/image\/(\d+)$/.exec(path);
   if (!goalRoute && !one && !image) return false;
   const { store } = deps;
@@ -134,6 +135,15 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     });
     res.end(img.data);
+    return true;
+  }
+  // GET /api/library/:id/pdf — a course PDF kept for it (SC2b), shown as its pages in a lesson (GU1a).
+  if (one && one[2] === "pdf" && method === "GET") {
+    const file = documentFileOfSource(store, deps.home ?? openmenteHome(), Number(one[1]));
+    const bytes = file ? await readFile(file).catch(() => null) : null;
+    if (!bytes) throw new HttpError(404, "not_found", "The PDF of this resource isn't kept.");
+    res.writeHead(200, { "content-type": "application/pdf", "content-length": bytes.length, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
+    res.end(bytes);
     return true;
   }
   // GET /api/library/:id/original — the page as it looked.
@@ -190,7 +200,9 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       const source = getSource(store, Number(one[1]));
       const snapshot = getSnapshot(store, source.id);
       if (!snapshot) throw new HttpError(404, "not_found", "This resource has no saved copy yet.");
-      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot });
+      // A course PDF kept with its file (SC2b) is shown as its pages too (GU1a).
+      const pdf = documentFileOfSource(store, deps.home ?? openmenteHome(), source.id) !== null;
+      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: { ...snapshot, pdf } });
       return true;
     }
     if (one && method === "POST") {

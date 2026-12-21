@@ -274,7 +274,7 @@ export async function askTutor(
   /** The tutor is still on an earlier question: this one waits for it (JB1). */
   onQueued?: () => void,
   /** One of the lesson's resources open in the lesson (RL1a), and whether the quote was selected in it. */
-  reading: { sourceId: number; block: number | null; quoted: boolean } | null = null,
+  reading: { sourceId: number; block: number | null; page?: number | null; quoted: boolean } | null = null,
 ): Promise<void> {
   // The turn is the gateway's (JB1): leaving the page doesn't stop it; Stop tells the gateway.
   // Stop names this turn by its key, so a question asked just after it isn't stopped too.
@@ -287,7 +287,7 @@ export async function askTutor(
       body: JSON.stringify({
         question,
         ...(quote ? { quote, ...(reading?.quoted ? { about: "reading" } : aboutOf(problem, graph)) } : {}),
-        ...(reading ? { reading: { sourceId: reading.sourceId, block: reading.block } } : {}),
+        ...(reading ? { reading: { sourceId: reading.sourceId, block: reading.block, ...(reading.page ? { page: reading.page } : {}) } } : {}),
         ...(graded ? { graded: true } : {}),
         key,
       }),

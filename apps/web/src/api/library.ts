@@ -101,6 +101,8 @@ export interface Snapshot {
   words: number;
   /** The page itself was saved with it, to be read as it looks (D135). */
   original: boolean;
+  /** A course PDF kept with its file (SC2b): shown as its pages too (GU1a). */
+  pdf?: boolean;
   /** What the copy left out of the page (PI1): plain text, never given to the tutor. */
   leftOut?: CopyLeftOut;
 }
@@ -110,6 +112,8 @@ export interface CopyLeftOut {
   pictures: string[];
 }
 /** Where the saved page is served from, for its frame. `version`: as for figures. */
+/** A course PDF kept for a resource, to draw as its pages (GU1a). */
+export const pdfUrl = (sourceId: number) => withToken(`/api/library/${sourceId}/pdf`);
 export const originalPageUrl = (sourceId: number, version: string) => withToken(`/api/library/${sourceId}/original?v=${encodeURIComponent(version)}`);
 export interface SavedArticle {
   sourceId: number;

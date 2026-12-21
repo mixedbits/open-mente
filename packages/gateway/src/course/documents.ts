@@ -111,6 +111,19 @@ export async function removeDocumentFiles(home: string, files: ReturnType<typeof
   if (files.file) await rm(join(courseDocsDir(home, files.goalId), files.file), { force: true });
 }
 
+/** Where a source's kept PDF is, to show as its pages (GU1a); null when its document has no file. */
+export function documentFileOfSource(store: Store, home: string, sourceId: number): string | null {
+  const d = store.db.get<{ goal_id: string; file: string | null }>("SELECT goal_id, file FROM course_documents WHERE source_id = ?", sourceId);
+  return d?.file ? join(courseDocsDir(home, d.goal_id), d.file) : null;
+}
+
+/** A page of a source's document, as kept: what the learner has on screen when its PDF is shown as pages (GU1a). */
+export function documentPageOfSource(store: Store, sourceId: number, page: number): string | null {
+  return (
+    store.db.get<{ text: string }>("SELECT p.text FROM course_document_pages p JOIN course_documents d ON d.id = p.document_id WHERE d.source_id = ? AND p.page = ?", sourceId, page)?.text ?? null
+  );
+}
+
 /** A goal's course documents' PDFs go with it (their rows and figures' rows cascade; figure files go with the goal's). */
 export async function removeCourseDocsDir(home: string, goalId: string): Promise<void> {
   await rm(courseDocsDir(home, goalId), { recursive: true, force: true });

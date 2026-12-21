@@ -11,6 +11,7 @@ import type { Fetch } from "../library/reader.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { readingNote } from "../session/lesson-reading.ts";
 import { courseDocsDir, courseDocumentsForConcept, pageRange } from "./documents.ts";
 
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0x25, 0x45, 0x4f, 0x46]);
@@ -104,6 +105,21 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     expect(missing.prompt).not.toContain("as the course's list gives");
     expect(missing.prompt).toContain("<<<page 1\nPropositions.");
     expect(missing.prompt).toContain("<<<page 3\nInduction.");
+  });
+
+  it("serves a kept PDF to be shown as its pages, and tells the tutor the page on screen (GU1a)", async () => {
+    const { goal, resources } = await approvedCourse();
+    await post(`/api/course-resources/${resources[0]!.id}/download`);
+    const kept = (await (await post(`/api/course-resources/${resources[0]!.id}/document`, { title: "Propositions: book.pdf", pages: PAGES, url: "https://course.test/book.pdf" })).json()).resource;
+    const pdf = await fetch(`${base}/api/library/${kept.sourceId}/pdf`);
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(PDF);
+    expect((await (await fetch(`${base}/api/library/${kept.sourceId}/snapshot`)).json()).snapshot.pdf).toBe(true);
+    // A resource with no PDF kept has none to show.
+    expect((await fetch(`${base}/api/library/${kept.sourceId + 1000}/pdf`)).status).toBe(404);
+
+    const note = readingNote(store, goal.id, { sourceId: kept.sourceId, block: null, page: 2 }, "what is a truth table", [kept.sourceId]);
+    expect(note).toContain("On their screen now (page 2 of the PDF):\n> Truth tables.");
   });
 
   it("keeps a PDF the learner added for a row a download can't reach, and its files go with its source", async () => {
