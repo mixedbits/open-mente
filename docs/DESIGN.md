@@ -2253,9 +2253,15 @@ on it (a guided lesson is a lesson whose reading is its whole body).
     is shown above them as its instructions; with no numbering it is one question. Nothing is cut
     (past 60 questions, the rest stays in the last). **Correct the split** edits a question and its number, joins it to the next (their
     working together), removes it or adds one. Each question's working is saved as it is written
-    (WorkedAnswer, without the phone photo yet). A scan or photos (read by a model) and the phone's
-    pages are HW1b; `assignment_files` and `assignment_messages` come with them and with HW2. The
+    (WorkedAnswer, without the phone photo yet). The
+    phone's pages are HW1c; `assignment_messages` comes with HW2. The
     Homework tab has no count on it yet, and while it is open the lesson's steps are hidden.
+  - *As built (HW1b):* photos, or a PDF's pages, become JPEGs in the browser (at most 20 pages of
+    1.2 MB) and are read one page a request by the tutor's models that see pictures (D111's
+    detection), told to copy the page with its numbering, to leave handwritten answers out and never
+    to answer. The text goes into the add form, to be checked against the pages, and is split by code
+    as any other. The pages are kept in the database (`assignment_files`), so they go with their
+    assignment, and are shown beside its questions; pages with no model to read them are kept too.
 - **The homework tutor (HW2)** follows §11 for graded work, at its strictest, whether the assignment
   is graded or not:
   - **Never:** the answer, a final result, a full solution, the next step written for the learner, or

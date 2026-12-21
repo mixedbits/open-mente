@@ -593,6 +593,12 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .homework-split-row { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .homework-label input { width: 6em; }
 .lesson-tabs { margin-top: 8px; }
+/* Its pages as pictures (HW1b): chosen, small in a row; kept, each as wide as the assignment */
+.homework-thumbs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.homework-thumbs li { display: grid; justify-items: center; gap: 2px; }
+.homework-thumbs img { height: 120px; border: 1px solid var(--line); border-radius: 6px; }
+.homework-pages-pick, .homework-pages { display: grid; gap: 8px; justify-items: start; }
+.homework-pages img { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
 .paper-marks { display: grid; gap: 12px; }
 .paper-marks ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .paper-marks fieldset { border: 0; margin: 0; padding: 4px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; }

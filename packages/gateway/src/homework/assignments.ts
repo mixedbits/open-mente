@@ -28,6 +28,8 @@ export interface AssignmentSummary {
   /** The lesson it is for, by its concept's title. */
   lesson: string | null;
   questions: number;
+  /** Its pages kept as pictures (HW1b). */
+  pages: number;
   /** Questions with working written. */
   worked: number;
   createdAt: string;
@@ -121,13 +123,14 @@ export function splitQuestions(material: string): { intro: string; questions: { 
   return { intro: tidy(intro), questions: found };
 }
 
-type Row = { id: number; goal_id: string; concept_id: string | null; title: string; due: string | null; graded: number; intro: string; created_at: string; lesson: string | null; questions: number; worked: number };
+type Row = { id: number; goal_id: string; concept_id: string | null; title: string; due: string | null; graded: number; intro: string; created_at: string; lesson: string | null; questions: number; pages: number; worked: number };
 const SELECT = `SELECT a.id, a.goal_id, a.concept_id, a.title, a.due, a.graded, a.intro, a.created_at, c.title AS lesson,
   (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id) AS questions,
-  (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id AND TRIM(q.working) != '') AS worked
+  (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id AND TRIM(q.working) != '') AS worked,
+  (SELECT COUNT(*) FROM assignment_files f WHERE f.assignment_id = a.id) AS pages
   FROM assignments a LEFT JOIN concepts c ON c.id = a.concept_id`;
 
-const summary = (r: Row): AssignmentSummary => ({ id: r.id, title: r.title, due: r.due, graded: !!r.graded, conceptId: r.concept_id, lesson: r.lesson, questions: r.questions, worked: r.worked, createdAt: r.created_at });
+const summary = (r: Row): AssignmentSummary => ({ id: r.id, title: r.title, due: r.due, graded: !!r.graded, conceptId: r.concept_id, lesson: r.lesson, questions: r.questions, pages: r.pages, worked: r.worked, createdAt: r.created_at });
 
 /** A goal's assignments, the soonest due first (those with no date last), or one lesson's. */
 export function listAssignments(store: Store, goalId: string, conceptId: string | null = null): AssignmentSummary[] {
@@ -203,4 +206,33 @@ export function saveWorking(store: Store, id: number, position: number, working:
 export function deleteAssignment(store: Store, id: number): void {
   getAssignment(store, id);
   store.db.run("DELETE FROM assignments WHERE id = ?", id);
+}
+
+/** The most pages an assignment keeps, and how large one may be (a JPEG, as the page makes them). */
+export const MAX_PAGES = 20;
+export const PAGE_BYTES = 1_200_000;
+
+/** A JPEG of a page: refused when it isn't one, or is too small or large to be a page. */
+export function pageJpeg(base64: string): Buffer {
+  const data = Buffer.from(base64, "base64");
+  if (data.length < 100 || data.length > PAGE_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) throw new StateError("invalid", "That page couldn't be used: it isn't a picture, or is too large.");
+  return data;
+}
+
+/** One more page of an assignment, after the others; its number of pages now. */
+export function addPage(store: Store, id: number, jpeg: Buffer): number {
+  getAssignment(store, id);
+  return store.db.tx(() => {
+    const n = store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM assignment_files WHERE assignment_id = ?", id)!.n;
+    if (n >= MAX_PAGES) throw new StateError("conflict", `An assignment keeps at most ${MAX_PAGES} pages.`);
+    store.db.run("INSERT INTO assignment_files (assignment_id, position, data) VALUES (?, ?, ?)", id, n, jpeg);
+    return n + 1;
+  });
+}
+
+/** Page `position` (from 0) of an assignment, as its JPEG. */
+export function getPage(store: Store, id: number, position: number): Buffer {
+  const row = store.db.get<{ data: Uint8Array }>("SELECT data FROM assignment_files WHERE assignment_id = ? AND position = ?", id, position);
+  if (!row) throw new StateError("not_found", "That page isn't in the assignment.");
+  return Buffer.from(row.data);
 }

@@ -1,4 +1,5 @@
 import { call, sendAs } from "./http.ts";
+import { withToken } from "./token.ts";
 
 // Homework (HW1a, D170): a goal's assignments, uploaded, their questions split out, with the learner's working.
 export interface AssignmentQuestion {
@@ -15,6 +16,8 @@ export interface AssignmentSummary {
   conceptId: string | null;
   lesson: string | null;
   questions: number;
+  /** Its pages kept as pictures (HW1b). */
+  pages: number;
   worked: number;
   createdAt: string;
 }
@@ -31,8 +34,9 @@ export const MAX_ASSIGNMENT_QUESTIONS = 60;
 /** The longest working on one question. */
 export const MAX_ASSIGNMENT_WORKING = 20_000;
 
+/** A goal's or a lesson's assignments; whether a page's picture can be read here, and how many pages one keeps. */
 export const listAssignments = (slug: string, conceptId?: string | null) =>
-  call<{ assignments: AssignmentSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/assignments${conceptId ? `?concept=${encodeURIComponent(conceptId)}` : ""}`).then((r) => r.assignments);
+  call<{ assignments: AssignmentSummary[]; readable: boolean; maxPages: number }>(`/api/goals/${encodeURIComponent(slug)}/assignments${conceptId ? `?concept=${encodeURIComponent(conceptId)}` : ""}`);
 export const addAssignment = (slug: string, body: { title: string; due: string | null; conceptId: string | null; material: string }) =>
   sendAs<{ assignment: Assignment }>("POST", `/api/goals/${encodeURIComponent(slug)}/assignments`, body).then((r) => r.assignment);
 export const getAssignment = (id: number) => call<{ assignment: Assignment }>(`/api/assignments/${id}`).then((r) => r.assignment);
@@ -40,3 +44,9 @@ export const updateAssignment = (id: number, patch: { title?: string; due?: stri
   sendAs<{ assignment: Assignment }>("PATCH", `/api/assignments/${id}`, patch).then((r) => r.assignment);
 export const saveWorking = (id: number, position: number, working: string) => sendAs<{ ok: true }>("PUT", `/api/assignments/${id}/questions/${position}/working`, { working });
 export const deleteAssignment = (id: number) => sendAs<{ ok: true }>("DELETE", `/api/assignments/${id}`, {});
+
+/** A page's picture (a JPEG, base64) read into text by a model that sees pictures (HW1b). */
+export const readAssignmentPage = (slug: string, page: string) => sendAs<{ text: string; model: string }>("POST", `/api/goals/${encodeURIComponent(slug)}/assignments/read`, { page }).then((r) => r.text);
+/** One more page kept with the assignment, after the others. */
+export const addAssignmentPage = (id: number, data: string) => sendAs<{ pages: number }>("POST", `/api/assignments/${id}/pages`, { data });
+export const assignmentPageUrl = (id: number, position: number) => withToken(`/api/assignments/${id}/pages/${position}`);

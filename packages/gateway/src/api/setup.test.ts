@@ -426,7 +426,7 @@ describe("local request guard", () => {
     expect(await raw(`/api/setup/state?t=${TEST_TOKEN}`, host)).toBe(401);
     expect(await raw(`/api/health?t=${TEST_TOKEN}`, host)).toBe(401);
     // An element's route: the token is taken (no such picture here, so not found), a wrong one refused.
-    for (const path of ["/api/figures/x/image", "/api/art/x/image", "/api/library/1/snapshot/image/0", "/api/library/1/original", "/api/sessions/s/phone/photo/check:0"]) {
+    for (const path of ["/api/figures/x/image", "/api/art/x/image", "/api/library/1/snapshot/image/0", "/api/library/1/original", "/api/assignments/1/pages/0", "/api/sessions/s/phone/photo/check:0"]) {
       expect([401, 403], path).not.toContain(await raw(`${path}?t=${TEST_TOKEN}`, host));
       expect(await raw(`${path}?t=wrong`, host), path).toBe(403);
       expect(await raw(path, host), path).toBe(401);
