@@ -10,6 +10,20 @@ const MAX_TEXT = 600_000;
 const MAX_PDF_BYTES = 30 * 1024 * 1024;
 
 /** How many links come from each site, the most first. */
+/** The most pages of a scan kept as pictures (as the gateway keeps). */
+const SCAN_PICTURES = 30;
+
+/** A scan's pages kept as pictures (GU3c): those its row names ("12–30", "p. 4") when the PDF has them, else its first. */
+export function scanPages(pages: string | null, count: number): number[] {
+  const m = /^\s*(?:pages?|pp?\.?)?\s*(\d{1,5})\s*(?:(?:[-–—]|to)\s*(\d{1,5}))?\s*$/i.exec(pages ?? "");
+  const from = m ? Number(m[1]) : 1;
+  const to = m ? Number(m[2] ?? m[1]) : count;
+  const named = m && from >= 1 && to >= from && from <= count;
+  const start = named ? from : 1;
+  const end = Math.min(named ? to : count, count, start + SCAN_PICTURES - 1);
+  return Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => start + i);
+}
+
 function bySite(resources: readonly CourseResource[]): [string, number][] {
   const counts = new Map<string, number>();
   for (const r of resources) if (r.site) counts.set(r.site, (counts.get(r.site) ?? 0) + 1);
@@ -69,12 +83,27 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
     const kept = (await api.keepCourseDocument(r.id, { title: `${r.lesson}: ${pdf.name}`.slice(0, 300), pages: doc.pages, url })).resource;
     put(kept);
     if (kept.status !== "kept" || !kept.documentId) return null;
+    // A scan (no text on any page, kept with its file): the pages its row names, else its first, kept as pictures for
+    // its lesson to be written from (GU3c).
+    if (kept.scan) return keepScanPictures(r, kept, bytes, doc.pages.length, pdf.name);
     let lost = 0;
     for (const [i, figure] of doc.figures.entries()) {
       setProgress(`Keeping the figures of ${pdf.name}: ${i + 1} of ${doc.figures.length}…`);
       await api.addCourseFigure(r.id, figure).catch(() => lost++);
     }
     return lost ? `${r.lesson}: ${lost} of the ${doc.figures.length} figures of ${pdf.name} couldn't be kept.` : null;
+  }
+
+  async function keepScanPictures(r: CourseResource, kept: CourseResource, bytes: ArrayBuffer, count: number, name: string): Promise<string | null> {
+    const pages = scanPages(kept.pages ?? r.pages, count);
+    const { drawPages } = await import("./pdfFigures.ts");
+    const drawn = await drawPages(bytes.slice(0), pages, (i, of) => setProgress(`Drawing the pages of ${name}, a scan: ${i} of ${of}…`));
+    let lost = pages.length - drawn.length;
+    for (const [i, p] of drawn.entries()) {
+      setProgress(`Keeping the pages of ${name}: ${i + 1} of ${drawn.length}…`);
+      await api.addScanPicture(r.id, p).catch(() => lost++);
+    }
+    return lost ? `${r.lesson}: ${lost} of the ${pages.length} pages of ${name} (a scan) couldn't be kept as pictures for its lesson.` : null;
   }
 
   async function downloadAll() {

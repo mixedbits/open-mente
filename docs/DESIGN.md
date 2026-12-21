@@ -2219,8 +2219,15 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   asks what the page shows (a figure, table, diagram, graph, chart, image, …, or "this page"). The gateway asks the
   tutor's models that see pictures (as for photos, PH9) with it, telling it the page is attached as it looks; with
   none, the picture goes unused and a scan's note says it can't be seen. Only the page on screen is sent; a figure
-  is seen on its page, as drawn on screen (so a narrow column on a 1× display sends a small picture). Not yet (GU3c): a lesson guided by a scan, whose frame and check need its pages seen at
-  build time.
+  is seen on its page, as drawn on screen (so a narrow column on a 1× display sends a small picture).
+- **As built (GU3c):** chosen (Joel, 2026-12-21): page pictures first, the PDF itself to a model that reads PDFs later
+  if scans are misread. As a scan is kept, the browser draws the pages its row names (else its first), at most 30, as
+  JPEGs at most 1,600 pixels across, and the gateway keeps them beside its PDF (a document with text isn't drawn).
+  A scan with pictures is a reading that guides its lesson. Its frame and check are written from its pages' pictures,
+  at most 20 (the row's pages, else the first), each said to be which page, by the tutor's models that see pictures;
+  with none, and no reading with text, the lesson is written for the learner instead (and switching to guided says
+  why). Each picture adds about 1,600 tokens to the estimate until calibrated. A scan kept before this has no
+  pictures: added again, it has.
 
 ### Homework (HW1–HW3; D170)
 

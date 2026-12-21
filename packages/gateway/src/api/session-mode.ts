@@ -2,6 +2,7 @@ import { z } from "zod";
 import { loadConfig } from "../config.ts";
 import { sourcesFor } from "../library/library.ts";
 import type { Blueprint } from "../session/blueprint.ts";
+import { scanPagesForConcept } from "../course/documents.ts";
 import { guidedLessonEstimate, lessonModeFor, setLessonMode, writtenLessonEstimate, type LessonMode } from "../session/guided.ts";
 import { lessonOptions, type SessionAssets } from "../session/prepare.ts";
 import { StateError, type SessionRow } from "../state/store.ts";
@@ -39,7 +40,9 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
       // What the readings add to its prompt: the course's pages, the saved pages' text, the learner's notes.
       const chars = concept ? (lessonOptions(store, store.getGoal(s.goalId), concept, concepts, s.blueprint as Blueprint, sourcesFor(store, concept.id), other === "guided").sources?.length ?? 0) : 0;
       const ectx = { db: store.db, config, openrouter: ctx.deps.openrouterPrices };
-      estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars) : writtenLessonEstimate(ectx, chars)) : null;
+      // And a scan's pages, as pictures (GU3c).
+      const scanPages = other === "guided" ? ((await scanPagesForConcept(store, ctx.home, focus.conceptId))?.pages ?? 0) : 0;
+      estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars, scanPages) : writtenLessonEstimate(ectx, chars)) : null;
     }
     sendJson(ctx.res, 200, { mode: now, guidable, canSwitch: guidable && s.status === "ready", other: { mode: other, kept, estimate } });
     return;

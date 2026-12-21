@@ -162,6 +162,14 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     // Seen as a picture (GU3b): read from it.
     const seen = readingNote(store, goal.id, { sourceId: scan.sourceId, block: null, page: 2 }, "what does it say", [scan.sourceId], true);
     expect(seen).toContain("a scan, at page 2. That page is attached as a picture");
+    // Marked as a scan on its row, and its pages kept as pictures for its lesson (GU3c).
+    expect(scan.scan).toBe(true);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300)]).toString("base64");
+    expect((await post(`/api/course-resources/${resources[0]!.id}/pictures`, { page: 2, data: jpeg })).status).toBe(200);
+    expect((await post(`/api/course-resources/${resources[0]!.id}/pictures`, { page: 2, data: Buffer.from("no picture here".repeat(20)).toString("base64") })).status).toBe(400);
+    expect(await readdir(courseDocsDir(home, goal.id))).toContain(`d${scan.documentId}-p2.jpg`);
+    expect((await post(`/api/library/${scan.sourceId}/delete`)).status).toBe(200);
+    expect(await readdir(courseDocsDir(home, goal.id))).toEqual([]);
   });
 
   it("marks a scan it has no file of on its row", async () => {

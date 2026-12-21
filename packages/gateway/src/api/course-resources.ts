@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { openmenteHome } from "../config.ts";
-import { addCourseFigure, dropCourseStash, stashCoursePdf } from "../course/documents.ts";
+import { addCourseFigure, addScanPicture, dropCourseStash, MAX_SCAN_PICTURE_BYTES, stashCoursePdf } from "../course/documents.ts";
 import { keepChosenFile } from "../course/files.ts";
 import { dropChosenOf, failCourseResource, fetchCourseResource, getCourseResource, keepCourseDocument, keepCourseText, listCourseResources } from "../course/resources.ts";
 import { MAX_FIGURE_BYTES, MAX_PAGES } from "../goal/document.ts";
@@ -28,6 +28,11 @@ const DocumentSchema = z.strictObject({
   title: z.string().trim().min(2).max(300),
   pages: z.array(z.string().max(40_000)).max(MAX_PAGES),
   url: z.string().trim().max(8000).nullish(),
+});
+/** A scan's page drawn as a picture in the browser (GU3c). */
+const PictureSchema = z.strictObject({
+  page: z.number().int().min(1).max(MAX_PAGES),
+  data: z.string().min(1).max(Math.ceil(MAX_SCAN_PICTURE_BYTES * 1.4)),
 });
 const FigureSchema = z.strictObject({
   page: z.number().int().min(1).max(100_000),
@@ -66,7 +71,7 @@ function pdfOf(data: string): Buffer {
 export async function handleCourseResources(deps: CourseResourcesDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const list = /^\/api\/goals\/([A-Za-z0-9-]+)\/course-resources$/.exec(path);
   const chosen = /^\/api\/goals\/([A-Za-z0-9-]+)\/course-files$/.exec(path);
-  const one = /^\/api\/course-resources\/(\d+)\/(download|text|failed|file|document|figures)$/.exec(path);
+  const one = /^\/api\/course-resources\/(\d+)\/(download|text|failed|file|document|figures|pictures)$/.exec(path);
   if (!list && !one && !chosen) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
@@ -122,6 +127,13 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
       if (one[2] === "document") {
         const body = DocumentSchema.parse(await readJsonBody(req, 12_000_000));
         sendJson(res, 200, { resource: await keepCourseDocument(store, home, id, { title: body.title, pages: body.pages, url: body.url ?? null }, new Date()) });
+        return true;
+      }
+      if (one[2] === "pictures") {
+        if (resource.documentId === null) throw new HttpError(409, "conflict", "That resource has no document for the page to be from.");
+        const body = PictureSchema.parse(await readJsonBody(req, Math.ceil(MAX_SCAN_PICTURE_BYTES * 1.5)));
+        await addScanPicture(store, home, resource.documentId, body.page, Buffer.from(body.data, "base64"));
+        sendJson(res, 200, { ok: true });
         return true;
       }
       if (one[2] === "figures") {
