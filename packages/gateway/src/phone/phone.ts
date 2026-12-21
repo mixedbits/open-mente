@@ -666,6 +666,8 @@ export class PhoneLinks {
         return seal({ error: "tutor", message: ((err as Error).message || "The tutor couldn't answer.").slice(0, 300) });
       } finally {
         link.tutoring = false;
+        // Counted again once it has ended: a computer that looked before the turn had started looks once more.
+        link.tutorAsks++;
       }
     }
     if (request.op === "answer") {

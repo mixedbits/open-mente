@@ -333,8 +333,10 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   // A photo of their work from the phone (PT1), or else the page on screen (GU3b): seen as a picture where one of the
   // tutor's models can. The page goes unseen without one; the photo is asked about only with one.
   const shown = photo ?? (reading?.picture && lessonSources.includes(reading.sourceId) ? reading.picture : null);
-  const sees = shown ? await visionChain(ctx.config, "tutor", { openrouter: ctx.deps.openrouterPrices }) : [];
-  if (photo && !sees.length) throw new HttpError(409, "no_vision", "Your tutor's model can't see pictures, so it can't look at your photo. Choose a model that can in Settings, or type your question.");
+  // (A course that allows no help on graded work refuses it unseen.)
+  const refused = graded && ctx.goal.integrity === "no_outside_help";
+  const sees = shown && !refused ? await visionChain(ctx.config, "tutor", { openrouter: ctx.deps.openrouterPrices }) : [];
+  if (photo && !refused && !sees.length) throw new HttpError(409, "no_vision", "Your tutor's model can't see pictures, so it can't look at your photo. Choose a model that can in Settings, or type your question.");
   const picture = sees.length && shown ? { data: Buffer.from(shown, "base64"), chain: sees } : undefined;
   const readingText = reading ? readingNote(store, ctx.goal.id, reading, `${asked}\n${quote ?? ""}`, lessonSources, !!picture && !photo) : "";
   const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about) + (photo ? PHOTO_NOTE : ""), readingNote: readingText, figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal, ...(picture ? { picture } : {}) };

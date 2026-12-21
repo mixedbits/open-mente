@@ -209,8 +209,8 @@ export function usePhone() {
    * Show a photo of their work to the lesson's tutor, with a question (PT1): asked as in the tutor on the computer,
    * where the reply shows as it is written; here once it is.
    */
-  async function askTutor(file: File, question: string, graded: boolean) {
-    if (busy || !key.current) return;
+  async function askTutor(file: File, question: string, graded: boolean): Promise<boolean> {
+    if (busy || !key.current) return false;
     setBusy("tutor");
     setError(null);
     let shot: string | null = null;
@@ -223,11 +223,13 @@ export function usePhone() {
       });
       const r = await send<{ reply: string }>(key.current, { op: "tutor", data: base64(bytes), text: question, ...(graded ? { graded: true } : {}) });
       setTutorAsked((was) => (was && was.shot === shot ? { ...was, reply: r.reply } : was));
+      return true;
     } catch (e) {
-      // Not answered: nothing of it stays here.
+      // Not answered here (the computer may still answer it): the photo and the question stay, to ask again.
       setTutorAsked((was) => (was && was.shot === shot ? null : was));
       if (shot) URL.revokeObjectURL(shot);
       fail(e);
+      return false;
     } finally {
       setBusy(null);
     }

@@ -307,6 +307,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked }: {
     try {
       setLink(await api.openPhoneLink(target, ask));
       gradedRef.current = 0;
+      tutorRef.current = 0;
       setStatus({ connected: false, drafts: [], photos: [], asked: ask ?? null });
       setShown(true);
     } catch (e) {

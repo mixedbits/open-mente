@@ -561,7 +561,8 @@ describe("answering a lesson from a phone (PH1)", () => {
       const r = await c.call({ op: "tutor", data: jpeg.toString("base64"), text: "Where did I go wrong?", graded: true });
       expect(r).toMatchObject({ ok: true, reply: "Your second line drops a sign." });
       expect(asked).toEqual([{ sessionId: "s1", question: "Where did I go wrong?", bytes: jpeg.length, graded: true }]);
-      expect(tutored.status("s1")).toMatchObject({ tutorAsks: 1 });
+      // Counted as it is asked and again when it ends, so the computer follows it, or reads it as kept.
+      expect(tutored.status("s1")).toMatchObject({ tutorAsks: 2 });
       // With no words, it asks whether the work is right.
       await c.call({ op: "tutor", data: jpeg.toString("base64"), text: " " });
       expect(asked[1]!.question).toMatch(/is it right/);

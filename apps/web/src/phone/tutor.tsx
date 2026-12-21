@@ -24,7 +24,8 @@ export function TutorCard({ phone }: { phone: PhoneState }) {
   const asking = busy === "tutor";
   async function send() {
     if (!file) return;
-    await askTutor(file, question, graded);
+    // Cleared once answered; otherwise kept, to ask again.
+    if (!(await askTutor(file, question, graded))) return;
     setFile(null);
     setQuestion("");
   }
