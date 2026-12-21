@@ -2056,6 +2056,14 @@ header naming a role, a column of links, files, numbers or values in runs). A CS
 chosen in the box. Two lessons with one name block **Create** (concepts are unique by title in a goal, and the
 approved plan finds its lessons by title).
 
+**As built (SC1b).** The fill-in is on the draft's page, not the form: SC1 makes the draft at **Create**, so
+**Fill in the details** (with its cost and the planner's model) sits under "made from your CSV". One planner
+call (`planner/fill-in.ts`, purpose `course_fill`) gets the goal and the lessons by group, each with its key,
+name, place and the row's description, and returns each lesson's mastery criteria, hours, pack and earlier
+needs. Code keeps it only with the same lessons in the same order under the same names; a need on a later
+lesson is dropped. It is saved as a new draft (`filled: true`), in place of the draft by code, which is discarded as an older
+draft is; the learner reviews and approves it as usual. One fill-in at a time a goal, kept only onto the draft it started from. There is no **Make it without filling in**: not pressing the button is that.
+
 **As built (SC2a).** SC2 is split: SC2a downloads a CSV course's links to its lessons; SC2b keeps a PDF as a
 file with its pages, and matches file names to files chosen at **Create**. The outline carries each lesson's
 resources (up to 8); the stored plan keeps them by concept key (`resources`, only on a draft made from a CSV,

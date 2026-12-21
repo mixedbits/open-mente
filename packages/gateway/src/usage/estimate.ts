@@ -38,6 +38,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   copy_changes: "tutor",
   tutor_sources: "tutor",
   goal_fields: "planner",
+  course_fill: "planner",
   test: null,
 };
 
@@ -85,6 +86,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   tutor_sources: { input: 1500, output: 400, cacheRead: 0 },
   /** Sorting a goal its words can't place into fields before its roadmap (PO4): a short request, a list of one or two names. */
   goal_fields: { input: 400, output: 40, cacheRead: 0 },
+  /** Filling in a CSV course's lessons (SC1b): the instructions; each lesson adds its own (see planner/fill-in.ts). Estimated, not yet measured. */
+  course_fill: { input: 900, output: 300, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */
