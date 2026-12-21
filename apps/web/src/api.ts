@@ -13,6 +13,7 @@ export * from "./api/assessments.ts";
 export * from "./api/standing.ts";
 export * from "./api/transcript.ts";
 export * from "./api/library.ts";
+export * from "./api/courseResources.ts";
 export * from "./api/connections.ts";
 export * from "./api/teach.ts";
 export * from "./api/notes.ts";

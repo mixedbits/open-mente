@@ -1781,3 +1781,10 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .csv-table td.csv-link { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .csv-table tr.csv-skipped td { text-decoration: line-through; opacity: 0.6; }
 .csv-table tr.csv-skipped td.hint { text-decoration: none; opacity: 1; }
+
+/* A course's resources from its CSV (SC2a): what to download, and each lesson's. */
+.course-resources-download { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.course-resources-download p { margin: 0; }
+.course-resources-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.course-resource { display: grid; gap: 2px; }
+.course-resource-address { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

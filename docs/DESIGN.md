@@ -2053,7 +2053,27 @@ lesson, no prerequisites, the pack from the lesson's words or the goal's (`field
 fill-in call is SC1b, so **Create** makes the draft by code (there is no **Make the course** or
 **Make it without filling in** yet). Text counts as a course's table only when it has something notes don't (a
 header naming a role, a column of links, files, numbers or values in runs). A CSV is read only when no PDF is
-chosen in the box.
+chosen in the box. Two lessons with one name block **Create** (concepts are unique by title in a goal, and the
+approved plan finds its lessons by title).
+
+**As built (SC2a).** SC2 is split: SC2a downloads a CSV course's links to its lessons; SC2b keeps a PDF as a
+file with its pages, and matches file names to files chosen at **Create**. The outline carries each lesson's
+resources (up to 8); the stored plan keeps them by concept key (`resources`, only on a draft made from a CSV,
+so a planner rebuild through "Want changes?" has none). `approveDraft` lists them in `course_resources` (goal,
+concept, position, address, status waiting/kept/failed, source, problem), in the CSV's order; reopening the
+plan clears them. `course/resources.ts` fetches one at a time when the learner presses **Download N**:
+`learnerLinkFetch` and `download` (D135's guards; HTML or PDF, up to 30 MB, 30 s). A PDF (its type or `%PDF`)
+goes back to the browser as bytes, which reads it with pdf.js and posts its text: kept as a library source of
+kind text (its excerpt) with a pasted copy to read (`pasteSnapshot`); a source with the same link is reused.
+A page with exactly one `.pdf` link on its own host is followed one step to it; any other page goes through
+`addFromHtml` as a saved page (reader copy and original). Each source is attached to the row's concept in
+`source_concepts` with `assign = 0`: it is the lesson's resource, not its assigned reading (that would make
+the lesson a guide to it). A refusal (401, 402, 403), a fetch that fails, a PDF with no text (a scan) and a
+file name are marked failed on their row with **Add the file**, which keeps the text of a file the learner
+chooses; so is a PDF the browser can't read (a password, a broken file), which it reports. A page over 6 MB is
+refused as too large to save. A source with the same link already in the library (one the tutor suggested, or
+saved before) is the one kept: confirmed, and given the text as its copy if it has none. Endpoints:
+`GET /api/goals/:id/course-resources`, `POST /api/course-resources/:id/download`, `POST …/text`, `POST …/failed`.
 
 ### A lesson's resources, read in the lesson (RL1; D171)
 

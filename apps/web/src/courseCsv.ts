@@ -26,6 +26,8 @@ export interface OutlineLesson {
   title: string;
   ref: string;
   description: string | null;
+  /** Its row's links and file names, downloaded (or added) once the roadmap is approved (SC2a). */
+  resources: string[];
 }
 
 export interface CourseOutline {
@@ -36,6 +38,8 @@ export interface CourseOutline {
 export const MIN_LESSONS = 3;
 export const MAX_LESSONS = 60;
 export const MAX_GROUPS = 16;
+/** A row's resources kept: more is a reading list, not a lesson's reading. */
+export const MAX_RESOURCES = 8;
 
 /** Splits CSV text into rows of fields (RFC 4180: quoted fields, doubled quotes, line breaks inside quotes). */
 export function parseCsv(text: string): string[][] {
@@ -235,10 +239,19 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
     if (key !== lastKey || !groups.length) groups.push({ title: groupTitle, lessons: [] });
     lastKey = key;
     const lessonRef = labelled(ln >= 0 ? noun(header[ln]!) : "", cell(ln), title);
-    groups.at(-1)!.lessons.push({ title: title.slice(0, 120), ref: [groupTitle, lessonRef].filter(Boolean).join(", ").slice(0, 200), description: cell(d).slice(0, 500) || null });
+    groups.at(-1)!.lessons.push({ title: title.slice(0, 120), ref: [groupTitle, lessonRef].filter(Boolean).join(", ").slice(0, 200), description: cell(d).slice(0, 500) || null, resources: resourcesOf(row, roles).filter((r) => r.length <= 2000).slice(0, MAX_RESOURCES) });
     lessons++;
   });
   if (l >= 0) {
+    // A goal's lessons each have their own name (the roadmap is kept by them).
+    // Said once a name, and not while a column's role is wrong (that comes first).
+    const seen = new Set<string>(), named = new Set<string>();
+    for (const title of groups.flatMap((g) => g.lessons.map((x) => x.title))) {
+      const k = title.toLowerCase();
+      if (seen.has(k)) named.add(title);
+      seen.add(k);
+    }
+    if (!problems.length) for (const title of named) problems.push(`Two lessons are named "${title}": give each its own name in the CSV.`);
     if (lessons < MIN_LESSONS) problems.push(`A course needs at least ${MIN_LESSONS} lessons; this has ${lessons}.`);
     if (lessons > MAX_LESSONS) problems.push(`A roadmap holds up to ${MAX_LESSONS} lessons; this has ${lessons}. Split the CSV into two goals.`);
     if (groups.length > MAX_GROUPS) problems.push(`A roadmap holds up to ${MAX_GROUPS} groups; this has ${groups.length}.`);

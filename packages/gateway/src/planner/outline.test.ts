@@ -12,7 +12,7 @@ import { orderedConcepts } from "./draft.ts";
 import { draftFromOutline, LESSON_HOURS, OutlineSchema, type Outline } from "./outline.ts";
 
 /** MIT 6.042's first two parts, as the page reads them from the course's CSV. */
-const MCS: Outline = {
+const MCS: Outline = OutlineSchema.parse({
   groups: [
     {
       title: "Part I: Proofs",
@@ -30,7 +30,7 @@ const MCS: Outline = {
       ],
     },
   ],
-};
+});
 
 describe("draftFromOutline", () => {
   let store: Store;

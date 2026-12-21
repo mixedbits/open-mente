@@ -188,6 +188,8 @@ export const StoredPlanSchema = z.object({
   model: z.string(),
   /** Made by code from a course's CSV (SC1), not by a model: `model` is empty. */
   madeFrom: z.literal("csv").optional(),
+  /** With `madeFrom`: each lesson's links and file names, by its concept key, to download once it is approved (SC2a). */
+  resources: z.record(z.string(), z.array(z.string().max(2000)).max(8)).optional(),
   attempts: z.number(),
   feedback: z.string().nullish(),
 });
