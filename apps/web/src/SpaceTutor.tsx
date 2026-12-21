@@ -5,7 +5,8 @@ import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { ChangeOffer, ConversationChange, Estimate, HeldChange, PricedChange, SpaceAsk, SpaceMessage, SpaceView, TutorSentence, TutorTurnView } from "./api.ts";
-import { CostHint, costText, modelsText } from "./CostEstimate.tsx";
+import { CostHint, costText, modelsText, useModelsChanged } from "./CostEstimate.tsx";
+import { ModelChoice } from "./ModelChoice.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { InlineText } from "./MathText.tsx";
 import { FigureStatus, ReplyFigure, type FigureStage } from "./FigureBlock.tsx";
@@ -206,6 +207,16 @@ export function SpaceTutor({
       live = false;
     };
   }, [slug]);
+  // The tutor's model changed (MI2): who answers, and what a question costs, read again; the conversation stays.
+  const models = useModelsChanged();
+  useEffect(() => {
+    if (!models) return;
+    let live = true;
+    api.getSpace(slug).then((v) => live && setView(v)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [models, slug]);
   // A question asking for a change: what it would cost, by what it asks of, read once typing pauses. The last one read
   // stays until then (see offerWhileTyping).
   const asked = question.trim();
@@ -225,7 +236,7 @@ export function SpaceTutor({
       live = false;
       clearTimeout(t);
     };
-  }, [asked, current?.sourceId, copyEdits]);
+  }, [asked, current?.sourceId, copyEdits, models]);
   // Opened on the latest message; a new turn is followed while the learner is at the latest, with an arrow back when they scrolled up.
   const turnsSent = (messages ?? []).filter((m) => m.role === "user").length + (waiting ? 1 : 0);
   const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}`, turnsSent, shown);
@@ -697,6 +708,7 @@ export function SpaceTutor({
               {estimate && <CostHint estimate={footEstimate(estimate, offer, read.now)} per={offer ? "question with its change" : "question"} />}
               {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
+            <ModelChoice role="tutor" compact />
             {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
           </div>
         )}

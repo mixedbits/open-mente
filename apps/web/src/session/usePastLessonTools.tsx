@@ -154,6 +154,7 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
       {graph.open && <GraphDrawer graph={graph} onClose={() => setGraph((g) => ({ ...g, open: false }))} />}
       {panels.sketchbookOpen && <SketchbookDrawer slug={slug} sessionId={session.id} onClose={() => panels.setSketchbookOpen(false)} onGoToReply={panels.showReplyWith} />}
       <TutorDrawer
+        showModel
         formulas
         initial={session.messages}
         send={async (q, onDelta, o) => {

@@ -123,6 +123,23 @@ export type ActionEstimates = Record<"tutor" | "lessonTutor" | "advisor" | "repo
 
 let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | null = null;
 
+/** The estimates on the page, each asked to be worked out again when the models change. */
+const whenModelsChange = new Set<() => void>();
+
+/**
+ * Counts the changes to the models made while the page is open (the Model page, or a picker where the job runs,
+ * MI1–MI3): an estimate the page was given with its view is asked for again when it changes.
+ */
+export function useModelsChanged(): number {
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    const changed = () => setChanges((n) => n + 1);
+    whenModelsChange.add(changed);
+    return () => void whenModelsChange.delete(changed);
+  }, []);
+  return changes;
+}
+
 /**
  * What each kind of action costs with the configured models (GET /api/usage/actions), shared by
  * every button on the page and refreshed after a minute. Null while loading or without a model.
@@ -130,6 +147,8 @@ let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | nul
 /** `version`: worked out again when it changes (the page changed a model, MI1). */
 export function useActionEstimates(version: unknown = null): ActionEstimates | null {
   const [actions, setActions] = useState<ActionEstimates | null>(null);
+  // A model changed anywhere: worked out again here too.
+  const changes = useModelsChanged();
   useEffect(() => {
     let live = true;
     if (!actionsCache || Date.now() - actionsCache.at > 60_000) {
@@ -144,13 +163,14 @@ export function useActionEstimates(version: unknown = null): ActionEstimates | n
     return () => {
       live = false;
     };
-  }, [version]);
+  }, [version, changes]);
   return actions;
 }
 
 /** After the models change, estimates are worked out again. */
 export function invalidateActionEstimates(): void {
   actionsCache = null;
+  for (const changed of whenModelsChange) changed();
 }
 
 /** The estimate for one action, or nothing while it's unknown. */

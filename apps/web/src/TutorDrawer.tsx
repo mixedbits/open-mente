@@ -5,6 +5,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { fencedBlocks } from "@openmente/sketch/fences";
 import { isGraphBlock } from "./graphSaved.ts";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { ModelChoice } from "./ModelChoice.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { MathText } from "./MathText.tsx";
 import { replyParts, type OfferedWorksheet } from "./suggested.ts";
@@ -155,6 +156,7 @@ export function TutorDrawer({
   rejoin,
   askNow = null,
   onOpenQuote,
+  showModel = false,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -204,6 +206,8 @@ export function TutorDrawer({
   askNow?: { question: string; seq: number } | null;
   /** A numbered quote from the lesson's reading, in a reply: opens the reading at its words (RL1b). */
   onOpenQuote?: (sourceId: number, quote: string) => void;
+  /** The tutor's model by Send, changed there (MI2). */
+  showModel?: boolean;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -559,6 +563,7 @@ export function TutorDrawer({
             onWriting={setWriting}
             beside={
               <>
+                {showModel && <ModelChoice role="tutor" compact />}
                 <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
                 {sendButton}
               </>
@@ -571,6 +576,7 @@ export function TutorDrawer({
           <textarea rows={2} ref={inputRef} value={question} maxLength={QUESTION_MAX} placeholder={placeholder} onChange={(e) => setQuestion(e.target.value)} onKeyDown={sendOnEnter} />
           <div className="composer-row">
             <div className="composer-send">
+              {showModel && <ModelChoice role="tutor" compact />}
               <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
               {sendButton}
             </div>

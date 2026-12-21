@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { invalidateActionEstimates } from "./CostEstimate.tsx";
+import { invalidateActionEstimates, useModelsChanged } from "./CostEstimate.tsx";
 import * as api from "./api/setup.ts";
 
 /** A model's name without its provider: "anthropic/claude-opus-5-5" reads as claude-opus-5-5. */
@@ -12,7 +12,13 @@ const JOB: Record<api.Role, string> = { planner: "Planner", tutor: "Tutor", grad
  * the job's model, the same as on the Model page: kept, and used everywhere the job runs. `onChanged`: the costs
  * shown beside it follow the new model.
  */
-export function ModelChoice({ role, onChanged, disabled = false }: { role: api.Role; onChanged?: () => void; disabled?: boolean }) {
+export function ModelChoice({ role, onChanged, disabled = false, compact = false }: {
+  role: api.Role;
+  onChanged?: () => void;
+  disabled?: boolean;
+  /** By a chat box's Send (MI2): the model's name alone, and the list opens upward. */
+  compact?: boolean;
+}) {
   const [roles, setRoles] = useState<Awaited<ReturnType<typeof api.getRoles>> | null>(null);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -27,6 +33,8 @@ export function ModelChoice({ role, onChanged, disabled = false }: { role: api.R
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
+  // Changed by another picker on the page, or the Model page: read again.
+  const models = useModelsChanged();
   useEffect(() => {
     let live = true;
     api
@@ -36,7 +44,7 @@ export function ModelChoice({ role, onChanged, disabled = false }: { role: api.R
     return () => {
       live = false;
     };
-  }, []);
+  }, [models]);
   // A job's model that is no longer connected isn't used: the main model is, as the Model page says.
   const own = roles?.roles[role];
   const current = roles ? (own && roles.available.some((m) => m.ref === own) ? own : roles.primary) : null;
@@ -63,7 +71,7 @@ export function ModelChoice({ role, onChanged, disabled = false }: { role: api.R
   return (
     <span
       ref={box}
-      className="model-choice"
+      className={compact ? "model-choice compact" : "model-choice"}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !open) return;
         // Only the list closes: a dialog around it stays open.
@@ -73,8 +81,8 @@ export function ModelChoice({ role, onChanged, disabled = false }: { role: api.R
         box.current?.querySelector<HTMLButtonElement>("button")?.focus();
       }}
     >
-      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} disabled={saving || disabled} title={`${JOB[role]} model: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
-        {JOB[role]} model: <code>{shortName(current)}</code> ▾
+      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} aria-label={`${JOB[role]} model: ${shortName(current)}. Change it`} disabled={saving || disabled} title={`${JOB[role]} model: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
+        {compact ? "" : `${JOB[role]} model: `}<code>{shortName(current)}</code> ▾
       </button>
       {open && (
         <ul className="model-choice-list" aria-label={`${JOB[role]} model`}>

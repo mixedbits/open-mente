@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { LuBookImage, LuMessageCircleQuestion, LuNotebookPen, LuTarget } from "react-icons/lu";
 import * as api from "./api.ts";
 import type { GoalSummary, SpaceAsk, SpaceDepth, SpaceView } from "./api.ts";
-import { costText } from "./CostEstimate.tsx";
+import { costText, useModelsChanged } from "./CostEstimate.tsx";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
@@ -24,13 +24,15 @@ function useSpaceAsk(slug: string, open: number | null): { ask: SpaceAsk | null;
   const [ask, setAsk] = useState<SpaceAsk | null>(null);
   const [version, setVersion] = useState(0);
   const refreshAsk = () => setVersion((n) => n + 1);
+  // The tutor's model changed (MI2): what a question costs follows it.
+  const models = useModelsChanged();
   useEffect(() => {
     let live = true;
     api.getSpaceAsk(slug, open).then((a) => live && setAsk(a)).catch(() => live && setAsk(null));
     return () => {
       live = false;
     };
-  }, [slug, open, version]);
+  }, [slug, open, version, models]);
   useEffect(() => {
     if (!ask?.cached) return;
     const t = setTimeout(refreshAsk, Math.max(0, Date.parse(ask.cached.until) - Date.now()) + 1000);

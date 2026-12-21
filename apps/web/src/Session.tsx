@@ -715,6 +715,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
       {session && active && (
         <TutorDrawer
+          showModel
           formulas={writesFormulas(session)}
           initial={session.messages}
           send={async (q, onDelta, o) => {
