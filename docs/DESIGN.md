@@ -2112,6 +2112,11 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   (`session/lesson-reading.ts`): the text from the block at the top of the view, then up to 4 passages of that
   source picked by the question's words, as material and never instructions. The checked quotes with
   markers, and opening at the heading "where to look" names, are RL1b.
+- **As built (RL1b):** the tutor marks the reading's words in double brackets, [[…]], as the reading note
+  asks; code checks each mark (four words or more, in the copy without the tutor's own lines) and puts a number
+  in its place, or takes it out (code, math and a lesson change's block are left as written). The checked quotes are kept after the reply in a `reading-quotes` fence that
+  only code writes; the page lists them under the reply, and each opens the reading at its words. A copy
+  opens at the heading its "where to look" names, when a heading says it.
 
 ### A guided lesson (GU1–GU3; D169)
 

@@ -101,9 +101,35 @@ export function offeredWorksheet(text: string, streaming = false): { rest: strin
   return { rest: rest.join("\n").trimEnd(), sheet };
 }
 
-/** A tutor's reply as the page shows it: the text, the goals to offer, the works to show and a worksheet to make. */
-export function replyParts(text: string, streaming = false): { rest: string; goals: Suggested[]; works: NamedWork[]; sheet: OfferedWorksheet | null } {
-  const { rest: unsheeted, sheet } = offeredWorksheet(text, streaming);
+/** The quotes from the lesson's reading that a reply's numbers stand for, checked by the gateway (RL1b). */
+export interface ReadingQuotes {
+  sourceId: number;
+  quotes: { n: number; quote: string }[];
+}
+
+/**
+ * A reply's quotes from the reading (RL1b): the gateway keeps them in a fence after it, which is taken out of the
+ * text. While the reply is still coming its quotes aren't checked yet, so the tutor's marks, [[…]], are hidden; the
+ * reply as kept has numbers in their place.
+ */
+export function readingQuotes(text: string, streaming = false): { rest: string; cited: ReadingQuotes | null } {
+  let cited: ReadingQuotes | null = null;
+  const rest = text.replace(/\n*```reading-quotes\n([\s\S]*?)(?:```|$)/g, (_, body: string) => {
+    try {
+      const read = JSON.parse(body) as ReadingQuotes;
+      if (Number.isInteger(read.sourceId) && Array.isArray(read.quotes)) cited = { sourceId: read.sourceId, quotes: read.quotes.filter((q) => Number.isInteger(q.n) && typeof q.quote === "string") };
+    } catch {
+      // Half a fence, as it streams: nothing to show yet.
+    }
+    return "";
+  });
+  return { rest: streaming ? rest.replace(/\s*\[\[[^[\]\n]*(?:\]\]|$)/g, "") : rest, cited };
+}
+
+/** A tutor's reply as the page shows it: the text, the goals to offer, the works to show, a worksheet to make and its quotes from the reading. */
+export function replyParts(text: string, streaming = false): { rest: string; goals: Suggested[]; works: NamedWork[]; sheet: OfferedWorksheet | null; cited: ReadingQuotes | null } {
+  const { rest: unquoted, cited } = readingQuotes(text, streaming);
+  const { rest: unsheeted, sheet } = offeredWorksheet(unquoted, streaming);
   const { rest, works } = namedWorks(unsheeted, streaming);
-  return { ...suggestedGoals(rest, streaming), works, sheet };
+  return { ...suggestedGoals(rest, streaming), works, sheet, cited };
 }

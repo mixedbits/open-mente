@@ -135,13 +135,25 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   }
   const { quote, setQuoteText, quoteIsProblem, setQuoteIsProblem, setQuote, pick, setPick, noting, setNoting, reporting, setReporting } = useHighlight();
   /** One of the lesson's resources, read in the lesson's column with the tutor beside it (RL1a). */
-  const [readingOpen, setReadingOpen] = useState<{ id: number; title: string } | null>(null);
+  const [readingOpen, setReadingOpen] = useState<{ id: number; title: string; locator: string | null } | null>(null);
+  /** A quote of the tutor's from it, to open it at (RL1b); `seq` goes there again. */
+  const [readingFind, setReadingFind] = useState<{ quote: string; seq: number } | null>(null);
   /** Where the learner is in it: the block of its copy at the top of the view, told to the tutor with a question. */
   const readingPlace = useRef<number | null>(null);
   /** The quote for the tutor was selected in the reading, not the lesson. */
   const [quoteFromReading, setQuoteFromReading] = useState(false);
   /** The reading's Explain simply: the tutor asks at once. */
   const [askNow, setAskNow] = useState<{ question: string; seq: number } | null>(null);
+  /** A numbered quote in a reply (RL1b): the reading opened in the lesson at its words, if it is one of the lesson's resources. */
+  function openQuote(sourceId: number, quote: string) {
+    const lessonSources = [...(session?.sources ?? []), ...(session?.reading ? [session.reading] : [])];
+    const source = lessonSources.find((s) => s.id === sourceId && s.copy);
+    if (!source) return;
+    if (step !== "learn") void go("learn");
+    if (readingOpen?.id !== source.id) readingPlace.current = null;
+    setReadingOpen({ id: source.id, title: source.title, locator: source.locator ?? null });
+    setReadingFind((f) => ({ quote, seq: (f?.seq ?? 0) + 1 }));
+  }
   /** A selection in the reading, taken to the tutor: to ask about it, or explained simply at once. */
   function askFromReading(text: string, explain: boolean) {
     setQuote(text.slice(0, 6000));
@@ -559,6 +571,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       return (
         <LessonReading
           source={readingOpen}
+          find={readingFind}
           askCost={costs?.lessonTutor ? costText(costs.lessonTutor) : null}
           onAsk={askFromReading}
           onPlace={(block) => {
@@ -575,7 +588,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       const practiceNext = nextAfter("learn") === "practice" && current.practicePending;
       return learnStep({ session: current, lesson: current.lesson, lessonText, missing: marks.missing.length, practiceNext, practiceCost: costs?.practice, onNext: () => void go(nextAfter("learn")), onRead: (s) => {
         readingPlace.current = null;
-        setReadingOpen({ id: s.id, title: s.title });
+        setReadingFind(null);
+        setReadingOpen({ id: s.id, title: s.title, locator: s.locator ?? null });
       } });
     }
     if (step === "check" && current.lesson && rereading) return <p className="muted thinking">Loading your answers</p>;
@@ -726,6 +740,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           quote={quote}
           quoteIsProblem={quoteIsProblem}
           askNow={askNow}
+          onOpenQuote={openQuote}
           onClearQuote={() => setQuoteText(null)}
           onRestoreQuote={setQuoteText}
           {...(notebookId ? { onKeep: keepReply } : {})}

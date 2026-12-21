@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { namedWorks, offeredWorksheet, replyParts, suggestedGoals } from "./suggested.ts";
+import { namedWorks, offeredWorksheet, readingQuotes, replyParts, suggestedGoals } from "./suggested.ts";
 
 describe("goals a tutor suggests in a reply", () => {
   it("takes the GOAL lines out of the text and leaves the rest to read", () => {
@@ -77,5 +77,17 @@ describe("works of art a tutor names in a reply (D89)", () => {
     expect(offeredWorksheet("Sure.\nWORKSHE", true).rest).toBe("Sure.\nWORKSHE");
     expect(offeredWorksheet("Sure.\nWORKSHEET", true).rest).toBe("Sure.");
     expect(replyParts("Sure.\nWORKSHEET: 5 | Quick check\nGOAL: Learn mixed numbers | Next.").sheet).toEqual({ count: 5, title: "Quick check" });
+  });
+});
+
+describe("a reply's quotes from the lesson's reading (RL1b)", () => {
+  const kept = 'It assumes them all [1].\n\n```reading-quotes\n{"sourceId":3,"quotes":[{"n":1,"quote":"Strong induction assumes every earlier case"}]}\n```';
+  it("takes the gateway's quotes out of the text, for the page to number", () => {
+    expect(readingQuotes(kept)).toEqual({ rest: "It assumes them all [1].", cited: { sourceId: 3, quotes: [{ n: 1, quote: "Strong induction assumes every earlier case" }] } });
+    expect(replyParts(kept).rest).toBe("It assumes them all [1].");
+  });
+  it("hides the tutor's marks while the reply is coming, a half-written one too", () => {
+    expect(readingQuotes("It assumes them all [[strong induction assumes]]. And [[the base", true).rest).toBe("It assumes them all. And");
+    expect(readingQuotes("Half a fence\n```reading-quotes\n{\"sourceId\":3,", true)).toEqual({ rest: "Half a fence", cited: null });
   });
 });
