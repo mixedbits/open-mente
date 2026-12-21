@@ -2167,6 +2167,13 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   course PDF, D97 and D133) has **Guided by the reading · Written for me** at its top, guided by default
   for a CSV course and written otherwise, as today. Switching keeps both. A research
   space's copy (RN3c) keeps only text, so a lesson from it is guided with **Text** alone.
+- **As built (GU1a):** a resource whose course PDF SC2b kept with its file opens in the lesson's reading as
+  its pages (`PdfPages`: pdf.js draws each page as it nears the view, with its text layer to select), with
+  **Pages · Text**; it opens at the row's first page. A selection on a page is taken as the copy's words, as on a
+  saved page's original (Ask the tutor, Explain simply, Add note); a checked quote opens the page whose text holds
+  it. A question sends the page at the top of the view (`reading.page`), and the tutor is given that page's kept
+  text as what is on screen. Highlights are marked in Text only. The guided body (no lesson text written) is
+  GU1b, with GU2's check.
 - **Scans (GU3; changes D50 and D97, which refuse or skip a scan):** the pages of a scan are kept and
   shown as any PDF's. Where the tutor's model sees pictures
   (detected as for photos, PH9) the page on screen is sent as a picture with a question; elsewhere the

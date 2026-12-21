@@ -5,6 +5,7 @@ import katex from "katex";
 import * as api from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
+import { firstPageOf, PdfPages } from "./PdfPages.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
@@ -182,11 +183,11 @@ export function ReaderFigure({ block, sourceId, version, className, mark }: { bl
   );
 }
 
-function ViewSwitch({ original, onPick }: { original: boolean; onPick: (original: boolean) => void }) {
+function ViewSwitch({ original, onPick, labels = ["Original", "Reader"] }: { original: boolean; onPick: (original: boolean) => void; labels?: [string, string] }) {
   return (
     <div className="segmented" role="tablist" aria-label="How to show the page">
-      <button type="button" role="tab" aria-selected={original} className={original ? "active" : ""} onClick={() => onPick(true)}>Original</button>
-      <button type="button" role="tab" aria-selected={!original} className={original ? "" : "active"} onClick={() => onPick(false)}>Reader</button>
+      <button type="button" role="tab" aria-selected={original} className={original ? "active" : ""} onClick={() => onPick(true)}>{labels[0]}</button>
+      <button type="button" role="tab" aria-selected={!original} className={original ? "" : "active"} onClick={() => onPick(false)}>{labels[1]}</button>
     </div>
   );
 }
@@ -224,6 +225,7 @@ export function Reader({
   onAsk,
   askCost = null,
   onPlace,
+  onPage,
   onOpenNote,
   onBack,
   onNotebooks,
@@ -254,6 +256,8 @@ export function Reader({
   /** Where the learner is (RT1): the block of the copy at the top of the view, as it changes. */
   /** Where the learner is in the copy, as they scroll the reader; null on the original, where it isn't known. */
   onPlace?: (block: number | null) => void;
+  /** A course PDF shown as its pages (GU1a): the page at the top of the view, as it changes; null in its text. */
+  onPage?: (page: number | null) => void;
   /** Open a note where the page around the reader keeps the notebook. */
   onOpenNote?: (noteId: number) => void;
   onBack: () => void;
@@ -302,6 +306,11 @@ export function Reader({
   /** The page as it looks is asked for; it shows when the copy has it. */
   const [wantsOriginal, setWantsOriginal] = useState(opensAsOriginal);
   const original = wantsOriginal && !!data?.snapshot.original;
+  /** A course PDF kept with its file (GU1a) opens as its pages; **Text** shows the copy. */
+  const [wantsPages, setWantsPages] = useState(true);
+  const pages = wantsPages && !!data?.snapshot.pdf;
+  const pagesShown = useRef(false);
+  pagesShown.current = pages;
   /** The original across the window's full width, not the page's column. */
   const [fullWidth, setFullWidth] = useState(opensFullWidth);
   /** Where words were selected on the original that the saved copy doesn't have. */
@@ -341,6 +350,8 @@ export function Reader({
   useEffect(() => {
     const inside = (n: Node | null | undefined) => !!n && !!body.current?.contains(n);
     const onSelect = () => {
+      // On a PDF's pages, their own handler says what is selected.
+      if (pagesShown.current) return;
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !body.current) return setPick(null);
       // The part of the selection that's in the article (a triple click on the last paragraph ends just outside it).
@@ -385,19 +396,19 @@ export function Reader({
   const loaded = !!data;
   useEffect(() => {
     // Asked for a section instead: that wins over a passage found earlier.
-    if (original || found < 0 || (goto && goto.block !== null)) return;
+    if (original || pages || found < 0 || (goto && goto.block !== null)) return;
     const el = body.current?.children[found];
     el?.scrollIntoView({ block: "center" });
-  }, [found, goto?.seq, original]);
+  }, [found, goto?.seq, original, pages]);
   // Opened at the heading its "where to look" names (RL1b): only a heading, so words that merely mention it don't count.
   useEffect(() => {
-    if (original || !data || find || !heading) return;
+    if (original || pages || !data || find || !heading) return;
     const key = (t: string) => t.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const asked = key(heading);
     if (!asked) return;
     const at = data.snapshot.blocks.findIndex((b) => b.type === "heading" && (key(b.text) === asked || key(b.text).startsWith(`${asked} `)));
     if (at >= 0) body.current?.children[at]?.scrollIntoView({ block: "start" });
-  }, [loaded, heading, original]);
+  }, [loaded, heading, original, pages]);
   // A section picked in a space's contents: the block it starts at goes to the top.
   useEffect(() => {
     if (original || !goto || goto.block === null || !loaded) return;
@@ -410,7 +421,7 @@ export function Reader({
   useEffect(() => {
     if (!loaded) return;
     // On the original the place isn't known: an earlier one in the reader isn't sent as if it were where they are.
-    if (original) return void placeTo.current?.(null);
+    if (original || pages) return void placeTo.current?.(null);
     let frame = 0;
     const report = () => {
       frame = 0;
@@ -429,7 +440,11 @@ export function Reader({
       window.removeEventListener("scroll", onScroll, true);
       cancelAnimationFrame(frame);
     };
-  }, [loaded, original]);
+  }, [loaded, original, pages]);
+  // In the text, no page is on screen.
+  useEffect(() => {
+    if (!pages) onPage?.(null);
+  }, [pages]);
   useEffect(() => {
     if (marksVersion && data) void readHighlights(data.source.goalSlug);
   }, [marksVersion]);
@@ -484,6 +499,10 @@ export function Reader({
   })();
   // Asked for from outside since: that wins over a note picked earlier.
   useEffect(() => setAskedNote(null), [goto?.seq, find]);
+  /** On a PDF's pages (GU1a): a note picked in the notebook, else the passage asked for, is gone to on its page. */
+  const [pagesNote, setPagesNote] = useState<{ text: string; seq: number } | null>(null);
+  useEffect(() => setPagesNote(null), [goto?.seq, find]);
+  const pagesFind = pagesNote ?? (find ? { text: find, seq: goto?.seq ?? 0 } : null);
   function widen(full: boolean) {
     setFullWidth(full);
     keepFullWidth(full);
@@ -635,11 +654,22 @@ export function Reader({
   /** A block whose words are the tutor's, written or reworded when asked (RT8): said on hover. */
   const tutorTitle = (i: number) => (snapshot.blocks[i]?.tutor ? TUTOR_WORDS : undefined);
   return (
-    <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""} ${original && fullWidth ? "full-width" : ""}`}>
+    <section className={`page reader ${notes.open ? "with-notes" : ""} ${original ? "as-original" : ""} ${pages ? "as-pages" : ""} ${original && fullWidth ? "full-width" : ""}`}>
       <div className="page-head">
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
           {snapshot.original && <ViewSwitch original={original} onPick={show} />}
+          {snapshot.pdf && (
+            <ViewSwitch
+              original={pages}
+              labels={["Pages", "Text"]}
+              onPick={(asPages) => {
+                setWantsPages(asPages);
+                setPick(null);
+                setNotInCopy(null);
+              }}
+            />
+          )}
           {copyState.versions.length > 0 && (
             <VersionsMenu
               versions={copyState.versions}
@@ -690,13 +720,24 @@ export function Reader({
           onShowInReader={() => show(false)}
         />
       )}
-      {original && notInCopy && (
+      {pages && (
+        <PdfPages
+          src={api.pdfUrl(source.id)}
+          title={snapshot.title}
+          startPage={firstPageOf(heading)}
+          find={pagesFind}
+          onSelect={selectOnOriginal}
+          onPage={(page) => onPage?.(page)}
+          onShowText={() => setWantsPages(false)}
+        />
+      )}
+      {(original || pages) && notInCopy && (
         <p className="ask-selection original-not-in-copy" role="status" style={{ left: Math.max(8, Math.min(notInCopy.x - 160, window.innerWidth - 336)), top: Math.max(90, notInCopy.top - 8) }}>
           These words aren't in your saved copy, which leaves some of a page out, so they can't be asked about or noted.
         </p>
       )}
       {viewing && <VersionView version={viewing.version} blocks={viewing.blocks} busy={undoing} onRestore={() => void restore(viewing.version.id)} onClose={() => setViewing(null)} />}
-      <div className="panel reader-body" ref={body} hidden={original || !!viewing}>
+      <div className="panel reader-body" ref={body} hidden={original || pages || !!viewing}>
         {snapshot.blocks.map((b, i) => {
           if (b.type === "table") return <ReaderTable key={i} className={at(i)} title={tutorTitle(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
           const text = (
@@ -788,6 +829,10 @@ export function Reader({
               takenOut={new Set(now.takenOut.map((n) => n.id))}
               onShow={(note) => {
                 // A passage of this copy: brought into view here.
+                if (pages && note.quote && note.origin?.kind === "resource" && note.origin.resourceId === data?.source.id) {
+                  setPagesNote((a) => ({ text: note.quote!, seq: (a?.seq ?? 1_000_000) + 1 }));
+                  return;
+                }
                 if (original && note.quote && note.origin?.kind === "resource" && note.origin.resourceId === data?.source.id) {
                   setAskedNote((a) => ({ id: note.id, quote: quoteForFrame(copy, note.quote!), seq: (a?.seq ?? 1_000_000) + 1 }));
                   return;
