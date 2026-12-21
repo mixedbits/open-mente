@@ -45,6 +45,10 @@ export function usePhone() {
   const [canNote, setCanNote] = useState(false);
   const [noting, setNoting] = useState<{ noteId: number; pages: number; title: string; restarted?: boolean } | null>(null);
 
+  /** Photographing an assignment's pages (HW1c): how many were sent; null on any other link. */
+  const [pagesSent, setPagesSent] = useState<number | null>(null);
+  const [homework, setHomework] = useState(false);
+
   const fail = (e: unknown) => {
     if (!(e instanceof LinkError)) return setError((e as Error).message);
     // The link is over: its key is of no more use, and isn't kept on this phone.
@@ -72,6 +76,8 @@ export function usePhone() {
     if (r.tutorCost) setTutorCost(r.tutorCost);
     setTutorGraded(!!r.tutorGraded);
     setCanNote(!!r.notes);
+    setPagesSent(r.pages ?? null);
+    setHomework(!!r.homework);
   };
   // A question newly asked from the computer is scrolled to, once (the next look brings the same one).
   useEffect(() => {
@@ -261,7 +267,27 @@ export function usePhone() {
     }
   }
 
+  /** Send the next page of the assignment being added on the computer (HW1c). */
+  async function sendPage(file: File): Promise<boolean> {
+    if (busy || !key.current) return false;
+    setBusy("page");
+    setError(null);
+    try {
+      const r = await send<{ pages: number }>(key.current, { op: "page", data: base64(await shrink(file)) });
+      setPagesSent(r.pages);
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return {
+    pagesSent,
+    sendPage,
+    homework,
     canNote,
     noting,
     addNote,

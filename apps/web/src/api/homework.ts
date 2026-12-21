@@ -6,6 +6,8 @@ export interface AssignmentQuestion {
   label: string;
   prompt: string;
   working: string;
+  /** Its name on a phone's link (HW1c); none for one just written while correcting the split. */
+  key?: string;
 }
 export interface AssignmentSummary {
   id: number;

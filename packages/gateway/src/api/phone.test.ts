@@ -13,6 +13,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
+import { addAssignment, deleteAssignment, updateAssignment } from "../homework/assignments.ts";
 import { lessonQuestions, phoneGrading, phoneNote, phoneQuestions } from "./phone.ts";
 import { deleteNote, getNote, listNotes, goalNotebook, MAX_DOC_CHARS } from "../notes/notes.ts";
 import { setGatewayHost } from "../net/egress.ts";
@@ -377,6 +378,76 @@ describe("the computer's side of answering from a phone", () => {
 
     expect(await (await fetch(`${base}/api/sessions/${sessionId}/phone`, { method: "DELETE", headers: json, body: "{}" })).json()).toEqual({ open: false });
     await expect(fetch(link.url)).rejects.toThrow();
+  });
+});
+
+describe("homework from the phone (HW1c)", () => {
+  /** Requests as the phone's page seals them, on one link. */
+  function client(url: string) {
+    const { origin, pathname, hash } = new URL(url);
+    const k = new Uint8Array(Buffer.from(hash.slice(1), "base64url"));
+    let seq = 0;
+    return async (request: Record<string, unknown>) => {
+      const nonce = new Uint8Array(randomBytes(24));
+      const c = nacl.secretbox(new Uint8Array(Buffer.from(JSON.stringify({ dir: "c", ...request, device: "d".repeat(24), seq: ++seq }))), nonce, k);
+      const res = await fetch(`${origin}${pathname}/x`, { method: "POST", body: JSON.stringify({ n: Buffer.from(nonce).toString("base64url"), c: Buffer.from(c).toString("base64url") }) });
+      const r = (await res.json()) as { n: string; c: string };
+      return JSON.parse(Buffer.from(nacl.secretbox.open(new Uint8Array(Buffer.from(r.c, "base64url")), new Uint8Array(Buffer.from(r.n, "base64url")), k)!).toString("utf8"));
+    };
+  }
+  const jpeg = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(n)]);
+  const openAt = async (path: string) => (await (await fetch(`${base}${path}/phone`, { method: "POST", headers: json, body: "{}" })).json()) as { url: string };
+
+  it("sends the working on an assignment's questions, by what each asks: a corrected split keeps it with its question", async () => {
+    const goalId = store.session(sessionId).goalId;
+    const a = addAssignment(store, goalId, { title: "PS1", material: "1. Prove it.\n2. Count them." });
+    const [first, second] = a.questionList.map((q) => q.key);
+    const phoneCall = client((await openAt(`/api/assignments/${a.id}`)).url);
+    const opened = await phoneCall({ op: "open" });
+    expect(opened).toMatchObject({ homework: true, title: "PS1", tutor: false, notes: false, questions: [{ key: first, gradable: false }, { key: second, prompt: "**Question 2**\n\nCount them." }] });
+    expect(opened.pages).toBeUndefined();
+    const photo = jpeg(3000);
+    expect(await phoneCall({ op: "photo", key: second, data: photo.toString("base64") })).toMatchObject({ ok: true });
+    expect(await phoneCall({ op: "answer", key: first, text: "base case" })).toMatchObject({ ok: true });
+    // Nothing is graded, no tutor yet, and no pages on this link.
+    expect(await phoneCall({ op: "submit", key: first, text: "x" })).toMatchObject({ error: "unknown_question" });
+    expect(await phoneCall({ op: "tutor", data: photo.toString("base64"), text: "?" })).toMatchObject({ error: "unknown" });
+    expect(await phoneCall({ op: "page", data: photo.toString("base64") })).toMatchObject({ error: "unknown" });
+    // The first question removed: the second, now first, is still named as it was.
+    const fixed = updateAssignment(store, a.id, { questions: [{ label: "2", prompt: "Count them.", working: "" }] });
+    expect(fixed.questionList[0]!.key).toBe(second);
+    expect(await (await fetch(`${base}/api/assignments/${a.id}/phone`)).json()).toMatchObject({ open: true, photos: [{ key: second }], drafts: [{ key: first, text: "base case" }] });
+    expect(Buffer.from(await (await fetch(`${base}/api/assignments/${a.id}/phone/photo/${encodeURIComponent(second!)}`)).arrayBuffer()).equals(photo)).toBe(true);
+    // Read, as a lesson's is, billed to the goal.
+    pictures.length = 0;
+    expect((await fetch(`${base}/api/assignments/${a.id}/phone/read/${encodeURIComponent(second!)}`, { method: "POST", headers: json, body: "{}" })).status).toBe(200);
+    expect(recorded.at(-1)).toMatchObject({ purpose: "handwriting", goalId });
+    // The same question twice: each its own name.
+    const twice = updateAssignment(store, a.id, { questions: [{ label: "1", prompt: "a", working: "" }, { label: "1", prompt: "a", working: "" }] }).questionList;
+    expect(twice[0]!.key).not.toBe(twice[1]!.key);
+    deleteAssignment(store, a.id);
+    expect(await phoneCall({ op: "open" })).toMatchObject({ error: "ended" });
+    expect((await fetch(`${base}/api/assignments/999/phone`)).status).toBe(404);
+  });
+
+  it("sends an assignment's pages in order, waiting until the computer takes each", async () => {
+    const slug = store.getGoal(store.session(sessionId).goalId).slug;
+    const path = `/api/goals/${slug}/assignments`;
+    const phoneCall = client((await openAt(path)).url);
+    expect(await phoneCall({ op: "open" })).toMatchObject({ pages: 0, title: "Learn limits", questions: [], tutor: false, notes: false });
+    const pages = Array.from({ length: 13 }, (_, i) => jpeg(200 + i));
+    for (const [i, p] of pages.slice(0, 12).entries()) expect(await phoneCall({ op: "page", data: p.toString("base64") })).toMatchObject({ ok: true, pages: i + 1 });
+    // So many wait at once: taken, there is room again.
+    expect(await phoneCall({ op: "page", data: pages[12]!.toString("base64") })).toMatchObject({ error: "pages_waiting" });
+    expect(await phoneCall({ op: "page", data: Buffer.from("not a picture ".repeat(20)).toString("base64") })).toMatchObject({ error: "bad_photo" });
+    const status = (await (await fetch(`${base}${path}/phone`)).json()) as { photos: { key: string; at: string; bytes: number }[] };
+    expect(status.photos.map((p) => p.bytes)).toEqual(pages.slice(0, 12).map((p) => p.length));
+    const one = status.photos[0]!;
+    const url = `${base}${path}/phone/photo/${encodeURIComponent(one.key)}`;
+    expect(Buffer.from(await (await fetch(url)).arrayBuffer()).equals(pages[0]!)).toBe(true);
+    await fetch(url, { method: "DELETE", headers: json, body: JSON.stringify({ at: one.at }) });
+    expect(await phoneCall({ op: "page", data: pages[12]!.toString("base64") })).toMatchObject({ ok: true, pages: 13 });
+    expect((await fetch(`${base}/api/goals/nope/assignments/phone`)).status).toBe(404);
   });
 });
 

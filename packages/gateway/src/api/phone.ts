@@ -5,6 +5,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { PhoneLinks, PhoneNote, PhoneQuestion, PhoneRead, PhoneSubmit, PhoneTutor } from "../phone/phone.ts";
 import { addNote, getNote, goalNotebook, MAX_DOC_CHARS, updateNote } from "../notes/notes.ts";
+import { getAssignment } from "../homework/assignments.ts";
 import { readHandwriting } from "../phone/read.ts";
 import { withUsage } from "../usage/scope.ts";
 import { offersTeachBack } from "../learner/band.ts";
@@ -130,8 +131,9 @@ function itemQuestion(store: Store, id: string, group: string): PhoneQuestion | 
   }
 }
 
-/** Where a link's own routes are, from its key (a lesson's id, `practice:<concept>`, `worksheet:<id>` or `assessment:<id>`). */
+/** Where a link's own routes are, from its key (a lesson's id, `practice:<concept>`, `worksheet:<id>`, `assessment:<id>` or `assignment:<id>`). */
 function phoneRoute(key: string): string {
+  if (key.startsWith("assignment:")) return `/api/assignments/${encodeURIComponent(key.slice(11))}/phone`;
   if (key.startsWith("assessment:")) return `/api/assessments/${encodeURIComponent(key.slice(11))}/phone`;
   if (key.startsWith("practice:")) return `/api/concepts/${encodeURIComponent(key.slice(9))}/practice/phone`;
   if (key.startsWith("worksheet:")) return `/api/worksheets/${encodeURIComponent(key.slice(10))}/phone`;
@@ -153,6 +155,15 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
     }
   }
   if (key.startsWith("assessment:")) return assessmentQuestions(store, key.slice("assessment:".length));
+  if (key.startsWith("assignment:")) return homeworkQuestions(store, Number(key.slice("assignment:".length)));
+  // An assignment's pages, photographed before it is added (HW1c): no questions yet.
+  if (key.startsWith("pages:")) {
+    try {
+      return { title: store.getGoal(key.slice("pages:".length)).statement, questions: [] };
+    } catch {
+      return null;
+    }
+  }
   if (key.startsWith("worksheet:")) {
     try {
       const sheet = store.worksheet(key.slice("worksheet:".length));
@@ -163,6 +174,16 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
     }
   }
   return lessonQuestions(store, key);
+}
+
+/** An assignment's questions (HW1c): worked on the phone in writing or photos, sent to the computer; none is graded. */
+function homeworkQuestions(store: Store, id: number): { title: string; questions: PhoneQuestion[] } | null {
+  try {
+    const a = getAssignment(store, id);
+    return { title: a.title, questions: a.questionList.map((q) => ({ key: q.key, group: "Questions", prompt: `**Question ${q.label}**\n\n${q.prompt}`, typed: true, answer: "text" as const, gradable: false })) };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -307,17 +328,18 @@ interface PhoneContext {
 /**
  * `/api/sessions/:id/phone`, `/api/concepts/:id/practice/phone` and `/api/worksheets/:id/phone` — answering a
  * lesson, a practice page or a worksheet from a phone (PH7): POST opens a link and returns its address and QR code,
+ * (HW1c: and `/api/assignments/:id/phone`, homework's questions, and `/api/goals/:id/assignments/phone`, the pages of one being added.)
  * GET says whether a phone has connected and what it has sent, DELETE ends it. These are asked by the app on this
  * computer; the phone never reaches them.
  */
 export async function handlePhone(deps: PhoneDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
-  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+)|assessments\/([A-Za-z0-9-]+))\/phone(?:\/(photo|read|submit|ask)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
+  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+)|assessments\/([A-Za-z0-9-]+)|assignments\/(\d+)|goals\/([A-Za-z0-9-]+)\/assignments)\/phone(?:\/(photo|read|submit|ask)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
   if (!match) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
-  const [, lessonId, conceptId, worksheetId, assessmentId, action, question] = match;
-  const { sessionId, goalId } = linkTarget(store, { lessonId, conceptId, worksheetId, assessmentId });
+  const [, lessonId, conceptId, worksheetId, assessmentId, assignmentId, pagesOf, action, question] = match;
+  const { sessionId, goalId } = linkTarget(store, { lessonId, conceptId, worksheetId, assessmentId, assignmentId, pagesOf });
   const ctx: PhoneContext = { deps, phone, req, res, sessionId, goalId, isLesson: !!lessonId };
   if (action) {
     await handleQuestionPhoto(ctx, action, question!);
@@ -336,22 +358,32 @@ interface LinkIds {
   conceptId: string | undefined;
   worksheetId: string | undefined;
   assessmentId: string | undefined;
+  assignmentId: string | undefined;
+  /** The goal an assignment is being added to, for its pages (HW1c). */
+  pagesOf: string | undefined;
 }
 
-/** The link's key (a lesson's id, `practice:<concept>`, `worksheet:<id>` or `assessment:<id>`), and the goal a reading is billed to. */
-function linkTarget(store: Store, { lessonId, conceptId, worksheetId, assessmentId }: LinkIds): { sessionId: string; goalId: string } {
+/** The link's key (a lesson's id, `practice:<concept>`, `worksheet:<id>`, `assessment:<id>`, `assignment:<id>` or `pages:<goal>`), and the goal a reading is billed to. */
+function linkTarget(store: Store, { lessonId, conceptId, worksheetId, assessmentId, assignmentId, pagesOf }: LinkIds): { sessionId: string; goalId: string } {
   if (assessmentId) {
     const row = store.db.get<{ goal_id: string }>("SELECT goal_id FROM assessments WHERE id = ?", assessmentId);
     if (!row) throw new HttpError(404, "not_found", "Assessment not found.");
     return { sessionId: `assessment:${assessmentId}`, goalId: row.goal_id };
   }
   try {
+    if (assignmentId) return { sessionId: `assignment:${Number(assignmentId)}`, goalId: getAssignment(store, Number(assignmentId)).goalId };
+    if (pagesOf) {
+      const goalId = store.getGoal(pagesOf).id;
+      return { sessionId: `pages:${goalId}`, goalId };
+    }
     if (lessonId) return { sessionId: lessonId, goalId: store.session(lessonId).goalId };
     if (conceptId) return { sessionId: `practice:${conceptId}`, goalId: store.conceptWithGoal(conceptId).goal.id };
     const sheet = store.worksheet(worksheetId!);
     return { sessionId: `worksheet:${sheet.id}`, goalId: sheet.goalId };
   } catch (err) {
     if (!(err instanceof StateError)) throw err;
+    if (assignmentId) throw new HttpError(404, "not_found", "Assignment not found.");
+    if (pagesOf) throw new HttpError(404, "not_found", "Goal not found.");
     if (lessonId) throw new HttpError(404, "not_found", "Lesson not found.");
     if (conceptId) throw new HttpError(404, "not_found", "Concept not found.");
     throw new HttpError(404, "not_found", "Worksheet not found.");
