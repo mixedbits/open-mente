@@ -17,6 +17,10 @@ export interface CourseResource {
   documentId: number | null;
   /** A file name whose file was chosen with the CSV at Create (SC2c): Download reads it. */
   chosen: boolean;
+  /** Its PDF is a scan (GU3a): its pages are kept as pictures for its lesson (GU3c). */
+  scan?: boolean;
+  /** A scan's pages its lesson reads that have no picture yet (GU3c): to draw. */
+  pictures?: number[];
 }
 
 export const listCourseResources = (slug: string) => call<{ resources: CourseResource[] }>(`/api/goals/${encodeURIComponent(slug)}/course-resources`);
@@ -62,6 +66,9 @@ export const keepCourseDocument = (id: number, body: { title: string; pages: str
 /** One figure cut from a resource's PDF. */
 export const addCourseFigure = (id: number, figure: { page: number; caption: string; width: number; height: number; contentType: string; data: string }) =>
   send<{ figure: { id: string } }>("POST", `/api/course-resources/${id}/figures`, figure);
+
+/** A scan's page, drawn here as a JPEG (base64), kept for a lesson guided by the scan to be written from (GU3c). */
+export const addScanPicture = (id: number, picture: { page: number; data: string }) => send<{ ok: true }>("POST", `/api/course-resources/${id}/pictures`, picture);
 
 /** A file chosen with a course's CSV at Create (SC2c): a PDF, base64, or another file's text, kept for the rows naming it. */
 export const keepChosenCourseFile = (slug: string, body: { name: string; data: string } | { name: string; text: string }) =>

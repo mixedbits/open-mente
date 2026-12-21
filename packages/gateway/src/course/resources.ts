@@ -5,7 +5,7 @@ import { addFromHtml, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, s
 import { download, DownloadError, type Fetch } from "../library/safe-fetch.ts";
 import type { StoredPlan } from "../planner/planner.ts";
 import { StateError, type Store } from "../state/store.ts";
-import { dropCourseStash, hasCourseStash, pagesLocator, saveCourseDocument } from "./documents.ts";
+import { dropCourseStash, hasCourseStash, pagesLocator, saveCourseDocument, scanPicturesWanted } from "./documents.ts";
 import { chosenFile, chosenFileNames, dropChosenFile, fileKey } from "./files.ts";
 
 /**
@@ -38,9 +38,13 @@ export interface CourseResource {
   documentId: number | null;
   /** A file name whose file was chosen with the CSV at Create (SC2c): Download reads it. */
   chosen: boolean;
+  /** Its PDF is a scan (GU3a): kept with its file, no text on any page; its pages are kept as pictures (GU3c). */
+  scan: boolean;
+  /** A scan's pages its lesson reads that have no picture yet (GU3c), for the browser to draw. */
+  pictures: number[];
 }
 
-type Row = { id: number; concept_id: string; title: string; address: string; status: ResourceStatus; problem: string | null; source_id: number | null; pages: string | null; document_id: number | null };
+type Row = { id: number; concept_id: string; title: string; address: string; status: ResourceStatus; problem: string | null; source_id: number | null; pages: string | null; document_id: number | null; scan: number };
 
 const isLink = (address: string) => /^https?:\/\/\S+$/i.test(address);
 
@@ -53,9 +57,9 @@ function siteOf(address: string): string | null {
   }
 }
 
-function toResource(r: Row, chosen: ReadonlySet<string>): CourseResource {
+function toResource(store: Store, r: Row, chosen: ReadonlySet<string>): CourseResource {
   const key = isLink(r.address) ? null : fileKey(r.address);
-  return { id: r.id, conceptId: r.concept_id, lesson: r.title, address: r.address, kind: isLink(r.address) ? "link" : "file", site: siteOf(r.address), status: r.status, problem: r.problem, sourceId: r.source_id, pages: r.pages, documentId: r.document_id, chosen: r.status !== "kept" && !!key && chosen.has(key) };
+  return { id: r.id, conceptId: r.concept_id, lesson: r.title, address: r.address, kind: isLink(r.address) ? "link" : "file", site: siteOf(r.address), status: r.status, problem: r.problem, sourceId: r.source_id, pages: r.pages, documentId: r.document_id, scan: !!r.scan, pictures: r.scan && r.source_id !== null ? scanPicturesWanted(store, r.source_id, r.concept_id) : [], chosen: r.status !== "kept" && !!key && chosen.has(key) };
 }
 
 /** The roadmap made from a CSV was approved: its lessons' resources wait to be downloaded, in the CSV's order. */
@@ -89,14 +93,14 @@ const DOC = "LEFT JOIN course_documents d ON d.source_id = r.source_id";
 
 export function listCourseResources(store: Store, goalId: string): CourseResource[] {
   return store.db
-    .all<Row>(`SELECT r.id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.goal_id = ? ORDER BY r.position`, goalId)
-    .map((r) => toResource(r, chosenFileNames(store, goalId)));
+    .all<Row>(`SELECT r.id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id, CASE WHEN d.id IS NOT NULL AND d.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM course_document_pages p WHERE p.document_id = d.id AND p.text != '') THEN 1 ELSE 0 END AS scan FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.goal_id = ? ORDER BY r.position`, goalId)
+    .map((r) => toResource(store, r, chosenFileNames(store, goalId)));
 }
 
 export function getCourseResource(store: Store, id: number): CourseResource & { goalId: string } {
-  const r = store.db.get<Row & { goal_id: string }>(`SELECT r.id, r.goal_id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.id = ?`, id);
+  const r = store.db.get<Row & { goal_id: string }>(`SELECT r.id, r.goal_id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id, CASE WHEN d.id IS NOT NULL AND d.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM course_document_pages p WHERE p.document_id = d.id AND p.text != '') THEN 1 ELSE 0 END AS scan FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.id = ?`, id);
   if (!r) throw new StateError("not_found", "That resource isn't in the course.");
-  return { ...toResource(r, chosenFileNames(store, r.goal_id)), goalId: r.goal_id };
+  return { ...toResource(store, r, chosenFileNames(store, r.goal_id)), goalId: r.goal_id };
 }
 
 function mark(store: Store, id: number, status: ResourceStatus, problem: string | null, sourceId: number | null = null): void {

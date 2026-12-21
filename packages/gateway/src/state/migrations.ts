@@ -1429,4 +1429,9 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE concepts ADD COLUMN lesson_mode TEXT CHECK (lesson_mode IN ('guided', 'written'));
   `,
+  // 86 — a scan's pages as pictures (GU3c): drawn in the browser as the scan is kept, the file of each page's JPEG
+  // (under the goal's course documents), for a lesson guided by the scan to be written from them.
+  `
+  ALTER TABLE course_document_pages ADD COLUMN picture TEXT;
+  `,
 ];

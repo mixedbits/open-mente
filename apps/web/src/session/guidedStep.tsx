@@ -7,11 +7,12 @@ type Lesson = NonNullable<SessionView["lesson"]>;
 
 /**
  * A guided lesson's readings (RL1a), each once: its assigned reading first, then its other resources, in order; those
- * with a copy of text, which its frame and check were written from (a scan's pages aren't yet, GU3b).
+ * with a copy: of text, or a scan, shown as its pages (its frame and check were written from their pictures where a
+ * model of the tutor's sees them, GU3c).
  */
 export function lessonReadings(session: SessionView): SessionSource[] {
   const all = [...(session.reading ? [session.reading] : []), ...(session.sources ?? [])];
-  return all.filter((s, i) => s.copy && !s.scan && all.findIndex((x) => x.id === s.id) === i);
+  return all.filter((s, i) => s.copy && all.findIndex((x) => x.id === s.id) === i);
 }
 
 /**

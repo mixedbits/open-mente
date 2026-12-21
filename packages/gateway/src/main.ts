@@ -94,7 +94,7 @@ Assessments.recoverInterrupted(store);
 StandingExams.recoverInterrupted(store);
 // A tutor's turn the app was closed during is marked failed, so its page says so and offers it again (JB1).
 recoverInterruptedTurns(store);
-const preparer = new SessionPreparer({ store, streamer, verifier, art, home });
+const preparer = new SessionPreparer({ store, streamer, verifier, art, home, openrouter: openrouterPrices });
 // Lessons the learner queued (QU1): built one after another, picked up where they were left.
 // A goal's roadmap is built through it too (QP1).
 const assessments = new Assessments({ store, streamer, verifier, art });

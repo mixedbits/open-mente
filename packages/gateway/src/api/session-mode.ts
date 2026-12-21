@@ -3,7 +3,7 @@ import { loadConfig } from "../config.ts";
 import { sourcesFor } from "../library/library.ts";
 import type { Blueprint } from "../session/blueprint.ts";
 import { guidedLessonEstimate, lessonModeFor, setLessonMode, writtenLessonEstimate, type LessonMode } from "../session/guided.ts";
-import { lessonOptions, type SessionAssets } from "../session/prepare.ts";
+import { guidedScans, lessonOptions, type SessionAssets } from "../session/prepare.ts";
 import { StateError, type SessionRow } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import type { SessionContext } from "./session-context.ts";
@@ -28,18 +28,22 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
   if (!focus || !assets.lesson) throw new HttpError(409, "conflict", "This lesson has nothing to teach another way.");
   const now: LessonMode = assets.lesson.guided ? "guided" : "written";
   if (method === "GET") {
-    const { guidable } = lessonModeFor(store, s.goalId, focus.conceptId);
     const other: LessonMode = now === "guided" ? "written" : "guided";
+    // Switching to guided: not by a scan none of the tutor's models can see (GU3c), asked of them only then (and quickly).
+    const config = await loadConfig(ctx.home);
+    const read = other === "guided" ? await quick(guidedScans(store, ctx.home, s.goalId, focus.conceptId, config, ctx.deps.openrouterPrices, false)) : null;
+    // (Not known in time: offered, and asking says why if it can't be.)
+    const guidable = now === "guided" || (lessonModeFor(store, s.goalId, focus.conceptId).guidable && (read === null || read.readable));
     const kept = assets.otherLesson?.mode === other;
     let estimate = null;
     if (guidable && !kept && s.status === "ready") {
-      const config = await loadConfig(ctx.home);
       const concepts = store.concepts(s.goalId);
       const concept = concepts.find((c) => c.id === focus.conceptId);
       // What the readings add to its prompt: the course's pages, the saved pages' text, the learner's notes.
       const chars = concept ? (lessonOptions(store, store.getGoal(s.goalId), concept, concepts, s.blueprint as Blueprint, sourcesFor(store, concept.id), other === "guided").sources?.length ?? 0) : 0;
       const ectx = { db: store.db, config, openrouter: ctx.deps.openrouterPrices };
-      estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars) : writtenLessonEstimate(ectx, chars)) : null;
+      // And a scan's pages, as pictures (GU3c).
+      estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars, read?.pages ?? 0) : writtenLessonEstimate(ectx, chars)) : null;
     }
     sendJson(ctx.res, 200, { mode: now, guidable, canSwitch: guidable && s.status === "ready", other: { mode: other, kept, estimate } });
     return;

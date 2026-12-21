@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isScanSource, scanPictured } from "../course/documents.ts";
 import type { ConceptView, Goal, Store } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import type { LessonOptions } from "./lesson-prompt.ts";
@@ -16,13 +17,16 @@ export type LessonMode = "guided" | "written";
 
 /** The concept's readings the lesson can show (a saved copy kept in the goal's library): their ids, in its order. */
 export function guidedReadings(store: Store, goalId: string, conceptId: string): number[] {
+  // (Or a scan with its pages kept as pictures, GU3c: shown as its pages, the lesson written from their pictures.)
   return store.db
     .all<{ id: number }>(
-      `SELECT s.id FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id WHERE EXISTS (SELECT 1 FROM snapshots sn WHERE sn.source_id = s.id) AND sc.concept_id = ? AND s.goal_id = ? AND s.status = 'active' ORDER BY sc.assign DESC, s.created_at, s.id`,
+      `SELECT s.id FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id WHERE (EXISTS (SELECT 1 FROM snapshots sn WHERE sn.source_id = s.id) OR EXISTS (SELECT 1 FROM course_documents d JOIN course_document_pages p ON p.document_id = d.id WHERE d.source_id = s.id AND p.picture IS NOT NULL)) AND sc.concept_id = ? AND s.goal_id = ? AND s.status = 'active' ORDER BY sc.assign DESC, s.created_at, s.id`,
       conceptId,
       goalId,
     )
-    .map((r) => r.id);
+    .map((r) => r.id)
+    // A scan guides it only with pictures of the pages this lesson reads.
+    .filter((id) => !isScanSource(store, id) || scanPictured(store, id, conceptId));
 }
 
 /** A course read from a CSV (SC1): its lessons are guided by their readings unless the learner chose otherwise. */
@@ -91,16 +95,31 @@ function request(goal: Goal, concept: ConceptView, opts: LessonOptions): string 
   return `${about.filter(Boolean).join("\n")}\n\n${opts.sources ?? ""}`;
 }
 
-/** The guided lesson: its frame written from the readings, as a lesson whose sections are its readings (none of its own text). */
-export async function writeGuidedLesson(deps: LlmDeps, goal: Goal, concept: ConceptView, opts: LessonOptions): Promise<{ lesson: VerifiedLesson; model: string }> {
-  if (!opts.sources) throw new Error("This lesson has no reading to be guided by.");
-  const { value, model } = await jsonCall(deps, "tutor", "lesson_guided", SYSTEM, request(goal, concept, opts), GuidedSchema, { maxTokens: 4000 });
+/** A guided lesson's scans (GU3c): their pages' pictures, the lines saying which is which, and the tutor's models that can see them. */
+export interface GuidedScans {
+  prompt: string;
+  images: Buffer[];
+  chain: string[];
+}
+
+/**
+ * The guided lesson: its frame written from the readings, as a lesson whose sections are its readings (none of its own
+ * text). A scan's pages go as pictures (GU3c), to the tutor's models that can see them.
+ */
+export async function writeGuidedLesson(deps: LlmDeps, goal: Goal, concept: ConceptView, opts: LessonOptions, scans: GuidedScans | null = null): Promise<{ lesson: VerifiedLesson; model: string }> {
+  const seen = scans && scans.images.length && scans.chain.length ? scans : null;
+  if (!opts.sources && !seen) throw new Error("This lesson has no reading to be guided by.");
+  const user = seen ? `${request(goal, concept, opts)}\n\n${seen.prompt}`.trim() : request(goal, concept, opts);
+  const { value, model } = await jsonCall(deps, "tutor", "lesson_guided", SYSTEM, user, GuidedSchema, { maxTokens: 4000, ...(seen ? { images: seen.images, chain: seen.chain } : {}) });
   return { lesson: { ...value, sections: [], workedExamples: [], guided: true }, model };
 }
 
-/** About what the readings add to the guided writer's prompt, until it is calibrated. */
-export function guidedLessonEstimate(ctx: EstimateContext, sourcesChars: number) {
-  return estimateCalls(ctx, [{ purpose: "lesson_guided", calls: [1, 2], extraUntilCalibrated: Math.ceil(sourcesChars / 4) }]);
+/** What one picture of a scanned page adds to a prompt, in tokens (about what a model reads of a 1,600-pixel page). */
+export const SCAN_PAGE_TOKENS = 1600;
+
+/** About what the readings add to the guided writer's prompt, until it is calibrated: their text, and a scan's pages as pictures (GU3c). */
+export function guidedLessonEstimate(ctx: EstimateContext, sourcesChars: number, scanPages = 0) {
+  return estimateCalls(ctx, [{ purpose: "lesson_guided", calls: [1, 2], extraUntilCalibrated: Math.ceil(sourcesChars / 4) + scanPages * SCAN_PAGE_TOKENS }]);
 }
 
 /** A written lesson's cost, written when the learner switches to it. */

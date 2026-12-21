@@ -296,3 +296,47 @@ export async function readCourseDocument(data: ArrayBuffer, onProgress?: (page: 
     await task.destroy();
   }
 }
+
+/** A scan's pages drawn as pictures (GU3c): at most this many pixels across, as a page on screen is sent (GU3b). */
+const PICTURE_SIDE = 1600;
+
+/**
+ * Draw these pages of a PDF as JPEGs (base64), for a lesson guided by a scan to be written from them (GU3c). A page
+ * that can't be drawn is left out. `onProgress` is told the page being drawn.
+ */
+export async function drawPages(data: ArrayBuffer, pages: number[], onProgress?: (done: number, of: number) => void): Promise<{ page: number; data: string }[]> {
+  const [pdfjs, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  const task = pdfjs.getDocument({ data });
+  const canvas = document.createElement("canvas");
+  const out: { page: number; data: string }[] = [];
+  try {
+    const doc = await task.promise;
+    const wanted = pages.filter((n) => n >= 1 && n <= doc.numPages);
+    for (const [i, n] of wanted.entries()) {
+      onProgress?.(i + 1, wanted.length);
+      const page = await doc.getPage(n);
+      try {
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(3, PICTURE_SIDE / Math.max(base.width, base.height)) });
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport, canvas } as never).promise;
+        const url = canvas.toDataURL("image/jpeg", 0.8);
+        out.push({ page: n, data: url.slice(url.indexOf(",") + 1) });
+      } catch {
+        // this page is left out
+      } finally {
+        page.cleanup();
+      }
+    }
+    return out;
+  } finally {
+    canvas.width = canvas.height = 0;
+    await task.destroy();
+  }
+}

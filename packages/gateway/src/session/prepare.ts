@@ -1,6 +1,8 @@
 import { sourcesFor, sourcesPrompt, sourceTextsFor, type LessonSource } from "../library/library.ts";
 import { documentForConcept } from "../goal/document.ts";
-import { courseDocumentsForConcept } from "../course/documents.ts";
+import { courseDocumentsForConcept, isScanSource, scanPagesForConcept } from "../course/documents.ts";
+import { visionChain } from "../models/vision.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
 import { hasOutline } from "../goal/pdf.ts";
 import type { LessonReport } from "./correct.ts";
 import { tutorBrief } from "../standing/transcript.ts";
@@ -16,7 +18,7 @@ import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, lessonPrompt, type VerifiedLesson } from "./lesson.ts";
-import { lessonModeFor, writeGuidedLesson, type LessonMode } from "./guided.ts";
+import { guidedReadings, lessonModeFor, writeGuidedLesson, type GuidedScans, type LessonMode } from "./guided.ts";
 import type { PromptOverrides } from "../prompts/overrides.ts";
 import type { LessonOptions } from "./lesson-prompt.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
@@ -98,6 +100,25 @@ export interface PreparerDeps {
   home: string;
   now?: () => Date;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+  /** What OpenRouter says of its models: which see pictures, for a lesson guided by a scan (GU3c). */
+  openrouter?: OpenRouterPrices | undefined;
+}
+
+/**
+ * A guided lesson's scans (GU3c): their pages' pictures and the tutor's models that can see them; whether the lesson
+ * can be guided at all (`readable`: by a reading with text, or by a scan a model sees; without, it is written
+ * instead); and how many pictures it is written from. With `read` false, the pictures aren't read (only counted).
+ */
+export async function guidedScans(store: Store, home: string, goalId: string, conceptId: string, config: Config, openrouter?: OpenRouterPrices, read = true): Promise<{ scans: GuidedScans | null; readable: boolean; pages: number }> {
+  const readings = guidedReadings(store, goalId, conceptId);
+  const texts = readings.some((id) => !isScanSource(store, id));
+  // (A scan among them has pictures of the pages the lesson reads.)
+  if (!readings.some((id) => isScanSource(store, id))) return { scans: null, readable: texts, pages: 0 };
+  const chain = await visionChain(config, "tutor", { openrouter });
+  if (!chain.length) return { scans: null, readable: texts, pages: 0 };
+  const pages = await scanPagesForConcept(store, home, conceptId, read);
+  // (Pictures that can't be read are as none.)
+  return { scans: pages && read ? { prompt: pages.prompt, images: pages.images, chain } : null, readable: texts || !!pages, pages: pages?.pages ?? 0 };
 }
 
 /**
@@ -291,8 +312,10 @@ export class SessionPreparer {
       if (!concept) throw new StateError("not_found", "This lesson's concept is gone.");
       const opts = lessonOptions(store, goal, concept, concepts, session.blueprint as Blueprint, sourcesFor(store, concept.id), mode === "guided");
       const llm = { streamer: this.#deps.streamer, config, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+      const read = mode === "guided" ? await guidedScans(store, home, session.goalId, concept.id, config, this.#deps.openrouter) : null;
+      if (read && !read.readable) throw new StateError("invalid", "This lesson's reading is a scan, and none of your tutor's models can see pictures: it can't be guided by it.");
       const built = await withUsage({ goalId: session.goalId, sessionId: session.id }, () =>
-        withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(llm, goal, concept, opts) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts))),
+        withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(llm, goal, concept, opts, read!.scans) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts))),
       );
       if (concept.oneConcept) built.value.lesson.tooBig = null;
       next = { ...built.value, steps: built.steps };
@@ -603,10 +626,12 @@ export class SessionPreparer {
         assets.sources = own.sources.map(forSession);
         assets.reading = own.reading ? forSession(own.reading) : null;
         // A lesson guided by its readings (GU1b) is only its frame; a prompt chosen to build again is a written lesson's.
-        const guided = !prompt && lessonModeFor(store, goalId, concept.id).mode === "guided";
+        // (A lesson whose only reading is a scan no model of the tutor's can see is written instead, GU3c.)
+        const read = !prompt && lessonModeFor(store, goalId, concept.id).mode === "guided" ? await guidedScans(store, this.#deps.home, goalId, concept.id, llm.config, this.#deps.openrouter) : null;
+        const guided = !!read?.readable;
         const opts = lessonOptions(store, goal, concept, concepts, blueprint, own, guided);
         // Every step of writing it is recorded (PX1), and kept with it once it is saved.
-        const built = await withBuildRecord(() => (guided ? writeGuidedLesson(llm, goal, concept, opts) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts, prompt)));
+        const built = await withBuildRecord(() => (guided ? writeGuidedLesson(llm, goal, concept, opts, read!.scans) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts, prompt)));
         const { lesson, model } = built.value;
         steps = built.steps;
         stopIfCancelled();
