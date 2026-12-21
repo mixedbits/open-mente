@@ -56,7 +56,7 @@ export interface NoteHit {
   snippet: string;
   updatedAt: string;
 }
-export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId" | "answered">> & { quote?: string; origin?: NoteOrigin; kind?: "note" | "question" };
+export type NoteInput = Partial<Pick<Note, "title" | "doc" | "tutorReads" | "notebookId" | "answered">> & { quote?: string; origin?: NoteOrigin; kind?: "note" | "question"; /** The note's `updatedAt` the doc was edited from (PT2). */ base?: string };
 
 /**
  * A sketch kept in a note (SK2): its still, as it ends, as an image with its words (a note doesn't move). Null for a
@@ -195,5 +195,7 @@ export const getNote = (id: number) => call<{ note: Note }>(`/api/notes/${id}`).
 export const setNotebookTutorReads = (id: number, tutorReads: boolean) => sendAs<{ notebook: Notebook }>("PATCH", `/api/notebooks/${id}`, { tutorReads }).then((r) => r.notebook);
 export const addNote = (notebookId: number, input: NoteInput) => sendAs<{ note: Note }>("POST", `/api/notebooks/${notebookId}/notes`, input).then((r) => r.note);
 export const updateNote = (id: number, input: NoteInput) => sendAs<{ note: Note }>("PUT", `/api/notes/${id}`, input).then((r) => r.note);
+/** Save what was typed, from the copy it was edited from: `stale` when the note had changed since (a page from the phone, PT2). */
+export const saveNote = (id: number, input: NoteInput) => sendAs<{ note: Note; stale?: boolean }>("PUT", `/api/notes/${id}`, input);
 export const deleteNote = (id: number) => sendAs<{ ok: true }>("DELETE", `/api/notes/${id}`, {});
 export const searchNotes = (q: string) => call<{ hits: NoteHit[] }>(`/api/notes?q=${encodeURIComponent(q)}`).then((r) => r.hits);

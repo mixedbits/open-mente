@@ -82,6 +82,11 @@ export const NoteInputSchema = z.strictObject({
   answered: z.boolean().optional(),
   /** Move the note to another notebook. */
   notebookId: z.number().int().optional(),
+  /**
+   * The note's `updatedAt` that `doc` was edited from (PT2). When the note changed since (a page added from the phone),
+   * the pictures it gained are kept, after what was sent (the note returned has them).
+   */
+  base: z.string().max(40).optional(),
 });
 export type NoteInput = z.infer<typeof NoteInputSchema>;
 
@@ -234,7 +239,7 @@ export function updateNote(store: Store, id: number, input: NoteInput): Note {
     const same = store.db.get("SELECT 1 FROM notebooks a, notebooks b WHERE a.id = ? AND b.id = ? AND a.learner_id IS b.learner_id", cur.notebookId, input.notebookId);
     if (!same) throw new StateError("not_found", "That notebook doesn't exist.");
   }
-  const doc = input.doc ?? cur.doc;
+  const doc = input.doc && input.base !== undefined && input.base !== cur.updatedAt ? withPicturesOf(input.doc, cur.doc) : (input.doc ?? cur.doc);
   // An explanation stays one (it came from graded work); a note and a question can become each other.
   const kind = cur.kind === "explanation" ? cur.kind : (input.kind ?? cur.kind);
   store.db.run(
@@ -251,6 +256,25 @@ export function updateNote(store: Store, id: number, input: NoteInput): Note {
     id,
   );
   return getNote(store, id);
+}
+
+/**
+ * The phone adds pages at a note's end (PT2): the pictures ending `was` that `doc` has nowhere (a picture taken out of
+ * the middle, or moved into a list, isn't brought back), kept after it.
+ */
+function withPicturesOf(doc: Record<string, unknown>, was: unknown): Record<string, unknown> {
+  const has = new Set<string>();
+  const walk = (n: Node) => {
+    if (n.type === "image") has.add(String(n.attrs?.src ?? ""));
+    n.content?.forEach(walk);
+  };
+  walk(doc as Node);
+  const end: Node[] = [];
+  for (const n of [...((was as Node).content ?? [])].reverse()) {
+    if (n.type !== "image") break;
+    if (!has.has(String(n.attrs?.src ?? ""))) end.unshift(n);
+  }
+  return end.length ? { ...doc, content: [...((doc as Node).content ?? []), ...end] } : doc;
 }
 
 export function deleteNote(store: Store, id: number): void {

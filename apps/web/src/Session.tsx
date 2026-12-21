@@ -661,6 +661,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         panels.showTutor();
         setTutorLook((n) => n + 1);
       }}
+      onNoted={(noteId) => panels.openAddedNote(noteId)}
     >
     {(phoneButton) => (
     <section className={`page session workspace ${panelOpen ? "with-tutor" : ""}`}>

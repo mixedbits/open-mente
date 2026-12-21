@@ -65,7 +65,10 @@ export async function handleNotes(deps: { store?: Store }, req: IncomingMessage,
         return true;
       }
       if (method === "PUT") {
-        sendJson(res, 200, { note: updateNote(store, id, NoteInputSchema.parse(await readJsonBody(req, MAX_BODY))) });
+        const input = NoteInputSchema.parse(await readJsonBody(req, MAX_BODY));
+        // Edited from an older copy (PT2): the note returned holds what was added since, for the editor to read again.
+        const stale = input.base !== undefined && input.base !== getNote(store, id).updatedAt;
+        sendJson(res, 200, { note: updateNote(store, id, input), stale });
         return true;
       }
       if (method === "DELETE") {

@@ -3,7 +3,7 @@ import type { Estimate } from "../api.ts";
 import { base64 } from "./encoding.ts";
 import { linkId, linkKey } from "./link.ts";
 import { LinkError, idle, send } from "./send.ts";
-import { shrink } from "./shrink.ts";
+import { NOTE_PAGE, shrink } from "./shrink.ts";
 import { scrollToQuestion, typingElsewhere } from "./asked.ts";
 import { KeptStills } from "./stills.ts";
 import type { Asked, Draft, Opened, Photo, Question } from "./types.ts";
@@ -40,6 +40,9 @@ export function usePhone() {
   const [canAskTutor, setCanAskTutor] = useState(false);
   const [tutorCost, setTutorCost] = useState<Estimate | null>(null);
   const [tutorAsked, setTutorAsked] = useState<{ shot: string; question: string; reply: string | null } | null>(null);
+  /** Keeping photos of their notes in the notebook (PT2): whether it can be, and the note this phone is adding pages to. */
+  const [canNote, setCanNote] = useState(false);
+  const [noting, setNoting] = useState<{ noteId: number; pages: number; title: string; restarted?: boolean } | null>(null);
 
   const fail = (e: unknown) => {
     if (!(e instanceof LinkError)) return setError((e as Error).message);
@@ -66,6 +69,7 @@ export function usePhone() {
     setAsked(r.asked ?? null);
     setCanAskTutor(!!r.tutor);
     if (r.tutorCost) setTutorCost(r.tutorCost);
+    setCanNote(!!r.notes);
   };
   // A question newly asked from the computer is scrolled to, once (the next look brings the same one).
   useEffect(() => {
@@ -235,7 +239,32 @@ export function usePhone() {
     }
   }
 
+  /** Keep a photo of their notes (PT2): a new note, or one more page of the note being added to (`more`). */
+  async function addNote(file: File, title: string, more: boolean): Promise<boolean> {
+    if (busy || !key.current) return false;
+    setBusy("note");
+    setError(null);
+    try {
+      const bytes = await shrink(file, NOTE_PAGE);
+      const r = await send<{ noteId: number; pages: number }>(key.current, { op: "note", data: base64(bytes), ...(more && noting ? { noteId: noting.noteId } : { title }) });
+      // A note deleted on the computer since: the page started a new one, unnamed.
+      const restarted = more && !!noting && r.noteId !== noting.noteId;
+      setNoting({ noteId: r.noteId, pages: r.pages, title: restarted ? "" : more && noting ? noting.title : title, restarted });
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return {
+    canNote,
+    noting,
+    addNote,
+    /** Done with that note: the next photo starts a new one. */
+    newNote: () => setNoting(null),
     canAskTutor,
     tutorCost,
     tutorAsked,

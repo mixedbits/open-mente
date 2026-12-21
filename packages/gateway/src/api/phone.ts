@@ -3,7 +3,8 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { visionChain } from "../models/vision.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
-import type { PhoneLinks, PhoneQuestion, PhoneRead, PhoneSubmit, PhoneTutor } from "../phone/phone.ts";
+import type { PhoneLinks, PhoneNote, PhoneQuestion, PhoneRead, PhoneSubmit, PhoneTutor } from "../phone/phone.ts";
+import { addNote, getNote, goalNotebook, MAX_DOC_CHARS, updateNote } from "../notes/notes.ts";
 import { readHandwriting } from "../phone/read.ts";
 import { withUsage } from "../usage/scope.ts";
 import { offersTeachBack } from "../learner/band.ts";
@@ -162,6 +163,40 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
     }
   }
   return lessonQuestions(store, key);
+}
+
+/**
+ * Keeping a photo of the learner's notes in their goal's notebook (PT2): the first makes a note from the lesson (where it
+ * came from, as a quote card says), each later one is one more page of it. A note that would pass the cap isn't changed.
+ */
+export function phoneNote(store: Store): PhoneNote {
+  return (sessionId, photo, title, noteId) => {
+    const image = { type: "image", attrs: { src: `data:image/jpeg;base64,${photo.toString("base64")}` } };
+    const s = store.session(sessionId);
+    const notebookId = goalNotebook(store, s.goalId).id;
+    // A note deleted or moved out of the goal's notebook on the computer since: this page starts a new one.
+    let cur: ReturnType<typeof getNote> | null = null;
+    try {
+      if (noteId !== null) cur = getNote(store, noteId);
+    } catch (err) {
+      if (!(err instanceof StateError)) throw err;
+    }
+    if (cur && cur.notebookId === notebookId) {
+      const content = [...(((cur.doc as { content?: unknown[] }).content) ?? []), image];
+      const doc = { ...(cur.doc as object), type: "doc", content };
+      if (JSON.stringify(doc).length > MAX_DOC_CHARS) throw new Error("This note is full: start a new note for more pages.");
+      updateNote(store, cur.id, { doc });
+      return { noteId: cur.id, pages: content.filter((n) => (n as { type?: string }).type === "image").length };
+    }
+    const focus = (s.blueprint as { focus?: { title?: string; conceptId?: string } | null }).focus;
+    const label = (focus?.title ?? "Your lesson").slice(0, 200);
+    const note = addNote(store, notebookId, {
+      title: title || `Notes: ${label}`.slice(0, 200),
+      doc: { type: "doc", content: [image] },
+      origin: { kind: "session", label, sessionId, ...(focus?.conceptId ? { conceptId: focus.conceptId } : {}) },
+    });
+    return { noteId: note.id, pages: 1 };
+  };
 }
 
 /**
