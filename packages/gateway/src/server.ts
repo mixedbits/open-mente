@@ -19,6 +19,7 @@ import { handleLibrary } from "./api/library.ts";
 import { handleCourseResources } from "./api/course-resources.ts";
 import { handleCopyChanges } from "./api/copy-changes.ts";
 import { handleNotes } from "./api/notes.ts";
+import { handleAssignments } from "./api/assignments.ts";
 import { handleGraphs } from "./api/graphs.ts";
 import { handleReportCards } from "./api/report-cards.ts";
 import { handleSpace } from "./api/space.ts";
@@ -171,6 +172,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handleLibrary(opts, req, res, url.pathname)) return;
     if (await handleCourseResources(opts, req, res, url.pathname)) return;
     if (await handleNotes(opts, req, res, url)) return;
+    if (await handleAssignments(opts, req, res, url)) return;
     if (await handleGraphs(opts, req, res, url.pathname)) return;
     if (await handleReportCards(opts, req, res, url.pathname)) return;
     if (await handleExplanations(opts, req, res, url.pathname)) return;

@@ -2241,6 +2241,17 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   sees pictures (cost by the button, as PH5), and the learner corrects the split. Each question gets
   the check-in's box for working (formula editor, a photo of the work, PW1). Kept per learner
   (`assignments`, `assignment_files`, `assignment_questions`, `assignment_messages`).
+  - *As built (HW1a):* an assignment is of a goal (a goal is the learner's) and, optionally, of one of
+    its lessons (a concept); the Homework tab lists that lesson's, the goal's page (a course, not a
+    research space) lists them all, the soonest due first and those with no date last. Added from
+    text: a PDF's or a text file's (read in the browser, as a goal's materials are) or pasted, kept
+    whole. Code splits it: a question starts on a line numbered one more than the last ("3.", "3)",
+    "(3)", "Problem 3", "Question 3:", "Q3"), so steps numbered again from 1 inside a question stay in
+    it; what comes before the first is shown above them as its instructions; with no numbering it is
+    one question. **Correct the split** edits a question and its number, joins it to the next (their
+    working together), removes it or adds one. Each question's working is saved as it is written
+    (WorkedAnswer, without the phone photo yet). A scan or photos (read by a model) and the phone's
+    pages are HW1b; `assignment_files` and `assignment_messages` come with them and with HW2.
 - **The homework tutor (HW2)** follows §11 for graded work, at its strictest, whether the assignment
   is graded or not:
   - **Never:** the answer, a final result, a full solution, the next step written for the learner, or
