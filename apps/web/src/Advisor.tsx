@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuCompass } from "react-icons/lu";
 import * as api from "./api.ts";
-import { useActionEstimates } from "./CostEstimate.tsx";
+import { useActionEstimates, useModelsChanged } from "./CostEstimate.tsx";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
@@ -34,6 +34,16 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
       ctrl.abort();
     };
   }, []);
+  // The tutor's model changed (MI3; the advisor runs as the tutor): what a question costs read again, the conversation kept.
+  const models = useModelsChanged();
+  useEffect(() => {
+    if (!models) return;
+    let live = true;
+    api.advisor().then((v) => live && setView((was) => (was ? { ...was, ask: v.ask } : v)), () => {});
+    return () => {
+      live = false;
+    };
+  }, [models]);
   const send: TutorSend = async (question, onDelta, o) => {
     const stop = stopsWithEither(leaving.current.signal, o.signal);
     try {
@@ -61,6 +71,7 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
       )}
       {view && (
         <TutorDrawer
+          showModel
           initial={view.messages}
           send={send}
           gradedOption={false}
