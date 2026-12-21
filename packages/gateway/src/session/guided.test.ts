@@ -329,6 +329,8 @@ describe("a lesson guided by a scan (GU3c)", () => {
       // None of the tutor's models sees pictures: it isn't guided by the scan (a lesson is written instead), nor offered so.
       vision = false;
       forgetVision();
+      // A lesson guided already can still be switched to written: that needs no model that sees pictures.
+      expect(await (await fetch(`${base}/api/sessions/${ready.id}/lesson-mode`)).json()).toMatchObject({ mode: "guided", guidable: true, canSwitch: true });
       store.db.run("DELETE FROM sessions");
       const calls = streamer.sent.length;
       streamer.replies.push(JSON.stringify(WRITTEN));

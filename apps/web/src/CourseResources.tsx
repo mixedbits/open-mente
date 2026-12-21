@@ -82,13 +82,15 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
    * reading it reads that have none yet, as the gateway says; drawn here from its PDF. Says how many couldn't be.
    */
   async function drawScans(list: CourseResource[]): Promise<string | null> {
-    const rows = list.filter((r) => r.status === "kept" && r.scan && r.sourceId !== null && r.pictures?.length);
+    // By scan, so each PDF is held only while its rows are drawn.
+    const rows = list.filter((r) => r.status === "kept" && r.scan && r.sourceId !== null && r.pictures?.length).sort((a, b) => a.sourceId! - b.sourceId!);
     if (!rows.length) return null;
     const { drawPages } = await import("./pdfFigures.ts");
     const pdfs = new Map<number, ArrayBuffer>();
     let lost = 0;
     let all = 0;
-    for (const r of rows) {
+    for (const [i, r] of rows.entries()) {
+      if (i > 0 && rows[i - 1]!.sourceId !== r.sourceId) pdfs.clear();
       const pages = r.pictures!;
       all += pages.length;
       try {

@@ -117,7 +117,8 @@ export async function guidedScans(store: Store, home: string, goalId: string, co
   const chain = await visionChain(config, "tutor", { openrouter });
   if (!chain.length) return { scans: null, readable: texts, pages: 0 };
   const pages = await scanPagesForConcept(store, home, conceptId, read);
-  return { scans: pages && read ? { prompt: pages.prompt, images: pages.images, chain } : null, readable: true, pages: pages?.pages ?? 0 };
+  // (Pictures that can't be read are as none.)
+  return { scans: pages && read ? { prompt: pages.prompt, images: pages.images, chain } : null, readable: texts || !!pages, pages: pages?.pages ?? 0 };
 }
 
 /**
