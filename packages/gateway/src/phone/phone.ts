@@ -682,7 +682,8 @@ export class PhoneLinks {
       if (!data || data.length < 100 || data.length > PHOTO_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return seal({ error: "bad_photo" });
       const question = (typeof request.text === "string" ? request.text : "").trim().slice(0, TUTOR_QUESTION_CHARS) || "Look at my work: is it right, and if not, where did I go wrong?";
       if (link.tutoring) return seal({ error: "busy" });
-      if (link.tutorAsks >= TUTOR_ASKS) return seal({ error: "tutor_limit" });
+      // (Each ask is counted twice: as it is asked and as it ends.)
+      if (link.tutorAsks >= TUTOR_ASKS * 2) return seal({ error: "tutor_limit" });
       link.tutorAsks++;
       link.tutoring = true;
       try {
