@@ -143,6 +143,6 @@ export const getRedoImpact = (slug: string) => call<RedoImpact>(`/api/goals/${en
 export const redoRoadmap = (slug: string, prompt?: PromptChoice) =>
   send<{ ok: true; removedSubgoals: number; queue?: LessonQueueView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/redo`, { confirm: true, ...(prompt ? { prompt } : {}) });
 /** Back to draft review: only while nothing has been studied (summary.canRebuild). */
+export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});
 /** A course given as a CSV (SC1): the draft roadmap made by code from its rows, with no model. */
 export const roadmapFromCsv = (slug: string, outline: CourseOutline) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/outline`, outline);
-export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});

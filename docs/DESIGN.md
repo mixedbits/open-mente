@@ -2047,7 +2047,10 @@ Lesson, Lesson number, Resource, Description, Not used; pages, due and kind come
 `goalForm/CsvCourse.tsx` shows them to correct. `planner/outline.ts` makes the draft by code: 3 hours a
 lesson, no prerequisites, the pack from the lesson's words or the goal's (`fieldsIn`), the row's place as
 `anchorRef`, a checkpoint per group naming its lessons; the stored plan says `madeFrom: "csv"`. The planner's
-fill-in call is SC1b.
+fill-in call is SC1b, so **Create** makes the draft by code (there is no **Make the course** or
+**Make it without filling in** yet). Text counts as a course's table only when it has something notes don't (a
+header naming a role, a column of links, files, numbers or values in runs). A CSV is read only when no PDF is
+chosen in the box.
 
 ### A guided lesson (GU1–GU3; D169)
 

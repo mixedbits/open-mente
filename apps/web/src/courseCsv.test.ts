@@ -21,6 +21,10 @@ describe("parseCsv", () => {
       ["x, y", 'say "hi"\nthere'],
     ]);
   });
+
+  it("opens a quoted field after the space a hand-written CSV puts after a comma", () => {
+    expect(parseCsv('1, "Sets, relations", https://a')).toEqual([["1", "Sets, relations", "https://a"]]);
+  });
 });
 
 describe("readCsvTable", () => {
@@ -28,6 +32,12 @@ describe("readCsvTable", () => {
     expect(readCsvTable(MCS)?.rows).toHaveLength(8);
     expect(readCsvTable("Read chapter 1, then 2.\nDo the exercises.\nAsk about proofs, induction.")).toBeNull();
     expect(readCsvTable("a,b\n1,2\n3")).toBeNull();
+    // A comma on every line splits notes into rows of one width: nothing in them is a course's.
+    expect(readCsvTable("Hello, world\nThis is my note, about stuff\nAnd more, ok\nStill more, yes")).toBeNull();
+  });
+
+  it("drops the empty column a comma ending every line makes", () => {
+    expect(readCsvTable("week,topic,reading,\n1,Sets,a.pdf,\n1,Logic,b.pdf,\n2,Proofs,c.pdf,")?.header).toEqual(["week", "topic", "reading"]);
   });
 });
 
@@ -42,6 +52,13 @@ Week 1,Limits,"What a limit is, from tables and graphs, and when one doesn't exi
 Week 1,Continuity,"Continuous functions, the kinds of discontinuity, and the intermediate value theorem"
 Week 2,Derivatives,"The derivative as a limit, as a rate of change and as a slope, with the first rules"`;
     expect(guessRoles(readCsvTable(csv)!)).toEqual<CsvRole[]>(["group", "lesson", "description"]);
+  });
+
+  it("groups by a week number with no name beside it", () => {
+    const csv = "week,topic,reading\n1,Sets,a.pdf\n1,Logic,b.pdf\n2,Proofs,c.pdf\n2,Induction,d.pdf";
+    const table = readCsvTable(csv)!;
+    expect(guessRoles(table)).toEqual<CsvRole[]>(["groupNumber", "lesson", "resource"]);
+    expect(readCourse(table, guessRoles(table)).outline.groups.map((g) => g.title)).toEqual(["Week 1", "Week 2"]);
   });
 });
 
@@ -61,6 +78,14 @@ describe("readCourse", () => {
     expect(readCourse(table, roles).skipped).toEqual([{ row: 4, why: "No lesson name: left out." }]);
     expect(readCourse(table, roles.map((r) => (r === "lesson" ? "unused" : r))).problems).toEqual(["Choose the column that names the lessons."]);
     expect(readCourse(table, roles.map((r) => (r === "group" ? "lesson" : r))).problems).toEqual(["Only one column can be Lesson."]);
+  });
+
+  it("leaves out a lesson name of one letter, and cuts a long group's name to what a roadmap holds", () => {
+    const long = "A very long name for a part of the course, ".repeat(4).trim();
+    const table = readCsvTable(MCS.replace("Induction", "X").replaceAll(",Proofs,", `,"${long}",`))!;
+    const read = readCourse(table, guessRoles(table));
+    expect(read.skipped).toEqual([{ row: 4, why: "A lesson name needs two letters or more: left out." }]);
+    expect(read.outline.groups[0]!.title!.length).toBe(120);
   });
 
   it("puts every lesson in one group when no column groups them", () => {

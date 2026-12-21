@@ -21,7 +21,7 @@ export const OutlineSchema = z
           lessons: z
             .array(
               z.strictObject({
-                title: z.string().trim().min(1).max(120),
+                title: z.string().trim().min(2).max(120),
                 ref: z.string().trim().max(200),
                 description: z.string().trim().max(500).nullable(),
               }),
@@ -72,13 +72,15 @@ export function draftFromOutline(outline: Outline, goal: Goal): Draft {
   const goalPack = packOf([goal.statement, goal.why].filter(Boolean).join("\n"), "general");
   let i = 0;
   const groups = outline.groups.map((g, gi) => ({
-    title: g.title || (outline.groups.length === 1 ? "The course" : `Group ${gi + 1}`),
+    // A milestone's title has two letters or more ("A" is a group the CSV names, but too short to stand alone).
+    title: g.title && g.title.length >= 2 ? g.title : outline.groups.length === 1 ? "The course" : `Group ${gi + 1}`,
     lessons: g.lessons.map((l): ConceptDraft => {
       const key = keyOf(l.title, i++);
       return {
         key,
         title: l.title,
-        masteryCriteria: l.description || `Explain and use the ideas of "${l.title}" as the course teaches them.`,
+        // A description as short as "TBD" or "n/a" says nothing about mastering it.
+        masteryCriteria: l.description && l.description.length >= 5 ? l.description : `Explain and use the ideas of "${l.title}" as the course teaches them.`,
         estHours: LESSON_HOURS,
         pack: packOf(`${l.title}\n${l.description ?? ""}`, goalPack),
         kind: "knowledge",

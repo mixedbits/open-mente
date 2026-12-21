@@ -57,6 +57,14 @@ describe("draftFromOutline", () => {
     expect(draft.concepts.at(-1)!.masteryCriteria).toBe("Invariants, and programs as state machines");
   });
 
+  it("doesn't take a description too short to say what mastering it means, or a group's name of one letter", () => {
+    const goal = store.createGoal({ kind: "course", statement: "Discrete math", weeklyHours: 6, targetLevel: "working", mode: "relaxed", language: "en" });
+    const lessons = MCS.groups[0]!.lessons.map((l) => ({ ...l, description: "TBD" }));
+    const draft = draftFromOutline({ groups: [{ title: "A", lessons }, MCS.groups[1]!] }, goal);
+    expect(draft.concepts[0]!.masteryCriteria).toBe('Explain and use the ideas of "Propositions" as the course teaches them.');
+    expect(draft.milestones[0]!.title).toBe("Group 1");
+  });
+
   it("refuses an outline a roadmap can't hold", () => {
     expect(OutlineSchema.safeParse({ groups: [{ title: null, lessons: MCS.groups[1]!.lessons }] }).success).toBe(false);
   });

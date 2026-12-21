@@ -120,7 +120,8 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
 
   const pdfChoice = useChosenPdfChoice(pdf);
   /** The box holds a course's rows (SC1, D168): read by code, and the roadmap made from them. */
-  const csvTable = csvOff ? null : readCsvTable(sourceText);
+  // (Not beside a PDF: the box then holds the PDF's text, and the PDF is the document.)
+  const csvTable = csvOff || pdf ? null : readCsvTable(sourceText);
   const roles = csvTable && csvRoles?.length === csvTable.header.length ? csvRoles : csvTable ? guessRoles(csvTable) : null;
   const csvCourse = csvTable && roles ? { table: csvTable, roles, read: readCourse(csvTable, roles) } : null;
   const dated = kind === "course" || kind === "exam";

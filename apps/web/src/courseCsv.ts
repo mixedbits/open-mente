@@ -52,7 +52,11 @@ export function parseCsv(text: string): string[][] {
         field += '"';
         i++;
       } else quoted = false;
-    } else if (ch === '"' && field === "") quoted = true;
+    } else if (ch === '"' && field.trim() === "") {
+      // A quote opens a field also after the space a hand-written CSV puts after each comma.
+      field = "";
+      quoted = true;
+    }
     else if (ch === ",") {
       row.push(field);
       field = "";
@@ -72,15 +76,35 @@ export function parseCsv(text: string): string[][] {
 }
 
 /**
- * The text as a table: a header and rows of the same width. Null when it isn't one (one column, fewer than
- * two rows under the header, or rows of different widths), so notes that hold a comma stay notes.
+ * The text as a table: a header and rows of the same width, with an empty last column (a comma ending every
+ * line, as some programs write) dropped. Null when it isn't one: one column, fewer than two rows under the
+ * header, rows of different widths, or nothing a course's table has (`looksLikeCourse`).
  */
 export function readCsvTable(text: string): CsvTable | null {
-  const [header, ...rows] = parseCsv(text);
+  let [header, ...rows] = parseCsv(text);
+  while (header && header.length > 1 && header.at(-1) === "" && rows.every((r) => r.length === header!.length && r.at(-1) === "")) {
+    header = header.slice(0, -1);
+    rows = rows.map((r) => r.slice(0, -1));
+  }
   if (!header || header.length < 2 || rows.length < 2) return null;
   if (header.some((h) => h === "")) return null;
   if (!rows.every((r) => r.length === header.length)) return null;
-  return { header, rows };
+  const table = { header, rows };
+  return looksLikeCourse(table) ? table : null;
+}
+
+/**
+ * Notes with a comma on every line split into rows of the same width too. A course's table has something
+ * notes don't: a header that names a role (lesson, week, reading…), a column of links or files, one of numbers,
+ * or one whose values repeat in runs down the rows (a group).
+ */
+function looksLikeCourse({ header, rows }: CsvTable): boolean {
+  const named = header.some((h) => [LESSON_WORDS, GROUP_WORDS, DESCRIPTION_WORDS, RESOURCE_WORDS].some((w) => w.test(h)));
+  const shaped = header.some((_, c) => {
+    const values = filled(rows, c);
+    return share(values, URL_VALUE) >= 0.5 || share(values, FILE_VALUE) >= 0.5 || (values.length > 0 && share(values, LABEL_VALUE) === 1) || inRuns(rows, c);
+  });
+  return named || shaped;
 }
 
 const URL_VALUE = /^https?:\/\/\S+$/i;
@@ -91,6 +115,7 @@ const LABEL_VALUE = /^(?:\d+(?:\.\d+)*[a-z]?|[ivxlcdm]+|[a-z])[.)]?$/i;
 const LESSON_WORDS = /title|lesson|topic|chapter|lecture|session|name|subject/i;
 const GROUP_WORDS = /part|unit|module|week|section|group|block|term/i;
 const DESCRIPTION_WORDS = /desc|objective|summary|note|about|outcome/i;
+const RESOURCE_WORDS = /url|link|pdf|reading|resource|file/i;
 
 function filled(rows: readonly string[][], c: number): string[] {
   return rows.map((r) => r[c] ?? "").filter((v) => v !== "");
@@ -124,7 +149,7 @@ export function guessRoles({ header, rows }: CsvTable): CsvRole[] {
   const free = (c: number) => roles[c] === "unused" && values[c]!.length > 0;
 
   header.forEach((h, c) => {
-    if (share(values[c]!, URL_VALUE) >= 0.5 || (/url|link|pdf|reading|resource|file/i.test(h) && share(values[c]!, FILE_VALUE) >= 0.5)) roles[c] = "resource";
+    if (share(values[c]!, URL_VALUE) >= 0.5 || (RESOURCE_WORDS.test(h) && share(values[c]!, FILE_VALUE) >= 0.5)) roles[c] = "resource";
   });
   const labels = header.map((_, c) => free(c) && share(values[c]!, LABEL_VALUE) === 1);
   const texts = header.map((_, c) => free(c) && !labels[c]);
@@ -141,6 +166,11 @@ export function guessRoles({ header, rows }: CsvTable): CsvRole[] {
   header.forEach((_, c) => {
     if (!labels[c]) return;
     const at = changes(rows, c);
+    // A week or unit number with no name beside it groups the lessons on its own.
+    if (group === undefined && roles.indexOf("groupNumber") < 0 && inRuns(rows, c)) {
+      roles[c] = "groupNumber";
+      return;
+    }
     if (group !== undefined && roles.indexOf("groupNumber") < 0 && at === changes(rows, group)) roles[c] = "groupNumber";
     else if (lesson !== undefined && roles.indexOf("lessonNumber") < 0 && at === changes(rows, lesson)) roles[c] = "lessonNumber";
   });
@@ -196,11 +226,11 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
   rows.forEach((row, i) => {
     const cell = (c: number) => (c >= 0 ? row[c]! : "");
     const title = cell(l);
-    if (l >= 0 && !title) {
-      skipped.push({ row: i + 2, why: "No lesson name: left out." });
+    if (l >= 0 && title.length < 2) {
+      skipped.push({ row: i + 2, why: title ? "A lesson name needs two letters or more: left out." : "No lesson name: left out." });
       return;
     }
-    const groupTitle = labelled(gn >= 0 ? noun(header[gn]!) : "", cell(gn), cell(g)) || null;
+    const groupTitle = labelled(gn >= 0 ? noun(header[gn]!) : "", cell(gn), cell(g)).slice(0, 120) || null;
     const key = `${cell(gn)}\u0000${cell(g)}`;
     if (key !== lastKey || !groups.length) groups.push({ title: groupTitle, lessons: [] });
     lastKey = key;
