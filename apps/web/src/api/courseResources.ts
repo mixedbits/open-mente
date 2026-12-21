@@ -15,6 +15,8 @@ export interface CourseResource {
   pages: string | null;
   /** The course document its PDF was kept as (SC2b), for its figures. */
   documentId: number | null;
+  /** A file name whose file was chosen with the CSV at Create (SC2c): Download reads it. */
+  chosen: boolean;
 }
 
 export const listCourseResources = (slug: string) => call<{ resources: CourseResource[] }>(`/api/goals/${encodeURIComponent(slug)}/course-resources`);
@@ -33,7 +35,8 @@ export async function downloadCourseResource(id: number): Promise<{ resource: Co
   const res = await fetch(`/api/course-resources/${id}/download`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   if (res.ok && (res.headers.get("content-type") ?? "").includes("application/pdf")) {
     const url = decoded(decodeURI, res.headers.get("x-resource-url") ?? "");
-    const name = decoded(decodeURIComponent, url.split("/").filter(Boolean).at(-1) ?? "reading.pdf");
+    // A file chosen at Create (SC2c) comes with its name; a download, with its address.
+    const name = decoded(decodeURIComponent, res.headers.get("x-resource-name") || (url.split("/").filter(Boolean).at(-1) ?? "reading.pdf"));
     return { pdf: new File([await res.blob()], name, { type: "application/pdf" }), url };
   }
   const data = (await res.json().catch(() => ({}))) as { resource?: CourseResource; message?: string };
@@ -59,3 +62,7 @@ export const keepCourseDocument = (id: number, body: { title: string; pages: str
 /** One figure cut from a resource's PDF. */
 export const addCourseFigure = (id: number, figure: { page: number; caption: string; width: number; height: number; contentType: string; data: string }) =>
   send<{ figure: { id: string } }>("POST", `/api/course-resources/${id}/figures`, figure);
+
+/** A file chosen with a course's CSV at Create (SC2c): a PDF, base64, or another file's text, kept for the rows naming it. */
+export const keepChosenCourseFile = (slug: string, body: { name: string; data: string } | { name: string; text: string }) =>
+  send<{ ok: true }>("POST", `/api/goals/${encodeURIComponent(slug)}/course-files`, body);

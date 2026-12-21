@@ -2102,6 +2102,18 @@ which the page shows ("From “…”, page N"). `sourcesFor` sends no excerpt f
 isn't given twice. The writer's instructions are unchanged (they are pinned, PX5). The same link on an earlier kept row
 is attached without fetching it again. Deleting the source removes its figures and file; deleting the goal, its folder.
 
+**As built (SC2c).** Beside a CSV read as a course, **Choose the files** takes the files its rows name. A cell's
+file name is matched by its name alone, without its folder or case (`fileKey`, the same on the page and in the
+gateway); a name or folder in the file is never a path here (D105): a chosen PDF is kept under the goal's course
+folder by a hash of its name. The form lists the files kept for their rows, those no row names (not kept) and the
+names with no file (their rows wait for **Add the file**). Once the draft is made at **Create**, each matched file is
+sent (`POST /api/goals/:id/course-files`, migration 84 `course_files`: a PDF up to 30 MB whole, another file as its
+text) and waits for the roadmap's approval. **Download** then reads it with the links: a PDF goes back to the page as a
+downloaded one does (SC2b), a text file is kept at once, and the chosen file is let go. A file name on several rows is
+kept once: the first row to keep it (by **Download** or **Add the file**) attaches the same source to every row
+naming it, each at its own pages. The chosen files aren't in the form's draft: closed before **Create**, they are
+chosen again.
+
 ### A lesson's resources, read in the lesson (RL1; D171)
 
 Joel, 2026-12-21, from a goal's Resources panel: "resources should get the research treatment in a lesson,

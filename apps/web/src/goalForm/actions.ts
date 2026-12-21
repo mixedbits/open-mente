@@ -1,6 +1,8 @@
 import * as api from "../api.ts";
 import type { GoalInput, GoalSummary } from "../api.ts";
-import type { CourseOutline } from "../courseCsv.ts";
+import { matchCourseFiles, type CourseOutline } from "../courseCsv.ts";
+import { readFileText } from "../fileText.ts";
+import { base64 } from "../phone/encoding.ts";
 import { isScan, keepWithGoal, pdfProblem, pdfTitle, type ChosenPdf } from "../pdfChoice.ts";
 import { browserStorage, clearDraft } from "./draft.ts";
 import type { GoalFormState } from "./state.ts";
@@ -98,10 +100,32 @@ async function roadmapFromCsv(form: GoalFormState, created: GoalSummary, outline
   try {
     setReading("Making the roadmap from your CSV…");
     await api.roadmapFromCsv(created.goal.slug, outline);
-    onCreated(await api.getGoal(created.goal.slug));
   } catch (err) {
     setDocProblem({ goal: created, message: `Your goal is made, but its roadmap couldn't be made from the CSV: ${(err as Error).message} Build my roadmap on its page plans one from the CSV's text instead.` });
+    return;
   }
+  const lost = await keepCourseFiles(form, created.goal.slug, matchCourseFiles(outline, form.csvFiles).matched);
+  const goal = await api.getGoal(created.goal.slug);
+  if (lost.length) setDocProblem({ goal, message: `Your goal and its roadmap are made, but ${lost.join(", ")} couldn't be kept: add ${lost.length === 1 ? "it" : "them"} on the course's page, on ${lost.length === 1 ? "its row" : "their rows"}.` });
+  else onCreated(goal);
+}
+
+/**
+ * The files chosen with the CSV that its rows name (SC2c): a PDF sent whole, another file as its text, kept for the
+ * rows naming them until the learner downloads the course's resources. Says which couldn't be kept.
+ */
+async function keepCourseFiles(form: GoalFormState, slug: string, files: File[]): Promise<string[]> {
+  const lost: string[] = [];
+  for (const [i, file] of files.entries()) {
+    form.setReading(`Keeping ${file.name} (${i + 1} of ${files.length})…`);
+    try {
+      if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) await api.keepChosenCourseFile(slug, { name: file.name, data: base64(new Uint8Array(await file.arrayBuffer())) });
+      else await api.keepChosenCourseFile(slug, { name: file.name, text: (await readFileText(file, 600_000)).text });
+    } catch {
+      lost.push(file.name);
+    }
+  }
+  return lost;
 }
 
 /** What the goal form's buttons do: save it (create or update) and delete it. */

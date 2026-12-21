@@ -19,6 +19,7 @@ function bySite(resources: readonly CourseResource[]): [string, number][] {
 function statusLine(r: CourseResource): string {
   if (r.status === "kept") return r.documentId ? "Kept in your resources for this lesson, with its pages and any figures in it." : "Kept in your resources, for this lesson.";
   if (r.status === "failed") return r.problem ?? "It couldn't be kept.";
+  if (r.chosen) return "Chosen with your CSV: read it with Download.";
   return r.kind === "file" ? "A file to add." : "Not downloaded yet.";
 }
 
@@ -46,8 +47,12 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
 
   if (!resources?.length) return null;
   const put = (r: CourseResource) => setResources((all) => all?.map((x) => (x.id === r.id ? r : x)) ?? null);
-  const waiting = resources.filter((r) => r.status === "waiting" && r.kind === "link");
+  // Links, and file names whose file was chosen with the CSV at Create (SC2c).
+  const waiting = resources.filter((r) => r.status === "waiting" && (r.kind === "link" || r.chosen));
   const sites = bySite(waiting);
+  const chosen = waiting.filter((r) => r.kind === "file").length;
+  /** Read afresh: a file named on several rows is kept for all of them at once. */
+  const relist = () => api.listCourseResources(slug).then((r) => setResources(r.resources), () => {});
 
   /**
    * A PDF kept for the lesson as a course document (SC2b): read here page by page with its figures, as a goal's
@@ -75,7 +80,7 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
   async function downloadAll() {
     setError(null);
     for (const [i, r] of waiting.entries()) {
-      setProgress(`Downloading ${i + 1} of ${waiting.length}: ${r.lesson}…`);
+      setProgress(`${r.kind === "file" ? "Reading" : "Downloading"} ${i + 1} of ${waiting.length}: ${r.lesson}…`);
       try {
         const got = await api.downloadCourseResource(r.id);
         if ("resource" in got) put(got.resource);
@@ -92,6 +97,7 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
         setError(`${r.lesson}: ${(err as Error).message}`);
       }
     }
+    await relist();
     setProgress(null);
     setListOpen(true);
     onKept();
@@ -108,6 +114,8 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
         const read = await readFileText(file, MAX_TEXT);
         put((await api.keepCourseText(r.id, { title: `${r.lesson}: ${file.name.replace(/\.[^.]+$/, "")}`.slice(0, 300), text: read.text, url: null })).resource);
       }
+      // The same file named on other rows is theirs too now.
+      if (r.kind === "file") await relist();
       onKept();
     } catch (err) {
       setError(`${r.lesson}: ${err instanceof FileTextError ? err.message : (err as Error).message || "That file couldn't be read."}`);
@@ -127,7 +135,8 @@ export function CourseResources({ slug, onKept }: { slug: string; onKept: () => 
       {waiting.length > 0 && (
         <div className="course-resources-download">
           <p>
-            {waiting.length} link{waiting.length === 1 ? "" : "s"} to download, from {sites.map(([site, n]) => `${site} (${n})`).join(", ")}.
+            {waiting.length > chosen && `${waiting.length - chosen} link${waiting.length - chosen === 1 ? "" : "s"} to download, from ${sites.map(([site, n]) => `${site} (${n})`).join(", ")}${chosen ? "; and " : "."}`}
+            {chosen > 0 && `${chosen} from the files you chose with the CSV, to read.`}
           </p>
           <button type="button" className="btn" disabled={!!progress} onClick={() => void downloadAll()}>
             {progress ? "Downloading…" : `Download ${waiting.length}`}

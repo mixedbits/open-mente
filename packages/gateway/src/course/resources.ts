@@ -6,6 +6,7 @@ import { download, DownloadError, type Fetch } from "../library/safe-fetch.ts";
 import type { StoredPlan } from "../planner/planner.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { dropCourseStash, pagesLocator, saveCourseDocument } from "./documents.ts";
+import { chosenFile, chosenFileNames, dropChosenFile, fileKey } from "./files.ts";
 
 /**
  * A course's resources from its CSV (SC2a, D168): each lesson row's links and file names wait, once the roadmap is
@@ -35,6 +36,8 @@ export interface CourseResource {
   pages: string | null;
   /** The course document its PDF was kept as (SC2b), for its figures. */
   documentId: number | null;
+  /** A file name whose file was chosen with the CSV at Create (SC2c): Download reads it. */
+  chosen: boolean;
 }
 
 type Row = { id: number; concept_id: string; title: string; address: string; status: ResourceStatus; problem: string | null; source_id: number | null; pages: string | null; document_id: number | null };
@@ -50,8 +53,9 @@ function siteOf(address: string): string | null {
   }
 }
 
-function toResource(r: Row): CourseResource {
-  return { id: r.id, conceptId: r.concept_id, lesson: r.title, address: r.address, kind: isLink(r.address) ? "link" : "file", site: siteOf(r.address), status: r.status, problem: r.problem, sourceId: r.source_id, pages: r.pages, documentId: r.document_id };
+function toResource(r: Row, chosen: ReadonlySet<string>): CourseResource {
+  const key = isLink(r.address) ? null : fileKey(r.address);
+  return { id: r.id, conceptId: r.concept_id, lesson: r.title, address: r.address, kind: isLink(r.address) ? "link" : "file", site: siteOf(r.address), status: r.status, problem: r.problem, sourceId: r.source_id, pages: r.pages, documentId: r.document_id, chosen: r.status !== "kept" && !!key && chosen.has(key) };
 }
 
 /** The roadmap made from a CSV was approved: its lessons' resources wait to be downloaded, in the CSV's order. */
@@ -86,13 +90,13 @@ const DOC = "LEFT JOIN course_documents d ON d.source_id = r.source_id";
 export function listCourseResources(store: Store, goalId: string): CourseResource[] {
   return store.db
     .all<Row>(`SELECT r.id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.goal_id = ? ORDER BY r.position`, goalId)
-    .map(toResource);
+    .map((r) => toResource(r, chosenFileNames(store, goalId)));
 }
 
 export function getCourseResource(store: Store, id: number): CourseResource & { goalId: string } {
   const r = store.db.get<Row & { goal_id: string }>(`SELECT r.id, r.goal_id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.id = ?`, id);
   if (!r) throw new StateError("not_found", "That resource isn't in the course.");
-  return { ...toResource(r), goalId: r.goal_id };
+  return { ...toResource(r, chosenFileNames(store, r.goal_id)), goalId: r.goal_id };
 }
 
 function mark(store: Store, id: number, status: ResourceStatus, problem: string | null, sourceId: number | null = null): void {
@@ -113,7 +117,7 @@ function attach(store: Store, sourceId: number, conceptId: string, pages: string
 }
 
 /** What downloading a resource came to: kept (a page saved), or a PDF for the browser to read. */
-export type Fetched = { kind: "kept"; resource: CourseResource } | { kind: "pdf"; bytes: Uint8Array; url: string };
+export type Fetched = { kind: "kept"; resource: CourseResource } | { kind: "pdf"; bytes: Uint8Array; url: string; name?: string };
 
 const PAGE_OR_PDF = (type: string) => !type || /pdf|html|text\/plain|xml/.test(type);
 const isPdf = (type: string, bytes: Uint8Array) => type.includes("pdf") || (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46);
@@ -159,10 +163,10 @@ export function onePdfOn(html: string, pageUrl: string): string | null {
 }
 
 /** Download one waiting link: a page is kept here; a PDF comes back for the browser to read. Marked failed, with why, if it can't. */
-export async function fetchCourseResource(store: Store, id: number, fetchImpl: Fetch): Promise<Fetched> {
+export async function fetchCourseResource(store: Store, id: number, fetchImpl: Fetch, home: string): Promise<Fetched> {
   const resource = getCourseResource(store, id);
   if (resource.status === "kept") return { kind: "kept", resource };
-  if (resource.kind === "file") throw new StateError("invalid", "This is a file's name, not a link: add the file.");
+  if (resource.kind === "file") return readChosen(store, home, resource);
   // The same link on an earlier row (a textbook, its chapters by pages) is kept once: this row's lesson reads it too.
   const same = store.db.get<{ source_id: number }>(
     "SELECT r.source_id FROM course_resources r JOIN library_sources s ON s.id = r.source_id WHERE r.goal_id = ? AND r.address = ? AND r.status = 'kept' AND r.id != ?",
@@ -202,6 +206,22 @@ export async function fetchCourseResource(store: Store, id: number, fetchImpl: F
   return { kind: "kept", resource: getCourseResource(store, id) };
 }
 
+/**
+ * A file name's row, read from the file chosen with the CSV at Create (SC2c): a PDF comes back for the browser to read,
+ * as a downloaded one; another file's text is kept here. Not chosen, it waits for Add the file.
+ */
+async function readChosen(store: Store, home: string, resource: CourseResource & { goalId: string }): Promise<Fetched> {
+  const key = fileKey(resource.address);
+  const file = key ? await chosenFile(store, home, resource.goalId, key) : null;
+  if (!file) throw new StateError("invalid", "This file wasn't chosen with the CSV: add the file.");
+  if ("pdf" in file) return { kind: "pdf", bytes: file.pdf, url: "", name: file.title };
+  const text = file.text.trim();
+  if (text) store.db.tx(() => keepSource(store, resource, `${resource.lesson}: ${file.title}`, text, null));
+  else mark(store, resource.id, "failed", "That file has no text to read: add another.");
+  await dropChosenFile(store, home, resource.goalId, key!);
+  return { kind: "kept", resource: getCourseResource(store, resource.id) };
+}
+
 /** Most of a resource's text a lesson is given (the library's own limit for a resource's text). */
 const EXCERPT_MAX = 60_000;
 /** Most of it kept as its copy to read (a pasted copy's limit). */
@@ -227,6 +247,15 @@ function keepSource(store: Store, resource: CourseResource & { goalId: string },
   if (!getSnapshot(store, sourceId)) pasteSnapshot(store, sourceId, text.slice(0, COPY_MAX));
   attach(store, getSource(store, sourceId).id, resource.conceptId, resource.pages);
   mark(store, resource.id, "kept", null, sourceId);
+  // A file named on other rows too (a textbook read by chapters, SC2c) is kept once: each of those rows' lessons reads it, at its own pages.
+  const key = resource.kind === "file" ? fileKey(resource.address) : null;
+  if (key) {
+    const others = store.db.all<{ id: number; address: string; concept_id: string; pages: string | null }>("SELECT id, address, concept_id, pages FROM course_resources WHERE goal_id = ? AND status != 'kept' AND id != ?", resource.goalId, resource.id);
+    for (const o of others.filter((o) => !isLink(o.address) && fileKey(o.address) === key)) {
+      attach(store, sourceId, o.concept_id, o.pages);
+      mark(store, o.id, "kept", null, sourceId);
+    }
+  }
   return sourceId;
 }
 
@@ -250,6 +279,8 @@ export function keepCourseText(store: Store, id: number, input: { title: string;
  */
 export async function keepCourseDocument(store: Store, home: string, id: number, input: { title: string; pages: readonly string[]; url: string | null }, now: Date): Promise<CourseResource> {
   const resource = getCourseResource(store, id);
+  // A file chosen at Create is read now: its rows have it, or it was a scan.
+  await dropChosenOf(store, home, resource);
   const text = input.pages.map((p) => p.trim()).filter(Boolean).join("\n\n");
   if (!text) {
     mark(store, id, "failed", SCAN);
@@ -260,4 +291,10 @@ export async function keepCourseDocument(store: Store, home: string, id: number,
   const sourceId = store.db.tx(() => keepSource(store, resource, input.title, text, url));
   await saveCourseDocument(store, home, resource.goalId, sourceId, id, { title: input.title, pages: input.pages }, now);
   return getCourseResource(store, id);
+}
+
+/** The file chosen at Create for a file name's row, let go once it has been read (or couldn't be). */
+export async function dropChosenOf(store: Store, home: string, resource: CourseResource & { goalId: string }): Promise<void> {
+  const key = resource.kind === "file" ? fileKey(resource.address) : null;
+  if (key) await dropChosenFile(store, home, resource.goalId, key);
 }
