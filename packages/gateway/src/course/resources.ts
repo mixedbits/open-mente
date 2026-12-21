@@ -268,6 +268,8 @@ export function keepCourseText(store: Store, id: number, input: { title: string;
     mark(store, id, "failed", SCAN);
     return getCourseResource(store, id);
   }
+  // Kept already (by another row naming the same file, or a Download in another tab): kept once.
+  if (resource.status === "kept") return resource;
   const url = input.url && /^https?:\/\//i.test(input.url) ? input.url : null;
   store.db.tx(() => keepSource(store, resource, input.title, text, url));
   return getCourseResource(store, id);
@@ -281,6 +283,11 @@ export async function keepCourseDocument(store: Store, home: string, id: number,
   const resource = getCourseResource(store, id);
   // A file chosen at Create is read now: its rows have it, or it was a scan.
   await dropChosenOf(store, home, resource);
+  // Kept already (a Download in another tab kept it, or another row naming the same file did): kept once.
+  if (resource.status === "kept") {
+    await dropCourseStash(home, resource.goalId, id);
+    return resource;
+  }
   const text = input.pages.map((p) => p.trim()).filter(Boolean).join("\n\n");
   if (!text) {
     mark(store, id, "failed", SCAN);

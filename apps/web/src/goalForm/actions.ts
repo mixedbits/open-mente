@@ -105,7 +105,8 @@ async function roadmapFromCsv(form: GoalFormState, created: GoalSummary, outline
     return;
   }
   const lost = await keepCourseFiles(form, created.goal.slug, matchCourseFiles(outline, form.csvFiles).matched);
-  const goal = await api.getGoal(created.goal.slug);
+  // The goal is made: a failure now says so, not offering Create again (which would make it twice).
+  const goal = await api.getGoal(created.goal.slug).catch(() => created);
   if (lost.length) setDocProblem({ goal, message: `Your goal and its roadmap are made, but ${lost.join(", ")} couldn't be kept: add ${lost.length === 1 ? "it" : "them"} on the course's page, on ${lost.length === 1 ? "its row" : "their rows"}.` });
   else onCreated(goal);
 }

@@ -62,6 +62,12 @@ export async function chosenFile(store: Store, home: string, goalId: string, key
   return bytes ? { title: r.title, pdf: bytes } : null;
 }
 
+/** A roadmap not made from the CSV was approved: no row will read the files chosen with it, so they are let go. */
+export async function dropChosenFiles(store: Store, home: string, goalId: string): Promise<void> {
+  const keys = [...chosenFileNames(store, goalId)];
+  for (const key of keys) await dropChosenFile(store, home, goalId, key);
+}
+
 /** Its rows have it now (or it couldn't be read): the chosen file is let go. */
 export async function dropChosenFile(store: Store, home: string, goalId: string, key: string): Promise<void> {
   store.db.run("DELETE FROM course_files WHERE goal_id = ? AND name = ?", goalId, key);

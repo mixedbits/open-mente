@@ -9,7 +9,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { courseDocsDir, courseDocumentsForConcept } from "./documents.ts";
-import { fileKey } from "./files.ts";
+import { chosenFileNames, dropChosenFiles, fileKey, keepChosenFile } from "./files.ts";
 
 const PDF = Buffer.from("%PDF-1.4\n%%EOF").toString("base64");
 const PAGES = [
@@ -95,5 +95,37 @@ describe("files chosen with a course's CSV at Create (SC2c)", () => {
     await post(`/api/course-resources/${rows[1]!.id}/document`, { title: "Induction: book.pdf", pages: PAGES, url: null });
     const after = await list();
     expect(after[0]).toMatchObject({ status: "kept", sourceId: after[1]!.sourceId });
+  });
+
+  it("keeps a row once when it is read twice (two tabs), and lets the chosen file go when the text is added instead", async () => {
+    const { goal, list } = await course();
+    const rows = await list();
+    // Both tabs downloaded it before either kept it.
+    await post(`/api/course-resources/${rows[0]!.id}/download`);
+    const first = (await (await post(`/api/course-resources/${rows[0]!.id}/document`, { title: "Propositions: book.pdf", pages: PAGES, url: null })).json()).resource;
+    const second = (await (await post(`/api/course-resources/${rows[0]!.id}/document`, { title: "Propositions: book.pdf", pages: PAGES, url: null })).json()).resource;
+    expect(second).toMatchObject({ sourceId: first.sourceId, documentId: first.documentId });
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM library_sources WHERE goal_id = ?", goal.id)!.n).toBe(1);
+    // The text file's row given text another way (Add the file): its chosen copy goes too.
+    await post(`/api/course-resources/${rows[2]!.id}/text`, { title: "Sets: notes", text: "Sets, as the learner's own notes give them.", url: null });
+    expect(store.db.all("SELECT name FROM course_files WHERE goal_id = ?", goal.id)).toEqual([]);
+  });
+});
+
+describe("files chosen with a CSV, when the roadmap approved isn't the CSV's", () => {
+  it("are let go", async () => {
+    const home = await mkdtemp(join(tmpdir(), "om-course-files-"));
+    const store = new Store(statePath(home));
+    try {
+      const goal = store.createGoal({ kind: "course", statement: "Discrete mathematics", weeklyHours: 6, targetLevel: "working", mode: "relaxed", language: "en" });
+      await keepChosenFile(store, home, goal.id, { name: "book.pdf", pdf: Buffer.from(PDF, "base64") }, new Date());
+      expect(chosenFileNames(store, goal.id).size).toBe(1);
+      await dropChosenFiles(store, home, goal.id);
+      expect(chosenFileNames(store, goal.id).size).toBe(0);
+      expect(await readdir(courseDocsDir(home, goal.id))).toEqual([]);
+    } finally {
+      store.close();
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });

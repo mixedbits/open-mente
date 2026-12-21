@@ -21,6 +21,7 @@ import { rethrowStateError, type PlanContext, type PlanDeps } from "./plan-conte
 import { redoPlan, redoPreview } from "./plan-redo.ts";
 import { draftFromOutline, OutlineSchema, outlinePages, outlineResources, outlineTimeFit } from "../planner/outline.ts";
 import { queueCourseResources } from "../course/resources.ts";
+import { dropChosenFiles } from "../course/files.ts";
 import { applyLowerTarget, approveExtension, discardExtension, extendPlan, suggestLowerTarget } from "./plan-target.ts";
 
 const SourceSchema = z.strictObject({
@@ -229,6 +230,8 @@ async function approveDraft(ctx: PlanContext, draftId: number): Promise<void> {
     linkSpaceSections(store, goal.id);
     // A course from a CSV: its rows' links wait to be downloaded, each for its lesson (SC2a).
     queueCourseResources(store, goal.id, plan.plan);
+    // (A roadmap the planner made instead has no rows for the files chosen with the CSV.)
+    if (plan.plan.madeFrom !== "csv") await dropChosenFiles(store, ctx.home, goal.id);
     await writeGoalWorkspace(store, ctx.home, goal.id);
     // A sub-goal's roadmap changes what its parent's PLAN.md says about the topic.
     if (goal.parentGoalId) await writeGoalWorkspace(store, ctx.home, goal.parentGoalId);

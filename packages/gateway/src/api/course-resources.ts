@@ -132,7 +132,10 @@ export async function handleCourseResources(deps: CourseResourcesDeps, req: Inco
         return true;
       }
       const body = TextSchema.parse(await readJsonBody(req, 2_500_000));
-      sendJson(res, 200, { resource: keepCourseText(store, id, { title: body.title, text: body.text, url: body.url ?? null }) });
+      const kept = keepCourseText(store, id, { title: body.title, text: body.text, url: body.url ?? null });
+      // A file chosen at Create for it is let go: its rows have their text now.
+      await dropChosenOf(store, home, resource);
+      sendJson(res, 200, { resource: kept });
       return true;
     }
   } catch (err) {
