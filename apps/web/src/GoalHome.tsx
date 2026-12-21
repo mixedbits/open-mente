@@ -189,7 +189,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
         </>
       )}
 
-      {roadmapRedo.redo && <RedoDialog redo={roadmapRedo.redo} setRedo={roadmapRedo.setRedo} startOver={roadmapRedo.startOver} />}
+      {roadmapRedo.redo && <RedoDialog redo={roadmapRedo.redo} setRedo={roadmapRedo.setRedo} startOver={roadmapRedo.startOver} onModelChanged={() => void roadmapRedo.refreshCost()} />}
 
       {plan?.status === "approved" && <Explanations slug={goal.slug} />}
       {goal.space && plan?.status === "approved" && <SpaceAssumes summary={summary} onOpenGoal={onOpenGoal} />}

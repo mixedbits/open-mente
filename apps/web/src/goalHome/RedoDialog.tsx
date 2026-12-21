@@ -2,6 +2,7 @@ import { useState } from "react";
 import * as api from "../api.ts";
 import type { GoalSummary, PromptChoice } from "../api.ts";
 import { CostHint } from "../CostEstimate.tsx";
+import { ModelChoice } from "../ModelChoice.tsx";
 import { Modal } from "../Modal.tsx";
 import { PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice } from "../PromptChoice.tsx";
 import { useQueue } from "../queueContext.ts";
@@ -25,6 +26,12 @@ export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void)
       setRedo((r) => (r?.slug === slug ? { ...r, error: (e as Error).message } : r));
     }
   }
+  /** What it would cost worked out again (the planner's model changed in the dialog, MI1): the rest of the dialog stays as it is. */
+  async function refreshCost() {
+    const slug = goal.slug;
+    const info = await api.getRedoImpact(slug).catch(() => null);
+    if (info) setRedo((r) => (r?.slug === slug ? { ...r, info } : r));
+  }
   /** Returns why it couldn't be done, or null. */
   async function startOver(prompt?: PromptChoice): Promise<string | null> {
     if (!redo || redo.slug !== goal.slug) return null;
@@ -42,7 +49,7 @@ export function useRoadmapRedo(goal: GoalSummary["goal"], onChanged: () => void)
       return message;
     }
   }
-  return { redo, setRedo, openRedo, startOver };
+  return { redo, setRedo, openRedo, refreshCost, startOver };
 }
 
 type RoadmapRedo = ReturnType<typeof useRoadmapRedo>;
@@ -82,7 +89,7 @@ function RedoImpactList({ info }: { info: api.RedoImpact }) {
   );
 }
 
-export function RedoDialog({ redo, setRedo, startOver }: { redo: NonNullable<RoadmapRedo["redo"]>; setRedo: RoadmapRedo["setRedo"]; startOver: RoadmapRedo["startOver"] }) {
+export function RedoDialog({ redo, setRedo, startOver, onModelChanged }: { redo: NonNullable<RoadmapRedo["redo"]>; setRedo: RoadmapRedo["setRedo"]; startOver: RoadmapRedo["startOver"]; /** The planner's model changed here (MI1): its cost is worked out again. */ onModelChanged: () => void }) {
   const prompts = usePromptChoice({ kind: "plan", goal: redo.slug, conceptId: null });
   return (
     <Modal title="Start the roadmap over?" busy={redo.busy} onClose={() => setRedo(null)}>
@@ -109,6 +116,7 @@ export function RedoDialog({ redo, setRedo, startOver }: { redo: NonNullable<Roa
       )}
       {redo.error && <p className="error-text" role="alert">{redo.error}</p>}
       <div className="actions">
+        <ModelChoice role="planner" disabled={redo.busy} onChanged={onModelChanged} />
         <button type="button" className="btn ghost" disabled={redo.busy} onClick={() => setRedo(null)} autoFocus>Keep my roadmap</button>
         <button type="button" className="btn danger" disabled={!redo.info || redo.busy} onClick={() => void startOver(prompts.choice)}>
           {redo.busy ? "Deleting…" : "Delete progress and start over"}
