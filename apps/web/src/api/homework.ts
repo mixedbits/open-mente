@@ -1,0 +1,42 @@
+import { call, sendAs } from "./http.ts";
+
+// Homework (HW1a, D170): a goal's assignments, uploaded, their questions split out, with the learner's working.
+export interface AssignmentQuestion {
+  label: string;
+  prompt: string;
+  working: string;
+}
+export interface AssignmentSummary {
+  id: number;
+  title: string;
+  /** YYYY-MM-DD, or none. */
+  due: string | null;
+  graded: boolean;
+  conceptId: string | null;
+  lesson: string | null;
+  questions: number;
+  worked: number;
+  createdAt: string;
+}
+export interface Assignment extends AssignmentSummary {
+  goalId: string;
+  intro: string;
+  questionList: AssignmentQuestion[];
+}
+
+/** The longest assignment text the gateway takes. */
+export const MAX_ASSIGNMENT_TEXT = 200_000;
+/** The most questions an assignment has. */
+export const MAX_ASSIGNMENT_QUESTIONS = 60;
+/** The longest working on one question. */
+export const MAX_ASSIGNMENT_WORKING = 20_000;
+
+export const listAssignments = (slug: string, conceptId?: string | null) =>
+  call<{ assignments: AssignmentSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/assignments${conceptId ? `?concept=${encodeURIComponent(conceptId)}` : ""}`).then((r) => r.assignments);
+export const addAssignment = (slug: string, body: { title: string; due: string | null; conceptId: string | null; material: string }) =>
+  sendAs<{ assignment: Assignment }>("POST", `/api/goals/${encodeURIComponent(slug)}/assignments`, body).then((r) => r.assignment);
+export const getAssignment = (id: number) => call<{ assignment: Assignment }>(`/api/assignments/${id}`).then((r) => r.assignment);
+export const updateAssignment = (id: number, patch: { title?: string; due?: string | null; intro?: string; questions?: AssignmentQuestion[] }) =>
+  sendAs<{ assignment: Assignment }>("PATCH", `/api/assignments/${id}`, patch).then((r) => r.assignment);
+export const saveWorking = (id: number, position: number, working: string) => sendAs<{ ok: true }>("PUT", `/api/assignments/${id}/questions/${position}/working`, { working });
+export const deleteAssignment = (id: number) => sendAs<{ ok: true }>("DELETE", `/api/assignments/${id}`, {});

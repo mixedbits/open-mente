@@ -1,0 +1,206 @@
+import { z } from "zod";
+import { StateError, type Store } from "../state/store.ts";
+
+/**
+ * Homework (HW1a, D170): an assignment of a goal, for one of its lessons (a concept) or none, from its material's text
+ * (a PDF's, read in the browser, or pasted). Its questions are split out by code from the material's numbering, and
+ * the learner corrects the split; each question keeps the learner's working. Nothing is graded here: an uploaded
+ * assignment is handed in to the teacher, and no grade comes back (D170).
+ */
+
+export const MAX_MATERIAL = 200_000;
+export const MAX_QUESTIONS = 60;
+export const MAX_WORKING = 20_000;
+
+export interface AssignmentQuestion {
+  label: string;
+  prompt: string;
+  working: string;
+}
+
+export interface AssignmentSummary {
+  id: number;
+  title: string;
+  /** The day it is due (YYYY-MM-DD), or none. */
+  due: string | null;
+  graded: boolean;
+  conceptId: string | null;
+  /** The lesson it is for, by its concept's title. */
+  lesson: string | null;
+  questions: number;
+  /** Questions with working written. */
+  worked: number;
+  createdAt: string;
+}
+
+export interface Assignment extends AssignmentSummary {
+  goalId: string;
+  /** What comes before its first question (its instructions). */
+  intro: string;
+  questionList: AssignmentQuestion[];
+}
+
+/** A real day, YYYY-MM-DD. */
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => {
+  const day = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(d);
+}, "That isn't a date.");
+
+export const QuestionSchema = z.strictObject({
+  label: z.string().trim().min(1).max(20),
+  prompt: z.string().trim().min(1).max(MAX_MATERIAL),
+  working: z.string().max(MAX_WORKING).default(""),
+});
+
+export const NewAssignmentSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  due: Day.nullish(),
+  conceptId: z.string().max(64).nullish(),
+  material: z.string().max(MAX_MATERIAL).refine((s) => s.trim().length > 0, "The assignment has no text."),
+});
+
+export const AssignmentPatchSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200).optional(),
+  due: Day.nullable().optional(),
+  intro: z.string().max(MAX_MATERIAL).optional(),
+  /** The questions as the learner corrected the split (their working with them). */
+  questions: z
+    .array(QuestionSchema)
+    .min(1)
+    .max(MAX_QUESTIONS)
+    .refine((qs) => qs.reduce((n, q) => n + q.prompt.length, 0) <= MAX_MATERIAL, "The questions are longer than an assignment can be.")
+    .optional(),
+});
+
+/**
+ * A line that starts a question: "Problem 3", "Question 3:", "Exercise 3.", "Q3" (a header), or "3.", "3)", "(3)".
+ * A number followed by a decimal point and a digit ("3.5 kg", "1.2 Background") is not one.
+ */
+const START = /^(\s*)(?:(?:problem|question|exercise|q)\s*\.?\s*(\d{1,3})(?![.,]\d)\b\s*[.):]?|\((\d{1,3})\)|(\d{1,3})(?![.,]\d)\s*[.)])\s*/i;
+
+/**
+ * The questions of an assignment's text, by its numbering: a question starts on a line numbered one more than the
+ * last, indented no more than the first question, so steps numbered inside a question stay in it; what comes before
+ * the first is its intro. Where the text has headers ("Problem 1"), only they start questions, so a numbered list
+ * of instructions isn't taken for the questions. With no numbering, the whole text is one question. Nothing is cut:
+ * past the most questions, the rest stays in the last.
+ */
+export function splitQuestions(material: string): { intro: string; questions: { label: string; prompt: string }[] } {
+  const lines = material.replace(/\r\n?/g, "\n").split("\n");
+  const starts = lines.map((line) => START.exec(line));
+  // Headers count once there are two of them (a stray "Q1 counts double." isn't the style of the questions); then
+  // only they start questions, and otherwise none does.
+  const headers = starts.filter((m) => m?.[2] !== undefined).length >= 2 && starts.some((m) => m?.[2] !== undefined && Number(m[2]) <= 1);
+  const intro: string[] = [];
+  const questions: { label: string; lines: string[] }[] = [];
+  let last = -1;
+  let indent = 0;
+  // A list numbered inside the current question, from 1 (a PDF's text keeps no indentation to tell it by): its last.
+  let inner = 0;
+  lines.forEach((line, i) => {
+    const m = starts[i];
+    const n = m && (headers ? m[2] !== undefined : m[2] === undefined) ? Number(m[2] ?? m[3] ?? m[4]) : NaN;
+    // The first question may be numbered from 0 or 1 (a list that starts later is taken as it is). A number that is
+    // the next of both the questions and a list inside one stays in the list.
+    const next = questions.length ? n === last + 1 && m![1]!.length <= indent && (!inner || n !== inner + 1) : n <= 2;
+    if (next && questions.length < MAX_QUESTIONS) {
+      if (!questions.length) indent = m![1]!.length;
+      last = n;
+      inner = 0;
+      questions.push({ label: String(n), lines: [line.slice(m![0].length)] });
+      return;
+    }
+    // (One indented deeper than the questions is told by that.)
+    if (questions.length && m && Number.isFinite(n) && m[1]!.length <= indent && (n === 1 || (inner && n === inner + 1))) inner = n;
+    if (questions.length) questions.at(-1)!.lines.push(line);
+    else intro.push(line);
+  });
+  const tidy = (ls: string[]) => ls.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const found = questions.map((q) => ({ label: q.label, prompt: tidy(q.lines) })).filter((q) => q.prompt);
+  if (!found.length) return { intro: "", questions: [{ label: "1", prompt: tidy(lines) }] };
+  return { intro: tidy(intro), questions: found };
+}
+
+type Row = { id: number; goal_id: string; concept_id: string | null; title: string; due: string | null; graded: number; intro: string; created_at: string; lesson: string | null; questions: number; worked: number };
+const SELECT = `SELECT a.id, a.goal_id, a.concept_id, a.title, a.due, a.graded, a.intro, a.created_at, c.title AS lesson,
+  (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id) AS questions,
+  (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id AND TRIM(q.working) != '') AS worked
+  FROM assignments a LEFT JOIN concepts c ON c.id = a.concept_id`;
+
+const summary = (r: Row): AssignmentSummary => ({ id: r.id, title: r.title, due: r.due, graded: !!r.graded, conceptId: r.concept_id, lesson: r.lesson, questions: r.questions, worked: r.worked, createdAt: r.created_at });
+
+/** A goal's assignments, the soonest due first (those with no date last), or one lesson's. */
+export function listAssignments(store: Store, goalId: string, conceptId: string | null = null): AssignmentSummary[] {
+  return store.db
+    .all<Row>(`${SELECT} WHERE a.goal_id = ?${conceptId ? " AND a.concept_id = ?" : ""} ORDER BY a.due IS NULL, a.due, a.created_at`, goalId, ...(conceptId ? [conceptId] : []))
+    .map(summary);
+}
+
+export function getAssignment(store: Store, id: number): Assignment {
+  const r = store.db.get<Row>(`${SELECT} WHERE a.id = ?`, id);
+  if (!r) throw new StateError("not_found", "That assignment doesn't exist.");
+  const questionList = store.db.all<AssignmentQuestion>("SELECT label, prompt, working FROM assignment_questions WHERE assignment_id = ? ORDER BY position", id);
+  return { ...summary(r), goalId: r.goal_id, intro: r.intro, questionList };
+}
+
+function putQuestions(store: Store, id: number, questions: readonly AssignmentQuestion[]): void {
+  store.db.run("DELETE FROM assignment_questions WHERE assignment_id = ?", id);
+  questions.forEach((q, i) => store.db.run("INSERT INTO assignment_questions (assignment_id, position, label, prompt, working) VALUES (?, ?, ?, ?, ?)", id, i, q.label, q.prompt, q.working));
+}
+
+/** An assignment from its material: its questions split out by code, for the learner to correct. */
+export function addAssignment(store: Store, goalId: string, input: z.infer<typeof NewAssignmentSchema>): Assignment {
+  if (input.conceptId) {
+    const found = store.db.get<{ goal_id: string }>("SELECT goal_id FROM concepts WHERE id = ?", input.conceptId);
+    if (found?.goal_id !== goalId) throw new StateError("not_found", "That lesson isn't in this goal.");
+  }
+  const { intro, questions } = splitQuestions(input.material);
+  const at = new Date().toISOString();
+  const id = store.db.tx(() => {
+    const r = store.db.run(
+      "INSERT INTO assignments (goal_id, concept_id, title, due, graded, intro, material, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
+      goalId,
+      input.conceptId ?? null,
+      input.title,
+      input.due ?? null,
+      intro,
+      input.material,
+      at,
+      at,
+    );
+    const made = Number(r.lastInsertRowid);
+    putQuestions(store, made, questions.map((q) => ({ ...q, working: "" })));
+    return made;
+  });
+  return getAssignment(store, id);
+}
+
+/** Its title, due date, intro, or questions as corrected (each with its working). */
+export function updateAssignment(store: Store, id: number, patch: z.infer<typeof AssignmentPatchSchema>): Assignment {
+  const cur = getAssignment(store, id);
+  store.db.tx(() => {
+    store.db.run(
+      "UPDATE assignments SET title = ?, due = ?, intro = ?, updated_at = ? WHERE id = ?",
+      patch.title ?? cur.title,
+      patch.due === undefined ? cur.due : patch.due,
+      patch.intro ?? cur.intro,
+      new Date().toISOString(),
+      id,
+    );
+    if (patch.questions) putQuestions(store, id, patch.questions);
+  });
+  return getAssignment(store, id);
+}
+
+/** The learner's working on one question, saved as they write it. */
+export function saveWorking(store: Store, id: number, position: number, working: string): void {
+  getAssignment(store, id);
+  const r = store.db.run("UPDATE assignment_questions SET working = ? WHERE assignment_id = ? AND position = ?", working.slice(0, MAX_WORKING), id, position);
+  if (!r.changes) throw new StateError("not_found", "That question isn't in the assignment.");
+  store.db.run("UPDATE assignments SET updated_at = ? WHERE id = ?", new Date().toISOString(), id);
+}
+
+export function deleteAssignment(store: Store, id: number): void {
+  getAssignment(store, id);
+  store.db.run("DELETE FROM assignments WHERE id = ?", id);
+}

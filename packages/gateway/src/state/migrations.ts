@@ -1434,4 +1434,29 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE course_document_pages ADD COLUMN picture TEXT;
   `,
+  // 87 — homework (HW1a, D170): an assignment of a goal (the learner's), for a lesson's concept or none, with its
+  // material's text and its questions as split out (and corrected), each with the learner's working.
+  `
+  CREATE TABLE assignments (
+    id          INTEGER PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    concept_id  TEXT REFERENCES concepts(id) ON DELETE SET NULL,
+    title       TEXT NOT NULL,
+    due         TEXT,
+    graded      INTEGER NOT NULL DEFAULT 1,
+    intro       TEXT NOT NULL DEFAULT '',
+    material    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE INDEX assignments_by_goal ON assignments (goal_id, due);
+  CREATE TABLE assignment_questions (
+    assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+    position      INTEGER NOT NULL,
+    label         TEXT NOT NULL,
+    prompt        TEXT NOT NULL,
+    working       TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (assignment_id, position)
+  );
+  `,
 ];

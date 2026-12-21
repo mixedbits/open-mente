@@ -43,6 +43,7 @@ import { useSidePanels, type GraphPanelState } from "./session/useSidePanels.ts"
 import { warmupStep } from "./session/warmupStep.tsx";
 import { wrapUpStep } from "./session/wrapUpStep.tsx";
 import { lessonRejoin } from "./session/lessonRejoin.ts";
+import { Homework } from "./Homework.tsx";
 
 export { LessonView, StretchTask } from "./session/LessonView.tsx";
 export { prepText } from "./session/steps.ts";
@@ -95,6 +96,11 @@ async function lessonNow(slug: string, sessionId: string): Promise<SessionView |
 export function Session({ slug, goalStatement, conceptId = null, conceptTitle = null, context = null, showNote = null, onExit, onGoalStarted, onOpenGoal, onWorksheet, onQueueChanged }: Props) {
   const costs = useActionEstimates();
   const [session, setSession] = useState<SessionView | null>(null);
+  /** The lesson, or its homework (HW1a). */
+  const [tab, setTab] = useState<"lesson" | "homework">("lesson");
+  // Another lesson (the next one taken in this page) opens at its lesson.
+  const tabLesson = session?.blueprint.focus?.conceptId ?? null;
+  useEffect(() => setTab("lesson"), [tabLesson]);
   // The lesson as the tutor changed it, or a version brought back (LC1): its text and its versions.
   const lessonChanged = (next: SessionView) => setSession((now) => (now && now.id === next.id ? { ...now, lesson: next.lesson, versions: next.versions ?? [] } : now));
   const versions = useLessonVersions(session, lessonChanged);
@@ -687,9 +693,24 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           />
         )}
         <h1>{lessonHeading(bp, summary)}</h1>
+        {/* A lesson's homework (HW1a), in a tab of its own beside the lesson. */}
+        {bp?.focus && (
+          <div className="segmented lesson-tabs" role="tablist" aria-label="Lesson or homework">
+            {(
+              [
+                ["lesson", "Lesson"],
+                ["homework", "Homework"],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
-        {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
+        {!summary && step && tab === "lesson" && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
         {!summary && session?.lesson && <MadeLine target={{ kind: "lesson", id: session.id, what: "lesson" }} extra={versions.control} />}
       </div>
 
@@ -707,7 +728,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay preset={sheetOffer} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onQueued={onQueueChanged} />
       )}
 
-      {stepBody(phoneButton)}
+      {tab === "homework" && bp?.focus ? <Homework slug={slug} lessons={[{ id: bp.focus.conceptId, title: bp.focus.title }]} conceptId={bp.focus.conceptId} /> : stepBody(phoneButton)}
 
       {session && active && !summary && pick && (
         <SelectionButtons pick={pick} notebookId={notebookId} noting={!!noting} canReport={!!session.lesson && pick.lesson && !reporting} onAsk={askPicked} onNote={notePicked} onReport={reportPicked} onGraph={graphPicked} />
