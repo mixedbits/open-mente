@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary, Grade } from "../api.ts";
+import { guessRoles, readCourse, readCsvTable, type CsvRole } from "../courseCsv.ts";
 import { gradeInText } from "../gradeInText.ts";
 import type { ChosenPdf } from "../pdfChoice.ts";
 import { useChosenPdfChoice } from "../PdfOptions.tsx";
@@ -58,6 +59,10 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
   const [mode, setMode] = useState<GoalInput["mode"]>(editing?.mode ?? opening.mode);
   const [noOutsideHelp, setNoOutsideHelp] = useState(editing?.integrity === "no_outside_help" || opening.noOutsideHelp);
   const [sourceText, setSourceText] = useState(opening.sourceText);
+  /** The roles chosen for a CSV's columns (SC1), where they differ from the guess; null: the guess. */
+  const [csvRoles, setCsvRoles] = useState<CsvRole[] | null>(null);
+  /** "Use it as text instead": a CSV in the box is notes, not a course's rows. */
+  const [csvOff, setCsvOff] = useState(false);
   const [busy, setBusy] = useState(false);
   /** A PDF chosen as the goal's document: kept with the goal once it exists, for planning (D133) and, read whole, for lessons (D97). */
   const [pdf, setPdf] = useState<ChosenPdf | null>(() => (restored ? keptPdf(learnerId) : null));
@@ -106,12 +111,19 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     setMode(blank.mode);
     setNoOutsideHelp(blank.noOutsideHelp);
     setSourceText(blank.sourceText);
+    setCsvRoles(null);
+    setCsvOff(false);
     setPdf(null);
     setPdfLost(false);
     setDraftShown(false);
   }
 
   const pdfChoice = useChosenPdfChoice(pdf);
+  /** The box holds a course's rows (SC1, D168): read by code, and the roadmap made from them. */
+  // (Not beside a PDF: the box then holds the PDF's text, and the PDF is the document.)
+  const csvTable = csvOff || pdf ? null : readCsvTable(sourceText);
+  const roles = csvTable && csvRoles?.length === csvTable.header.length ? csvRoles : csvTable ? guessRoles(csvTable) : null;
+  const csvCourse = csvTable && roles ? { table: csvTable, roles, read: readCourse(csvTable, roles) } : null;
   const dated = kind === "course" || kind === "exam";
   /** The document is material to learn from (its pages and figures are kept for lessons, D97), not a syllabus or an exam outline. */
   const wholePdf = !dated;
@@ -139,7 +151,7 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
     kind, setKind, statement, setStatement, why, setWhy, deadline, setDeadline, hours, setHours,
     start, setStart, startNote, setStartNote, target, setTarget, targetNote, setTargetNote,
     setGrade, setGradeTouched, namedGrade, grade, mode, setMode, noOutsideHelp, setNoOutsideHelp,
-    sourceText, setSourceText, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,
+    sourceText, setSourceText, setCsvRoles, setCsvOff, csvCourse, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,
     confirmDelete, setConfirmDelete, error, setError, pdfLost, setPdfLost, draftShown, clearForm,
     dated, wholePdf, started, scope, rescoped, today,
   };

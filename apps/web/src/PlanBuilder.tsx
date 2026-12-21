@@ -427,8 +427,9 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
             <div>
               <h2>Review your draft roadmap</h2>
               <p className="muted">
-                {plan.plan.draft.concepts.length} concepts in {plan.plan.draft.milestones.length} milestones, planned by{" "}
-                <code>{plan.plan.model}</code>. Approve it, ask for changes below, or reject it.
+                {plan.plan.draft.concepts.length} concepts in {plan.plan.draft.milestones.length} milestones,{" "}
+                {plan.plan.madeFrom === "csv" ? "made from your CSV, in its order, with no model" : <>planned by <code>{plan.plan.model}</code></>}. Approve it, ask
+                for changes below, or reject it.
               </p>
               <RoadmapCost estimate={estimate} />
             </div>

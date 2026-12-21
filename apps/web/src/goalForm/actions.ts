@@ -1,5 +1,6 @@
 import * as api from "../api.ts";
 import type { GoalInput, GoalSummary } from "../api.ts";
+import type { CourseOutline } from "../courseCsv.ts";
 import { isScan, keepWithGoal, pdfProblem, pdfTitle, type ChosenPdf } from "../pdfChoice.ts";
 import { browserStorage, clearDraft } from "./draft.ts";
 import type { GoalFormState } from "./state.ts";
@@ -91,6 +92,18 @@ async function keepPagesAndFigures(form: GoalFormState, created: GoalSummary, pd
   }
 }
 
+/** A course given as a CSV (SC1): its roadmap draft, made by code from the rows. The goal stands if this fails; it says so. */
+async function roadmapFromCsv(form: GoalFormState, created: GoalSummary, outline: CourseOutline) {
+  const { setReading, setDocProblem, onCreated } = form;
+  try {
+    setReading("Making the roadmap from your CSV…");
+    await api.roadmapFromCsv(created.goal.slug, outline);
+    onCreated(await api.getGoal(created.goal.slug));
+  } catch (err) {
+    setDocProblem({ goal: created, message: `Your goal is made, but its roadmap couldn't be made from the CSV: ${(err as Error).message} Build my roadmap on its page plans one from the CSV's text instead.` });
+  }
+}
+
 /** What the goal form's buttons do: save it (create or update) and delete it. */
 export function goalFormActions(form: GoalFormState) {
   const { editing, learnerId, pdf, pdfChoice, pdfLost, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
@@ -110,7 +123,8 @@ export function goalFormActions(form: GoalFormState) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const problem = pdfLost && !sourceText.trim() ? PDF_LOST : pdfProblem(pdf, sourceText, pdfChoice);
+    const csvProblem = !editing && form.csvCourse?.read.problems[0];
+    const problem = pdfLost && !sourceText.trim() ? PDF_LOST : csvProblem ? `The course table: ${csvProblem}` : pdfProblem(pdf, sourceText, pdfChoice);
     if (problem) {
       setError(problem);
       return;
@@ -124,6 +138,10 @@ export function goalFormActions(form: GoalFormState) {
       }
       const created = await api.createGoal(newGoal(form));
       clearDraft(browserStorage(), learnerId);
+      if (form.csvCourse) {
+        await roadmapFromCsv(form, created, form.csvCourse.read.outline);
+        return;
+      }
       if (pdf && (sourceText.trim() || isScan(pdf))) {
         await keepDocument(form, created, pdf);
         return;

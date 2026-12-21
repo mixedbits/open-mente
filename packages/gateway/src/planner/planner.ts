@@ -186,6 +186,8 @@ export const StoredPlanSchema = z.object({
   draft: DraftSchema,
   timeFit: z.custom<TimeFit>(),
   model: z.string(),
+  /** Made by code from a course's CSV (SC1), not by a model: `model` is empty. */
+  madeFrom: z.literal("csv").optional(),
   attempts: z.number(),
   feedback: z.string().nullish(),
 });

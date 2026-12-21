@@ -2042,6 +2042,16 @@ makes · SC3 due dates from the CSV.
   or exam: SC3 builds §7's `ExternalEvent` (designed, not built; a goal has one optional date today,
   D50) and has the schedule plan backward from several dates (§8.1, Course).
 
+**As built (SC1).** `apps/web/src/courseCsv.ts` reads the table and guesses the roles (Group, Group number,
+Lesson, Lesson number, Resource, Description, Not used; pages, due and kind come with SC2 and SC3);
+`goalForm/CsvCourse.tsx` shows them to correct. `planner/outline.ts` makes the draft by code: 3 hours a
+lesson, no prerequisites, the pack from the lesson's words or the goal's (`fieldsIn`), the row's place as
+`anchorRef`, a checkpoint per group naming its lessons; the stored plan says `madeFrom: "csv"`. The planner's
+fill-in call is SC1b, so **Create** makes the draft by code (there is no **Make the course** or
+**Make it without filling in** yet). Text counts as a course's table only when it has something notes don't (a
+header naming a role, a column of links, files, numbers or values in runs). A CSV is read only when no PDF is
+chosen in the box.
+
 ### A guided lesson (GU1–GU3; D169)
 
 - **What it is:** a lesson whose body is its resources, read as in a research space, instead of text

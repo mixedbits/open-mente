@@ -1,4 +1,5 @@
 import { ApiError, call, readEvents, send } from "./http.ts";
+import type { CourseOutline } from "../courseCsv.ts";
 import type { GoalInput } from "./goals.ts";
 import type { PromptChoice } from "./prompts.ts";
 import type { LessonQueueView } from "./queue.ts";
@@ -42,6 +43,8 @@ export interface PlanView {
   createdAt: string;
   plan: {
     model: string;
+    /** Made by code from a course's CSV (SC1): `model` is empty. */
+    madeFrom?: "csv";
     attempts: number;
     feedback?: string | null;
     timeFit: TimeFit;
@@ -141,3 +144,5 @@ export const redoRoadmap = (slug: string, prompt?: PromptChoice) =>
   send<{ ok: true; removedSubgoals: number; queue?: LessonQueueView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/redo`, { confirm: true, ...(prompt ? { prompt } : {}) });
 /** Back to draft review: only while nothing has been studied (summary.canRebuild). */
 export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});
+/** A course given as a CSV (SC1): the draft roadmap made by code from its rows, with no model. */
+export const roadmapFromCsv = (slug: string, outline: CourseOutline) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/outline`, outline);
