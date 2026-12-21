@@ -297,6 +297,32 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readyItem?.id, summary.plan?.id]);
 
+  /** A CSV course's draft not filled in yet (SC1b): what the planner's fill-in costs, and whether it is under way. */
+  const unfilled = plan?.plan.madeFrom === "csv" && !plan.plan.filled;
+  const [fillCost, setFillCost] = useState<Estimate | null>(null);
+  const [filling, setFilling] = useState(false);
+  useEffect(() => {
+    if (!unfilled) return;
+    let live = true;
+    api.fillInCost(goal.slug).then((r) => live && setFillCost(r.estimate), () => live && setFillCost(null));
+    return () => {
+      live = false;
+    };
+  }, [unfilled, plan?.id, modelChanges]);
+  async function fillIn() {
+    setFilling(true);
+    setError(null);
+    try {
+      const { plan: filled } = await api.fillInCsvDraft(goal.slug);
+      setPlan(filled);
+      onChanged();
+    } catch (e) {
+      setError({ message: (e as Error).message });
+    } finally {
+      setFilling(false);
+    }
+  }
+
   async function approve() {
     if (!plan) return;
     setApproving(true);
@@ -432,9 +458,19 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               <h2>Review your draft roadmap</h2>
               <p className="muted">
                 {plan.plan.draft.concepts.length} concepts in {plan.plan.draft.milestones.length} milestones,{" "}
-                {plan.plan.madeFrom === "csv" ? "made from your CSV, in its order, with no model" : <>planned by <code>{plan.plan.model}</code></>}. Approve it, ask
+                {plan.plan.madeFrom === "csv" && !plan.plan.filled ? "made from your CSV, in its order, with no model" : plan.plan.filled ? <>made from your CSV, in its order, filled in by <code>{plan.plan.model}</code></> : <>planned by <code>{plan.plan.model}</code></>}. Approve it, ask
                 for changes below, or reject it.
               </p>
+              {unfilled && (
+                <div className="fill-in">
+                  <button type="button" className="btn secondary" disabled={filling || approving || rejecting} onClick={() => void fillIn()}>
+                    {filling ? "Filling in…" : "Fill in the details"}
+                  </button>
+                  {fillCost && <CostHint estimate={fillCost} />}
+                  <ModelChoice role="planner" disabled={filling} onChanged={() => setModelChanges((n) => n + 1)} />
+                  <p className="hint">The planner writes what mastering each lesson means, how long it takes and which earlier lessons it builds on. Your lessons, their order and their groups stay as your CSV has them.</p>
+                </div>
+              )}
               <RoadmapCost estimate={estimate} />
             </div>
             <div className="cta">

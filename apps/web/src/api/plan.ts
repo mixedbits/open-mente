@@ -45,6 +45,8 @@ export interface PlanView {
     model: string;
     /** Made by code from a course's CSV (SC1): `model` is empty. */
     madeFrom?: "csv";
+    /** With `madeFrom`: the planner filled in what the rows left out (SC1b); `model` is the planner's. */
+    filled?: boolean;
     attempts: number;
     feedback?: string | null;
     timeFit: TimeFit;
@@ -145,4 +147,7 @@ export const redoRoadmap = (slug: string, prompt?: PromptChoice) =>
 /** Back to draft review: only while nothing has been studied (summary.canRebuild). */
 export const reopenPlan = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/reopen`, {});
 /** A course given as a CSV (SC1): the draft roadmap made by code from its rows, with no model. */
+/** What filling in a CSV course's draft costs, and the planner's fill-in itself (SC1b). */
+export const fillInCost = (slug: string) => call<{ estimate: Estimate | null }>(`/api/goals/${encodeURIComponent(slug)}/plan/fill-in`);
+export const fillInCsvDraft = (slug: string) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/fill-in`, {});
 export const roadmapFromCsv = (slug: string, outline: CourseOutline) => send<{ plan: PlanView }>("POST", `/api/goals/${encodeURIComponent(slug)}/plan/outline`, outline);

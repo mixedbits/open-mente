@@ -1804,3 +1804,7 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .tutor-foot .model-choice { margin-left: auto; }
 .model-choice { flex-wrap: wrap; }
 .model-choice > .error-text { flex-basis: 100%; font-size: 12px; }
+
+/* A CSV course's draft, filled in by the planner (SC1b). */
+.fill-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.fill-in .hint { flex-basis: 100%; margin: 0; }

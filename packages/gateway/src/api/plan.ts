@@ -1,6 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { openmenteHome } from "../config.ts";
+import { loadConfig, openmenteHome } from "../config.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
+import { FillInRefused, fillInDraft, fillInEstimate } from "../planner/fill-in.ts";
+import { ModelCallError } from "../models/runtime.ts";
+import { withUsage } from "../usage/scope.ts";
+import { quickEstimate } from "../usage/features.ts";
+import { friendlyModelError } from "./setup.ts";
+import type { PlanView } from "../state/store-types.ts";
 import { dropPdf } from "../goal/pdf.ts";
 import { planBuildsFor } from "../planner/builds.ts";
 import { linkSpaceSections } from "../space/recommend.ts";
@@ -23,7 +30,7 @@ const SourceSchema = z.strictObject({
 
 const SOURCE_TITLE = { syllabus: "Course syllabus", exam_spec: "Exam specification", notes: "Notes" } as const;
 
-const ROUTE = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/cancel|plan\/reopen|plan\/(\d+)\/(?:approve|reject)|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo|plan\/outline)$/;
+const ROUTE = /^\/api\/goals\/([A-Za-z0-9-]+)\/(plan|sources|plan\/cancel|plan\/reopen|plan\/(\d+)\/(?:approve|reject)|plan\/extend|plan\/extend\/(\d+)(?:\/(approve))?|plan\/lower|plan\/lower\/apply|plan\/redo|plan\/outline|plan\/fill-in)$/;
 
 /**
  * Handles `/api/goals/:id/plan*` and `/api/goals/:id/sources`: finds the goal, then hands the request
@@ -49,6 +56,8 @@ export async function handlePlan(deps: PlanDeps, req: IncomingMessage, res: Serv
   if (route === "plan/redo" && method === "POST") return done(redoPlan(ctx));
   if (route === "plan/reopen" && method === "POST") return done(reopenPlan(ctx));
   if (route === "plan/outline" && method === "POST") return done(draftFromCsv(ctx));
+  if (route === "plan/fill-in" && method === "GET") return done(fillInCost(ctx));
+  if (route === "plan/fill-in" && method === "POST") return done(fillInCsvDraft(ctx));
   if (route === "plan/extend" && method === "POST") return done(extendPlan(ctx));
   if (route === "plan/lower" && method === "POST") return done(suggestLowerTarget(ctx));
   if (route === "plan/lower/apply" && method === "POST") return done(applyLowerTarget(ctx));
@@ -85,6 +94,12 @@ function goalOr404(store: Store, ref: string): Goal {
   }
 }
 
+/** A CSV course's draft the planner hasn't filled in yet (SC1b), or null. */
+function unfilledCsvDraft(ctx: PlanContext): PlanView | null {
+  const plan = ctx.store.currentPlan(ctx.goal.id);
+  return plan && plan.status === "draft" && plan.plan.madeFrom === "csv" && !plan.plan.filled ? plan : null;
+}
+
 /** GET /plan — current plan (approved, else newest draft) and the goal's sources. */
 function getPlan(ctx: PlanContext): void {
   const { store, goal } = ctx;
@@ -94,6 +109,40 @@ function getPlan(ctx: PlanContext): void {
     milestones: store.milestones(goal.id),
     build: ctx.builds.status(goal.id),
   });
+}
+
+/** GET /plan/fill-in — what filling in this CSV course's draft would cost (SC1b); null when it can't be worked out quickly. */
+async function fillInCost(ctx: PlanContext): Promise<void> {
+  const draft = unfilledCsvDraft(ctx);
+  if (!draft) throw new HttpError(409, "not_csv_draft", "Only a draft made from your CSV, not yet filled in, can be filled in.");
+  const config = await loadConfig(ctx.home);
+  const openrouter = (ctx.deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices;
+  const estimate = await quickEstimate(() => fillInEstimate({ db: ctx.store.db, config, openrouter }, draft.plan.draft.concepts.length));
+  sendJson(ctx.res, 200, { estimate });
+}
+
+/**
+ * POST /plan/fill-in — the planner fills in a CSV course's draft (SC1b): one call; code keeps the reply only if it
+ * has the course's lessons as they are, and saves it as a new draft to review and approve.
+ */
+async function fillInCsvDraft(ctx: PlanContext): Promise<void> {
+  const { store, goal } = ctx;
+  const draft = unfilledCsvDraft(ctx);
+  if (!draft) throw new HttpError(409, "not_csv_draft", "Only a draft made from your CSV, not yet filled in, can be filled in.");
+  if (ctx.builds.status(goal.id).building) throw new HttpError(409, "building", "A roadmap is being built for this goal.");
+  const config = await loadConfig(ctx.home);
+  let filled: Awaited<ReturnType<typeof fillInDraft>>;
+  try {
+    filled = await withUsage({ goalId: goal.id }, () => fillInDraft({ streamer: ctx.deps.streamer, config }, draft.plan.draft, goal));
+  } catch (e) {
+    if (e instanceof FillInRefused) throw new HttpError(422, "lessons_changed", `The planner changed your course's lessons (${e.message}), so nothing was kept. Try again, or keep the draft as it is.`);
+    if (e instanceof ModelCallError) throw new HttpError(502, "model_error", friendlyModelError(e.message, e.ref.split("/")[0] ?? "The model"));
+    throw e;
+  }
+  const plan = store.saveDraftPlan(goal.id, { ...draft.plan, draft: filled.draft, timeFit: outlineTimeFit(filled.draft, goal, store.learnerOf(goal.id)), model: filled.model, filled: true });
+  store.addJournal(goal.id, "plan", `The planner filled in your CSV's ${filled.draft.concepts.length} lessons: what mastering each means, its hours and what it builds on.`);
+  await writeGoalWorkspace(store, ctx.home, goal.id);
+  sendJson(ctx.res, 200, { plan });
 }
 
 /** PUT /sources — attach or replace the syllabus / exam spec. */
