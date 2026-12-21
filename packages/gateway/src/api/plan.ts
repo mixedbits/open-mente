@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
-import { FillInRefused, fillInDraft, fillInEstimate } from "../planner/fill-in.ts";
+import { FillInDoesntHold, FillInRefused, fillInDraft, fillInEstimate } from "../planner/fill-in.ts";
+import { UnreadableReplyError } from "../session/llm.ts";
 import { ModelCallError } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
 import { quickEstimate } from "../usage/features.ts";
@@ -125,21 +126,36 @@ async function fillInCost(ctx: PlanContext): Promise<void> {
  * POST /plan/fill-in — the planner fills in a CSV course's draft (SC1b): one call; code keeps the reply only if it
  * has the course's lessons as they are, and saves it as a new draft to review and approve.
  */
+/** The goals whose CSV draft the planner is filling in now. */
+const filling = new Set<string>();
+
 async function fillInCsvDraft(ctx: PlanContext): Promise<void> {
   const { store, goal } = ctx;
   const draft = unfilledCsvDraft(ctx);
   if (!draft) throw new HttpError(409, "not_csv_draft", "Only a draft made from your CSV, not yet filled in, can be filled in.");
   if (ctx.builds.status(goal.id).building) throw new HttpError(409, "building", "A roadmap is being built for this goal.");
-  const config = await loadConfig(ctx.home);
+  // One at a time for a goal: a second press (another tab, a retry) isn't a second paid call.
+  if (filling.has(goal.id)) throw new HttpError(409, "filling", "The planner is already filling in this course.");
+  filling.add(goal.id);
   let filled: Awaited<ReturnType<typeof fillInDraft>>;
   try {
+    const config = await loadConfig(ctx.home);
     filled = await withUsage({ goalId: goal.id }, () => fillInDraft({ streamer: ctx.deps.streamer, config }, draft.plan.draft, goal));
   } catch (e) {
     if (e instanceof FillInRefused) throw new HttpError(422, "lessons_changed", `The planner changed your course's lessons (${e.message}), so nothing was kept. Try again, or keep the draft as it is.`);
     if (e instanceof ModelCallError) throw new HttpError(502, "model_error", friendlyModelError(e.message, e.ref.split("/")[0] ?? "The model"));
+    if (e instanceof UnreadableReplyError) throw new HttpError(502, "unreadable", "The planner's reply couldn't be read, so nothing was kept. Try again, or keep the draft as it is.");
+    if (e instanceof FillInDoesntHold) throw new HttpError(422, "doesnt_hold", `${e.message} Nothing was kept.`);
     throw e;
+  } finally {
+    filling.delete(goal.id);
   }
-  const plan = store.saveDraftPlan(goal.id, { ...draft.plan, draft: filled.draft, timeFit: outlineTimeFit(filled.draft, goal, store.learnerOf(goal.id)), model: filled.model, filled: true });
+  // Kept only onto the same draft: one approved, rejected or replaced meanwhile isn't brought back.
+  const plan = store.db.tx(() => {
+    if (store.currentPlan(goal.id)?.id !== draft.id || ctx.builds.status(goal.id).building) return null;
+    return store.saveDraftPlan(goal.id, { ...draft.plan, draft: filled.draft, timeFit: outlineTimeFit(filled.draft, goal, store.learnerOf(goal.id)), model: filled.model, filled: true });
+  });
+  if (!plan) throw new HttpError(409, "draft_changed", "The draft changed while the planner was filling it in, so its fill-in wasn't kept.");
   store.addJournal(goal.id, "plan", `The planner filled in your CSV's ${filled.draft.concepts.length} lessons: what mastering each means, its hours and what it builds on.`);
   await writeGoalWorkspace(store, ctx.home, goal.id);
   sendJson(ctx.res, 200, { plan });

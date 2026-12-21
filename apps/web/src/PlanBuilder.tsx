@@ -474,12 +474,12 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
               <RoadmapCost estimate={estimate} />
             </div>
             <div className="cta">
-              <button type="button" className="btn" disabled={approving || rejecting} onClick={() => void approve()}>
+              <button type="button" className="btn" disabled={approving || rejecting || filling} onClick={() => void approve()}>
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>
               <ActionCost estimate={costs?.sorting} per="afterwards" />
               {/* Not this one: the draft is put aside and the page is back to "Build my roadmap". Nothing is spent. */}
-              <ConfirmButton className="btn ghost small" ask="Reject this draft?" yes="Reject it" disabled={approving || rejecting} onConfirm={() => void reject()}>
+              <ConfirmButton className="btn ghost small" ask="Reject this draft?" yes="Reject it" disabled={approving || rejecting || filling} onConfirm={() => void reject()}>
                 Reject draft
               </ConfirmButton>
             </div>
@@ -519,12 +519,12 @@ export function PlanBuilder({ summary, onChanged, onEditStudyTimes, start }: Pro
             )}
             {keptPdfOptions}
             <div className="actions">
-              <button type="button" className="btn secondary" onClick={() => void generate(feedback.trim() || null, prompts.choice)}>
+              <button type="button" className="btn secondary" disabled={filling} onClick={() => void generate(feedback.trim() || null, prompts.choice)}>
                 {feedback.trim() ? "Redo with these changes" : "Try a different draft"}
               </button>
               {planCost && <CostHint estimate={planCost} />}
               <ModelChoice role="planner" onChanged={() => setModelChanges((n) => n + 1)} />
-              <button type="button" className="btn" disabled={approving} onClick={() => void approve()}>
+              <button type="button" className="btn" disabled={approving || filling} onClick={() => void approve()}>
                 {approving ? "Approving…" : "Approve roadmap"}
               </button>
               <ActionCost estimate={costs?.sorting} per="afterwards, placing its concepts in subjects" />

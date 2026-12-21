@@ -2061,8 +2061,8 @@ approved plan finds its lessons by title).
 call (`planner/fill-in.ts`, purpose `course_fill`) gets the goal and the lessons by group, each with its key,
 name, place and the row's description, and returns each lesson's mastery criteria, hours, pack and earlier
 needs. Code keeps it only with the same lessons in the same order under the same names; a need on a later
-lesson is dropped. It is saved as a new draft (`filled: true`), so the draft by code can still be compared
-and the learner approves as usual. There is no **Make it without filling in**: not pressing the button is that.
+lesson is dropped. It is saved as a new draft (`filled: true`), in place of the draft by code, which is discarded as an older
+draft is; the learner reviews and approves it as usual. One fill-in at a time a goal, kept only onto the draft it started from. There is no **Make it without filling in**: not pressing the button is that.
 
 **As built (SC2a).** SC2 is split: SC2a downloads a CSV course's links to its lessons; SC2b keeps a PDF as a
 file with its pages, and matches file names to files chosen at **Create**. The outline carries each lesson's
