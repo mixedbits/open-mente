@@ -24,6 +24,8 @@ export const OutlineSchema = z
                 title: z.string().trim().min(2).max(120),
                 ref: z.string().trim().max(200),
                 description: z.string().trim().max(500).nullable(),
+                /** Its row's links and file names (SC2a), kept to download once the roadmap is approved. */
+                resources: z.array(z.string().trim().min(1).max(2000)).max(8).default([]),
               }),
             )
             .min(1),
@@ -33,6 +35,8 @@ export const OutlineSchema = z
       .max(16),
   })
   .refine((o) => count(o) >= 3, "A course needs at least 3 lessons.")
+  // A goal's concepts each have their own name (the database keeps them so).
+  .refine((o) => new Set(o.groups.flatMap((g) => g.lessons.map((l) => l.title.toLowerCase()))).size === count(o), "Each lesson needs its own name.")
   .refine((o) => count(o) <= MAX_LESSONS, `A roadmap holds up to ${MAX_LESSONS} lessons.`);
 
 export type Outline = z.infer<typeof OutlineSchema>;
@@ -111,6 +115,16 @@ export function draftFromOutline(outline: Outline, goal: Goal): Draft {
   const problems = validateDraft(draft);
   if (problems.length) throw new Error(`The CSV's roadmap doesn't hold: ${problems.join(" ")}`);
   return draft;
+}
+
+/** Each lesson's resources, by the key its concept has in the draft made from the same outline. */
+export function outlineResources(outline: Outline, draft: Draft): Record<string, string[]> {
+  const lessons = outline.groups.flatMap((g) => g.lessons);
+  const out: Record<string, string[]> = {};
+  draft.concepts.forEach((c, i) => {
+    if (lessons[i]?.resources.length) out[c.key] = lessons[i]!.resources;
+  });
+  return out;
 }
 
 /** The draft's fit to the learner's week and deadline, as the planner's is worked out. */

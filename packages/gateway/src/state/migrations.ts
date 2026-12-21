@@ -1372,4 +1372,19 @@ export const MIGRATIONS: readonly string[] = [
   DELETE FROM milestone_reports
    WHERE EXISTS (SELECT 1 FROM milestones m WHERE m.id = milestone_reports.milestone_id AND m.passed_at = milestone_reports.passed_at);
   `,
+  // 82 — a course's resources from its CSV (SC2a, D168): each link or file name of a lesson's row, waiting to be
+  // downloaded (or added) once the roadmap is approved; kept, it is a library source attached to the lesson.
+  `
+  CREATE TABLE course_resources (
+    id          INTEGER PRIMARY KEY,
+    goal_id     TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    concept_id  TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    address     TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','kept','failed')),
+    source_id   INTEGER REFERENCES library_sources(id) ON DELETE SET NULL,
+    problem     TEXT
+  );
+  CREATE INDEX course_resources_goal ON course_resources (goal_id, position);
+  `,
 ];

@@ -5,6 +5,7 @@ import type { GoalSummary } from "./api.ts";
 import { useGoalEstimate } from "./CostEstimate.tsx";
 import { PlanBuilder } from "./PlanBuilder.tsx";
 import { Library } from "./Library.tsx";
+import { CourseResources } from "./CourseResources.tsx";
 import { SpaceAssumes, SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
 import { Explanations } from "./Explanations.tsx";
@@ -62,6 +63,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const groups = roadmapGroups(summary.milestones, concepts, byId);
   const files = useGoalFiles(goal);
   const [confirmRebuild, setConfirmRebuild] = useState(false);
+  /** Bumped when a course resource is kept: the resources list below is read again. */
+  const [libraryKey, setLibraryKey] = useState(0);
   const [focusOpen, setFocusOpen] = useState(false);
   // "Start the roadmap over" (destructive): what it would remove and cost, shown before confirming.
   // The dialog remembers which goal it was opened for, and only ever acts on that one.
@@ -191,7 +194,9 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {plan?.status === "approved" && <Explanations slug={goal.slug} />}
       {goal.space && plan?.status === "approved" && <SpaceAssumes summary={summary} onOpenGoal={onOpenGoal} />}
       {goal.space && plan?.status === "approved" && <SpaceSummary slug={goal.slug} version={summary.concepts.map((c) => c.status).join()} onNotebooks={onNotebooks} />}
-      {plan?.status === "approved" && concepts.length > 0 && <Library slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
+      {/* A course from a CSV: its rows' links, to download into the resources below (SC2a). Kept, the list is read again. */}
+      {plan?.status === "approved" && concepts.length > 0 && <CourseResources slug={goal.slug} onKept={() => setLibraryKey((k) => k + 1)} />}
+      {plan?.status === "approved" && concepts.length > 0 && <Library key={libraryKey} slug={goal.slug} concepts={concepts.map((c) => ({ id: c.id, title: c.title }))} onRead={onRead} />}
 
       {/* Worksheets (D103) made for this goal; one is made from the strip at the right. */}
       {plan?.status === "approved" && !goal.space && <WorksheetsPanel key={`${tools.sheetsRead}:${madeWorksheets}`} slug={goal.slug} onOpen={onWorksheet} />}

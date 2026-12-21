@@ -7,8 +7,9 @@ import { webFetch, type Fetch } from "../library/safe-fetch.ts";
  *
  * - `model_provider`: a model call, or a provider's list of models, to the providers set up (as their addresses say:
  *   a hosted one over https, a local server only once it is set up);
- * - `learner_link`: a page the learner gave (typed, pasted, or saved and read again) and its own files, from the
- *   learner's request only (a route hands down its request: `learnerLinkFetch`);
+ * - `learner_link`: a page the learner gave (typed, pasted, saved and read again, or listed in a file they gave, as a
+ *   course's CSV, SC2a) and its own files, and from such a page its one PDF link on the same site; from the learner's
+ *   request only (a route hands down its request: `learnerLinkFetch`);
  * - `art`: the museums' and Wikipedia's APIs and their image hosts;
  * - `prices`: OpenRouter's list of prices;
  * - `phone`: this gateway's own routes, which grade what a phone sends.

@@ -69,7 +69,9 @@ describe("readCourse", () => {
     expect(read.problems).toEqual([]);
     expect(read.lessons).toBe(8);
     expect(read.outline.groups.map((g) => [g.title, g.lessons.length])).toEqual([["Part I: Proofs", 4], ["Part II: Structures", 4]]);
-    expect(read.outline.groups[0]!.lessons[0]).toEqual({ title: "Propositions", ref: "Part I: Proofs, Chapter 1: Propositions", description: null });
+    expect(read.outline.groups[0]!.lessons[0]).toEqual({ title: "Propositions", ref: "Part I: Proofs, Chapter 1: Propositions", description: null, resources: [`${OCW}/mit6_042jf10_chap01/`] });
+    // A row with no link has none.
+    expect(read.outline.groups[1]!.lessons[3]!.resources).toEqual([]);
   });
 
   it("leaves out a row with no lesson name, saying so, and says what keeps the course from being made", () => {
@@ -86,6 +88,11 @@ describe("readCourse", () => {
     const read = readCourse(table, guessRoles(table));
     expect(read.skipped).toEqual([{ row: 4, why: "A lesson name needs two letters or more: left out." }]);
     expect(read.outline.groups[0]!.title!.length).toBe(120);
+  });
+
+  it("says when two lessons have the same name", () => {
+    const table = readCsvTable(MCS.replace("Number theory", "Induction"))!;
+    expect(readCourse(table, guessRoles(table)).problems).toEqual(['Two lessons are named "Induction": give each its own name in the CSV.']);
   });
 
   it("puts every lesson in one group when no column groups them", () => {
