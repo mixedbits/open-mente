@@ -33,3 +33,14 @@ describe("a figure from the learner's document", () => {
     expect(caption).toContain("The plot of ");
   });
 });
+
+describe("the lesson's resources (RL1a)", () => {
+  const source = (id: number, title: string, copy: boolean) => ({ id, kind: "text" as const, title, url: null, locator: null, note: null, copy });
+
+  it("offers Read on a resource with a saved copy, and only where the lesson can open it", () => {
+    const sources = [source(1, "Notes on induction", true), source(2, "A book I own", false)];
+    const html = renderToStaticMarkup(<LessonView lesson={lessonWithHeading("H")} sources={sources} reading={sources[0]!} onRead={() => {}} />);
+    expect(html.match(/>Read<\/button>/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<LessonView lesson={lessonWithHeading("H")} sources={sources} reading={sources[0]!} />)).not.toContain(">Read</button>");
+  });
+});

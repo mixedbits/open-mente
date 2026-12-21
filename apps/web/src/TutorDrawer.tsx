@@ -153,6 +153,7 @@ export function TutorDrawer({
   renderChange,
   reveal = null,
   rejoin,
+  askNow = null,
 }: {
   /** The conversation so far. */
   initial: TutorMessage[];
@@ -198,6 +199,8 @@ export function TutorDrawer({
   reveal?: (SketchReply & { seq: number }) | null;
   /** The conversation's turns as the gateway runs them (JB1), where it keeps them: followed back to, and failures said. */
   rejoin?: TutorRejoin;
+  /** Ask about the quote at once, with this question (a reading's Explain simply, RL1a); `seq` asks again. */
+  askNow?: { question: string; seq: number } | null;
 }) {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // A new highlight: the question box is where the learner types next, also when the drawer was already open.
@@ -259,10 +262,10 @@ export function TutorDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal, open]);
 
-  async function ask() {
+  async function ask(asked?: string) {
     // With a highlighted passage, an empty box means "explain this".
     const aboutGraph = isGraphBlock(quote) && !quoteIsProblem;
-    const q = question.trim() || (quote ? askedOf(quoteIsProblem, aboutGraph) : "");
+    const q = asked ?? (question.trim() || (quote ? askedOf(quoteIsProblem, aboutGraph) : ""));
     const aboutProblem = !!quote && quoteIsProblem;
     if (!q) return;
     const about = quote;
@@ -276,6 +279,18 @@ export function TutorDrawer({
     setQuestion(typed);
     if (about) onRestoreQuote(about);
   }
+
+  /** A question asked from outside the box (RL1a's Explain simply): sent once its quote is in. */
+  const askedNow = useRef(0);
+  useEffect(() => {
+    if (!askNow || askNow.seq === askedNow.current || !quote) return;
+    askedNow.current = askNow.seq;
+    // Asked while a reply is coming: left in the box, quoted, for the learner to send, never sent later by itself.
+    if (busy) return setQuestion(askNow.question);
+    void ask(askNow.question);
+    // (Only when asked, once the quote it is about is in.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askNow, quote]);
 
   /**
    * A turn left running (JB1), followed when the panel is back: its question, its reply as it comes (what had come

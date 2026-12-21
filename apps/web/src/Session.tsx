@@ -17,6 +17,8 @@ import { TutorDrawer } from "./TutorDrawer.tsx";
 import { checkStep } from "./session/checkStep.tsx";
 import { GraphDrawer, NotesDrawer, SketchbookDrawer } from "./session/drawers.tsx";
 import { learnStep } from "./session/learnStep.tsx";
+import { LessonReading } from "./session/LessonReading.tsx";
+import { costText } from "./CostEstimate.tsx";
 import { LessonBeingBuilt } from "./session/LessonBeingBuilt.tsx";
 import { lessonOverview } from "./session/lessonOverview.tsx";
 import { LessonRail } from "./session/LessonRail.tsx";
@@ -132,11 +134,27 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setNotes((n) => ({ ...n, refresh: n.refresh + 1 }));
   }
   const { quote, setQuoteText, quoteIsProblem, setQuoteIsProblem, setQuote, pick, setPick, noting, setNoting, reporting, setReporting } = useHighlight();
+  /** One of the lesson's resources, read in the lesson's column with the tutor beside it (RL1a). */
+  const [readingOpen, setReadingOpen] = useState<{ id: number; title: string } | null>(null);
+  /** Where the learner is in it: the block of its copy at the top of the view, told to the tutor with a question. */
+  const readingPlace = useRef<number | null>(null);
+  /** The quote for the tutor was selected in the reading, not the lesson. */
+  const [quoteFromReading, setQuoteFromReading] = useState(false);
+  /** The reading's Explain simply: the tutor asks at once. */
+  const [askNow, setAskNow] = useState<{ question: string; seq: number } | null>(null);
+  /** A selection in the reading, taken to the tutor: to ask about it, or explained simply at once. */
+  function askFromReading(text: string, explain: boolean) {
+    setQuote(text.slice(0, 6000));
+    setQuoteFromReading(true);
+    panels.showTutor();
+    if (explain) setAskNow((a) => ({ question: "Explain this simply.", seq: (a?.seq ?? 0) + 1 }));
+  }
   /** A problem's Ask the tutor: the tutor opens with the problem quoted, as with a highlight. */
   const askAbout = (text: string) => {
     // (As long as the tutor's request takes; a longer problem is put to it from its start.)
     setQuoteText(text.slice(0, 6000));
     setQuoteIsProblem(true);
+    setQuoteFromReading(false);
     panels.showTutor();
   };
   /**
@@ -147,6 +165,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setGraph((g) => ({ ...g, start: now.text, seq: g.seq + 1, view: { range: now.range, sliders: now.sliders } }));
     setQuoteText(block.slice(0, 6000));
     setQuoteIsProblem(false);
+    setQuoteFromReading(false);
     panels.showTutor();
   };
   const [busy, setBusy] = useState(false);
@@ -311,6 +330,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
 
   async function go(next: SessionStep) {
     setStepState(next);
+    // The reading is the learn step's: another step, and back, shows the lesson again.
+    if (next !== "learn") setReadingOpen(null);
     setReached((r) => laterStep(r, next));
     window.scrollTo({ top: 0 });
     if (session?.status !== "active") return;
@@ -405,6 +426,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     handledShows.add(showNote.seq);
     if (showNote.sessionId !== session.id || session.status !== "active") return setShowGone(true);
     setPendingShow(showNote.noteId);
+    setReadingOpen(null);
     if (step !== "learn") void go("learn");
   }, [showNote?.seq, session?.id]);
   const openNote = panels.openNote;
@@ -415,7 +437,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     // Only a passage highlighted in this explanation's own text is reported when it can't be found: one from a
     // question, or from an earlier lesson on the concept, was never in it.
     here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
-    { onOpen: openNote, version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}` },
+    { onOpen: openNote, version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}:${readingOpen?.id ?? ""}` },
   );
 
   // Once the explanation's marks are placed, the passage asked for is brought into view and pointed out.
@@ -471,6 +493,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   /** Ask the tutor about the selection. */
   function askPicked(picked: Picked) {
     setQuote(picked.text);
+    setQuoteFromReading(false);
     setPick(null);
     panels.showTutor();
     window.getSelection()?.removeAllRanges();
@@ -504,7 +527,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (note.origin?.kind === "session" && note.origin.sessionId === session?.id) {
       // Highlighted in a question or a problem rather than the explanation: that has no place to show it in.
       if (!note.origin.anchor) return "This was highlighted outside the explanation: in a question of this lesson, or in your conversation with the tutor.";
-      if (step === "learn" && marks.reveal(note.id)) return;
+      if (step === "learn" && !readingOpen && marks.reveal(note.id)) return;
+      // (The reading, open in the explanation's place, gives it back.)
+      setReadingOpen(null);
       setShowMissed(false);
       setPendingShow(note.id);
       if (step !== "learn") void go("learn");
@@ -530,9 +555,28 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (!active) {
       return lessonOverview({ session: current, dueCards, items, reviewItems, busy, onStart: () => void start(steps[0] ?? "wrapup") });
     }
+    if (step === "learn" && current.lesson && readingOpen) {
+      return (
+        <LessonReading
+          source={readingOpen}
+          askCost={costs?.lessonTutor ? costText(costs.lessonTutor) : null}
+          onAsk={askFromReading}
+          onPlace={(block) => {
+            readingPlace.current = block;
+          }}
+          onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
+          onOpenNote={panels.openNote}
+          onBack={() => setReadingOpen(null)}
+          onNotebooks={panels.toggleNotes}
+        />
+      );
+    }
     if (step === "learn" && current.lesson) {
       const practiceNext = nextAfter("learn") === "practice" && current.practicePending;
-      return learnStep({ session: current, lesson: current.lesson, lessonText, missing: marks.missing.length, practiceNext, practiceCost: costs?.practice, onNext: () => void go(nextAfter("learn")) });
+      return learnStep({ session: current, lesson: current.lesson, lessonText, missing: marks.missing.length, practiceNext, practiceCost: costs?.practice, onNext: () => void go(nextAfter("learn")), onRead: (s) => {
+        readingPlace.current = null;
+        setReadingOpen({ id: s.id, title: s.title });
+      } });
     }
     if (step === "check" && current.lesson && rereading) return <p className="muted thinking">Loading your answers</p>;
     if (step === "check" && current.lesson) {
@@ -664,7 +708,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
             await api.askTutor(session.id, q, onDelta, o.signal, o.graded, o.onChecking, o.quote, o.problem, o.graph, (change, next) => {
               made = change;
               lessonChanged(next);
-            }, o.onChanging, o.onQueued);
+            }, o.onChanging, o.onQueued, readingOpen && step === "learn" ? { sourceId: readingOpen.id, block: readingPlace.current, quoted: !!o.quote && quoteFromReading } : null);
             return made;
           }}
           rejoin={lessonRejoin(session.id, lessonChanged, () => lessonNow(slug, session.id))}
@@ -681,6 +725,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           onClose={() => setTutorOpen(false)}
           quote={quote}
           quoteIsProblem={quoteIsProblem}
+          askNow={askNow}
           onClearQuote={() => setQuoteText(null)}
           onRestoreQuote={setQuoteText}
           {...(notebookId ? { onKeep: keepReply } : {})}

@@ -36,7 +36,7 @@ export function reportedProblems(reports: Reports) {
 }
 
 /** The explanation, and the way on to its questions. */
-export function learnStep({ session, lesson, lessonText, missing, practiceNext, practiceCost, onNext }: {
+export function learnStep({ session, lesson, lessonText, missing, practiceNext, practiceCost, onNext, onRead }: {
   session: SessionView;
   lesson: NonNullable<SessionView["lesson"]>;
   /** The explanation's own text: where notes are marked. */
@@ -47,11 +47,13 @@ export function learnStep({ session, lesson, lessonText, missing, practiceNext, 
   practiceNext: boolean | undefined;
   practiceCost: Estimate | undefined;
   onNext: () => void;
+  /** Read one of the lesson's resources in the lesson, with the tutor beside it (RL1a). */
+  onRead: (source: NonNullable<SessionView["sources"]>[number]) => void;
 }) {
   return (
     <>
       <div ref={lessonText}>
-        <LessonView lesson={lesson} sources={session.sources ?? []} reading={session.reading ?? null} band={session.band ?? null} />
+        <LessonView lesson={lesson} sources={session.sources ?? []} reading={session.reading ?? null} band={session.band ?? null} onRead={onRead} />
       </div>
       {missing > 0 && missingPassages(missing)}
       {(session.reports ?? []).length > 0 && reportedProblems(session.reports!)}

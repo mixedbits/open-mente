@@ -11,12 +11,22 @@ type Example = Lesson["workedExamples"][number];
 
 const SOURCE_KIND: Record<string, string> = { text: "Text", paper: "Paper", video: "Video", site: "Site", person: "Person", tool: "Tool" };
 
-function SourceLine({ s }: { s: Source }) {
+/** Open a resource in the lesson, with the tutor beside it (RL1a). */
+type OnRead = (s: Source) => void;
+
+function SourceLine({ s, onRead }: { s: Source; onRead?: OnRead | undefined }) {
   return (
     <>
       <span className="tag">{SOURCE_KIND[s.kind] ?? s.kind}</span>{" "}
       <ResourceTitle title={s.title} url={s.url} />
       {s.locator ? `, ${s.locator}` : ""}
+      {/* A saved copy is read here, with the tutor beside it, as in a research space. */}
+      {onRead && s.copy && (
+        <>
+          {" "}
+          <button type="button" className="btn ghost small" onClick={() => onRead(s)}>Read</button>
+        </>
+      )}
     </>
   );
 }
@@ -31,23 +41,23 @@ const BLOCK_NAMES: Record<api.Band | "none", { objectives: string; explore: stri
 };
 
 /** The reading the session assigned: read before the explanation, which is a guide to it. */
-function ReadFirst({ reading }: { reading: Source }) {
+function ReadFirst({ reading, onRead }: { reading: Source; onRead?: OnRead | undefined }) {
   return (
     <div className="panel reading">
       <h3>Read first</h3>
-      <p><SourceLine s={reading} /></p>
+      <p><SourceLine s={reading} onRead={onRead} /></p>
       <p className="muted">This explanation is a guide to that reading, from your resources. Read it, then come back for the questions.</p>
     </div>
   );
 }
 
 /** The learner's other sources for the concept, in one line. */
-function OtherSources({ sources }: { sources: Source[] }) {
+function OtherSources({ sources, onRead }: { sources: Source[]; onRead?: OnRead | undefined }) {
   return (
     <p className="muted lesson-sources">
       From your resources:{" "}
       {sources.map((s, i) => (
-        <span key={s.id}>{i > 0 ? " · " : ""}<SourceLine s={s} /></span>
+        <span key={s.id}>{i > 0 ? " · " : ""}<SourceLine s={s} onRead={onRead} /></span>
       ))}
     </p>
   );
@@ -195,14 +205,14 @@ function RoundUp({ lesson, names }: { lesson: Lesson; names: { roundup: string; 
   );
 }
 
-export function LessonView({ lesson, sources = [], reading = null, band = null }: { lesson: Lesson; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null }) {
+export function LessonView({ lesson, sources = [], reading = null, band = null, onRead }: { lesson: Lesson; sources?: NonNullable<SessionView["sources"]>; reading?: SessionView["reading"]; /** The age band the page is laid out for; null: none. */ band?: api.Band | null; /** Read a resource in the lesson (RL1a); absent: they are only named. */ onRead?: OnRead }) {
   const others = sources.filter((s) => s.id !== reading?.id);
   const names = BLOCK_NAMES[band ?? "none"];
   return (
     // The band chooses how the parts look (styles.css); the lesson's words are the same in every band.
     <div className="page lesson" {...(band ? { "data-band": band } : {})}>
-      {reading && <ReadFirst reading={reading} />}
-      {others.length > 0 && <OtherSources sources={others} />}
+      {reading && <ReadFirst reading={reading} onRead={onRead} />}
+      {others.length > 0 && <OtherSources sources={others} onRead={onRead} />}
       {lesson.tooBig && <TooBig left={lesson.tooBig} />}
       <MathText text={lesson.intro} className="lede" movable />
       {/* Written for a grade: what the app measured, so whoever is in charge can see it wasn't left to the model's say-so. */}
