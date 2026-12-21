@@ -81,7 +81,7 @@ export function ModelChoice({ role, onChanged, disabled = false, compact = false
         box.current?.querySelector<HTMLButtonElement>("button")?.focus();
       }}
     >
-      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} aria-label={`${JOB[role]} model: ${shortName(current)}. Change it`} disabled={saving || disabled} title={`${JOB[role]} model: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} aria-label={`${JOB[role]} model: ${shortName(current)}. Change it`} disabled={saving || disabled} title={`${JOB[role]} model${role === "tutor" ? ", used by every tutor and your advisor" : ""}: ${current}. Change it here or on the Model page.`} onClick={() => setOpen((o) => !o)}>
         {compact ? "" : `${JOB[role]} model: `}<code>{shortName(current)}</code> ▾
       </button>
       {open && (
