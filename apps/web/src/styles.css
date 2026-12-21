@@ -1834,3 +1834,11 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .textLayer br::selection { background: transparent; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; -webkit-user-select: none; }
 .textLayer.selecting .endOfContent { top: 0; }
+
+/* Guided by the reading · Written for me (GU2), before a lesson starts. */
+.lesson-mode { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.lesson-mode .hint { margin: 0; }
+/* A guided lesson (GU1b): what to read, above the reading that is its body. */
+.guided-head { margin-bottom: 14px; }
+.guided-head .objectives { margin: 0 0 10px; padding-left: 1.2em; }
+.guided-readings { margin-top: 12px; flex-wrap: wrap; }

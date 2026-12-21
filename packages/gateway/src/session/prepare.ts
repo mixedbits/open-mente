@@ -16,6 +16,7 @@ import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, lessonPrompt, type VerifiedLesson } from "./lesson.ts";
+import { lessonModeFor, writeGuidedLesson, type LessonMode } from "./guided.ts";
 import type { PromptOverrides } from "../prompts/overrides.ts";
 import type { LessonOptions } from "./lesson-prompt.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
@@ -50,6 +51,11 @@ export interface SessionAssets {
   reading?: SessionSource | null;
   /** Problems the learner reported in the lesson, with the tutor's verdict and what it changed (L2). */
   reports?: LessonReport[];
+  /**
+   * The lesson as the other way of teaching it (GU2), kept when the learner switched before starting: switching back
+   * brings it back with no model call. Absent: only one was made.
+   */
+  otherLesson?: { mode: LessonMode; lesson: VerifiedLesson; model: string | null };
 }
 
 /** A library source as a session shows it (the pasted text stays in the library). */
@@ -245,6 +251,44 @@ export class SessionPreparer {
     // meanwhile). Make a fresh one rather than hand back a session that can't be started.
     if (prepared.status === "ready" && !this.isFresh(prepared)) return prepare();
     return prepared;
+  }
+
+  /**
+   * A ready lesson written the other way (GU2): guided by its readings, or written for the learner. The lesson it had is
+   * kept as the other, so switching back costs nothing; one already kept that way is brought back with no model call.
+   */
+  async switchMode(session: SessionRow, mode: LessonMode): Promise<SessionRow> {
+    const { store, home } = this.#deps;
+    const assets = session.assets as unknown as SessionAssets;
+    const focus = (session.blueprint as Blueprint).focus;
+    if (!focus || !assets.lesson) throw new StateError("invalid", "This lesson has nothing to teach another way.");
+    const now: LessonMode = assets.lesson.guided ? "guided" : "written";
+    if (mode === now) return session;
+    const kept = assets.otherLesson?.mode === mode ? assets.otherLesson : null;
+    let next: { lesson: VerifiedLesson; model: string | null; steps: BuildStep[] | null };
+    if (kept) next = { lesson: kept.lesson, model: kept.model, steps: null };
+    else {
+      const config = await loadConfig(home);
+      if (!config.models.primary) throw new Error("Connect a model first.");
+      const goal = store.getGoal(session.goalId);
+      const concepts = store.concepts(session.goalId);
+      const concept = concepts.find((c) => c.id === focus.conceptId);
+      if (!concept) throw new StateError("not_found", "This lesson's concept is gone.");
+      const opts = lessonOptions(store, goal, concept, concepts, session.blueprint as Blueprint, sourcesFor(store, concept.id));
+      const llm = { streamer: this.#deps.streamer, config, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
+      const built = await withUsage({ goalId: session.goalId, sessionId: session.id }, () =>
+        withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(llm, goal, concept, opts) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts))),
+      );
+      if (concept.oneConcept) built.value.lesson.tooBig = null;
+      next = { ...built.value, steps: built.steps };
+    }
+    // (Read again: the lesson may have been started meanwhile, while the other was written.)
+    const fresh = store.session(session.id);
+    if (fresh.status !== "ready") throw new StateError("conflict", "This lesson was started meanwhile: it is taught as it was.");
+    const had = fresh.assets as unknown as SessionAssets;
+    const done = store.updateSession(session.id, { assets: { ...had, lesson: next.lesson, models: { ...had.models, lesson: next.model }, otherLesson: { mode: now, lesson: had.lesson!, model: had.models.lesson ?? null } } });
+    if (next.steps) keepRecord(store.db, { kind: "lesson", goalId: session.goalId, subject: focus.conceptId, sessionId: session.id, model: next.model, steps: next.steps, how: "fresh", fromRecordId: null });
+    return done;
   }
 
   /**
@@ -539,8 +583,10 @@ export class SessionPreparer {
         assets.sources = own.sources.map(forSession);
         assets.reading = own.reading ? forSession(own.reading) : null;
         const opts = lessonOptions(store, goal, concept, concepts, blueprint, own);
+        // A lesson guided by its readings (GU1b) is only its frame; a prompt chosen to build again is a written lesson's.
+        const guided = !prompt && lessonModeFor(store, goalId, concept.id).mode === "guided";
         // Every step of writing it is recorded (PX1), and kept with it once it is saved.
-        const built = await withBuildRecord(() => generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts, prompt));
+        const built = await withBuildRecord(() => (guided ? writeGuidedLesson(llm, goal, concept, opts) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts, prompt)));
         const { lesson, model } = built.value;
         steps = built.steps;
         stopIfCancelled();

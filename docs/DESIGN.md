@@ -2189,6 +2189,18 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   it. A question sends the page at the top of the view (`reading.page`), and the tutor is given that page's kept
   text as what is on screen. Highlights are marked in Text only. The guided body (no lesson text written) is
   GU1b, with GU2's check.
+- **As built (GU1b, GU2):** a guided lesson is written by one tutor call (`lesson_guided`) from the readings' kept
+  text: its objectives, what to read (the lesson's intro), key ideas, common mistakes, cards and check questions,
+  with no sections or worked examples (`lesson.guided`). Its check questions are all **explain** (in the learner's
+  own words) for now. Its learn step is called **Reading**: the objectives and what to read above the readings,
+  the assigned reading first and then the concept's other resources with a copy, as tabs; each is shown as RL1
+  and GU1a show it (a PDF as its pages, opened at the row's first page), and **I've read it, check me** goes on.
+  The choice is on the lesson's overview, before it starts (`GET`/`POST /api/goals/:slug/session/lesson-mode`),
+  and only where a reading has a saved copy; it is the concept's from then on (`concepts.lesson_mode`). Unchosen,
+  a lesson is guided when the goal has course resources (a CSV course) and a reading is kept, written otherwise
+  (so a lesson prepared before its resources are downloaded is written). The other way is built on the switch
+  (its cost shown by it) and kept with the session, so switching back makes no call. A lesson built again from a
+  chosen prompt (PX3) is written. A guided lesson offers no **Change this lesson**: there is no text to change.
 - **Scans (GU3; changes D50 and D97, which refuse or skip a scan):** the pages of a scan are kept and
   shown as any PDF's. Where the tutor's model sees pictures
   (detected as for photos, PH9) the page on screen is sent as a picture with a question; elsewhere the

@@ -1424,4 +1424,9 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (goal_id, name)
   );
   `,
+  // 85 — how a concept's lesson is taught (GU2, D169): 'guided' (its readings are the lesson, GU1b) or 'written' (a lesson
+  // written for the learner). Null: the default, guided for a CSV course's lesson with a reading kept, written otherwise.
+  `
+  ALTER TABLE concepts ADD COLUMN lesson_mode TEXT CHECK (lesson_mode IN ('guided', 'written'));
+  `,
 ];

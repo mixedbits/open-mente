@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { loadConfig } from "../config.ts";
+import { courseDocumentsForConcept } from "../course/documents.ts";
+import type { Blueprint } from "../session/blueprint.ts";
+import { guidedLessonEstimate, lessonModeFor, setLessonMode, writtenLessonEstimate, type LessonMode } from "../session/guided.ts";
+import type { SessionAssets } from "../session/prepare.ts";
+import { StateError, type SessionRow } from "../state/store.ts";
+import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import type { SessionContext } from "./session-context.ts";
+import { sessionView } from "./session-view.ts";
+
+/**
+ * Guided by the reading · Written for me (GU2, D169): how a lesson is taught, chosen before it is started.
+ * `GET /api/sessions/:id/lesson-mode` (what it is, whether it can be guided, what the other way costs, or that it is
+ * kept) and `POST` { mode } (the concept's lessons are taught that way from now; this one is written so, or the one
+ * kept is brought back).
+ */
+
+const ModeSchema = z.strictObject({ mode: z.enum(["guided", "written"]) });
+
+/** A quick estimate, or none: the page must open even when prices can't be read. */
+const quick = <T>(p: Promise<T>) => Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), 1500).unref())]).catch(() => null);
+
+export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, method: string): Promise<void> {
+  const { store } = ctx;
+  const focus = (s.blueprint as Blueprint).focus;
+  const assets = s.assets as unknown as SessionAssets;
+  if (!focus || !assets.lesson) throw new HttpError(409, "conflict", "This lesson has nothing to teach another way.");
+  const now: LessonMode = assets.lesson.guided ? "guided" : "written";
+  if (method === "GET") {
+    const { guidable } = lessonModeFor(store, s.goalId, focus.conceptId);
+    const other: LessonMode = now === "guided" ? "written" : "guided";
+    const kept = assets.otherLesson?.mode === other;
+    let estimate = null;
+    if (guidable && !kept && s.status === "ready") {
+      const config = await loadConfig(ctx.home);
+      const concept = store.concepts(s.goalId).find((c) => c.id === focus.conceptId);
+      const chars = concept ? (courseDocumentsForConcept(store, concept)?.prompt.length ?? 0) : 0;
+      const ectx = { db: store.db, config, openrouter: ctx.deps.openrouterPrices };
+      estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars) : writtenLessonEstimate(ectx, chars)) : null;
+    }
+    sendJson(ctx.res, 200, { mode: now, guidable, canSwitch: guidable && s.status === "ready", other: { mode: other, kept, estimate } });
+    return;
+  }
+  if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  const { mode } = ModeSchema.parse(await readJsonBody(ctx.req));
+  if (s.status !== "ready") throw new HttpError(409, "not_ready", "A lesson under way is taught as it was: choose for the next one.");
+  if (mode === "guided" && !lessonModeFor(store, s.goalId, focus.conceptId).guidable) throw new HttpError(409, "conflict", "This lesson has no reading kept to be guided by.");
+  try {
+    setLessonMode(store, focus.conceptId, mode);
+    const done = await ctx.preparer.switchMode(s, mode);
+    sendJson(ctx.res, 200, { session: sessionView(store, done, true) });
+  } catch (err) {
+    if (err instanceof StateError) throw new HttpError(409, err.code, err.message);
+    throw err;
+  }
+}

@@ -3,12 +3,17 @@ import { costText } from "../CostEstimate.tsx";
 import { checksAnswered, laterStep, practiceTried, STEP_LABEL, STEP_ORDER } from "./steps.ts";
 
 /** What a step's link says on hover: back to a step already reached, or on to Practice, whose problems are made on getting there. */
-function stepLinkTitle(s: SessionStep, furthest: number, practicePending: boolean | undefined, practiceCost: Estimate | undefined): string {
-  if (STEP_ORDER.indexOf(s) <= furthest) return `Back to ${STEP_LABEL[s]}`;
-  if (!practicePending) return `Go to ${STEP_LABEL[s]}`;
+function stepLinkTitle(s: SessionStep, furthest: number, session: SessionView | null, practiceCost: Estimate | undefined): string {
+  if (STEP_ORDER.indexOf(s) <= furthest) return `Back to ${stepLabel(s, session)}`;
+  if (!session?.practicePending) return `Go to ${stepLabel(s, session)}`;
   let cost = "";
   if (practiceCost) cost = ` (${costText(practiceCost)})`;
-  return `Go to ${STEP_LABEL[s]}: your problems are made now${cost}`;
+  return `Go to ${stepLabel(s, session)}: your problems are made now${cost}`;
+}
+
+/** A step's name: a guided lesson's learn step is its reading (GU1b). */
+export function stepLabel(s: SessionStep, session: SessionView | null): string {
+  return s === "learn" && session?.lesson?.guided ? "Reading" : STEP_LABEL[s];
 }
 
 function stepClass(current: boolean, done: boolean): string {
@@ -48,13 +53,13 @@ export function SessionSteps({ steps, step, reached, active, session, items, rev
         const label = (
           <>
             <span className="n">{done ? "✓" : steps.indexOf(s) + 1}</span>
-            <span>{STEP_LABEL[s]}</span>
+            <span>{stepLabel(s, session)}</span>
           </>
         );
         return (
           <li key={s} className={stepClass(s === step, done)} {...(s === step ? { "aria-current": "step" as const } : {})}>
             {visited && active ? (
-              <button type="button" className="step-link" onClick={() => onGo(s)} title={stepLinkTitle(s, furthest, session?.practicePending, practiceCost)}>
+              <button type="button" className="step-link" onClick={() => onGo(s)} title={stepLinkTitle(s, furthest, session, practiceCost)}>
                 {label}
               </button>
             ) : (
