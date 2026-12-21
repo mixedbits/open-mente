@@ -11,19 +11,25 @@ export const ACCEPT = ".pdf,.txt,.md,.markdown,.csv,.tex,application/pdf,text/pl
 export const COURSE_ACCEPT = `${ACCEPT},.html,.htm,text/html`;
 
 /** Block elements: their text starts a new paragraph. */
-const BLOCKS = "p,div,section,article,header,footer,main,aside,blockquote,pre,li,dt,dd,tr,table,ul,ol,dl,figure,figcaption,h1,h2,h3,h4,h5,h6,br,hr";
+const BLOCKS = "p,div,section,article,header,footer,main,aside,blockquote,pre,li,dt,dd,tr,table,ul,ol,dl,figure,figcaption,h1,h2,h3,h4,h5,h6,hr";
 
 /** A web page saved as a file, as its text: what it says, paragraph by paragraph, without its scripts and styles. */
 export function htmlText(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.querySelectorAll("script,style,noscript,template,svg,iframe,object,nav").forEach((e) => e.remove());
   const root = doc.body ?? doc.documentElement;
+  // The source's own line breaks and indents are spaces, as a browser shows them (but in <pre>).
+  const walk = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (!n.parentElement?.closest("pre")) n.nodeValue = (n.nodeValue ?? "").replace(/\s+/g, " ");
+  // A <br> is a line break; a table's cells are apart on their row.
+  root.querySelectorAll("br").forEach((e) => e.replaceWith(doc.createTextNode("\n")));
+  root.querySelectorAll("td,th").forEach((e) => e.after(doc.createTextNode(" ")));
   root.querySelectorAll(BLOCKS).forEach((e) => {
     e.before(doc.createTextNode("\n\n"));
     e.after(doc.createTextNode("\n\n"));
   });
   const title = doc.title.trim();
-  const body = (root.textContent ?? "").replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  const body = (root.textContent ?? "").replace(/[ \u00a0]{2,}/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   return title && !body.startsWith(title) ? `${title}\n\n${body}` : body;
 }
 

@@ -12,6 +12,8 @@ export function CsvCourse({ table, roles, read, files, lost = [], onFiles, onRol
   const links = table.rows.reduce((n, r) => n + resourcesOf(r, roles).filter((a) => !fileKey(a)).length, 0);
   const { matched, unnamed, missing } = matchCourseFiles(read.outline, files);
   const named = matched.length + missing.length;
+  /** Files chosen before the app closed that a row still names (one no row names wasn't to be kept anyway). */
+  const again = lost.filter((n) => missing.some((m) => fileKey(m) === fileKey(n)));
   /** More files chosen: one of the same name replaces the one chosen before. */
   const add = (more: File[]) => onFiles([...files.filter((f) => !more.some((m) => fileKey(m.name) === fileKey(f.name))), ...more]);
   return (
@@ -61,12 +63,12 @@ export function CsvCourse({ table, roles, read, files, lost = [], onFiles, onRol
       </div>
       {links > 0 && <p className="hint">Its {links} link{links === 1 ? " is" : "s are"} kept in the CSV, not downloaded yet: each lesson is written from its row.</p>}
       {/* SC2c: the files its rows name, chosen here, are kept for those rows once the goal is made. */}
-      {(named > 0 || files.length > 0 || lost.length > 0) && (
+      {(named > 0 || files.length > 0) && (
         <div className="csv-files">
-          {lost.length > 0 && (
+          {again.length > 0 && (
             <p className="hint" role="status">
-              Choose {lost.join(", ")} again: files aren't kept after the app closes.{" "}
-              <button type="button" className="link" onClick={() => onFiles([])}>Go on without {lost.length === 1 ? "it" : "them"}</button>
+              Choose {again.join(", ")} again: files aren't kept after the app closes.{" "}
+              <button type="button" className="link" onClick={() => onFiles([])}>Go on without {again.length === 1 ? "it" : "them"}</button>
             </p>
           )}
           <p className="hint">
