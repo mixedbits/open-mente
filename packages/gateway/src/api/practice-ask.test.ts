@@ -113,3 +113,40 @@ describe("the tutor beside an open check (CT1)", () => {
     expect(asked).toEqual([]);
   });
 });
+
+describe("a photo of the learner's work, to the tutor beside practice (PT1b)", () => {
+  it("is shown to a tutor's model that sees pictures, and refused where none does", async () => {
+    let vision = true;
+    const { createServer } = await import("node:http");
+    const ollama = createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ capabilities: vision ? ["completion", "vision"] : ["completion"] }));
+    });
+    const port = await listen(ollama, 0);
+    try {
+      const { forgetVision } = await import("../models/vision.ts");
+      forgetVision();
+      await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test", providers: { ollama: { baseUrl: `http://127.0.0.1:${port}/v1` } } } }), home);
+      const goal = store.createGoal({ kind: "competence", statement: "Algebra", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+      const conceptId = store.addConcept(goal.id, { title: "Linear equations", pack: "math", masteryCriteria: "Solve one" });
+      const photo = Buffer.from("a phone's jpeg").toString("base64");
+      const res = await ask(goal.slug, { question: "Where did I go wrong?", photo, conceptId });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("event: done");
+      const content = asked.at(-1)!.messages[0]!.content as { type: string; data?: string; text?: string }[];
+      expect(content.map((c) => c.type)).toEqual(["image", "text"]);
+      expect(content[0]!.data).toBe(photo);
+      expect(content[1]!.text).toContain("a photo of the learner's own work, taken on their phone");
+      // No model of the tutor's sees pictures: refused, and nothing asked.
+      vision = false;
+      forgetVision();
+      const calls = asked.length;
+      const refused = await ask(goal.slug, { question: "Where did I go wrong?", photo, conceptId });
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { message: string }).message).toMatch(/can't see pictures/);
+      expect(asked).toHaveLength(calls);
+    } finally {
+      await new Promise((r) => ollama.close(r));
+    }
+  });
+});

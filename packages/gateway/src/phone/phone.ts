@@ -127,6 +127,11 @@ interface Link {
   /** Questions asked of the tutor with a photo (PT1): how many (the computer follows the turn when this changes), and whether one is being answered. */
   tutorAsks: number;
   tutoring: boolean;
+  /**
+   * The turns asked of the tutor beside practice or a worksheet (PT1b): that conversation is the page's, not kept, so
+   * the computer's page adds these to it.
+   */
+  tutorTurns: { question: string; reply: string }[];
   /** The notes this link made from photos (PT2): only these get more pages; and how many photos it has kept so (the computer reads its notes again when this changes). */
   notes: Set<number>;
   noted: number;
@@ -237,6 +242,8 @@ function askedOf(link: Link, questions: PhoneQuestion[] | undefined): { key: str
 
 /** A lesson's link, not a practice page's, a worksheet's or a check's: those are named `<kind>:<id>`. */
 const isLesson = (sessionId: string) => !sessionId.includes(":");
+/** A link with a tutor to ask about a photo (PT1, PT1b): a lesson's, a practice page's or a worksheet's; not a check's. */
+const hasTutor = (sessionId: string) => !sessionId.startsWith("assessment:");
 
 const photosOf = (link: Link): PhonePhoto[] => [...link.photos].map(([key, p]) => ({ key, at: p.at, bytes: p.data.length }));
 
@@ -270,7 +277,7 @@ export interface PhoneOptions {
   /** Ask a lesson's tutor about a photo of the learner's work (PT1). Without one, the phone doesn't offer it. */
   tutor?: PhoneTutor;
   /** What a tutor's reply to a photo costs, for the phone to show by Send. */
-  tutorCost?: () => Promise<unknown>;
+  tutorCost?: (sessionId: string) => Promise<unknown>;
   /** Keep a photo of the learner's notes in the goal's notebook (PT2). Without one, the phone doesn't offer it. */
   note?: PhoneNote;
   /** Where to listen (tests use this computer itself). */
@@ -302,7 +309,7 @@ export class PhoneLinks {
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null, asked: null, tutorAsks: 0, tutoring: false, notes: new Set(), noted: 0, lastNote: null };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null, asked: null, tutorAsks: 0, tutoring: false, tutorTurns: [], notes: new Set(), noted: 0, lastNote: null };
     const first = ask ? lesson.questions.find((q) => q.key === ask && q.typed) : undefined;
     if (first) link.asked = { key: first.key, n: 1, was: standing(first) };
     this.links.set(link.id, link);
@@ -313,10 +320,10 @@ export class PhoneLinks {
   }
 
   /** The link open for a lesson: whether a phone has connected, the drafts it sent, and the question asked of it (PH12). */
-  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[]; graded: number; asked: string | null; tutorAsks: number; noted: number; lastNote: number | null } | { open: false } {
+  status(sessionId: string): { open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos: PhonePhoto[]; graded: number; asked: string | null; tutorAsks: number; tutorTurns: { question: string; reply: string }[]; noted: number; lastNote: number | null } | { open: false } {
     const link = this.forSession(sessionId);
     if (!link) return { open: false };
-    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link), graded: link.graded, asked: askedOf(link, this.opts.questions(sessionId)?.questions)?.key ?? null, tutorAsks: link.tutorAsks, noted: link.noted, lastNote: link.lastNote };
+    return { open: true, connected: link.device !== null, expiresAt: new Date(link.expiresAt).toISOString(), drafts: [...link.drafts.values()], photos: photosOf(link), graded: link.graded, asked: askedOf(link, this.opts.questions(sessionId)?.questions)?.key ?? null, tutorAsks: link.tutorAsks, tutorTurns: link.tutorTurns, noted: link.noted, lastNote: link.lastNote };
   }
 
   /**
@@ -605,11 +612,12 @@ export class PhoneLinks {
       const photoGraded = submit && lesson.questions.some((q) => q.photo && q.gradable) && !!(await this.opts.sees?.("grader").catch(() => false));
       const photoCost = photoGraded ? await this.opts.photoCost?.().catch(() => null) : null;
       // A photo of their work to ask the lesson's tutor about (PT1): a lesson's link only, where the tutor's model can see it.
-      const tutor = !!this.opts.tutor && isLesson(link.sessionId) && !!(await this.opts.sees?.("tutor").catch(() => false));
-      const tutorCost = tutor ? await this.opts.tutorCost?.().catch(() => null) : null;
+      // (Or beside a practice page or a worksheet, PT1b: their tutor.)
+      const tutor = !!this.opts.tutor && hasTutor(link.sessionId) && !!(await this.opts.sees?.("tutor").catch(() => false));
+      const tutorCost = tutor ? await this.opts.tutorCost?.(link.sessionId).catch(() => null) : null;
       // A photo of their notes to keep in the notebook (PT2): a lesson's link only.
       const notes = !!this.opts.note && isLesson(link.sessionId);
-      return seal({ tutor, tutorCost: tutorCost ?? null, notes, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions) });
+      return seal({ tutor, tutorCost: tutorCost ?? null, tutorGraded: tutor && isLesson(link.sessionId), notes, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions) });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {
@@ -669,7 +677,7 @@ export class PhoneLinks {
     // A photo of their work, and a question about it, for the lesson's tutor (PT1): asked as on the computer, the turn
     // shown there too; the reply comes back here once it is written. The photo isn't kept.
     if (request.op === "tutor") {
-      if (!this.opts.tutor || !isLesson(link.sessionId)) return seal({ error: "unknown" });
+      if (!this.opts.tutor || !hasTutor(link.sessionId)) return seal({ error: "unknown" });
       const data = typeof request.data === "string" ? Buffer.from(request.data, "base64") : null;
       if (!data || data.length < 100 || data.length > PHOTO_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return seal({ error: "bad_photo" });
       const question = (typeof request.text === "string" ? request.text : "").trim().slice(0, TUTOR_QUESTION_CHARS) || "Look at my work: is it right, and if not, where did I go wrong?";
@@ -678,7 +686,8 @@ export class PhoneLinks {
       link.tutorAsks++;
       link.tutoring = true;
       try {
-        const r = await this.opts.tutor(link.sessionId, question, data, request.graded === true);
+        const r = await this.opts.tutor(link.sessionId, question, data, request.graded === true && isLesson(link.sessionId));
+        if (!isLesson(link.sessionId)) link.tutorTurns.push({ question, reply: r.reply });
         return seal({ ok: true, reply: r.reply });
       } catch (err) {
         return seal({ error: "tutor", message: ((err as Error).message || "The tutor couldn't answer.").slice(0, 300) });

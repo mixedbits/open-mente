@@ -345,7 +345,7 @@ export function WorksheetPage({ id, onBack, onOpenGoal }: { id: string; onBack: 
   const marked = paper ? open.filter(({ item }) => paper[item.id]).length : 0;
   return (
     // Answer on my phone (PH7): this worksheet's problems, from a phone; one graded there is read again here.
-    <PhoneAnswers target={sheet.items.length > 0 ? `/api/worksheets/${sheet.id}` : null} onGraded={() => void api.getWorksheet(id).then(setSheet).catch(() => {})}>
+    <PhoneAnswers target={sheet.items.length > 0 ? `/api/worksheets/${sheet.id}` : null} onTutorAsked={tutor.fromPhone} onGraded={() => void api.getWorksheet(id).then(setSheet).catch(() => {})}>
     {(phoneButton) => (
     <section className={`page worksheet workspace ${tutor.open ? "with-tutor" : ""}`} {...(sheet.band ? { "data-band": sheet.band } : {})}>
       {tutor.node}

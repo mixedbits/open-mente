@@ -148,6 +148,7 @@ export function Practice({ conceptId, onBack, onOpenGoal }: { conceptId: string;
   return (
     // Answer on my phone (PH7): these problems, from a phone; one graded there is read again here.
     <PhoneAnswers
+      onTutorAsked={tutor.fromPhone}
       target={state.supported && state.items.length > 0 ? `/api/concepts/${conceptId}/practice` : null}
       onGraded={() => void api.getPractice(conceptId).then(setState).catch(() => {})}
     >

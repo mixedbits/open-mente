@@ -218,7 +218,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
   /** An answer submitted on the phone was graded: the page is read again (PH4). */
   onGraded?: () => void;
   /** The phone asked the lesson's tutor about a photo (PT1): the tutor's reply is followed. */
-  onTutorAsked?: () => void;
+  onTutorAsked?: (turns: { question: string; reply: string }[]) => void;
   /** The phone kept a photo in the notebook (PT2): the note it went to. */
   onNoted?: (noteId: number) => void;
 }) {
@@ -286,7 +286,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
           // The phone asked the tutor since (PT1): its turn is followed here.
           if (s.open && (s.tutorAsks ?? 0) !== tutorRef.current) {
             tutorRef.current = s.tutorAsks ?? 0;
-            onTutorRef.current?.();
+            onTutorRef.current?.(s.tutorTurns ?? []);
           }
           // The phone kept a photo in the notebook since (PT2): its note is opened, read again with the page.
           if (s.open && (s.noted ?? 0) !== notedRef.current) {
@@ -397,7 +397,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
                 <strong>{status?.connected ? "Your phone is connected." : "Scan this with your phone's camera."}</strong>
               </p>
               <p className="hint">
-                It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here, or, in a lesson, shown to your tutor there or kept in your notebook. The link works on the first phone that opens it, for this page, for 3 hours.
+                It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here, or shown to your tutor there, and, in a lesson, kept in your notebook. The link works on the first phone that opens it, for this page, for 3 hours.
               </p>
             </>
           ) : (

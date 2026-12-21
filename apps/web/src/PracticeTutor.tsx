@@ -3,7 +3,10 @@ import { LuMessageCircleQuestion } from "react-icons/lu";
 import * as api from "./api.ts";
 import { PanelResizer, useLessonPanel } from "./LessonPanel.tsx";
 import { stopsWithEither } from "./StopReply.tsx";
-import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
+import { TutorDrawer, type TutorMessage, type TutorSend } from "./TutorDrawer.tsx";
+
+/** How a question asked with a photo from the phone reads in the conversation, as in a lesson's (PT1). */
+const WITH_PHOTO = "\n\n*With a photo of my work, from my phone.*";
 
 /**
  * The tutor beside practice, outside a lesson (PT2): on a concept's practice page and on a
@@ -26,8 +29,26 @@ export function usePracticeTutor({
   /** Math or science problems: the tutor's question box has the formula editor and symbols. */
   formulas?: boolean;
   onOpenGoal: (slug: string) => void;
-}): { /** The panel is showing: the page makes room for it. */ open: boolean; /** The strip and the panel, to put in the page. */ node: ReactNode; /** Put a problem to the tutor. */ askAbout: (text: string) => void } {
+}): {
+  /** The panel is showing: the page makes room for it. */ open: boolean;
+  /** The strip and the panel, to put in the page. */ node: ReactNode;
+  /** Put a problem to the tutor. */ askAbout: (text: string) => void;
+  /** The turns asked of this tutor from the phone link's page, as its status lists them (PT1b): shown in the panel. */
+  fromPhone: (turns: { question: string; reply: string }[]) => void;
+} {
   const [open, setOpen] = useState(false);
+  /** Turns asked from the phone, all of them so far; and how many of the open link's were seen (a new link lists from none). */
+  const [elsewhere, setElsewhere] = useState<TutorMessage[]>([]);
+  const phoneSeen = useRef(0);
+  const fromPhone = (turns: { question: string; reply: string }[]) => {
+    if (turns.length < phoneSeen.current) phoneSeen.current = 0;
+    const fresh = turns.slice(phoneSeen.current);
+    phoneSeen.current = turns.length;
+    if (!fresh.length) return;
+    const ts = new Date().toISOString();
+    setElsewhere((was) => [...was, ...fresh.flatMap((x) => [{ role: "user" as const, text: `${x.question}${WITH_PHOTO}`, ts }, { role: "assistant" as const, text: x.reply, ts }])]);
+    setOpen(true);
+  };
   const [quote, setQuote] = useState<string | null>(null);
   const [isProblem, setIsProblem] = useState(false);
   const panel = useLessonPanel(open);
@@ -76,6 +97,7 @@ export function usePracticeTutor({
       <TutorDrawer
         showModel
         initial={[]}
+        elsewhere={elsewhere}
         send={send}
         concept={concept}
         gradedOption={false}
@@ -93,5 +115,5 @@ export function usePracticeTutor({
       />
     </>
   );
-  return { open, node, askAbout };
+  return { open, node, askAbout, fromPhone };
 }
