@@ -70,6 +70,8 @@ export const QuestionSchema = z.strictObject({
   working: z.string().max(MAX_WORKING).default(""),
   /** The question it was before it was corrected, by its key: its conversation with the tutor goes with it (HW2). */
   key: z.string().max(80).optional(),
+  /** The questions joined into it, by their keys: their conversations go with it too. */
+  also: z.array(z.string().max(80)).max(MAX_QUESTIONS).optional(),
 });
 
 export const NewAssignmentSchema = z.strictObject({
@@ -165,11 +167,13 @@ export function getAssignment(store: Store, id: number): Assignment {
 }
 
 /** The conversations with the tutor follow their questions as corrected (HW2): each question's new key; one removed takes its own along. */
-function followQuestions(store: Store, id: number, was: readonly (string | undefined)[]): void {
+function followQuestions(store: Store, id: number, was: readonly (readonly string[])[]): void {
   const now = getAssignment(store, id).questionList.map((q) => q.key);
-  const to = new Map(was.flatMap((k, i) => (k ? [[k, now[i]!] as const] : [])));
+  const to = new Map(was.flatMap((keys, i) => keys.map((k) => [k, now[i]!] as const)));
+  // Only where nothing says which was which does a question keep its conversation by its name alone.
+  const named = to.size > 0;
   for (const m of store.db.all<{ id: number; key: string }>("SELECT id, question_key AS key FROM assignment_messages WHERE assignment_id = ?", id)) {
-    const key = to.get(m.key) ?? (now.includes(m.key) ? m.key : null);
+    const key = to.get(m.key) ?? (!named && now.includes(m.key) ? m.key : null);
     if (key === null) store.db.run("DELETE FROM assignment_messages WHERE id = ?", m.id);
     else if (key !== m.key) store.db.run("UPDATE assignment_messages SET question_key = ? WHERE id = ?", key, m.id);
   }
@@ -221,7 +225,7 @@ export function updateAssignment(store: Store, id: number, patch: z.infer<typeof
     );
     if (patch.questions) {
       putQuestions(store, id, patch.questions);
-      followQuestions(store, id, patch.questions.map((q) => q.key));
+      followQuestions(store, id, patch.questions.map((q) => [q.key, ...(q.also ?? [])].filter((k): k is string => !!k)));
     }
   });
   return getAssignment(store, id);

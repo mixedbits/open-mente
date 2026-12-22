@@ -18,7 +18,8 @@ export function mergeNext(qs: readonly Question[], i: number): Question[] {
   const b = qs[i + 1];
   if (!a || !b) return [...qs];
   const working = [a.working, b.working].filter((w) => w.trim()).join("\n\n");
-  return [...qs.slice(0, i), { ...a, prompt: `${a.prompt}\n\n${b.prompt}`, working }, ...qs.slice(i + 2)];
+  const also = [...(a.also ?? []), ...(b.key ? [b.key] : []), ...(b.also ?? [])];
+  return [...qs.slice(0, i), { ...a, ...(also.length ? { also } : {}), prompt: `${a.prompt}\n\n${b.prompt}`, working }, ...qs.slice(i + 2)];
 }
 
 /** "Due Jan 10" (or "Due today", "Was due Jan 3"), or nothing: as the due date reads against today. */
@@ -409,7 +410,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   async function saveSplit(questions: Question[]) {
     setBusy(true);
     try {
-      setA(await api.updateAssignment(id, { questions: questions.map((q) => ({ ...(q.key ? { key: q.key } : {}), working: q.working, label: q.label.trim() || "?", prompt: q.prompt.trim() })) }));
+      setA(await api.updateAssignment(id, { questions: questions.map((q) => ({ ...(q.key ? { key: q.key } : {}), ...(q.also ? { also: q.also } : {}), working: q.working, label: q.label.trim() || "?", prompt: q.prompt.trim() })) }));
       // The conversations follow their questions, under their new keys.
       setTutor(await api.homeworkTutor(id));
       setEditing(null);
@@ -456,9 +457,9 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
         </div>
       )}
 
-      {editing ? (
+      {editing && (
         <div className="homework-split">
-          <p className="hint">Fix how the questions were split: edit one, join it to the next, or remove it. Your working stays with its question.</p>
+          <p className="hint">Fix how the questions were split: edit one, join it to the next, or remove it. Your working and the tutor's conversation stay with their question, also when two are joined.</p>
           {editing.some((q) => q.working.length > api.MAX_ASSIGNMENT_WORKING) && <p className="error-text" role="alert">A joined question's working is longer than one can be ({api.MAX_ASSIGNMENT_WORKING.toLocaleString()} characters): join fewer.</p>}
           <ol role="list">
             {editing.map((q, i) => (
@@ -488,8 +489,9 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
             <button type="button" className="btn ghost small" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
           </div>
         </div>
-      ) : (
-        <>
+      )}
+      {/* Kept on the page while the split is corrected: a tutor's reply under way isn't lost. */}
+      <div hidden={!!editing} className="homework-work">
           <ol className="homework-questions" role="list">
             {a.questionList.map((q, i) => (
               <li key={`${i}:${q.label}`}>
@@ -545,8 +547,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
               Delete
             </ConfirmButton>
           </div>
-        </>
-      )}
+      </div>
     </div>
     )}
     </PhoneAnswers>

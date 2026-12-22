@@ -97,6 +97,28 @@ describe("the homework tutor (HW2)", () => {
     expect(second).toContain("How would you list them in order?");
   });
 
+  it("counts whatever the reviewer quotes, in any script, and reads a long reply to its end", async () => {
+    const a = homework(goal().id);
+    for (const quote of ["答案是三十二", "No.", "= ∅", "Η απάντηση είναι σωστή"]) {
+      drafts = [`SECRET ${quote}`, "What did you try?"];
+      verdicts = [JSON.stringify({ result: null, confirms: quote, step: null, copy: null }), '{"result": "none", "confirms": null, "step": "None.", "copy": ""}'];
+      expect(await (await ask(a, 1, { question: quote })).text()).not.toContain("SECRET");
+    }
+    drafts = [`${"Think. ".repeat(3000)}THE-END`];
+    verdicts = ['{"result": null, "confirms": null, "step": null, "copy": null}'];
+    await (await ask(a, 1, { question: "long" })).text();
+    expect(asked.at(-1)!.user).toContain("THE-END");
+  });
+
+  it("keeps both conversations when two questions are joined, and only its own for a question of the same words", async () => {
+    const a = addAssignment(store, goal().id, { title: "Twice", material: "1. Count.\n2. Sum.\n3. Sum." });
+    for (const at of [0, 1]) await (await ask(a, at, { question: `q${at + 1}` })).text();
+    const [one, two, three] = a.questionList;
+    await call(`/api/assignments/${a.id}`, "PATCH", { questions: [{ key: one!.key, also: [two!.key], label: "1", prompt: "Count. Sum." }, { key: three!.key, label: "3", prompt: "Sum." }] });
+    const now = getAssignment(store, a.id).questionList;
+    expect(homeworkMessages(store, a.id).map((m) => m.key)).toEqual(Array(4).fill(now[0]!.key));
+  });
+
   it("shows and keeps nothing when the reply can't be checked", async () => {
     const a = homework(goal().id);
     drafts = ["The answer is 8 SECRET"];

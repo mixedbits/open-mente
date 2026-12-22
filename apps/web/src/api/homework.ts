@@ -9,6 +9,8 @@ export interface AssignmentQuestion {
   working: string;
   /** Its name on a phone's link (HW1c); none for one just written while correcting the split. */
   key?: string;
+  /** While correcting the split: the questions joined into this one, whose conversations go with it. */
+  also?: string[];
 }
 export interface AssignmentSummary {
   id: number;
