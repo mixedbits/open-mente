@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadMathLive } from "./MathAnswer.tsx";
 import { katexMacros } from "./MathText.tsx";
 import { withToken, withoutToken } from "./api/token.ts";
+import { NoteBlocks, toggleBlock } from "./noteBlocks.ts";
 import { formulaSpans, typedFormula, withFormulas } from "./noteFormulas.ts";
 
 /** Something a note can link to with `@`: a concept or a resource of the notebook's goal. */
@@ -281,12 +282,12 @@ function Toolbar({ editor, onImage, canLink }: { editor: Editor; onImage: (file:
     <div className="note-toolbar" role="toolbar" aria-label="Formatting">
       {b("B", "Bold", on.bold, () => editor.chain().focus().toggleBold().run(), "tb-bold")}
       {b("I", "Italic", on.italic, () => editor.chain().focus().toggleItalic().run(), "tb-italic")}
-      {b("Heading", "Heading", on.h2, () => editor.chain().focus().toggleHeading({ level: 2 }).run())}
-      {b("Subheading", "Subheading", on.h3, () => editor.chain().focus().toggleHeading({ level: 3 }).run())}
-      {b("• List", "Bulleted list", on.bullets, () => editor.chain().focus().toggleBulletList().run())}
-      {b("1. List", "Numbered list", on.numbers, () => editor.chain().focus().toggleOrderedList().run())}
-      {b("Quote", "Quote", on.quote, () => editor.chain().focus().toggleBlockquote().run())}
-      {b("Code", "Code block", on.code, () => editor.chain().focus().toggleCodeBlock().run())}
+      {b("Heading", "Heading", on.h2, () => toggleBlock(editor, "h2"))}
+      {b("Subheading", "Subheading", on.h3, () => toggleBlock(editor, "h3"))}
+      {b("• List", "Bulleted list", on.bullets, () => toggleBlock(editor, "bullets"))}
+      {b("1. List", "Numbered list", on.numbers, () => toggleBlock(editor, "numbers"))}
+      {b("Quote", "Quote", on.quote, () => toggleBlock(editor, "quote"))}
+      {b("Code", "Code block", on.code, () => toggleBlock(editor, "code"))}
       {b("∑ Formula", "Insert a formula", false, () => editor.chain().focus().insertContent({ type: "math", attrs: { tex: "" } }).run())}
       {b("Image", "Insert an image", false, () => file.current?.click())}
       {canLink && b("@ Link", "Link a concept or resource", false, () => editor.chain().focus().insertContent("@").run())}
@@ -364,6 +365,7 @@ export default function NoteEditor({ doc, links, onChange, autoFocus = false }: 
         renderHTML: ({ options, node }) => ["span", mergeAttributes({ "data-type": "mention", "data-kind": String(node.attrs.id ?? "").split(":")[0] }, options.HTMLAttributes), String(node.attrs.label ?? "")],
         suggestion: linkSuggestion(() => linksRef.current),
       }),
+      NoteBlocks,
     ],
     // Formulas left as "$…$" in the note's text (typed before they were turned into formulas) are shown typeset.
     content: withFormulas(doc),
