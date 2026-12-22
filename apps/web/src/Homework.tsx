@@ -412,8 +412,8 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   const [editing, setEditing] = useState<Question[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [showPages, setShowPages] = useState(false);
-  /** Bumped when an answer came from the phone (HW3). */
-  const [remade, setRemade] = useState(0);
+  /** Each problem's count of answers that came from the phone (HW3): its card starts over with what is kept. */
+  const [remade, setRemade] = useState<Record<string, number>>({});
   const saver = useWorkingSaver(id, setError);
   /** The tutor's conversations (HW2), read with the assignment. */
   const [tutor, setTutor] = useState<Awaited<ReturnType<typeof api.homeworkTutor>> | null>(null);
@@ -450,7 +450,12 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
     setA((now) => now && { ...now, questionList: now.questionList.map((x, j) => (j === i ? { ...x, working: text } : x)) });
     saver.later(i, text);
   };
-  const reload = () => void api.getAssignment(id).then((next) => { setA(next); setRemade((n) => n + 1); }).catch((e: Error) => setError(e.message));
+  // Only the cards whose answers changed: what is typed on the others stays.
+  const reload = () => void api.getAssignment(id).then((next) => {
+    const was = new Map(a.items?.map((x) => [x?.id, JSON.stringify(x?.attempts)]));
+    setA(next);
+    setRemade((n) => Object.fromEntries((next.items ?? []).flatMap((x) => (x ? [[x.id, (n[x.id] ?? 0) + (was.get(x.id) === JSON.stringify(x.attempts) ? 0 : 1)]] : []))));
+  }).catch((e: Error) => setError(e.message));
   return (
     <PhoneAnswers target={a.handedInAt ? null : `/api/assignments/${id}`} onGraded={reload} label="Work on my phone" what={a.made ? "It opens these problems in your phone's browser. What you submit there is kept here, to hand in." : "It opens these questions in your phone's browser. Working you write there, or a photo of it, shows beside its question here."}>
     {(phoneButton) => (

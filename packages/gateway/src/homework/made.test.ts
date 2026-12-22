@@ -140,8 +140,9 @@ describe("assignments the app makes (HW3)", { timeout: 180_000 }, () => {
     expect(answerHeld("You wrote 42.", ["42"], "my working: 42")).toBeNull();
     expect(answerHeld("1. Start.", ["1"], "")).toBeNull();
     expect(answerHeld("Paris is the capital.", ["paris"], "Which city?")).toBe("paris");
-    for (const [answer, reply] of [["3*x**2", "$3x^2$"], ["3*x^2 + 1", "$3x^{2}+1$"], ["2*x + 1", "you get 2x+1"], ["2*x + 1", "it is 2x + 1."], ["1/2", "$\\frac{1}{2}$"], ["1250", "1,250"], ["-12", "it is \u221212"], ["14", "**14**"], ["x**2", "x**2"]])
+    for (const [answer, reply] of [["3*x**2", "$3x^2$"], ["3*x^2 + 1", "$3x^{2}+1$"], ["2*x + 1", "you get 2x+1"], ["2*x + 1", "it is 2x + 1."], ["1/2", "$\\frac{1}{2}$"], ["1250", "1,250"], ["-12", "it is \u221212"], ["14", "**14**"], ["x**2", "x**2"], ["14", "the answer is *14*"], ["3*4", "that is 3 * 4"]])
       expect(answerHeld(reply!, [answer!], ""), `${answer} in ${reply}`).toBe(answer);
     expect(answerHeld("Out of 10,000 people", ["10"], "")).toBeNull();
+    expect(answerHeld("Is 3 * 4 right?", ["34"], "")).toBeNull();
   });
 });

@@ -89,7 +89,9 @@ const flat = (s: string) =>
     .replace(/\\(cdot|times)/g, "*")
     .replace(/\$|\\[()[\]]|[{}]/g, "")
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, "")
-    .replace(/(?<=\S) ?\* ?(?=\S)/g, "")
+    // A product's `*` before a letter or a bracket, as maths leaves it out; between two numbers it stays. Not italics.
+    .replace(/(?<=[\p{L}\p{N})])(?:\*| \* )(?=[\p{L}(])/gu, "")
+    .replace(/(?<=\S) \* (?=\S)/g, "*")
     .replace(/(?<=\S) ([+\-/^=]) (?=\S)/g, "$1")
     .replace(/\s+/g, " ");
 
@@ -102,7 +104,9 @@ export function answerHeld(reply: string, answers: readonly string[], known: str
   const has = (text: string, answer: string) => {
     const want = flat(answer.replace(/\*\*/g, "^")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const word = new RegExp(`(?<![\\p{L}\\p{N}.])${want}(?![\\p{L}\\p{N}]|\\.\\p{N})`, "u");
-    return [text.replace(/\*\*/g, ""), text.replace(/\*\*/g, "^")].some((t) => word.test(flat(t)));
+    // Italics round a word come off too.
+    const plain = text.replace(/\*\*/g, "").replace(/(?<![\p{L}\p{N})])\*|\*(?![\p{L}\p{N}(])/gu, " ");
+    return [plain, text.replace(/\*\*/g, "^")].some((t) => word.test(flat(t)));
   };
   return answers.find((a) => a.length > 1 && has(reply, a) && !has(known, a)) ?? null;
 }

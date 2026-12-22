@@ -98,8 +98,8 @@ export function MakeAssignment({ slug, conceptId, onMade, onCancel }: { slug: st
 /** The problems of an assignment the app made (HW3), the tutor beside each, and Hand it in. */
 export function MadeProblems({ assignment: a, remade, tutor, onItem, onHandedIn, onKept, onError }: {
   assignment: api.Assignment;
-  /** Bumped when an answer came from the phone: the cards start over with what is kept. */
-  remade: number;
+  /** By item, bumped when its answer came from the phone: that card starts over with what is kept. */
+  remade: Record<string, number>;
   tutor: Awaited<ReturnType<typeof api.homeworkTutor>> | null;
   onItem: (item: NonNullable<NonNullable<api.Assignment["items"]>[number]>) => void;
   onHandedIn: (a: api.Assignment) => void;
@@ -112,6 +112,8 @@ export function MadeProblems({ assignment: a, remade, tutor, onItem, onHandedIn,
   const items = a.items ?? [];
   const blank = items.filter((i) => i && !i.attempts.length).length;
   async function handIn() {
+    // (The question may have been up when a submit began.)
+    if (grading > 0) return onError("An answer is being graded. Hand it in once it is.");
     setHanding(true);
     try {
       onHandedIn(await api.handInAssignment(a.id));
@@ -131,7 +133,7 @@ export function MadeProblems({ assignment: a, remade, tutor, onItem, onHandedIn,
       <ol className="homework-questions" role="list">
         {a.questionList.map((q, i) => (
           <li key={q.key}>
-            {items[i] ? <ItemCard key={`${items[i]!.id}-${a.handedInAt ?? "open"}-${remade}`} item={items[i]!} n={i + 1} onUpdate={onItem} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} band={a.band ?? null} /> : <p className="muted">This problem is gone.</p>}
+            {items[i] ? <ItemCard key={`${items[i]!.id}-${a.handedInAt ?? "open"}-${remade[items[i]!.id] ?? 0}`} item={items[i]!} n={i + 1} onUpdate={onItem} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} band={a.band ?? null} /> : <p className="muted">This problem is gone.</p>}
             {q.key && tutor && !tutor.refused && (
               <div className="actions homework-help">
                 <HomeworkTutor key={q.key} assignment={a.id} k={q.key} label={q.label} working={() => ""} initial={tutor.messages.filter((m) => m.key === q.key)} turn={tutor.turns[q.key] ?? null} onKept={(kept) => onKept(q.key!, kept)} />
