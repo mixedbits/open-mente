@@ -160,6 +160,24 @@ lesson,Induction,,`;
     expect(matchCourseFiles(read.outline, []).missing).toEqual(["ps1.pdf"]);
   });
 
+  it("takes an assignment column beside the topics, and a column of lecture dates, for neither", () => {
+    const beside = readCsvTable("week,topic,assignment\n1,Limits,HW 1\n1,Derivatives,\n2,Integrals,HW 2\n2,Series,")!;
+    expect(guessRoles(beside)).not.toContain("kind");
+    expect(readCourse(beside, guessRoles(beside)).lessons).toBe(4);
+    expect(guessRoles(readCsvTable("date,topic\n2027-01-05,Sets\n2027-01-07,Logic\n2027-01-12,Proofs")!)).toEqual<CsvRole[]>(["unused", "lesson"]);
+    expect(guessRoles(readCsvTable("topic,due_date\nSets,2027-01-05\nLogic,2027-01-07\nProofs,2027-01-12")!)).toEqual<CsvRole[]>(["lesson", "due"]);
+    const session = readCsvTable("unit,session\n1,Lecture 1: tooling\n1,Test-driven development\n2,Lecture 4: review\n2,Refactoring")!;
+    expect(guessRoles(session)).not.toContain("kind");
+    expect(dueIn("Decision 3")).toBeNull();
+  });
+
+  it("numbers homework with no name, and finds the lessons' column when such rows leave it blank", () => {
+    const table = readCsvTable("type,title\nlecture,Sets\nhomework,\nlecture,Logic\nhomework,\nlecture,Proofs")!;
+    const read = readCourse(table, guessRoles(table));
+    expect(read.problems).toEqual([]);
+    expect(read.outline.homework.map((h) => h.title)).toEqual(["Homework 1", "Homework 2"]);
+  });
+
   it("reads dates however a course writes them, and a day with no year as the next one", () => {
     const today = new Date("2026-12-21T12:00:00Z");
     for (const [cell, day] of [["Mon, March 3rd 2027", "2027-03-03"], ["3 Mar 2027", "2027-03-03"], ["14/2/2027", "2027-02-14"], ["Feb 14", "2027-02-14"], ["Dec 10", "2026-12-10"], ["2/30/2027", null], ["week 3", null]]) expect(dueIn(cell!, today), cell!).toBe(day);

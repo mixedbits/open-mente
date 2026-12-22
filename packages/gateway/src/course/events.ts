@@ -24,13 +24,16 @@ export function applyCourseRows(store: Store, goalId: string, plan: StoredPlan):
       goalId,
     );
     if (!course) return;
+    // Those kept from before, each matched to one row at most (rows may share a name).
+    const before = store.db.all<{ id: number; title: string }>("SELECT id, title FROM assignments WHERE goal_id = ? AND from_course = 1 ORDER BY id", goalId);
     const event = (kind: "exam" | "due", name: string, at: string, scope: string[]) =>
       store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, ?, ?, ?, ?)", goalId, kind, name, at, JSON.stringify(scope));
     for (const [key, at] of Object.entries(course.due)) event("due", title.get(key) ?? "Due", at, ids([key]));
     for (const h of course.homework) {
       const conceptId = id(h.lesson);
       if (h.due) event("due", h.title, h.due, conceptId ? [conceptId] : []);
-      const kept = store.db.get<{ id: number }>("SELECT id FROM assignments WHERE goal_id = ? AND from_course = 1 AND title = ?", goalId, h.title);
+      const match = before.findIndex((a) => a.title === h.title);
+      const kept = match < 0 ? undefined : before.splice(match, 1)[0];
       // (One kept from before the rebuild goes to its lesson as it is now.)
       if (kept) store.db.run("UPDATE assignments SET concept_id = ?, due = ? WHERE id = ?", conceptId, h.due, kept.id);
       else {

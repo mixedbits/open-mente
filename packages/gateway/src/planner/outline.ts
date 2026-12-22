@@ -42,7 +42,7 @@ export const OutlineSchema = z
       .min(1)
       .max(16),
     homework: z.array(z.strictObject({ ...Row, description: z.string().trim().max(2000).nullable(), resources: z.array(z.string().trim().min(1).max(2000)).max(8).default([]) })).max(60).default([]),
-    exams: z.array(z.strictObject(Row)).max(20).default([]),
+    exams: z.array(z.strictObject(Row)).max(60).default([]),
   })
   .refine((o) => count(o) >= 3, "A course needs at least 3 lessons.")
   // A goal's concepts each have their own name (the database keeps them so).
@@ -131,17 +131,17 @@ export function draftFromOutline(outline: Outline, goal: Goal): Draft {
 /** An exam row closes the milestone it falls in (SC3): a group it falls inside is split there. */
 function splitAtExams(groups: { title: string; lessons: ConceptDraft[] }[], outline: Outline): { title: string; lessons: ConceptDraft[] }[] {
   const ends = new Set(outline.exams.map((e) => e.after));
-  // (A roadmap holds 16 groups: where splitting would pass that, the groups stay, and the checkpoints still cover.)
-  if (groups.length + ends.size > 16) return groups;
   let at = 0;
-  return groups.flatMap((g) => {
+  const split = groups.flatMap((g) => {
     const parts: ConceptDraft[][] = [[]];
     for (const l of g.lessons) {
       parts.at(-1)!.push(l);
       if (ends.has(at++)) parts.push([]);
     }
-    return parts.filter((p) => p.length).map((p, n) => ({ title: n ? `${g.title} (continued)`.slice(0, 120) : g.title, lessons: p }));
+    return parts.filter((p) => p.length).map((p, n) => ({ title: n ? `${g.title.slice(0, 100)} (continued${n > 1 ? ` ${n}` : ""})` : g.title, lessons: p }));
   });
+  // (A roadmap holds 16 groups: past that the groups stay as written, and the checkpoints still cover.)
+  return split.length > 16 ? groups : split;
 }
 
 /** The course's dated and graded rows by the concept keys they cover, kept with the draft until it is approved (SC3). */
@@ -150,12 +150,15 @@ export function outlineCourse(outline: Outline, draft: Draft): CourseRows {
   const at = (i: number) => Math.min(i, keys.length - 1);
   const exams = [...outline.exams].sort((a, b) => a.after - b.after);
   let from = 0;
+  let before: { after: number; covers: string[] } | null = null;
   return {
     due: Object.fromEntries(outline.groups.flatMap((g) => g.lessons).flatMap((l, i) => (l.due ? [[keys[i]!, l.due]] : []))),
     homework: outline.homework.map((h) => ({ title: h.title, material: h.description || h.title, due: h.due, lesson: keys[at(h.after)]! })),
     exams: exams.map((e) => {
-      const covers = keys.slice(from, at(e.after) + 1);
+      // Two exams at the same place (a quiz, then the midterm) cover the same lessons.
+      const covers: string[] = before?.after === at(e.after) ? before.covers : keys.slice(from, at(e.after) + 1);
       from = at(e.after) + 1;
+      before = { after: at(e.after), covers };
       return { title: e.title, due: e.due, last: keys[at(e.after)]!, covers };
     }),
   };

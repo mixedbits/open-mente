@@ -69,8 +69,18 @@ describe("a course's homework, exams and dates (SC3)", () => {
     expect(fit.fit).toBe("no_deadline");
   });
 
+  it("keeps rows of one name apart, and gives two exams at one place the same lessons", async () => {
+    const goal = store.createGoal({ kind: "course", statement: "Logic", weeklyHours: 6, targetLevel: "working", mode: "relaxed", language: "en" });
+    const hw = (after: number) => ({ title: "Homework", due: null, after, description: null, resources: [] });
+    const outline = { groups: [{ title: "All", lessons: [lesson("Ands"), lesson("Nots"), lesson("Ors")] }], homework: [hw(0), hw(1), hw(2)], exams: [{ title: "Final exam", due: day(30), after: 2 }, { title: "Final project", due: day(40), after: 2 }] };
+    const { plan } = (await send(`/api/goals/${goal.slug}/plan/outline`, outline)) as { plan: { id: number } };
+    await send(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {});
+    expect(listAssignments(store, goal.id).map((a) => a.lesson).sort()).toEqual(["Ands", "Nots", "Ors"]);
+    expect(store.db.all<{ scope: string }>("SELECT scope_concept_ids AS scope FROM external_events WHERE goal_id = ? AND kind = 'exam'", goal.id).map((r) => (JSON.parse(r.scope) as string[]).length)).toEqual([3, 3]);
+  });
+
   it("makes them again when approved again, keeping an assignment that was worked on", () => {
-    const goal = store.db.get<{ id: string }>("SELECT id FROM goals LIMIT 1")!;
+    const goal = store.db.get<{ id: string }>("SELECT id FROM goals WHERE statement = 'Discrete math'")!;
     const plan = store.currentPlan(goal.id)!;
     const [first] = listAssignments(store, goal.id);
     applyCourseRows(store, goal.id, plan.plan);
