@@ -3,6 +3,7 @@ import { handlePlugins } from "./api/plugins.ts";
 import type { PluginHost } from "./plugins/host.ts";
 import type { PluginShelf } from "./plugins/shelf.ts";
 import { sendPlaneFrame } from "./plugins/plane-frame.ts";
+import { sendPluginFrame } from "./plugins/frame.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { handlePhone } from "./api/phone.ts";
 import { readFile, stat } from "node:fs/promises";
@@ -141,6 +142,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
   const url = new URL(req.url ?? "/", "http://localhost");
 
   if (req.method === "GET" && url.pathname === "/interactive/plane") return sendPlaneFrame(res);
+  if (req.method === "GET" && url.pathname.startsWith("/interactive/plugin/")) return sendPluginFrame(opts.plugins, url.pathname.slice("/interactive/plugin/".length), res);
   if (url.pathname.startsWith("/api/")) {
     const blocked = checkLocalRequest(req, url, opts.token);
     if (blocked) throw blocked;

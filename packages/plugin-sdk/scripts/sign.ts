@@ -7,11 +7,12 @@
  *       lists every file of <folder> in its `plugin.json` with its hash, and writes `plugin.sig`
  *
  * Keep the private key out of every repository, and a copy of it somewhere safe: whoever has it can publish plugins
- * that the app runs. `plugin.json` is written by hand but for `files`: `manifest`, `version`, `worker`, `platforms`.
+ * that the app runs. `plugin.json` is written by hand but for `files`: `manifest`, `version`, `worker`, `frame`, `platforms`.
  */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { MOST_FRAME } from "../../gateway/src/plugins/host.ts";
 import { checkOfficial, NAME, SETTINGS } from "../../gateway/src/plugins/official.ts";
 
 /** As `packages/gateway/src/plugins/official.ts` reads it. */
@@ -50,11 +51,13 @@ export async function signAndCheck(folder: string, keyFile: string, keyName: str
   rmSync(signature, { force: true });
   const privateKey = readFileSync(keyFile, "utf8");
   signFolder(folder, privateKey, keyName);
-  const { version, worker, platforms, files } = JSON.parse(readFileSync(join(folder, "plugin.json"), "utf8")) as { version?: string; worker?: string; platforms?: string[]; files: Record<string, unknown> };
+  const { version, worker, frame, platforms, files } = JSON.parse(readFileSync(join(folder, "plugin.json"), "utf8")) as { version?: string; worker?: string; frame?: string; platforms?: string[]; files: Record<string, unknown> };
   const checked = await checkOfficial(folder, { keys: { [keyName]: publicKeyOf(privateKey) }, ...(platforms?.[0] ? { platform: platforms[0] } : {}) });
   if (checked.ok) return;
   rmSync(signature, { force: true });
   if (!worker || !Object.hasOwn(files, worker)) throw new Error(`plugin.json names ${worker ?? "no file"} as its worker, which isn't in the folder`);
+  if (frame !== undefined && !Object.hasOwn(files, frame)) throw new Error(`plugin.json names ${frame} as its frame, which isn't in the folder`);
+  if (frame !== undefined && (files[frame] as { size: number }).size > MOST_FRAME) throw new Error(`"${frame}" is over the ${MOST_FRAME / 1024 / 1024} MB a frame's program may be`);
   if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version ?? "")) throw new Error(`plugin.json gives the version as "${version}": write three numbers, as 1.2.0`);
   const nested = Object.keys(files).find((name) => /\/[jt]sconfig\.json$|^jsconfig\.json$/i.test(name));
   if (nested) throw new Error(`"${nested}" would change what the plugin's program imports: leave it out`);

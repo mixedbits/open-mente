@@ -96,10 +96,10 @@ export class PluginShelf {
 
   async #takeWritten(folder: string): Promise<void> {
     try {
-      const { manifest, worker } = JSON.parse(await readFile(join(folder, DESCRIPTION), "utf8")) as { manifest: unknown; worker: string };
+      const { manifest, worker, frame } = JSON.parse(await readFile(join(folder, DESCRIPTION), "utf8")) as { manifest: unknown; worker: string; frame?: string };
       const read = manifestSchema.parse(manifest) as PluginManifest;
       // Its version is new each time the app starts, so that what it drew before is drawn again.
-      this.#host.install({ manifest: read, worker: resolve(folder, worker), version: `writing-${Date.now()}` });
+      this.#host.install({ manifest: read, worker: resolve(folder, worker), ...(frame ? { frame: { file: resolve(folder, frame) } } : {}), version: `writing-${Date.now()}` });
       this.#writing.add(read.id);
     } catch (error) {
       console.error(`[plugins] ${basename(folder)} couldn't be read: ${(error as Error).message}`);

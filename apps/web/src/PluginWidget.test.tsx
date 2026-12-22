@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { WidgetView } from "@openmente/plugin-sdk";
 import { textToDoc } from "./api/notes.ts";
 import { MathText } from "./MathText.tsx";
-import { WidgetFigure } from "./PluginWidget.tsx";
+import { readFrameMessage, WidgetFigure } from "./PluginWidget.tsx";
 
-const kept: WidgetView = { state: "on", plugin: "chess", name: "Chess", title: "The Ruy Lopez", svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', words: 'A board with "e4".' };
+const kept: WidgetView = { state: "on", plugin: "chess", name: "Chess", title: "The Ruy Lopez", svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', words: 'A board with "e4".', frame: false };
 const html = (more: Partial<WidgetView>) => renderToStaticMarkup(<WidgetFigure view={{ ...kept, ...more }} />);
 
 describe("a plugin's figure on the page", () => {
@@ -24,6 +24,18 @@ describe("a plugin's figure on the page", () => {
     expect(bare).toContain("The Ruy Lopez");
     expect(bare).toContain("This figure needs the Chess plugin, which isn&#x27;t installed.");
     expect(bare).not.toContain("<img");
+  });
+
+  it("runs in the plugin's own page, sealed, with its picture there until that has drawn", () => {
+    const shown = renderToStaticMarkup(<WidgetFigure view={{ ...kept, frame: true }} block={"kind: chess.board"} />);
+    expect(shown).toMatch(/<iframe src="\/interactive\/plugin\/chess"[^>]* sandbox="allow-scripts"/);
+    expect(shown).toContain("height:0");
+    expect(shown).toContain("<img");
+    expect(html({})).not.toContain("<iframe");
+    expect(readFrameMessage({ om: "widget", type: "size", height: 312.2 })).toEqual({ height: 313 });
+    expect(readFrameMessage({ om: "widget", type: "size", height: 1e9 })).toEqual({ height: 1600 });
+    expect(readFrameMessage({ om: "widget", type: "failed" })).toBe("failed");
+    for (const other of [null, "size", { type: "size", height: 3 }, { om: "widget", type: "size", height: "3" }, { om: "widget", type: "size", height: NaN }, { om: "plane", type: "state" }]) expect(readFrameMessage(other)).toBeNull();
   });
 
   it("stands between the paragraphs round it, and never shows the block's own text", () => {

@@ -40,6 +40,7 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { "/api": "http://127.0.0.1:18790", "/interactive": "http://127.0.0.1:18790" },
+    // The page's own host is sent on: the gateway refuses a request whose origin isn't the host it was made to.
+    proxy: Object.fromEntries(["/api", "/interactive"].map((path) => [path, { target: "http://127.0.0.1:18790", changeOrigin: false }])),
   },
 });

@@ -58,6 +58,8 @@ export interface WidgetView {
   /** The picture kept of it, and what it shows in words, when the plugin has drawn it once. */
   svg: string | null;
   words: string;
+  /** Whether the plugin has a page of its own to run it in; its picture stands there until that has drawn. */
+  frame: boolean;
 }
 
 /** What stands under a figure whose plugin isn't drawing it. */

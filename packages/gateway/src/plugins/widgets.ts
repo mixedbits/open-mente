@@ -106,7 +106,7 @@ export async function widgetView(store: Store, host: PluginHost, block: string):
   const here = host.list().find(({ id }) => id === plugin);
   const kept = keptWidget(store, block);
   const view = (state: WidgetView["state"], still: Pick<Kept, "name" | "svg" | "words"> | undefined = kept): WidgetView => ({
-    state, plugin, title, name: here?.title ?? still?.name ?? pluginName(plugin), svg: still?.svg ?? null, words: still?.words ?? "",
+    state, plugin, title, name: here?.title ?? still?.name ?? pluginName(plugin), svg: still?.svg ?? null, words: still?.words ?? "", frame: state === "on" && host.hasFrame(plugin),
   });
   if (here === undefined) return view("missing");
   if (pluginIsOff(store, plugin)) return view("off");

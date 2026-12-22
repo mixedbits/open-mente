@@ -4,7 +4,7 @@ import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { PLUGIN_CONTRACT, type PluginManifest } from "@openmente/plugin-sdk";
-import { manifestSchema, type ReviewedPlugin } from "./host.ts";
+import { manifestSchema, MOST_FRAME, type ReviewedPlugin } from "./host.ts";
 import { OFFICIAL_KEYS } from "./official-keys.ts";
 
 /**
@@ -48,6 +48,8 @@ const descriptionSchema = z.strictObject({
   /** Systems it runs on, as `darwin-arm64`; none named: any. */
   platforms: z.array(z.string().regex(/^[a-z0-9]+-[a-z0-9]+$/)).min(1).max(12).optional(),
   worker: NAME,
+  /** The program its figures run on the page. */
+  frame: NAME.optional(),
   files: z.record(NAME, z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.int().min(0).max(MOST_BYTES) })),
 });
 
@@ -61,7 +63,7 @@ export const REFUSED: Readonly<Record<Refusal, string>> = {
 };
 
 export type Checked =
-  | { ok: true; manifest: PluginManifest; version: string; worker: string }
+  | { ok: true; manifest: PluginManifest; version: string; worker: string; frame?: { file: string; sha256: string } }
   | { ok: false; reason: Refusal; message: string };
 
 function refuse(reason: Refusal): Checked {
@@ -130,7 +132,7 @@ export async function checkOfficial(given: string, options: CheckOptions = {}): 
     // From here on the text is the publisher's. One it can't read was made for another version of the app.
     const written = descriptionSchema.safeParse(JSON.parse(description.toString("utf8")));
     if (!written.success) return refuse("newer_app");
-    const { version, platforms, worker, files } = written.data;
+    const { version, platforms, worker, frame, files } = written.data;
     if ((written.data.manifest as { contract?: unknown } | null)?.contract !== PLUGIN_CONTRACT) return refuse("newer_app");
     const manifest = manifestSchema.safeParse(written.data.manifest);
     if (!manifest.success) return refuse("newer_app");
@@ -138,12 +140,13 @@ export async function checkOfficial(given: string, options: CheckOptions = {}): 
 
     const there = await filesIn(folder);
     const listed = Object.entries(files);
-    if (there === undefined || there.size !== listed.length + 2 || !Object.hasOwn(files, worker)) return refuse("changed");
+    if (there === undefined || there.size !== listed.length + 2 || !Object.hasOwn(files, worker) || (frame !== undefined && !Object.hasOwn(files, frame))) return refuse("changed");
     if (files[SETTINGS.name]?.sha256 !== SETTINGS_HASH || listed.some(([file]) => /(?:^|\/)[jt]sconfig\.json$/i.test(file) && file !== SETTINGS.name)) return refuse("changed");
+    if (frame !== undefined && files[frame]!.size > MOST_FRAME) return refuse("changed");
     if (listed.reduce((sum, [, { size }]) => sum + size, 0) > MOST_BYTES) return refuse("changed");
     if (listed.some(([file, { size }]) => file === DESCRIPTION || file === SIGNATURE || there.get(file) !== size)) return refuse("changed");
     for (const [file, { sha256: expected }] of listed) if ((await sha256(join(folder, file))) !== expected) return refuse("changed");
-    return { ok: true, manifest: manifest.data as PluginManifest, version, worker: join(folder, worker) };
+    return { ok: true, manifest: manifest.data as PluginManifest, version, worker: join(folder, worker), ...(frame === undefined ? {} : { frame: { file: join(folder, frame), sha256: files[frame]!.sha256 } }) };
   } catch {
     // Gone or unreadable half way: whatever it is, it is not a plugin that can be vouched for.
     return refuse("changed");
@@ -159,5 +162,5 @@ export async function officialPlugin(folder: string, options: CheckOptions = {})
     if (!again.ok) throw new Error(again.message);
     if (again.version !== checked.version || again.manifest.id !== checked.manifest.id) throw new Error(REFUSED.changed);
   };
-  return { ok: true, plugin: { manifest: checked.manifest, worker: checked.worker, verify: verifyAgain, version: checked.version }, version: checked.version };
+  return { ok: true, plugin: { manifest: checked.manifest, worker: checked.worker, ...(checked.frame ? { frame: checked.frame } : {}), verify: verifyAgain, version: checked.version }, version: checked.version };
 }
