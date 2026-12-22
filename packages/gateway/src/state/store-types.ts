@@ -184,6 +184,8 @@ export interface MilestoneView {
   title: string;
   checkpoint: string;
   conceptIds: string[];
+  /** Its checkpoint's concepts, where an exam row has it cover more (SC3). */
+  covers?: string[];
   /** Checkpoint passed, or every concept placed out (M6). */
   passedAt: string | null;
 }

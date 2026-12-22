@@ -1488,4 +1488,20 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE assignment_questions ADD COLUMN item_id TEXT REFERENCES items(id) ON DELETE SET NULL;
   CREATE INDEX assignment_questions_by_item ON assignment_questions (item_id);
   `,
+  // 91 — a course's due dates and other rows (SC3, §7's ExternalEvent): dated homework and exams, a checkpoint's wider
+  // coverage (an exam row's: every lesson since the last one), and the assignments made from the course's own rows.
+  `
+  CREATE TABLE external_events (
+    id         INTEGER PRIMARY KEY,
+    goal_id    TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('exam','due')),
+    graded     INTEGER NOT NULL DEFAULT 1,
+    title      TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    scope_concept_ids TEXT NOT NULL
+  );
+  CREATE INDEX external_events_by_goal ON external_events (goal_id, at);
+  ALTER TABLE milestones ADD COLUMN covers TEXT;
+  ALTER TABLE assignments ADD COLUMN from_course INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

@@ -19,8 +19,9 @@ import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import { buildDraft, cancelBuild } from "./plan-build.ts";
 import { rethrowStateError, type PlanContext, type PlanDeps } from "./plan-context.ts";
 import { redoPlan, redoPreview } from "./plan-redo.ts";
-import { draftFromOutline, OutlineSchema, outlinePages, outlineResources, outlineTimeFit } from "../planner/outline.ts";
+import { draftFromOutline, OutlineSchema, outlineCourse, outlinePages, outlineResources, outlineTimeFit } from "../planner/outline.ts";
 import { queueCourseResources } from "../course/resources.ts";
+import { applyCourseRows } from "../course/events.ts";
 import { dropChosenFiles } from "../course/files.ts";
 import { applyLowerTarget, approveExtension, discardExtension, extendPlan, suggestLowerTarget } from "./plan-target.ts";
 
@@ -184,7 +185,7 @@ async function draftFromCsv(ctx: PlanContext): Promise<void> {
   if (store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
   if (ctx.builds.status(goal.id).building) throw new HttpError(409, "building", "A roadmap is being built for this goal.");
   const draft = draftFromOutline(outline, goal);
-  const plan = store.saveDraftPlan(goal.id, { draft, timeFit: outlineTimeFit(draft, goal, store.learnerOf(goal.id)), model: "", madeFrom: "csv", resources: outlineResources(outline, draft), pages: outlinePages(outline, draft), attempts: 0 });
+  const plan = store.saveDraftPlan(goal.id, { draft, timeFit: outlineTimeFit(draft, goal, store.learnerOf(goal.id)), model: "", madeFrom: "csv", resources: outlineResources(outline, draft), pages: outlinePages(outline, draft), course: outlineCourse(outline, draft), attempts: 0 });
   store.addJournal(goal.id, "plan", `Draft roadmap made from your CSV: ${draft.concepts.length} lessons in ${draft.milestones.length} groups.`);
   await writeGoalWorkspace(store, ctx.home, goal.id);
   sendJson(ctx.res, 200, { plan });
@@ -230,6 +231,8 @@ async function approveDraft(ctx: PlanContext, draftId: number): Promise<void> {
     linkSpaceSections(store, goal.id);
     // A course from a CSV: its rows' links wait to be downloaded, each for its lesson (SC2a).
     queueCourseResources(store, goal.id, plan.plan);
+    // Its due dates, homework and exam rows (SC3).
+    applyCourseRows(store, goal.id, plan.plan);
     // (A roadmap the planner made instead has no rows for the files chosen with the CSV.)
     if (plan.plan.madeFrom !== "csv") await dropChosenFiles(store, ctx.home, goal.id);
     await writeGoalWorkspace(store, ctx.home, goal.id);

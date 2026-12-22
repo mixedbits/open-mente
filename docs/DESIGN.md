@@ -2046,6 +2046,18 @@ makes · SC3 due dates from the CSV.
   or exam: SC3 builds §7's `ExternalEvent` (designed, not built; a goal has one optional date today,
   D50) and has the schedule plan backward from several dates (§8.1, Course).
 
+**As built (SC3).** Two more roles: **Kind of row** (homework: "homework", "HW", "assignment",
+"problem set"; exam: "exam", "midterm", "final", "test", "quiz"; anything else is a lesson) and **Due
+date** (ISO, "Feb 14, 2027", "14 February", "2/14/2027"; with no year, the next such day; what can't
+be read is said on its row). A homework row is an assignment on the lesson before it (the first, if
+none), its text the row's description (or title) and its resources downloaded with that lesson's.
+An exam row splits its unit there; the checkpoint of the milestone it closes covers every lesson
+since the exam before (`milestones.covers`). Dates are `external_events` (homework, exams and dated
+lessons): the goal page lists those ahead, each with whether the lessons up to the last it covers,
+not yet proficient, fit before it at the goal's weekly hours, and flags one that doesn't; the goal's
+own deadline and fit are unchanged. Approving again makes them again; an assignment worked on,
+asked about or with pages stays. Not built: lessons weighted to the next exam's scope (§8.4).
+
 **As built (SC1).** `apps/web/src/courseCsv.ts` reads the table and guesses the roles (Group, Group number,
 Lesson, Lesson number, Resource, Description, Not used; pages, due and kind come with SC2 and SC3);
 `goalForm/CsvCourse.tsx` shows them to correct. `planner/outline.ts` makes the draft by code: 3 hours a

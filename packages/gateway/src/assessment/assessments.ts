@@ -126,7 +126,8 @@ export class Assessments {
     if (kind === "diagnostic") return spread(concepts.filter((c) => !atLeastProficient(c.status)), MAX_CONCEPTS);
     const m = this.#d.store.milestones(goal.id).find((x) => x.id === milestoneId);
     if (!m) throw new StateError("not_found", "Milestone not found.");
-    return spread(concepts.filter((c) => m.conceptIds.includes(c.id)), MAX_CONCEPTS);
+    // (Its own concepts always, with those an exam row added: one moved in since is still tested.)
+    return spread(concepts.filter((c) => m.conceptIds.includes(c.id) || !!m.covers?.includes(c.id)), MAX_CONCEPTS);
   }
 
   /** Strict mode: a checkpoint is taken once its concepts are proficient (or mastered). Relaxed: any time. */

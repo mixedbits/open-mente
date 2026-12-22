@@ -1,3 +1,4 @@
+import { datedEvents } from "../../planner/events.ts";
 // Roadmaps: drafts, approving one into a concept graph, reopening it and starting it over.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
 import { randomUUID } from "node:crypto";
@@ -97,17 +98,23 @@ export function currentPlan(ctx: StoreContext, goalId: string): PlanView | undef
   for (const r of ctx.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND covered_by IS NOT NULL", goalId)) expanded.set(r.title, 0);
   // Concepts studied in another goal (D93) take their hours there.
   const elsewhere = new Set(ctx.db.all<{ title: string }>("SELECT title FROM concepts WHERE goal_id = ? AND same_as IS NOT NULL", goalId).map((r) => r.title));
+  const required = view.plan.draft.concepts.filter((c) => !optional.has(c.title) && !elsewhere.has(c.title) && !(view.status === "draft" && c.sameAs));
   view.plan.timeFit = timeFit({
     // Optional concepts (beyond a lowered target) aren't part of the required roadmap.
     // (In a draft the concepts aren't made yet: those the planner marked as the same as another goal's count there too.)
-    studyHours: view.plan.draft.concepts
-      .filter((c) => !optional.has(c.title) && !elsewhere.has(c.title) && !(view.status === "draft" && c.sameAs))
-      .reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
+    studyHours: required.reduce((sum, c) => sum + (expanded.get(c.title) ?? c.estHours), 0),
     weeklyHours: goal.weeklyHours,
     deadline: goal.deadline,
     profileWeeklyHours: profileMinutes / 60,
     today: ctx.now(),
   });
+  // A course's dates (SC3): planned back from each, not only the goal's own.
+  if (view.status === "approved") {
+    const done = new Set(ctx.store.concepts(goalId).filter((c) => c.status === "proficient" || c.status === "mastered").map((c) => c.id));
+    const events = datedEvents(ctx, goalId, view.plan.timeFit, required.map((c) => ({ title: c.title, hours: expanded.get(c.title) ?? c.estHours })), done, goal.weeklyHours);
+    // (Beside the goal's own fit, which is about its deadline: the page flags a date that doesn't fit.)
+    if (events.length) view.plan.timeFit = { ...view.plan.timeFit, events };
+  }
   return view;
 }
 
@@ -274,12 +281,14 @@ export function redoRoadmap(ctx: StoreContext, goalId: string): Goal[] {
 }
 
 export function milestones(ctx: StoreContext, goalId: string): MilestoneView[] {
-  const rows = ctx.db.all<{ id: string; title: string; checkpoint: string; passedAt: string | null }>(
-    "SELECT id, title, checkpoint, passed_at AS passedAt FROM milestones WHERE goal_id = ? ORDER BY position",
+  const rows = ctx.db.all<{ id: string; title: string; checkpoint: string; passedAt: string | null; covers: string | null }>(
+    "SELECT id, title, checkpoint, passed_at AS passedAt, covers FROM milestones WHERE goal_id = ? ORDER BY position",
     goalId,
   );
-  return rows.map((m) => ({
+  return rows.map(({ covers, ...m }) => ({
     ...m,
+    // An exam row's checkpoint covers more than its own milestone (SC3).
+    ...(covers ? { covers: JSON.parse(covers) as string[] } : {}),
     conceptIds: ctx.db
       .all<{ concept_id: string }>(
         `SELECT mc.concept_id FROM milestone_concepts mc JOIN concepts c ON c.id = mc.concept_id
