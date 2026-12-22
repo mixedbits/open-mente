@@ -54,7 +54,8 @@ function open(body: string, tick = 0, /** What the pointer finds on top of every
   (Element.prototype as unknown as Record<string, unknown>).getBoundingClientRect = () => line;
 
   const window = {
-    ...WINDOW, parent: app, pageXOffset: 0, pageYOffset: 0, getComputedStyle: (el: Element, pseudo?: string) => (stylesRead++, pseudo ? null : styleOf(el)), scrollTo() {}, scrollBy() {},
+    ...WINDOW, parent: app, pageXOffset: 0, pageYOffset: 0, // (`data-after`: the opacity of a layer a style sheet adds to the element.)
+    getComputedStyle: (el: Element, pseudo?: string) => (stylesRead++, pseudo ? (pseudo === "::after" && el.getAttribute("data-after") ? { content: '""', opacity: el.getAttribute("data-after")!, visibility: "visible", position: "fixed", zIndex: "60", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none", width: "0px", height: "0px" } : null) : styleOf(el)), scrollTo() {}, scrollBy() {},
     matchMedia: () => ({ matches: false }), getSelection: () => ({ isCollapsed: true }),
     addEventListener: (type: string, listener: (e: unknown) => void) => (heard[type] ??= []).push(listener),
   };
@@ -89,13 +90,17 @@ describe("the script in a saved page's frame (OV3)", () => {
     expect(FRAME_SCRIPT).not.toMatch(/<\/script|\(\?<[=!]|\?\?=|\.at\(|replaceAll|structuredClone/i);
   });
 
-  it("sees words under a page-wide layer of a box that holds them, though the box has its own ground", () => {
-    const page = '<div id="wrap" style="background-color: rgb(250, 249, 245)"><p>The words of a page with a grain over it.</p></div>';
-    const grain = open(page, 0, "#wrap");
-    expect(grain.find("words of a page")).toBe(true);
-    // A box that doesn't hold them, drawn over them, still hides them.
-    const curtain = open(`${page}<div id="curtain" style="background-color: rgb(0, 0, 0)"></div>`, 0, "#curtain");
-    expect(curtain.find("words of a page")).toBe(false);
+  it("sees words under a see-through layer added to a box that holds them, though the box has its own ground", () => {
+    const words = "<p>The words of a page with a grain over it.</p>";
+    const wrap = (attrs: string, inside = words) => `<div id="wrap" ${attrs} style="background-color: rgb(250, 249, 245)">${inside}</div>`;
+    const found = (page: string, over: string) => open(page, 0, over).find("words of a page");
+    expect(found(wrap('data-after="0.05"'), "#wrap")).toBe(true);
+    // Found above for anything else, its ground is taken to cover, as before: a solid layer, or none it can see.
+    expect(found(wrap('data-after="1"'), "#wrap")).toBe(false);
+    expect(found(wrap(""), "#wrap")).toBe(false);
+    // Text sent behind the box, and a box that doesn't hold it, still hide it.
+    expect(found(wrap('data-after="0.05"', `<div style="z-index: -1">${words}</div>`), "#wrap")).toBe(false);
+    expect(found(`${words}<div id="curtain" data-after="0.05" style="background-color: rgb(0, 0, 0)"></div>`, "#curtain")).toBe(false);
   });
 
   it("bookmarks the text under a fixed or sticky header and bounds the words it reports", () => {

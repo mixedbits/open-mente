@@ -535,11 +535,14 @@ function standsOut(el, behind) {
   const ground = layers.reverse().reduce((under, layer) => over(layer, under), paper());
   return contrast(over(ink, ground), ground) >= 1.2;
 }
-/*
- * Whether something around a place's text is drawn over it. What a box is painted on is behind its own text, unless
- * something between them is sent behind it. (The pointer also finds a box there for what a style sheet lays over the
- * whole page from it, as a paper grain on body::after: that is asked about by itself, in addsCover.)
- */
+/* Whether all a style sheet adds to a box is see-through (a paper grain over a page), with something added. */
+function addsOnlyFaint(el) {
+  const added = ["::before", "::after"]
+    .map((name) => window.getComputedStyle(el, name))
+    .filter((style) => style && style.content && !/^(none|normal)$/.test(style.content));
+  return added.length > 0 && added.every((style) => Number(style.opacity) < 0.5);
+}
+/* Whether something between a place's text and a box around it is sent behind that box. */
 function sentBehind(holder, around) {
   for (let box = holder; box && box !== around; box = box.parentElement) {
     const style = styleOf(box);
@@ -547,6 +550,13 @@ function sentBehind(holder, around) {
   }
   return false;
 }
+/*
+ * The pointer finds a box above its own text for what a style sheet lays over the whole page from it (body::after). Only
+ * then, and only where that layer is see-through, is the box's own ground not taken to cover the text: a ground is
+ * painted behind what the box holds. (Any other box found above is, as before: a later line of a box within a line, or
+ * an added cover this can't measure.)
+ */
+const onlyFaintlyOver = (holder, el) => el.contains(holder) && styleOf(el).display !== "inline" && addsOnlyFaint(el) && !sentBehind(holder, el);
 /* Whether the middle of a place, brought into view, shows the text that is there. */
 function showsAt(rect, part) {
   const x = Math.min(Math.max((rect.left + rect.right) / 2, 0), window.innerWidth - 1);
@@ -555,7 +565,7 @@ function showsAt(rect, part) {
   let holder = part.el;
   while (styleOf(holder).display === "contents") holder = holder.parentElement;
   const mine = stack.indexOf(holder);
-  const covering = (el) => (!el.contains(holder) || sentBehind(holder, el)) && covers(el);
+  const covering = (el) => !onlyFaintlyOver(holder, el) && covers(el);
   if (mine < 0 || stack.slice(0, mine).some(covering) || stack.slice(0, mine + 1).some((el) => addsCover(el, rect))) return false;
   return part.drawn || standsOut(part.el, stack.slice(mine));
 }
