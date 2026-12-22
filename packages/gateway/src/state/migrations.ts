@@ -1480,4 +1480,12 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX assignment_messages_by_question ON assignment_messages (assignment_id, question_key, id);
   `,
+  // 90 — an assignment the app makes (HW3): its questions are practice items, held (graded, none shown) until it is
+  // handed in.
+  `
+  ALTER TABLE assignments ADD COLUMN made INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE assignments ADD COLUMN handed_in_at TEXT;
+  ALTER TABLE assignment_questions ADD COLUMN item_id TEXT REFERENCES items(id) ON DELETE SET NULL;
+  CREATE INDEX assignment_questions_by_item ON assignment_questions (item_id);
+  `,
 ];

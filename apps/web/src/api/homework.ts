@@ -1,4 +1,6 @@
 import { call, readEvents, send, sendAs } from "./http.ts";
+import type { PracticeItem } from "./practice.ts";
+import type { Band } from "./session.ts";
 import { followTurn, newTurnKey, stopOnAbort, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
 import { withToken } from "./token.ts";
 
@@ -24,12 +26,19 @@ export interface AssignmentSummary {
   /** Its pages kept as pictures (HW1b). */
   pages: number;
   worked: number;
+  /** Made by the app (HW3), and when it was handed in. */
+  made: boolean;
+  handedInAt: string | null;
   createdAt: string;
 }
 export interface Assignment extends AssignmentSummary {
   goalId: string;
   intro: string;
-  questionList: AssignmentQuestion[];
+  questionList: (AssignmentQuestion & { itemId?: string | null })[];
+  /** Of one the app made: its problems, in its questions' order. */
+  items?: (PracticeItem | null)[];
+  /** The age band they are laid out for. */
+  band?: Band | null;
 }
 
 /** The longest assignment text the gateway takes. */
@@ -43,7 +52,25 @@ export const listAssignments = (slug: string, conceptId?: string | null) =>
   call<{ assignments: AssignmentSummary[] }>(`/api/goals/${encodeURIComponent(slug)}/assignments${conceptId ? `?concept=${encodeURIComponent(conceptId)}` : ""}`).then((r) => r.assignments);
 export const addAssignment = (slug: string, body: { title: string; due: string | null; conceptId: string | null; material: string }) =>
   sendAs<{ assignment: Assignment }>("POST", `/api/goals/${encodeURIComponent(slug)}/assignments`, body).then((r) => r.assignment);
-export const getAssignment = (id: number) => call<{ assignment: Assignment }>(`/api/assignments/${id}`).then((r) => r.assignment);
+type MadeView = { assignment: Assignment; items?: (PracticeItem | null)[]; band?: Band | null };
+const viewed = ({ assignment, ...made }: MadeView): Assignment => ({ ...assignment, ...made });
+export const getAssignment = (id: number) => call<MadeView>(`/api/assignments/${id}`).then(viewed);
+/** Hand in one the app made (HW3): its answers count, and the solutions show. */
+export const handInAssignment = (id: number) => sendAs<MadeView>("POST", `/api/assignments/${id}/hand-in`, {}).then(viewed);
+
+/** Make an assignment of proved problems (HW3), saying how far it is as it is written. */
+export async function makeAssignment(slug: string, body: { conceptIds: string[]; count: number; title: string | null; due: string | null; conceptId: string | null }, onProgress: (p: { concept?: string }) => void, signal: AbortSignal): Promise<Assignment> {
+  const res = await fetch(`/api/goals/${encodeURIComponent(slug)}/assignments/make`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+  let made: Assignment | null = null;
+  let error: string | null = null;
+  await readEvents(res, (name, data) => {
+    if (name === "progress") onProgress(data as { concept?: string });
+    else if (name === "error") error = (data as { message: string }).message;
+    else if (name === "done") made = (data as { assignment: Assignment }).assignment;
+  });
+  if (!made) throw new Error(error ?? "Couldn't make the assignment.");
+  return made;
+}
 export const updateAssignment = (id: number, patch: { title?: string; due?: string | null; intro?: string; questions?: AssignmentQuestion[] }) =>
   sendAs<{ assignment: Assignment }>("PATCH", `/api/assignments/${id}`, patch).then((r) => r.assignment);
 export const saveWorking = (id: number, position: number, working: string) => sendAs<{ ok: true }>("PUT", `/api/assignments/${id}/questions/${position}/working`, { working });

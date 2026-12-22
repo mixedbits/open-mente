@@ -31,7 +31,10 @@ export interface AssignmentSummary {
   questions: number;
   /** Its pages kept as pictures (HW1b). */
   pages: number;
-  /** Questions with working written. */
+  /** Made by the app (HW3), and when it was handed in. */
+  made: boolean;
+  handedInAt: string | null;
+  /** Questions with working written (of one the app made: answered). */
   worked: number;
   createdAt: string;
 }
@@ -41,14 +44,14 @@ export interface Assignment extends AssignmentSummary {
   /** What comes before its first question (its instructions). */
   intro: string;
   /** `key`: the question's name on a phone's link (HW1c). */
-  questionList: (AssignmentQuestion & { key: string })[];
+  questionList: (AssignmentQuestion & { key: string; /** Its practice item, in one the app made (HW3). */ itemId: string | null })[];
 }
 
 /**
  * Each question's name on a phone's link (HW1c), from what it asks and not its place: once the split is corrected, a
  * photo sent for a question is still that question's, or no one's.
  */
-function withKeys(questions: AssignmentQuestion[]): (AssignmentQuestion & { key: string })[] {
+function withKeys<Q extends AssignmentQuestion>(questions: Q[]): (Q & { key: string })[] {
   const seen = new Map<string, number>();
   return questions.map((q) => {
     const name = createHash("sha256").update(JSON.stringify([q.label, q.prompt])).digest("hex").slice(0, 16);
@@ -143,14 +146,14 @@ export function splitQuestions(material: string): { intro: string; questions: { 
   return { intro: tidy(intro), questions: found };
 }
 
-type Row = { id: number; goal_id: string; concept_id: string | null; title: string; due: string | null; graded: number; intro: string; created_at: string; lesson: string | null; questions: number; pages: number; worked: number };
-const SELECT = `SELECT a.id, a.goal_id, a.concept_id, a.title, a.due, a.graded, a.intro, a.created_at, c.title AS lesson,
+type Row = { id: number; goal_id: string; concept_id: string | null; title: string; due: string | null; graded: number; intro: string; created_at: string; lesson: string | null; questions: number; pages: number; worked: number; made: number; handed_in_at: string | null };
+const SELECT = `SELECT a.id, a.made, a.handed_in_at, a.goal_id, a.concept_id, a.title, a.due, a.graded, a.intro, a.created_at, c.title AS lesson,
   (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id) AS questions,
-  (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id AND TRIM(q.working) != '') AS worked,
+  (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id AND (TRIM(q.working) != '' OR EXISTS (SELECT 1 FROM attempts t WHERE t.item_id = q.item_id AND t.kind = 'answer'))) AS worked,
   (SELECT COUNT(*) FROM assignment_files f WHERE f.assignment_id = a.id) AS pages
   FROM assignments a LEFT JOIN concepts c ON c.id = a.concept_id`;
 
-const summary = (r: Row): AssignmentSummary => ({ id: r.id, title: r.title, due: r.due, graded: !!r.graded, conceptId: r.concept_id, lesson: r.lesson, questions: r.questions, pages: r.pages, worked: r.worked, createdAt: r.created_at });
+const summary = (r: Row): AssignmentSummary => ({ id: r.id, title: r.title, due: r.due, graded: !!r.graded, conceptId: r.concept_id, lesson: r.lesson, questions: r.questions, pages: r.pages, worked: r.worked, made: !!r.made, handedInAt: r.handed_in_at, createdAt: r.created_at });
 
 /** A goal's assignments, the soonest due first (those with no date last), or one lesson's. */
 export function listAssignments(store: Store, goalId: string, conceptId: string | null = null): AssignmentSummary[] {
@@ -162,7 +165,7 @@ export function listAssignments(store: Store, goalId: string, conceptId: string 
 export function getAssignment(store: Store, id: number): Assignment {
   const r = store.db.get<Row>(`${SELECT} WHERE a.id = ?`, id);
   if (!r) throw new StateError("not_found", "That assignment doesn't exist.");
-  const questionList = withKeys(store.db.all<AssignmentQuestion>("SELECT label, prompt, working FROM assignment_questions WHERE assignment_id = ? ORDER BY position", id));
+  const questionList = withKeys(store.db.all<AssignmentQuestion & { itemId: string | null }>("SELECT label, prompt, working, item_id AS itemId FROM assignment_questions WHERE assignment_id = ? ORDER BY position", id));
   return { ...summary(r), goalId: r.goal_id, intro: r.intro, questionList };
 }
 
@@ -214,6 +217,7 @@ export function addAssignment(store: Store, goalId: string, input: z.infer<typeo
 /** Its title, due date, intro, or questions as corrected (each with its working). */
 export function updateAssignment(store: Store, id: number, patch: z.infer<typeof AssignmentPatchSchema>): Assignment {
   const cur = getAssignment(store, id);
+  if (cur.made && patch.questions) throw new StateError("conflict", "An assignment the app made can't have its questions changed.");
   store.db.tx(() => {
     store.db.run(
       "UPDATE assignments SET title = ?, due = ?, intro = ?, updated_at = ? WHERE id = ?",
@@ -240,7 +244,9 @@ export function saveWorking(store: Store, id: number, position: number, working:
 }
 
 export function deleteAssignment(store: Store, id: number): void {
-  getAssignment(store, id);
+  const a = getAssignment(store, id);
+  // Problems made for it and never handed in were not counted: they go with it (HW3).
+  if (a.made && !a.handedInAt) for (const q of a.questionList) if (q.itemId) store.db.run("UPDATE items SET retired_at = ? WHERE id = ?", new Date().toISOString(), q.itemId);
   store.db.run("DELETE FROM assignments WHERE id = ?", id);
 }
 

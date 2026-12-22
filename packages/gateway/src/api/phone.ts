@@ -180,6 +180,11 @@ export function phoneQuestions(store: Store, key: string): { title: string; ques
 function homeworkQuestions(store: Store, id: number): { title: string; questions: PhoneQuestion[] } | null {
   try {
     const a = getAssignment(store, id);
+    // One the app made (HW3): its problems, answered as a check's are, until it is handed in.
+    if (a.made) {
+      const made = a.handedInAt ? [] : a.questionList.flatMap((q) => (q.itemId ? (examQuestion(store, q.itemId) ?? []) : []));
+      return made.length ? { title: a.title, questions: made } : null;
+    }
     return { title: a.title, questions: a.questionList.map((q) => ({ key: q.key, group: "Questions", prompt: `**Question ${q.label}**\n\n${q.prompt}`, typed: true, answer: "text" as const, gradable: false })) };
   } catch {
     return null;

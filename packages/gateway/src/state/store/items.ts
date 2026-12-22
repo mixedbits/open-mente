@@ -56,7 +56,9 @@ export function toItem(ctx: StoreContext, r: { id: string; concept_id: string; p
   const assessmentId = r.assessment_id ?? null;
   const checkOpen = !!assessmentId && !!ctx.db.get("SELECT 1 FROM assessments WHERE id = ? AND status IN ('preparing','open')", assessmentId);
   const standingExam = !!assessmentId && !!ctx.db.get("SELECT 1 FROM standing_exams WHERE id = ? AND status IN ('preparing','open','grading')", assessmentId);
-  const examOpen = checkOpen || standingExam;
+  // A question of an assignment the app made, not handed in yet (HW3): held as an open check's is.
+  const held = !!ctx.db.get("SELECT 1 FROM assignment_questions q JOIN assignments a ON a.id = q.assignment_id WHERE q.item_id = ? AND a.handed_in_at IS NULL", r.id);
+  const examOpen = checkOpen || standingExam || held;
   return { id: r.id, conceptId: r.concept_id, pack: r.pack, type: r.type, body: JSON.parse(r.body), difficulty: r.difficulty, model: r.model, createdAt: r.created_at, attempts, assessmentId, recordId: r.record_id ?? null, examOpen, standingExam };
 }
 
@@ -90,15 +92,20 @@ export function recordAttempt(
     );
     // Exam answers count when the assessment is finished, so nothing about the grade shows meanwhile.
     if (!first || item.examOpen) return { counted: false, mastery: null };
-    const mastery = ctx.store.recordEvidence(item.conceptId, {
-      kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : item.type === "essay" || item.type === "revise" ? "writing" : "problem",
-      score: a.score,
-      grader: a.grader ?? "deterministic",
-      artifactRef: `item:${itemId}`,
-      weight: a.byHand ? 1 : itemWeight(item.type),
-      ...(a.byHand ? { note: "marked by hand" } : {}),
-    });
+    const mastery = countAnswer(ctx, item, a);
     return { counted: true, mastery };
+  });
+}
+
+/** The evidence an item's counting answer gives. */
+export function countAnswer(ctx: StoreContext, item: ItemRow, a: { kind: "answer" | "reveal"; score: number; grader?: Grader; byHand?: boolean }): MasteryEstimate {
+  return ctx.store.recordEvidence(item.conceptId, {
+    kind: a.kind === "reveal" ? "revealed" : item.type === "code" ? "code" : item.type === "short" ? "explain" : item.type === "essay" || item.type === "revise" ? "writing" : "problem",
+    score: a.score,
+    grader: a.grader ?? "deterministic",
+    artifactRef: `item:${item.id}`,
+    weight: a.byHand ? 1 : itemWeight(item.type),
+    ...(a.byHand ? { note: "marked by hand" } : {}),
   });
 }
 

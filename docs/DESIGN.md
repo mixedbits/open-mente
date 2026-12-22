@@ -2301,6 +2301,18 @@ on it (a guided lesson is a lesson whose reading is its whole body).
   the cost on the button. Answered with the homework tutor beside them; **Hand it in** grades them as
   practice is and records the evidence; solutions are shown only then.
 
+  - *As built (HW3):* **Make an assignment** on the goal's page and a lesson's Homework tab: up to
+    six concepts (the lesson's chosen already), 3–20 problems, a title and a due date, with a
+    worksheet's cost. Its problems are ordinary practice items written and proved as a worksheet's
+    are, one question each (`assignment_questions.item_id`). Until handed in they are held as an open
+    check's are: the answer is graded when submitted but nothing of it shows, it can be changed, there
+    is no solution, no second opinion and no evidence, and they aren't on the practice page. The tutor
+    sees what was submitted, and code also withholds a reply holding a proved answer (as a word of
+    its own, two characters or more, not already in the question or the learner's working; one
+    character is left to the reviewer). **Hand it in** counts each latest answer as practice's and
+    shows the solutions; a blank counts as not known, and the learner is told so first. Deleted before
+    then, its problems go with it. The phone answers them as a check's questions.
+
 ### Decided (2026-12-20)
 
 - Columns vary per course; code finds the group, the lesson's name and the resources, and the

@@ -4,6 +4,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { HomeworkTutor } from "./HomeworkTutor.tsx";
+import { MadeProblems, MakeAssignment } from "./HomeworkMade.tsx";
 import { MathText } from "./MathText.tsx";
 import { AskOnPhone, PhoneAnswers, PhoneDraft, PhonePages } from "./PhoneLink.tsx";
 import { base64 } from "./phone/encoding.ts";
@@ -42,6 +43,7 @@ export function Homework({ slug, lessons, conceptId = null }: { slug: string; le
   const [list, setList] = useState<api.AssignmentSummary[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
+  const [making, setMaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -77,13 +79,23 @@ export function Homework({ slug, lessons, conceptId = null }: { slug: string; le
             <li key={a.id}>
               <button type="button" className="link" onClick={() => setOpen(a.id)}>{a.title}</button>
               <span className="hint">
-                {[dueLine(a.due), !conceptId && a.lesson, workedLine(a)].filter(Boolean).join(" · ")}
+                {[a.handedInAt ? "Handed in" : dueLine(a.due), !conceptId && a.lesson, workedLine(a)].filter(Boolean).join(" · ")}
               </span>
             </li>
           ))}
         </ul>
       )}
-      {adding ? (
+      {making ? (
+        <MakeAssignment
+          slug={slug}
+          conceptId={conceptId}
+          onMade={(a) => {
+            setMaking(false);
+            setOpen(a.id);
+          }}
+          onCancel={() => setMaking(false)}
+        />
+      ) : adding ? (
         <AddAssignment
           slug={slug}
           lessons={lessons}
@@ -97,6 +109,7 @@ export function Homework({ slug, lessons, conceptId = null }: { slug: string; le
       ) : (
         <div className="actions">
           <button type="button" className="btn secondary small" onClick={() => setAdding(true)}>Add an assignment</button>
+          <button type="button" className="btn ghost small" onClick={() => setMaking(true)}>Make an assignment</button>
         </div>
       )}
     </div>
@@ -435,8 +448,9 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
     setA((now) => now && { ...now, questionList: now.questionList.map((x, j) => (j === i ? { ...x, working: text } : x)) });
     saver.later(i, text);
   };
+  const reload = () => void api.getAssignment(id).then(setA).catch((e: Error) => setError(e.message));
   return (
-    <PhoneAnswers target={`/api/assignments/${id}`} label="Work on my phone" what="It opens these questions in your phone's browser. Working you write there, or a photo of it, shows beside its question here.">
+    <PhoneAnswers target={`/api/assignments/${id}`} onGraded={reload} label="Work on my phone" what="It opens these questions in your phone's browser. Working you write there, or a photo of it, shows beside its question here.">
     {(phoneButton) => (
     <div className="panel homework assignment">
       <div className="head-row">
@@ -444,7 +458,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
         {!editing && phoneButton}
       </div>
       <h2>{a.title}</h2>
-      <p className="hint">{[dueLine(a.due), a.lesson, a.graded && "To hand in"].filter(Boolean).join(" · ")}</p>
+      <p className="hint">{[a.handedInAt ? "Handed in" : dueLine(a.due), a.lesson, !a.handedInAt && (a.made ? "To hand in here" : a.graded && "To hand in")].filter(Boolean).join(" · ")}</p>
       {tutor?.refused && <p className="alert muted-alert">{tutor.refused}</p>}
       {a.intro && <MathText className="homework-intro" text={a.intro} />}
       {error && <p className="error-text" role="alert">{error}</p>}
@@ -457,6 +471,23 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
         </div>
       )}
 
+      {a.made && (
+        <>
+          <MadeProblems
+            assignment={a}
+            tutor={tutor}
+            onItem={(item) => setA((now) => now && { ...now, items: now.items?.map((x) => (x?.id === item.id ? { ...x, ...item } : x)) ?? [] })}
+            onHandedIn={setA}
+            onKept={(key, kept) => setTutor((t) => t && { ...t, turns: Object.fromEntries(Object.entries(t.turns).filter(([k]) => k !== key)), messages: [...t.messages.filter((m) => m.key !== key), ...kept] })}
+            onError={setError}
+          />
+          <div className="actions">
+            <ConfirmButton key={a.id} className="btn ghost small" ask="Delete this assignment?" yes="Delete it" onConfirm={() => void api.deleteAssignment(a.id).then(onBack, (e: Error) => setError(e.message))}>
+              Delete
+            </ConfirmButton>
+          </div>
+        </>
+      )}
       {editing && (
         <div className="homework-split">
           <p className="hint">Fix how the questions were split: edit one, join it to the next, or remove it. Your working and the tutor's conversation stay with their question, also when two are joined.</p>
@@ -491,7 +522,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
         </div>
       )}
       {/* Kept on the page while the split is corrected: a tutor's reply under way isn't lost. */}
-      <div hidden={!!editing} className="homework-work">
+      <div hidden={!!editing || a.made} className="homework-work">
           <ol className="homework-questions" role="list">
             {a.questionList.map((q, i) => (
               <li key={`${i}:${q.label}`}>

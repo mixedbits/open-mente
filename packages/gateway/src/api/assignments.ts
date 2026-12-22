@@ -11,6 +11,13 @@ import { withUsage } from "../usage/scope.ts";
 import { putPage, getPage, PAGE_BYTES, pageJpeg, addAssignment, AssignmentPatchSchema, deleteAssignment, getAssignment, listAssignments, MAX_MATERIAL, MAX_QUESTIONS, MAX_WORKING, NewAssignmentSchema, saveWorking, updateAssignment } from "../homework/assignments.ts";
 import { answerHomework, askable, homeworkConversation, HomeworkAskSchema, homeworkMessages, homeworkTutorAllowed, NO_HOMEWORK_TUTOR } from "../homework/tutor.ts";
 import { sendTurnEvents, StopSchema, tutorTurnsFor } from "./tutor-turns.ts";
+import { addMadeAssignment, handIn, madeView } from "../homework/made.ts";
+import { withBuildRecord } from "../models/build-record.ts";
+import type { Verifier } from "../verify/verifier.ts";
+import type { ArtLibrary } from "../art/library.ts";
+import { writeGoalWorkspace } from "../workspace/write.ts";
+import { conceptsForWorksheet, MakeSchema, NothingMadeError, writeProblems } from "./worksheet-make.ts";
+import { openEventStream } from "./practice-shared.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { friendlyModelError } from "./setup.ts";
 import { abortOnClose, HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -36,7 +43,9 @@ export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessa
   const one = /^\/api\/assignments\/(\d+)(?:\/questions\/(\d+)\/working)?$/.exec(path);
   const page = /^\/api\/assignments\/(\d+)\/pages(?:\/(\d+))?$/.exec(path);
   const tutor = /^\/api\/assignments\/(\d+)\/tutor(?:\/([A-Za-z0-9:_%-]{1,120})(?:\/(stop|turns\/(\d+)))?)?$/.exec(path);
-  if (!ofGoal && !one && !page && !tutor) return false;
+  const make = /^\/api\/goals\/([A-Za-z0-9-]+)\/assignments\/make$/.exec(path);
+  const hand = /^\/api\/assignments\/(\d+)\/hand-in$/.exec(path);
+  if (!ofGoal && !one && !page && !tutor && !make && !hand) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Homework isn't available.");
   const method = req.method ?? "GET";
@@ -70,6 +79,17 @@ export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessa
         if (err instanceof ModelCallError) throw new HttpError(502, "model", friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model"));
         throw new HttpError(502, "not_read", (err as Error).message);
       }
+      return true;
+    }
+    if (make && method === "POST") {
+      await makeAssignment(deps, store, home, req, res, make[1]!);
+      return true;
+    }
+    if (hand && method === "POST") {
+      await readJsonBody(req);
+      const a = handIn(store, Number(hand[1]));
+      await writeGoalWorkspace(store, home, a.goalId);
+      sendJson(res, 200, { assignment: a, ...madeView(store, a) });
       return true;
     }
     if (ofGoal) {
@@ -108,7 +128,8 @@ export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessa
           return true;
         }
       } else if (method === "GET") {
-        sendJson(res, 200, { assignment: getAssignment(store, id) });
+        const a = getAssignment(store, id);
+        sendJson(res, 200, { assignment: a, ...(a.made ? madeView(store, a) : {}) });
         return true;
       } else if (method === "PATCH") {
         const patch = AssignmentPatchSchema.parse(await readJsonBody(req, PATCH_BODY));
@@ -137,6 +158,37 @@ interface AssignmentDeps {
   streamer?: Streamer;
   openrouterPrices?: OpenRouterPrices;
   resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+  verifier?: Verifier;
+  art?: ArtLibrary;
+}
+
+/** What an assignment the app makes is asked for (HW3): as a worksheet is, with its due date and the lesson it is for. */
+const MakeAssignmentSchema = MakeSchema.extend({ due: NewAssignmentSchema.shape.due, conceptId: z.string().max(64).nullish() });
+
+/** `POST /api/goals/:slug/assignments/make` (HW3): proved problems written as a worksheet's are, streamed as they are made. */
+async function makeAssignment(deps: AssignmentDeps, store: Store, home: string, req: IncomingMessage, res: ServerResponse, slug: string): Promise<void> {
+  const { due, conceptId, ...body } = MakeAssignmentSchema.parse(await readJsonBody(req));
+  const goal = store.getGoal(slug);
+  if (!deps.streamer) throw new HttpError(503, "unavailable", "Problems can't be made here.");
+  const worksheetDeps = { store, home, streamer: deps.streamer, verifier: deps.verifier, art: deps.art };
+  const concepts = conceptsForWorksheet(worksheetDeps, goal, body);
+  if (conceptId && !store.concepts(goal.id).some((c) => c.id === conceptId)) throw new HttpError(404, "not_found", "That lesson isn't in this goal.");
+  const config = await loadConfig(home);
+  if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  const { send, abort } = openEventStream(res);
+  try {
+    const built = await withBuildRecord(() => writeProblems(worksheetDeps, { goal, config, body, onProgress: (p) => send("progress", p), signal: abort.signal }, concepts));
+    if (!abort.signal.aborted) {
+      if (!built.value.made.length) throw new NothingMadeError();
+      const title = body.title?.trim() || (concepts.length === 1 ? concepts[0]!.title : `${concepts[0]!.title} and ${concepts.length - 1} more`);
+      const a = addMadeAssignment(store, goal.id, { title, due: due ?? null, conceptId: conceptId ?? null }, built.value.made);
+      await writeGoalWorkspace(store, home, goal.id);
+      send("done", { assignment: a, asked: body.count, rejected: built.value.rejected });
+    }
+  } catch (err) {
+    if (!abort.signal.aborted) send("error", { message: err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : err instanceof NothingMadeError ? "No problems could be made just now. Try again." : "Couldn't make the assignment." });
+  }
+  res.end();
 }
 
 /** What the page is told when the homework tutor's turn fails. */

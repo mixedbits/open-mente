@@ -29,7 +29,7 @@ export type MakeRequest = z.infer<typeof MakeSchema>;
 type Concept = ReturnType<Store["concepts"]>[number];
 
 /** A problem written for the worksheet, not stored yet. */
-interface WrittenProblem {
+export interface WrittenProblem {
   conceptId: string;
   pack: string;
   item: BaseItem;
@@ -56,7 +56,7 @@ export interface WorksheetDeps {
 export type WorksheetProgress = Record<string, unknown>;
 
 /** What writing a worksheet needs, the same for each of its concepts. */
-interface WritingJob {
+export interface WritingJob {
   goal: Goal;
   config: Config;
   body: MakeRequest;
@@ -164,7 +164,7 @@ export function freshWorksheetPrompts(store: Store, goal: Goal, body: MakeReques
 }
 
 /** Write every concept's share, one concept after another. */
-async function writeProblems(deps: WorksheetDeps, job: WritingJob, concepts: Concept[]): Promise<{ made: WrittenProblem[]; rejected: number; unreadable: boolean }> {
+export async function writeProblems(deps: WorksheetDeps, job: WritingJob, concepts: Concept[]): Promise<{ made: WrittenProblem[]; rejected: number; unreadable: boolean }> {
   const shares = shareOut(job.body.count, concepts.length);
   // Kept here until every concept is written: nothing is stored unless the whole worksheet is made, so cancelling,
   // or a failure part-way, leaves no stray problems behind.
