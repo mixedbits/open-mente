@@ -240,7 +240,7 @@ describe("the facts", () => {
     expect(await facts("What does 1. e4 do?")).toBeNull();
     expect(await facts("How does a knight move?")).toBeNull();
     // Fits what the app gives a plugin's facts, in the position with the most moves there can be.
-    expect(JSON.stringify(facts("R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1")).length).toBeLessThan(2000);
+    expect(JSON.stringify(await facts("R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1")).length).toBeLessThan(2000);
   });
 });
 
@@ -249,29 +249,41 @@ describe.runIf(hasEngine())("the engine", () => {
   const wins = (text: string) => answer({ method: "check", text: `${RUY_LINE} is the main line.\n\n${text}` });
 
   it("sees a pawn taken back, and tells it to who writes that it is won", async () => {
-    for (const wrong of ["The threat is 4. Bxc6 dxc6 5. Nxe5, and White has won a pawn.", "After 4. Bxc6 dxc6 5. Nxe5 the pawn is gone. White wins a pawn, but gives up the bishop.", "After 4. Bxc6 dxc6 5. Nxe5, is the e5 pawn won? Count: yes, the pawn is won.", "4. Bxc6 dxc6 5. Nxe5 and the pawn falls."]) {
-      expect(await wins(wrong), wrong).toMatchObject({ ok: false, notes: [expect.stringMatching(/After 4\. Bxc6 dxc6 5\. Nxe5 the engine plays 5… Qd4 .*takes back what was won/)] });
-    }
+    for (const wrong of [
+      "The threat is 4. Bxc6 dxc6 5. Nxe5, and White has won a pawn.", "4. Bxc6 dxc6 5. Nxe5 wins a pawn, but gives up the bishop.", "Then 4. Bxc6 dxc6 **5. Nxe5**. White has won the e5 pawn.",
+      "White plays 4. Bxc6 dxc6 (or bxc6), giving up the bishop, and then 5. Nxe5 wins a pawn.", "After 4. Bxc6 dxc6 5. Nxe5 the pawn is won.",
+    ]) expect(await wins(wrong), wrong).toMatchObject({ ok: false, notes: [expect.stringMatching(/After (?:4\. Bxc6 dxc6 )?5\. Nxe5 the engine plays 5… Qd4 6\. Nf3 Qxe4\+.*takes back what was won/)] });
     for (const right of [
       "After 4. Bxc6 dxc6 5. Nxe5 Qd4 Black wins the pawn back.", "4. Bxc6 dxc6 5. Nxe5 doesn't win a pawn: 5... Qd4 is a fork.", "4. Bxc6 dxc6 5. Nxe5 wins a pawn only for a moment: ...Qd4 follows.",
       "White can win a pawn in many ways.", "Try 4. Nxe5. Black plays 4... Nxe5, and White has lost a knight for a pawn.", "4. Bxc6 dxc6 doubles the pawns.", "In another game 14. Nxe5 won a pawn.",
-      // A piece that is really won.
-      "4. Ba4 Nf6 5. O-O Nxe4 6. Re1 Nc5 7. Bxc6 dxc6 8. Nxe5 Be7 is level.",
+      "After 4. Bxc6 dxc6 5. Nxe5, is the pawn won?", "4. Bxc6 is the Exchange Variation. White hopes to win the pawn ending later.",
     ]) expect(await wins(right), right).toEqual({ ok: true });
-    expect(await answer({ method: "check", text: "1. e4 e5 2. Qh5 Ke7 3. Qxe5# wins at once, a pawn too." })).toEqual({ ok: true });
-    expect(await answer({ method: "check", text: "After 1. e4 e5 2. Nf3 d6 3. Nxe5 White wins a pawn." })).toMatchObject({ ok: false });
-    expect(await answer({ method: "check", text: "After 1. e4 e5 2. Nf3 d5 3. Nxe5 dxe4 4. Nc3 Qd4 5. Nxe4 White wins a pawn." })).toBeDefined();
-  });
+    const said = (text: string) => answer({ method: "check", text });
+    for (const right of [
+      "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 looks as if it wins a pawn, but White simply recaptures.", "1. e4 e5 2. Nf3 Nc6 3. d4 exd4: does it win a pawn? No, the knight takes on d4.", "1. e4 e5 2. Nf3 Nc6 3. d4 exd4. White gets the pawn next move; nobody has won material.",
+      "1. d4 d5 2. c4 dxc4. Black takes the pawn, and White gains space with e4.", "1. e4 c5 2. Nf3 d6 3. d4 cxd4, Black gains a central pawn majority.", "1. e4 e5 2. Nf3 Nf6 3. Nxe5. Each side wins a pawn in the Petrov.",
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5. Now Black wins a piece with the queen's fork on g5.", "1. e4 e5 2. Qh5 Ke7 3. Qxe5# wins a pawn, and the game.",
+      // The second line goes on from the first, and that fits two positions shown.
+      "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 is one line, 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 another.\n\n4. Bxc6 dxc6, and then 5. Nxe5 wins a pawn.",
+      // Which of the two is meant can't be told by code.
+      "First 4k3/8/3p4/4n3/8/8/8/4R1K1 w - - 0 1. Second 4k3/8/8/4n3/8/8/8/4R1K1 w - - 0 1. In the second, 1. Rxe5+ wins a knight.",
+    ]) expect(await said(right), right).toEqual({ ok: true });
+    expect(await said("After 1. e4 e5 2. Nf3 d6 3. Nxe5 White wins a pawn.")).toMatchObject({ ok: false });
+  }, 30_000);
 
   it("tells what is best, and what is threatened, in moves and not in numbers", async () => {
     const ruy = (await facts(`${RUY_LINE.replace(" a6", "")}.`))!;
     expect(ruy.threat).toMatch(/^White to move here would play 4\. .*, which /);
-    expect(ruy.engine).toMatch(/^about level\. Best: 3… \S+ /);
+    expect(ruy.engine).toMatch(/^at a short look, about level\. Best: 3… \S+ /);
     expect(ruy.threat).toContain("wins no material");
     // A piece left to be taken is a threat; one taken on the way to being lost again isn't said to be won.
     expect((await facts("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. a3 Nf6"))!.engine).toMatch(/Best: 5\. /);
     expect((await facts("1. e4 d5 2. Nf3 Nc6 3. h3 h6"))!).toMatchObject({ engine: expect.stringContaining("exd5") });
     expect((await facts("1. f3 e5 2. g4 is a blunder"))!).toMatchObject({ engine: expect.stringMatching(/^Black mates in 1\. Best: 2… Qh4#/) });
+    // A pawn about to queen is a threat, though nothing is taken on the way.
+    for (const fen of ["8/P6k/8/8/8/8/7K/8 b - - 0 1", "8/P7/8/8/8/6k1/8/K7 b - - 0 1", "r3k2r/1pp2p1p/8/pP6/P7/3K1Q2/1q2PPPP/RN3BNR b kq - 3 19"]) expect((await facts(`Position: ${fen}`))!.threat ?? "", fen).not.toContain("no material");
+    expect(await facts("Position: 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")).toMatchObject({ state: "stalemate" });
+    expect(await facts("Position: 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")).not.toHaveProperty("threat");
     // Over, or with a king in check: no best move, and no threat.
     expect(await facts("1. f3 e5 2. g4 Qh4#")).not.toHaveProperty("engine");
     expect(await facts(fenced(FORK))).not.toHaveProperty("threat");

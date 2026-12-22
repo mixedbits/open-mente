@@ -1,11 +1,12 @@
-import { spawn } from "node:child_process";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Position, writeFen } from "figurefactory-chess/rules";
 
 /** The chess engine: a program of its own (`engine/README.md`), asked over UCI for the best way on from a position. */
 
-/** How deep it looks: enough to see a pawn taken back, in about a tenth of a second for most positions. */
+/** How deep it looks: enough to see a pawn taken back, in a quarter of a second or so for most positions. */
 const DEPTH = 12;
 /** The app waits two seconds for a plugin, its start among them: the engine is stopped before, with what was found by then. */
 export const MOST_TIME = 1700;
@@ -38,7 +39,13 @@ export async function bestLines(positions: readonly Position[], time: number): P
   const found: (Line | undefined)[] = positions.map(() => undefined);
   const here = files();
   if (!here || positions.length === 0 || time <= 0) return found;
-  const engine = spawn(here.program, [], { env: {}, stdio: ["pipe", "pipe", "ignore"] });
+  let engine: ChildProcessByStdio<Writable, Readable, null>;
+  try {
+    engine = spawn(here.program, [], { env: {}, stdio: ["pipe", "pipe", "ignore"] });
+  } catch {
+    // A damaged program: the rules still have their answer.
+    return found;
+  }
   return new Promise((resolve) => {
     let at = 0;
     let text = "";
@@ -51,7 +58,7 @@ export async function bestLines(positions: readonly Position[], time: number): P
     const timer = setTimeout(done, time);
     const say = (...lines: string[]): void => void engine.stdin.write(`${lines.join("\n")}\n`);
     const ask = (): void => {
-      if (at === positions.length) return done();
+      if (at >= positions.length) return done();
       last = undefined;
       say(`position fen ${writeFen(positions[at]!)}`, `go depth ${DEPTH}`);
     };
@@ -64,7 +71,8 @@ export async function bestLines(positions: readonly Position[], time: number): P
       text = lines.pop()!;
       for (const line of lines) {
         if (line.startsWith("uciok")) {
-          say(`setoption name NNUE file value ${here.network}`, "setoption name OwnBook value false", "setoption name Hash value 16", "setoption name Threads value 1", "isready");
+          // From its own folder: it reads an address only up to a space.
+          say("setoption name NNUE file value ../arasan.nnue", "setoption name OwnBook value false", "setoption name Hash value 16", "setoption name Threads value 1", "isready");
         } else if (line.startsWith("readyok")) ask();
         else if (line.startsWith("bestmove")) {
           found[at++] = last;

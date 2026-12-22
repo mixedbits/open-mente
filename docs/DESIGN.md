@@ -1779,9 +1779,9 @@ It uses every part of the contract, so it is what the contract is shaped by. Che
 - **The board** is FigureFactory's chess add-on (`figurefactory-chess`: pieces, arrows, moves in steps), planned in that
   repository. The plugin adds the hands, from where the figure says each square is: picking up a piece, dropping it, the legal squares shown, all by keyboard too.
 - **The engine** is [Arasan](https://github.com/jdart1/arasan-chess), MIT for its source, network and opening book. It speaks UCI, gives several best lines
-  (`MultiPV`), and can play weaker, from about 1000 Elo (`UCI_Elo`). Version 27.0's downloads are about 50 MB a platform. Not
-  settled: whether its Mac download runs on Apple silicon (there is one for Intel and one that doesn't say), or we build it; how a beginner under 1000 is given a fair game; how much can be left out
-  (the book, the builds for other processors).
+  (`MultiPV`), and can play weaker, from about 1000 Elo (`UCI_Elo`). Built from our fork of its source, a program under 1 MB a platform
+  and one network of 35 MB for all, kept in this repository (`plugins/chess/engine`; asked for). Its numbers aren't pawns, so a reader gets moves and what they win, never a score.
+  Not settled: how a beginner under 1000 is given a fair game.
 - **Rules without the engine.** Legal moves come from the add-on's rules, at once. The engine judges and plays.
 
 | | What the learner gets |

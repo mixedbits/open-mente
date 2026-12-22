@@ -14,7 +14,7 @@ An official plugin. It isn't in the app's download. In a goal about chess:
 
 - **An engine judges.** [Arasan](engine/README.md) says how a position stands, the best line and what is threatened, in moves;
   and when a text says that a line wins something the other side takes back, the text goes back with the moves that do it.
-  It runs on this computer, for a tenth of a second or so a position. Where there is no build of it, the rules do the rest.
+  It runs on this computer, for about half a second a request. Where there is no build of it, the rules do the rest.
 
 The board and the rules are [FigureFactory](https://github.com/mixedbits/figure-factory)'s chess add-on.
 
