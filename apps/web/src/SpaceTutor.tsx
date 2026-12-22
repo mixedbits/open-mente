@@ -705,12 +705,12 @@ export function SpaceTutor({
         {/* Rows that come and go while you type sit above the box: in the side panel the box is held at the bottom,
             so they push the conversation up instead of moving the box (TI1). */}
         {offer && <ChangeCostRow question={estimate} offer={offer} read={read.now} />}
-        <div className="chat-box">
+        <div className="chat-box" onClick={(e) => e.target === e.currentTarget && input.current?.focus()}>
           <textarea
             ref={input}
             rows={1}
             value={question}
-            maxLength={2000}
+            maxLength={1500}
             placeholder={about ? "Your question about this passage" : "Ask about this document"}
             aria-label="Your question for the tutor"
             onChange={(e) => setQuestion(e.target.value)}

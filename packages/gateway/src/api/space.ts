@@ -17,7 +17,7 @@ import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMateria
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
-import { cachedUntil, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
+import { billedTokens, cachedUntil, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
 import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -445,31 +445,35 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   const until = ref && copy.reads === "whole" ? cachedUntil(ref, copy.prefix) : null;
   const writes = !!ref && copy.reads === "whole" && writesCache(ref, config);
   const guess = tokensOf(copy.prefix);
-  const billed = ref && (until !== null || writes) ? billedQuestion(store, goal.id, ref, guess) : null;
+  const billed = ref && (until !== null || writes) ? billedQuestion(store, goal.id, ref, copy.prefix, guess) : null;
   const rest = billed?.rest ?? DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
   const input = copyInput(billed?.copy ?? guess, until !== null, writes);
   // Its instructions say it may draw (until the learner's history has them); what a drawing adds is counted apart (`withDrawing`). The reply has no quotes unless asked (RT7).
-  const part: Part = { purpose: "tutor", calls: [1, 1], wholeInput: rest + input.sent, cache: { ...input.cache, measured: !!billed }, extraOutputUntilCalibrated: -CITATIONS_OUTPUT, extraUntilCalibrated: FIGURE_RULE_TOKENS };
+  const part: Part = { purpose: "tutor", calls: [1, 1], wholeInput: rest + input.sent, cache: { ...input.cache, measured: !!billed?.exact }, extraOutputUntilCalibrated: -CITATIONS_OUTPUT, extraUntilCalibrated: FIGURE_RULE_TOKENS };
   return { part, copy, copyTokens: billed?.copy ?? guess, until };
 }
 
 /**
- * What the goal's latest questions to this model were billed: the start of the prompt (the instructions and the copies)
- * read from the cache or written to it, as the last one had it, and what else they sent, on average. Null before one, or
- * when the last was of copies plainly longer or shorter than these (`guess`: another document open, one added).
+ * What a question like this was billed: the start of the prompt (the instructions and the copies), and what else it
+ * sent, on average. `exact`: this very start was billed so. After a restart that isn't known, and the goal's latest
+ * question stands for it when it was about as long as `guess`: as an estimate, spread as one. Null without either.
  */
-function billedQuestion(store: Store, goalId: string, ref: string, guess: number): { copy: number; rest: number } | null {
+function billedQuestion(store: Store, goalId: string, ref: string, prefix: string, guess: number): { copy: number; rest: number; exact: boolean } | null {
   const parsed = parseModelRef(ref);
   if (!parsed) return null;
   const calls = store.db.all<{ input: number; cached: number }>(
-    "SELECT input, cache_read + cache_write AS cached FROM model_calls WHERE goal_id = ? AND purpose = 'tutor' AND status = 'ok' AND provider = ? AND model = ? AND cache_read + cache_write > 0 ORDER BY ts DESC LIMIT 10",
+    "SELECT input, cache_read + cache_write AS cached FROM model_calls WHERE goal_id = ? AND purpose = 'tutor' AND status = 'ok' AND provider = ? AND model = ? AND cache_read + cache_write > 0 ORDER BY ts DESC LIMIT 20",
     goalId,
     parsed.provider,
     parsed.model,
   );
-  const copy = calls[0]?.cached ?? 0;
-  if (copy < guess * 0.8 || copy > guess * 2 + 10_000) return null;
-  return { copy, rest: Math.round(calls.reduce((sum, c) => sum + c.input, 0) / calls.length) };
+  const exact = billedTokens(ref, prefix);
+  const copy = exact ?? calls.find((c) => c.cached >= guess * 0.8 && c.cached <= guess * 2)?.cached;
+  if (copy === undefined) return null;
+  // Only calls that had these copies cached: another tutor's, or one that sent the copy as plain input, says nothing of this.
+  const alike = calls.filter((c) => Math.abs(c.cached - copy) <= copy * 0.1);
+  if (!alike.length) return null;
+  return { copy, rest: Math.round(alike.reduce((sum, c) => sum + c.input, 0) / alike.length), exact: exact !== null };
 }
 
 /** The same question asking for a picture: it carries the figures help, its reply a figure (SK2, FE4), and the tutor looks at it (D166). */

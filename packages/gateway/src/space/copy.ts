@@ -343,6 +343,9 @@ export const CACHE_MS = 5 * 60_000;
 /** When each start of a prompt was last read from or written to a model's cache, by model and the start's hash. In memory: a restart forgets. */
 const lastCached = new Map<string, number>();
 
+/** How many tokens this very start of a prompt was billed as, the last time it was cached (the instructions before it included). */
+const billed = new Map<string, number>();
+
 const cacheKey = (ref: string, prefix: string) => `${ref}\n${createHash("sha256").update(prefix).digest("hex")}`;
 
 /**
@@ -355,9 +358,15 @@ export function noteCached(ref: string, prefix: string, usage: { cacheRead: numb
   if (!usage) return;
   const cached = wroteBreakpoint ? usage.cacheRead + usage.cacheWrite : usage.cacheRead;
   if (cached < tokensOf(prefix) / 2) return;
+  billed.delete(cacheKey(ref, prefix));
+  billed.set(cacheKey(ref, prefix), cached);
+  if (billed.size > 50) billed.delete(billed.keys().next().value!);
   for (const [key, at] of lastCached) if (now - at >= CACHE_MS) lastCached.delete(key);
   lastCached.set(cacheKey(ref, prefix), now);
 }
+
+/** What this very start of the prompt was last billed as, in tokens; null when it hasn't been since the gateway started. */
+export const billedTokens = (ref: string, prefix: string): number | null => billed.get(cacheKey(ref, prefix)) ?? null;
 
 /** Until when this start of the prompt is in the model's cache (epoch ms), or null when it isn't. */
 export function cachedUntil(ref: string, prefix: string, now = Date.now()): number | null {

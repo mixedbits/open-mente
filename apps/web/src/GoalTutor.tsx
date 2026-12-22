@@ -179,7 +179,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
           void ask();
         }}
       >
-        <div className="chat-box">
+        <div className="chat-box" onClick={(e) => e.target === e.currentTarget && box.current?.focus()}>
           <textarea
             rows={1}
             value={question}

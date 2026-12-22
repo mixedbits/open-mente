@@ -1137,6 +1137,11 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(after.cached.tokens).toBe(5000);
     expect(after.estimate.tokens[0]).toBeGreaterThan(5000 + 2000 * 0.6);
     expect(before.estimate.tokens[1]).toBeGreaterThan(before.estimate.tokens[0]);
+    // Another material makes another start of the prompt: what was billed for the first isn't said of it.
+    await post(`/api/goals/${slug}/space/material`, { title: "Sediment", text: Array.from({ length: 80 }, (_, i) => `Sediment note ${i}: sediment settles where water slows, over many years of floods.`).join("\n\n") });
+    const more = (await ask(slug, sourceId)).ask;
+    expect(more.cached).toBeNull();
+    expect(more.estimate.tokens[1]).toBeGreaterThan(more.estimate.tokens[0] * 1.5);
     expect(Date.parse(after.cached.until)).toBeGreaterThan(Date.now());
     expect(after.estimate.costUsd[1]).toBeLessThan(before.estimate.costUsd[1]);
   });

@@ -1555,7 +1555,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 /* A tutor's question box, as chat apps have it: one box at the panel's width, a line tall and growing as it is typed in
    (growingBoxes.ts), with Ask, or Stop, in it at the end. */
 .chat-box { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 6px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; cursor: text; }
-.chat-box:focus-within { border-color: var(--accent); }
+.chat-box:has(textarea:focus-visible) { border-color: var(--accent); outline: 1px solid var(--accent); }
 .chat-box textarea { min-height: 38px; max-height: 40vh; padding: 8px 8px 4px; border: 0; background: none; resize: none; }
 .chat-box textarea:focus, .chat-box textarea:focus-visible { outline: none; box-shadow: none; }
 .chat-box .btn { align-self: flex-end; }

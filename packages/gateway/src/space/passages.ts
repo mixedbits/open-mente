@@ -136,7 +136,7 @@ function passagesOf(store: Store, goalId: string, sourceId: number | null = null
  * `limit`. A passage counts when it has all the question's words or one of its telling ones.
  */
 export function passagesFor(store: Store, goalId: string, query: string, limit: number, sourceId: number | null = null): Passage[] {
-  const qWords = [...new Set(wordsOf(query.trim().slice(0, 500)))];
+  const qWords = [...new Set(wordsOf(query.trim().slice(0, 2000)))];
   if (!qWords.length) return [];
   const rated: { p: Passage; shared: number }[] = [];
   for (const { p } of passagesOf(store, goalId, sourceId)) {
