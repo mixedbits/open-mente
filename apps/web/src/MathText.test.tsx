@@ -271,3 +271,11 @@ describe("holdsBlocks", () => {
     expect(holdsBlocks("The total is\n2. Then we add.")).toBe(false);
   });
 });
+
+describe("words in a formula", () => {
+  it("can break after each space, their text unchanged", () => {
+    const html = renderToStaticMarkup(<MathText text={"It is $\\text{SELECT city FROM orders}$ here."} />);
+    expect(html).toContain("SELECT\u00a0<wbr>city\u00a0<wbr>FROM\u00a0<wbr>orders");
+    expect(renderToStaticMarkup(<MathText text={"$$\\text{SELECT city}$$"} />)).not.toContain("<wbr>");
+  });
+});

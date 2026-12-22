@@ -55,7 +55,9 @@ export const katexMacros = () => ({ ...MACROS });
 const texHtml = (tex: string, display: boolean) => katex.renderToString(display ? displayTex(unescapeTex(tex)) : unescapeTex(tex), { displayMode: display, throwOnError: false, strict: "ignore", trust: false, macros: katexMacros() });
 
 function renderMath(tex: string, display: boolean, key: string): ReactNode {
-  const html = texHtml(tex, display);
+  // KaTeX writes the spaces of \text{…} so that no line breaks at them: a place to break after each, used where a line
+  // is narrow (a tutor's conversation, styles.css). The text itself stays as it was, for the notes marked in it.
+  const html = display ? texHtml(tex, true) : texHtml(tex, false).replace(/(?<=[^>])\u00a0(?=[^<])/g, "\u00a0<wbr>");
   return <span key={key} className={display ? "math-display" : "math-inline"} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
