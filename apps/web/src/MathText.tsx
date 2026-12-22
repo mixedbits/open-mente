@@ -1,3 +1,4 @@
+import { InteractiveBlock } from "./InteractiveBlock.tsx";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
@@ -385,6 +386,7 @@ export function MathText({ text, className, movable = false, live = false }: { t
   const pieces = textParts(text);
   const figureCount = pieces.filter(isFigure).length;
   let figuresSeen = 0;
+  let interactivesSeen = 0;
   pieces.forEach((piece, pi) => {
     const part = piece.text;
     if (!part) return;
@@ -410,6 +412,9 @@ export function MathText({ text, className, movable = false, live = false }: { t
         // streaming. Anywhere else (a block the model wrote itself) it shows nothing.
         const stage = live ? figureStage(piece) : null;
         if (stage) blocks.push(<FigureStatus key={`fs${pi}`} stage={stage} />);
+      } else if (piece.line && piece.lang === "interactive") {
+        if (++interactivesSeen <= 4) blocks.push(<InteractiveBlock key={`interactive${pi}`} block={piece.body} />);
+        else blocks.push(<pre key={`interactive${pi}`}><code>{piece.body}</code></pre>);
       } else if (isFigure(piece)) {
         // A figure (FE4): drawn by FigureFactory and set playing; past the first twelve, only when asked.
         figuresSeen++;

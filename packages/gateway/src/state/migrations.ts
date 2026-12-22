@@ -1551,4 +1551,13 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE concepts ADD COLUMN lesson_length TEXT CHECK (lesson_length IN ('short', 'standard', 'long'));
   `,
+  // A learner's explicit overrides for which reviewed plugins a goal uses.
+  `
+  CREATE TABLE goal_plugins (
+    goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    plugin_id TEXT NOT NULL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+    PRIMARY KEY (goal_id, plugin_id)
+  );
+  `,
 ];

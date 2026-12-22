@@ -236,6 +236,8 @@ describe("no way around the gate", () => {
     // Shows one of the app's own folders in Finder, Explorer or the Linux file manager (`open`, `explorer`,
     // `xdg-open` with the folder's path as the one argument, no shell).
     "api/learner-shared.ts node:child_process": ["execFile"],
+    // A reviewed plugin worker runs in a separate, time-limited process. Its path is selected by the host.
+    "plugins/host.ts node:child_process": ["spawn"],
   };
 
   /** Every import from those modules, as "file module: name" for each name imported, "*" for a whole module. */

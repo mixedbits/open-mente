@@ -1,0 +1,53 @@
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { gradePoint, planeWords, readPlane, type PluginManifest } from "@openmente/plugin-sdk";
+import { PluginHost, manifestSchema } from "./host.ts";
+
+const manifest: PluginManifest = {
+  contract: 1, id: "fixture", title: "Fixture", subjects: ["geometry"],
+  kinds: [{ name: "fixture-plane", help: "Moves a point.", tasks: ["plot"] }],
+  guidance: "Draw the axes.", facts: true, checks: true,
+};
+const worker = fileURLToPath(new URL("./test-worker.mjs", import.meta.url));
+describe("the plugin boundary", () => {
+  it("runs a reviewed worker outside the gateway and passes only the request", async () => {
+    const host = new PluginHost([{ manifest, worker }]);
+    const result = await host.call("fixture", { method: "facts", place: "lesson", subject: "geometry" });
+    expect(result).toMatchObject({ facts: "A point has two coordinates." });
+    expect((result as { environment: string[] }).environment.filter(key => key !== "__CF_USER_TEXT_ENCODING")).toEqual([]);
+    expect(result).not.toMatchObject({ process: process.pid });
+    const description = await host.call("fixture", { method: "read", kind: "fixture-plane", text: "2,3" });
+    expect(description).toMatchObject({ point: { x: 2, y: 3 } });
+    expect(await host.call("fixture", { method: "grade", kind: "fixture-plane", description, task: "plot", answer: { x: 2, y: 3 } })).toEqual({ correct: true });
+  });
+
+  it("rejects unregistered workers, duplicate capabilities and large replies", async () => {
+    const host = new PluginHost([{ manifest, worker }]);
+    await expect(host.call("other", { method: "facts", place: "lesson", subject: "geometry" })).rejects.toThrow("unavailable");
+    await expect(host.call("fixture", { method: "check", place: "lesson", text: "oversize" })).rejects.toThrow("too large");
+    expect(manifestSchema.safeParse({ ...manifest, kinds: [...manifest.kinds!, ...manifest.kinds!] }).success).toBe(false);
+    expect(manifestSchema.safeParse({ ...manifest, id: "../outside" }).success).toBe(false);
+  });
+
+  it("cancels a worker promptly", async () => {
+    const abort = new AbortController();
+    const host = new PluginHost([{ manifest, worker }]);
+    const task = host.call("fixture", { method: "check", place: "lesson", text: "slow" }, abort.signal);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    abort.abort();
+    await expect(task).rejects.toThrow();
+  });
+});
+
+describe("the built-in plane", () => {
+  it("reads a bounded diagram and checks points with a tolerance", () => {
+    const plane = readPlane("kind: plane\ntitle: A line\npoint: 1, -2\npoint2: 3, 4");
+    expect(planeWords(plane!)).toBe("A line. A line segment from (1, -2) to (3, 4).");
+    expect(gradePoint({ x: 3, y: 4 }, { x: 3.04, y: 4 })).toBe(true);
+    expect(gradePoint({ x: 3, y: 4 }, { x: 3.1, y: 4 })).toBe(false);
+    expect(readPlane("kind: plane\npoint: 12, 5")).toBeNull();
+    expect(readPlane("kind: plane\npoint: 2, 2\npoint: 3, 3")).toBeNull();
+    expect(readPlane("kind: plane\nconstructor: anything\npoint: 2, 2")).toBeNull();
+    expect(readPlane("kind: plane\npoint: 2, 2\ntitle: " + "x".repeat(4000))).toBeNull();
+  });
+});

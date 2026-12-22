@@ -212,6 +212,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@openmente/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
       '@openmente/sketch':
         specifier: workspace:*
         version: link:../../packages/sketch
@@ -302,6 +305,9 @@ importers:
       '@openclaw/ai':
         specifier: 2026.11.12
         version: 2026.11.12(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)
+      '@openmente/plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
       '@openmente/sketch':
         specifier: workspace:*
         version: link:../sketch
@@ -354,6 +360,8 @@ importers:
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
+
+  packages/plugin-sdk: {}
 
   packages/sketch: {}
 
