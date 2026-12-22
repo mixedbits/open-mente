@@ -513,7 +513,7 @@ export function Reader({
   /** On a PDF's pages (GU1a): a note picked in the notebook, else the passage asked for, is gone to on its page. */
   const [pagesNote, setPagesNote] = useState<{ text: string; seq: number } | null>(null);
   useEffect(() => setPagesNote(null), [goto?.seq, find]);
-  const pagesFind = pagesNote ?? (find ? { text: find, seq: goto?.seq ?? 0 } : null);
+  const pagesFind = pagesNote ?? (goesTo?.quotes[0] ? { text: goesTo.quotes[0], seq: goesTo.seq } : null);
   function widen(full: boolean) {
     setFullWidth(full);
     keepFullWidth(full);
@@ -759,6 +759,17 @@ export function Reader({
           find={pagesFind}
           onSelect={selectOnOriginal}
           onPage={(page) => onPage?.(page)}
+          bookmark={{
+            mark: bookmark,
+            save: async (page) => {
+              const saved = await api.putBookmark(source.id, source.url, { page, block: null, fraction: 0, words: "", before: "", after: "" });
+              setBookmark(saved.bookmark);
+            },
+            clear: async () => {
+              await api.clearBookmark(source.id);
+              setBookmark(null);
+            },
+          }}
           onShowText={snapshot.scan ? undefined : () => setWantsPages(false)}
         />
       )}

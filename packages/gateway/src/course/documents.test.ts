@@ -122,6 +122,25 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     expect(note).toContain("On their screen now (page 2 of the PDF):\n> Truth tables.");
   });
 
+  it("keeps a PDF page bookmark and finds its first block in Text", async () => {
+    const { resources } = await approvedCourse();
+    const id = resources[0]!.id;
+    await post(`/api/course-resources/${id}/download`);
+    const { resource } = await (await post(`/api/course-resources/${id}/document`, {
+      title: "Propositions", pages: [PAGES[0], PAGES[0], PAGES[2]], url: "https://course.test/book.pdf",
+    })).json();
+    const baseUrl = `${base}/api/library/${resource.sourceId}`;
+    const pageBookmark = { page: 2, block: null, fraction: 0, words: "", before: "", after: "", url: "https://course.test/book.pdf" };
+    const save = (body: unknown) => fetch(baseUrl + "/bookmark", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const put = await save(pageBookmark);
+    expect(put.status).toBe(200);
+    expect((await put.json()).bookmark).toMatchObject({ page: 2, block: 1 });
+    expect((await (await fetch(baseUrl + "/snapshot")).json()).bookmark).toMatchObject({ page: 2, block: 1 });
+    expect((await save({ ...pageBookmark, page: 4 })).status).toBe(400);
+    expect((await save({ ...pageBookmark, page: -1 })).status).toBe(400);
+    expect((await save({ ...pageBookmark, words: "A selection" })).status).toBe(400);
+  });
+
   it("keeps a PDF the learner added for a row a download can't reach, and its files go with its source", async () => {
     const { goal, resources } = await approvedCourse();
     const locked = resources[2]!;
@@ -152,6 +171,12 @@ describe("a course's PDFs kept as documents (SC2b)", () => {
     const { snapshot } = await (await fetch(`${base}/api/library/${scan.sourceId}/snapshot`)).json();
     expect(snapshot).toMatchObject({ pdf: true, scan: true, blocks: [] });
     expect((await fetch(`${base}/api/library/${scan.sourceId}/pdf`)).status).toBe(200);
+    const bookmarked = await fetch(`${base}/api/library/${scan.sourceId}/bookmark`, {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ page: 2, block: null, fraction: 0, words: "", before: "", after: "", url: "https://course.test/book.pdf" }),
+    });
+    expect(bookmarked.status).toBe(200);
+    expect((await bookmarked.json()).bookmark).toMatchObject({ page: 2, block: null });
     // The library's page has it to read too.
     const { sources } = await (await fetch(`${base}/api/goals/${goal.slug}/library`)).json();
     expect(sources.find((s: { id: number }) => s.id === scan.sourceId).snapshot).toMatchObject({ words: 0 });

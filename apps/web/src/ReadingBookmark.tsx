@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
-import { LuBookmark, LuX } from "react-icons/lu";
+import { LuBookmark, LuBookmarkPlus, LuX } from "react-icons/lu";
 import { clearBookmark, type Bookmark } from "./api.ts";
 import { locate, textIndex, toRange } from "./marks.ts";
 import type { OriginalControls } from "./OriginalPage.tsx";
@@ -52,16 +52,22 @@ export function ReadingBookmark({ source, mark, onClear, article, original, fram
     if (!mark || !article.current) return;
     setProblem("");
     if (original) return frame?.go(mark, (seen) => setProblem(seen ? "" : "The bookmarked text isn't on this page."));
+    if (mark.page !== null) {
+      const block = mark.block === null ? null : article.current.children[mark.block];
+      if (block) block.scrollIntoView({ block: "start" });
+      else setProblem("The bookmarked PDF page has no matching text here.");
+      return;
+    }
     const range = passageIn(article.current, mark);
     if (!range) return setProblem("The bookmarked text isn't on this page.");
     window.scrollBy(0, range.getBoundingClientRect().top - 96);
   }
 
+  useEffect(() => setProblem(""), [mark]);
   // Only opening a view goes to it: saving one never moves the page.
   useEffect(() => {
-    if (ready && !requested && mark?.words) go();
+    if (ready && !requested && mark) go();
   }, [original, ready]);
-  useEffect(() => setProblem(""), [mark]);
   // (The original paints its own, with the notes' marks.)
   useEffect(() => {
     const paint = painted();
@@ -71,20 +77,41 @@ export function ReadingBookmark({ source, mark, onClear, article, original, fram
     return () => paint.delete("bookmark");
   }, [mark, original, version, marked]);
 
-  if (!mark?.words) return null;
-  async function remove() {
+  if (!mark) return null;
+  return <BookmarkButtons problem={problem} onGo={go} goReady={ready} onClear={async () => {
+    await clearBookmark(source.id);
+    onClear();
+  }} />;
+}
+
+/** The same go and remove controls for a passage or a PDF page. */
+export function BookmarkButtons({ problem, onGo, goReady, onClear, onSave }: {
+  problem?: string;
+  onGo?: () => void;
+  goReady: boolean;
+  onClear?: () => Promise<void>;
+  onSave?: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setMessage("");
     try {
-      await clearBookmark(source.id);
-      onClear();
+      await action();
     } catch (error) {
-      setProblem((error as Error).message);
+      setMessage((error as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
+
   return (
     <div className="reading-bookmark" role="group" aria-label="Bookmark">
-      {problem && <span role="status">{problem}</span>}
-      <button type="button" className="icon-btn" aria-label="Go to bookmark" title="Go to bookmark" disabled={!ready} onClick={go}><LuBookmark aria-hidden="true" /></button>
-      <button type="button" className="icon-btn" aria-label="Remove bookmark" title="Remove bookmark" onClick={() => void remove()}><LuX aria-hidden="true" /></button>
+      {(message || problem) && <span role="status">{message || problem}</span>}
+      {onSave && <button type="button" className="icon-btn" aria-label="Bookmark this page" title="Bookmark this page" disabled={!goReady || busy} onClick={() => void run(onSave)}><LuBookmarkPlus aria-hidden="true" /></button>}
+      {onGo && <button type="button" className="icon-btn" aria-label="Go to bookmark" title="Go to bookmark" disabled={!goReady || busy} onClick={onGo}><LuBookmark aria-hidden="true" /></button>}
+      {onClear && <button type="button" className="icon-btn" aria-label="Remove bookmark" title="Remove bookmark" disabled={busy} onClick={() => void run(onClear)}><LuX aria-hidden="true" /></button>}
     </div>
   );
 }

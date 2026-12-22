@@ -2436,7 +2436,7 @@ page, or **Open** on the queue's note, so nothing changes under a learner readin
 - An uploaded assignment records nothing once it is back: no grade the teacher gave.
 - A link behind a sign-in gets **Add the file**, nothing more.
 
-## 13n. A bookmark in a saved link (BM1, built; BM2 planned; D173)
+## 13n. A bookmark in a saved link (BM1–BM2, built; D173)
 
 **It works as a note's highlight does** (after trying a first version that kept the place at the top
 of the view, which came back to more or less than was meant, behind a bar of buttons). Select text
@@ -2456,8 +2456,12 @@ the letters just before and after, which tell them from the same words elsewhere
 the sealed frame says what is around the selection (`where`), and marks and goes to the words that
 have those neighbours. The words gone from the page (a copy saved again), it says so.
 
-**Not in this:** a PDF's Pages (BM2), remembering a place without selecting, several bookmarks, the
-phone.
+**PDF Pages (BM2).** Bookmark the page in view, including in a scan. One bookmark spans both views.
+Opening the PDF returns to the saved page, and Text shows the first matching block of that page
+when available. A bookmark made on a selection in Text goes to its page in Pages. An explicitly
+requested passage takes priority.
+
+**Not in this:** automatically saving the last place, several bookmarks, the phone.
 
 ## 14. Open questions
 

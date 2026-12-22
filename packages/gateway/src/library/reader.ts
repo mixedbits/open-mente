@@ -729,6 +729,29 @@ export function pasteSnapshot(store: Store, sourceId: number, text: string, now 
 /** Letters and digits only, lower-cased: quotes are compared this way, so spacing, hyphenation and quote marks don't matter. */
 const bare = (t: string) => t.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
+/** Find the bookmarked PDF page in its saved text. Earlier pages disambiguate repeated starts. */
+export function pdfBookmarkBlock(blocks: readonly Block[], pages: readonly string[]): number | null {
+  const ends: number[] = [];
+  let length = 0;
+  const copy = blocks.map((block) => {
+    const text = bare(block.text);
+    length += text.length;
+    ends.push(length);
+    return text;
+  }).join("");
+  let next = 0;
+  let block: number | null = null;
+  for (const page of pages) {
+    const words = bare(withoutInvisible(page));
+    const probe = words.slice(0, 72);
+    const found = probe ? copy.indexOf(probe, next) : -1;
+    block = found < 0 ? null : ends.findIndex((end) => end > found);
+    if (found >= 0) next = found + words.length;
+  }
+  return block;
+}
+
+
 /** Is this quote in the text? Checked by code: a quote counts only if it's really there (§13d). */
 export function quoteInText(text: string, quote: string): boolean {
   const q = bare(quote);
