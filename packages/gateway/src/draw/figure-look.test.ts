@@ -99,6 +99,7 @@ describe("a look at a figure", () => {
 
   it("its instructions are the same for every figure of a kind, the rules first and then that kind's help", async () => {
     expect(lookSystem(GOOD)).toBe(lookSystem(BETTER));
+    expect(lookSystem("flow\nnode a Water\nnode b Steam\nedge a b")).toBe(lookSystem(GOOD));
     expect(lookSystem(GOOD).startsWith("You check one figure")).toBe(true);
     expect(lookSystem(GOOD).endsWith(helpFor("flow"))).toBe(true);
   });

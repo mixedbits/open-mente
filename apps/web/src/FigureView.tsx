@@ -10,7 +10,7 @@ import { useColorScheme } from "./useColorScheme.ts";
 import { useOnScreen, watches } from "./useOnScreen.ts";
 
 /**
- * A figure (FE4, D161, D162): a `figure` block's JSON spec, drawn by FigureFactory and shown by its player, which
+ * A figure (FE4, D161, D162): a `figure` block's FigureScript or legacy JSON, drawn by FigureFactory and shown by its player, which
  * plays its steps and lets a 3D one be turned by dragging. Loaded with the first figure shown: the engine is large.
  * Nothing of the spec becomes markup but what the engine wrote, and the player takes only the engine's own result:
  * it reads the SVG as XML and refuses it whole if anything in it is not what the engine writes. The engine's messages

@@ -1,10 +1,10 @@
 import { fencedBlocks, withoutFencedBlocks } from "@openmente/sketch/fences";
-import { normalise, renderFigure } from "figurefactory";
+import { formatSpec, normalise, renderFigure } from "figurefactory";
 import type { Drawn } from "./drawings.ts";
 
 /**
- * Figures (FE4, D161, D162): a fenced `figure` block holds a JSON spec, which FigureFactory reads and draws. Nothing of
- * the spec becomes markup but what the engine wrote: it parses the spec as JSON, validates it against closed lists
+ * Figures (FE4, D161, D162): a fenced `figure` block holds FigureScript or legacy JSON, which FigureFactory reads and draws. Nothing of
+ * the spec becomes markup but what the engine wrote: it parses the spec as data, validates it against closed lists
  * and escapes all text. Here only the still (the last step, light) is made, for paper, the phone and the Sketchbook's
  * name; the page mounts the engine's result with its player.
  */
@@ -80,4 +80,12 @@ export function figureName(block: string): string | null {
   if (!read.ok) return null;
   const title = typeof read.spec.title === "string" ? read.spec.title.trim() : "";
   return title || "A figure";
+}
+
+/** Only engine-written rows may cross from a structured field or correction into Markdown. */
+export function safeScript(input: string): string | null {
+  if (input.length > FIGURE_CHARS || /^[^\S\n\r]*(?:```|~~~)/m.test(input)) return null;
+  const result = formatSpec(input);
+  if (!result.ok || result.warnings.length || result.text.length > FIGURE_CHARS) return null;
+  return /^[^\S\n\r]*(?:```|~~~)/m.test(result.text) ? null : result.text;
 }

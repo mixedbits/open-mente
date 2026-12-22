@@ -9,7 +9,7 @@ import { sketchBlocksAt } from "./sketch.ts";
  * A figure (FE4) is kept the same way, marked by its format: a `figure` block's spec, which FigureFactory draws.
  */
 
-/** How a kept picture is written: a `sketch` block's lines, or a `figure` block's JSON spec (FE4). */
+/** How a kept picture is written: a `sketch` block's lines, or a `figure` block's FigureScript or legacy JSON (FE4). */
 export type SketchFormat = "sketch" | "figure";
 
 /** Which tutor drew it. */

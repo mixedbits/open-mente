@@ -16,7 +16,7 @@ import { asksToDraw } from "./sketch.ts";
  * asks for a picture carries.
  */
 export const FIGURE_RULE = `${FIGURES_BRIEF}
-When a picture would teach better than words, draw one in your reply, even unasked: a fenced block whose language is "figure", on lines of its own, holding one JSON object. Most replies need none; one figure a reply unless asked for more. Vectors, graph and geometry blocks are for math only, an artwork line for art only; draw anything physical (a molecule, an organ, apparatus) as a figure. A figure keeps every rule your words keep: it never works out, shows or hints at the answer to a problem the learner is solving or to a check question.`;
+When a picture would teach better than words, draw one in your reply, even unasked: a fenced block whose language is "figure", on lines of its own, holding one FigureScript drawing. Most replies need none; one figure a reply unless asked for more. Vectors, graph and geometry blocks are for math only, an artwork line for art only; draw anything physical (a molecule, an organ, apparatus) as a figure. A figure keeps every rule your words keep: it never works out, shows or hints at the answer to a problem the learner is solving or to a check question.`;
 
 /** What the rule adds to every call's input, at the app's four characters a token. */
 export const FIGURE_RULE_TOKENS = Math.ceil(FIGURE_RULE.length / 4);
@@ -35,15 +35,16 @@ export const LESSON_FIGURE_LOOKS = LESSON_FIGURES_MOST * LESSON_LOOKS_PER_FIGURE
 
 /**
  * The rule in the lesson writer's instructions, for a subject where a figure teaches (lesson-prompt.ts's picture
- * rules). A figure is a section's field, an object in the lesson's JSON, not a block inside its text: there every quote
+ * rules). A figure is a section's field, an array of lines in the lesson's JSON, not a block inside its text: there every quote
  * of the spec would need escaping, and one slip would make the whole lesson unreadable. Code puts it in the section. A lesson there is asked for a figure, so, unlike a tutor's turn, its instructions carry the whole figures
  * help after the brief: written without it, most specs would guess at their fields and be flagged.
  */
 const LESSON_FIGURE_MARK = "- Figures the app draws.";
-const LESSON_FIGURE_RULE = `${LESSON_FIGURE_MARK} A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): that section's "figure" is one JSON object, the figure itself, written as part of the lesson's JSON (an object, not a string); "figure" is null in the other sections. The app shows it at the top of its section, above the text, so write the section around it ("in the figure above, ..."), with its labels in the learner's language. One figure a section, ${LESSON_FIGURES_MOST} in the lesson at most. A vectors, graph or geometry block is only for a math object (a vector sum, a function's graph, a shape with its measures), an artwork only for a work of art: anything physical (a molecule, an organ, apparatus, a mechanism, a system) is a figure, even when it has directions or angles. A figure never works out, shows or hints at the answer to a check question.
+const LESSON_FIGURE_RULE = `${LESSON_FIGURE_MARK} A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): that section's "figure" is an array of FigureScript lines in the lesson JSON, for example ["flow","node a Water","node b Steam","edge a b"]. Omit Markdown fences; "figure" is null in the other sections. The app shows it at the top of its section, above the text, so write the section around it ("in the figure above, ..."), with its labels in the learner's language. One figure a section, ${LESSON_FIGURES_MOST} in the lesson at most. A vectors, graph or geometry block is only for a math object (a vector sum, a function's graph, a shape with its measures), an artwork only for a work of art: anything physical (a molecule, an organ, apparatus, a mechanism, a system) is a figure, even when it has directions or angles. A figure never works out, shows or hints at the answer to a check question.
 ${FIGURES_BRIEF}
 
-${FIGURES_HELP}`;
+${FIGURES_HELP}
+In lesson JSON, put each drawing in the section’s "figure" array, one string per line without fences.`;
 
 /** FigureFactory's recipe for each subject group; the general "science" group has none. */
 const RECIPE_OF: Readonly<Record<FigureSubject, string | null>> = {
@@ -102,7 +103,7 @@ export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(LESSON_FIGURE_RULE.length / 4
 /** What a turn that asks for a picture carries after the learner's words. */
 function figureNote(placement: string): string {
   const where = placement ? `\n${placement}` : "";
-  return `\n\n(If a picture would help answer this, you can draw one: a fenced block whose language is "figure", on lines of its own, holding one JSON object.\n${FIGURES_HELP}${where})`;
+  return `\n\n(If a picture would help answer this, you can draw one: a fenced block whose language is "figure", on lines of its own, holding one FigureScript drawing.\n${FIGURES_HELP}\nUse the fence label "figure" in your reply, even when examples use "figurescript".${where})`;
 }
 
 /**

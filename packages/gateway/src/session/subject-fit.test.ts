@@ -161,7 +161,7 @@ describe("lessons draw figures where a figure teaches (FE4)", () => {
     expect(groups(goal("Learn some science"), concept("science", "The lungs and breathing"))).toContain("biology");
     expect(groups(goal("Learn earth science"), concept("science", "Ocean circulation"))).not.toContain("biology");
   });
-  const DRAWN = 'that section\'s "figure" is one JSON object';
+  const DRAWN = 'that section\'s "figure" is an array of FigureScript lines';
 
   it("is on for the sciences and system design, by subject group", () => {
     expect(groups(goal("Learn biochemistry"), concept("science", "Enzyme kinetics"))).toContain("biochemistry");
