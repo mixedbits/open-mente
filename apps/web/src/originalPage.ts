@@ -73,6 +73,12 @@ export function readMessage(data: unknown): FromFrame | null {
       if (data.id === null) return { om: 1, type: "mark", id: null, rect: null, click: false };
       return isCount(data.id) && rect ? { om: 1, type: "mark", id: data.id, rect, click: data.click === true } : null;
     }
+    case "place": {
+      const { seq, words, before, after } = data;
+      if (!isCount(seq) || typeof words !== "string" || words.length > 200 ||
+          typeof before !== "string" || before.length > 48 || typeof after !== "string" || after.length > 48) return null;
+      return { om: 1, type: "place", seq, words: bare(words), before: bare(before), after: bare(after) };
+    }
     case "found":
       return isCount(data.seq) ? { om: 1, type: "found", seq: data.seq, seen: data.seen === true } : null;
     case "key":

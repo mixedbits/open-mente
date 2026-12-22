@@ -117,7 +117,7 @@ function sendOriginal(res: ServerResponse, html: string): void {
  */
 export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const goalRoute = /^\/api\/goals\/([A-Za-z0-9-]+)\/library(\/suggest|\/link|\/page)?$/.exec(path);
-  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal|snapshot|original|pdf))?$/.exec(path);
+  const one = /^\/api\/library\/(\d+)(?:\/(confirm|delete|assess|assess\/appeal|snapshot|original|pdf|bookmark))?$/.exec(path);
   const image = /^\/api\/library\/(\d+)\/snapshot\/image\/(\d+)$/.exec(path);
   if (!goalRoute && !one && !image) return false;
   const { store } = deps;
@@ -156,6 +156,32 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
     return true;
   }
   try {
+    if (one?.[2] === "bookmark") {
+      const id = Number(one[1]);
+      if (method === "DELETE") {
+        getSource(store, id);
+        store.db.run("DELETE FROM source_bookmarks WHERE source_id = ?", id);
+        sendJson(res, 200, { bookmark: null });
+        return true;
+      }
+      if (method !== "PUT") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+      const mark = BookmarkInput.parse(await readJsonBody(req, 16_384));
+      const source = getSource(store, id);
+      const copy = getSnapshot(store, id);
+      if (mark.url !== source.url || !copy || (mark.block !== null && mark.block >= copy.blocks.length)) {
+        throw new HttpError(409, "changed", "This reading has changed. Reopen it before bookmarking.");
+      }
+      if (mark.block === null && (!copy.original || !mark.words)) throw new HttpError(400, "invalid", "Missing reading position.");
+      store.db.run(
+        `INSERT INTO source_bookmarks (source_id, block, fraction, words, preceding, following, page, saved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(source_id) DO UPDATE SET block = excluded.block, fraction = excluded.fraction, words = excluded.words,
+           preceding = excluded.preceding, following = excluded.following, page = excluded.page, saved_at = excluded.saved_at`,
+        id, mark.block, mark.fraction, mark.words, mark.before, mark.after, mark.page, new Date().toISOString(),
+      );
+      sendJson(res, 200, { bookmark: bookmarkOf(store, id) });
+      return true;
+    }
     if (goalRoute) {
       const goal = store.getGoal(goalRoute[1]!);
       if (!goalRoute[2] && method === "GET") {
@@ -205,7 +231,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       const pdf = documentFileOfSource(store, deps.home ?? openmenteHome(), source.id) !== null;
       const shown = snapshot ? { ...snapshot, pdf } : pdf && isScanSource(store, source.id) ? scanCopy(source) : null;
       if (!shown) throw new HttpError(404, "not_found", "This resource has no saved copy yet.");
-      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: shown });
+      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: shown, bookmark: bookmarkOf(store, source.id) });
       return true;
     }
     if (one && method === "POST") {
@@ -246,6 +272,24 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
     toHttp(err);
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+// Keep these fields out of the snapshot used by tutors. Only the reader gets a bookmark.
+const BookmarkInput = z.strictObject({
+  url: z.string().nullable(),
+  block: z.int().nonnegative().nullable(),
+  fraction: z.number().min(0).max(1),
+  words: z.string().max(200),
+  before: z.string().max(48),
+  after: z.string().max(48),
+  page: z.null(),
+});
+
+function bookmarkOf(store: Store, id: number) {
+  return store.db.get(
+    "SELECT block, fraction, words, preceding AS [before], following AS [after], page, saved_at AS savedAt FROM source_bookmarks WHERE source_id = ?",
+    id,
+  ) ?? null;
 }
 
 /** A scan's copy (GU3a): no text, only its pages to show. */

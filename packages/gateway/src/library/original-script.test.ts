@@ -62,6 +62,10 @@ function open(body: string, tick = 0) {
     said,
     tell,
     document,
+    where() {
+      tell("message", { source: app, data: { om: 1, type: "where", seq: 17, inset: 0 } });
+      return said.find((m) => m.type === "place");
+    },
     stylesRead: () => stylesRead,
     /** Runs what the script put off; how many times it had to. */
     wait() {
@@ -80,6 +84,12 @@ function open(body: string, tick = 0) {
 describe("the script in a saved page's frame (OV3)", () => {
   it("is plain enough for older web views, and can be put in a page", () => {
     expect(FRAME_SCRIPT).not.toMatch(/<\/script|\(\?<[=!]|\?\?=|\.at\(|replaceAll|structuredClone/i);
+  });
+
+  it("bookmarks the text under a fixed or sticky header and bounds the words it reports", () => {
+    const page = open('<div style="position:fixed"><span>Menu</span></div><div style="position:sticky">Contents</div><p>Body text here</p>');
+    expect(page.where()).toMatchObject({ seq: 17, words: "bodytexthere" });
+    expect(open("<p>" + "x".repeat(1000) + "</p>").where()?.words).toHaveLength(48);
   });
 
   it("says it is ready once the page has loaded", () => {

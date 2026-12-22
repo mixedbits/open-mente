@@ -146,7 +146,7 @@ function rangeText(range: Range): string {
   return frag.textContent ?? "";
 }
 
-function toRange(index: Index, [from, to]: [number, number]): Range {
+export function toRange(index: Index, [from, to]: [number, number]): Range {
   const range = document.createRange();
   const first = index.at[from]!;
   const last = index.at[to - 1]!;

@@ -323,6 +323,7 @@ function* readText() {
   const len = [];
   const found = [];
   const add = function* (piece) {
+    piece.start = of.length;
     pieces.push(piece);
     const clusters = new RegExp(CLUSTERS.source, "gu");
     for (let match = clusters.exec(piece.text); match; match = clusters.exec(piece.text)) {
@@ -335,6 +336,7 @@ function* readText() {
       found.push(letters);
       if (found.length % 500 === 0) yield;
     }
+    piece.end = of.length;
   };
   const addFormula = function* (math, block) {
     const tex = texOf(math);
@@ -700,23 +702,138 @@ function markAt(x, y) {
 
 /* ---------- finding ---------- */
 
+/* Bookmarks follow the first readable line, ignoring a floating menu or header. */
+function floating(el) {
+  for (let box = el; box && box !== html; box = box.parentElement) {
+    if (/^(fixed|sticky)$/.test(boxOf(box).position)) return true;
+  }
+  return false;
+}
+
+function* where(inset) {
+  const read = yield* pageText();
+  let best = -1;
+  let top = window.innerHeight;
+  letPointerFindAll(true);
+  try {
+    for (const piece of read.pieces) {
+      yield;
+      const el = piece.drawing || piece.node.parentElement;
+      if (piece.end === piece.start || floating(el)) continue;
+      const range = makeRange();
+      range.selectNodeContents(piece.drawing || piece.node);
+      const box = range.getBoundingClientRect();
+      if (box.bottom <= inset || box.top >= top || box.right <= 0 || box.left >= window.innerWidth) continue;
+      /* Locate the first visible line even in a text node thousands of lines long. */
+      const letterAt = (i) => partsOf(read, i, i + 1)[0];
+      let lo = piece.start, hi = piece.end;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const rect = letterAt(mid).range.getBoundingClientRect();
+        if ((rect.top + rect.bottom) / 2 < inset) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let i = lo; i < piece.end; i++) {
+        yield;
+        const part = letterAt(i);
+        const rect = part.range.getBoundingClientRect();
+        if (rect.top >= top) break;
+        if (rect.width && rect.left >= 0 && rect.left < window.innerWidth && showsAt(rect, part)) {
+          best = i;
+          top = rect.top;
+          break;
+        }
+      }
+    }
+    if (best < 0) return null;
+    return {
+      words: read.letters.slice(best, best + 48),
+      before: read.letters.slice(Math.max(0, best - 48), best),
+      after: read.letters.slice(best + 48, best + 96)
+    };
+  } finally {
+    letPointerFindAll(false);
+  }
+}
+
+/* Rank repetitions by matching neighbours before moving the page to test visibility. */
+function* bookmarkParts(quote, context) {
+  const read = yield* pageText();
+  const letters = read.letters;
+  const key = bare(quote);
+  for (const words of [key, key.slice(0, 16)]) {
+    if (!words.length) return null;
+    const matches = [];
+    let from = yield* indexIn(letters, words, 0);
+    while (from >= 0) {
+      yield;
+      const end = from + words.length;
+      const part = partsOf(read, from, from + 1)[0];
+      if (!floating(part.el)) {
+        let l = 0, r = 0;
+        while (l < context.before.length && letters[from - l - 1] === context.before[context.before.length - l - 1]) l++;
+        const next = key.slice(words.length) + context.after;
+        while (r < next.length && letters[end + r] === next[r]) r++;
+        matches.push({ from, score: l + r });
+        matches.sort((a, b) => b.score - a.score);
+        if (matches.length > MAX_PLACES) matches.pop();
+        if (l + r === context.before.length + next.length) break;
+      }
+      from = yield* indexIn(letters, words, from + 1);
+    }
+    for (const match of matches) {
+      const parts = partsOf(read, match.from, match.from + words.length);
+      if (yield* isSeen(parts)) return parts;
+    }
+    if (key.length <= 16) break;
+  }
+  return null;
+}
+
+let bookmarkElement = null;
+function* alignTop(part) {
+  bookmarkElement = part.el;
+  yield* bringIntoView(part, 0);
+  const first = () => rectsOf(part)[0];
+  for (let box = part.el; box && !isThePage(box); box = box.parentElement) {
+    if (/auto|scroll/.test(boxOf(box).down) && box.scrollHeight > box.clientHeight) {
+      box.scrollTop += first().top - box.getBoundingClientRect().top - box.clientTop;
+    }
+  }
+  window.scrollBy(0, first().top);
+  forgetBoxes();
+  /* A sticky header may only have become pinned after the jump. */
+  for (let n = 0; n < 4; n++) {
+    const rect = first();
+    const x = (rect.left + rect.right) / 2;
+    const y = (rect.top + rect.bottom) / 2;
+    const cover = elementsAt(x, y).find((el) => /^(fixed|sticky)$/.test(boxOf(el).position));
+    if (!cover) break;
+    const bottom = cover.getBoundingClientRect().bottom;
+    if (bottom <= rect.top || bottom >= window.innerHeight) break;
+    window.scrollBy(0, rect.top - bottom);
+    forgetBoxes();
+  }
+}
+
 let pointedOut = 0;
-function* find(quote) {
+function* find(quote, top) {
+  const locate = () => top ? bookmarkParts(quote, top) : placesOf(quote, isSeen);
   const before = [window.pageXOffset, window.pageYOffset];
   let opened = [];
   let parts = null;
   try {
-    parts = yield* placesOf(quote, isSeen);
+    parts = yield* locate();
     if (!parts) {
       /* Perhaps in a part of the page that opens with a click. */
       opened = Array.from(html.querySelectorAll("details:not([open])"));
       opened.forEach((el) => el.setAttribute("open", ""));
       if (opened.length) {
         forget();
-        parts = yield* placesOf(quote, isSeen);
+        parts = yield* locate();
       }
     }
-    if (parts) yield* bringIntoView(parts[0], 0);
+    if (parts) yield* (top ? alignTop(parts[0]) : bringIntoView(parts[0], 0));
     return parts;
   } finally {
     /* Not found, or given up: as it was. */
@@ -744,8 +861,20 @@ window.addEventListener("message", (e) => {
     wanted = m.marks.filter(isMark).slice(0, MAX_MARKS);
     mark();
   }
+  if (m.type === "top") {
+    for (let box = bookmarkElement; box && !isThePage(box); box = box.parentElement) {
+      if (/auto|scroll/.test(boxOf(box).down)) box.scrollTop = 0;
+    }
+    window.scrollTo(0, 0);
+    forgetBoxes();
+  }
+  if (m.type === "where") {
+    start("where", where(m.inset || 0), (place) => {
+      say(Object.assign({ type: "place", seq: m.seq, words: "", before: "", after: "" }, place));
+    });
+  }
   if (m.type === "find" && typeof m.quote === "string") {
-    start("find", find(m.quote), (parts) => {
+    start("find", find(m.quote, m.top), (parts) => {
       if (parts) pointOut(parts);
       say({ type: "found", seq: m.seq, seen: !!parts });
     });

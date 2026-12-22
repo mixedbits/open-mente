@@ -128,7 +128,18 @@ export interface SavedArticle {
 }
 /** Save a web article as a resource, with a copy to read. No model is called. */
 export const addFromLink = (slug: string, url: string) => send<{ sources: LibrarySource[]; saved: SavedArticle }>("POST", `/api/goals/${encodeURIComponent(slug)}/library/link`, { url });
-export const getSnapshot = (sourceId: number) => call<{ source: { id: number; title: string; url: string | null; goalSlug: string }; snapshot: Snapshot }>(`/api/library/${sourceId}/snapshot`);
+export interface Bookmark {
+  block: number | null;
+  fraction: number;
+  words: string;
+  before: string;
+  after: string;
+  page: number | null;
+}
+export const putBookmark = (id: number, url: string | null, mark: Bookmark) =>
+  send<{ bookmark: Bookmark }>("PUT", `/api/library/${id}/bookmark`, { ...mark, url });
+export const clearBookmark = (id: number) => sendAs("DELETE", `/api/library/${id}/bookmark`, {});
+export const getSnapshot = (sourceId: number) => call<{ source: { id: number; title: string; url: string | null; goalSlug: string }; snapshot: Snapshot; bookmark: Bookmark | null }>(`/api/library/${sourceId}/snapshot`);
 /** Download a resource's link (again) as its saved copy. */
 export const refreshSnapshot = (sourceId: number) => send<{ sources: LibrarySource[] }>("POST", `/api/library/${sourceId}/snapshot`, {}).then(lib);
 /** Use pasted text as a resource's saved copy (for pages that can't be downloaded). */

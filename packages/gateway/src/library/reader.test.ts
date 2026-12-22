@@ -252,6 +252,39 @@ describe("the reader over HTTP", () => {
     await new Promise((r) => server.close(r));
   });
 
+  it("moves one bookmark per source, keeps it across copy refreshes and drops it on clear, address change or removal", async () => {
+    const url = "https://example.org/material";
+    const g = goal();
+    const input = { kind: "site" as const, title: "Reading", url };
+    const source = addSource(store, g.id, { ...input, concepts: [] });
+    const id = source.id;
+    const endpoint = `${base}/api/library/${id}`;
+    const read = async () => (await (await fetch(endpoint + "/snapshot")).json()).bookmark;
+    const mark = { url, block: 1, fraction: 0.5, words: "matrix", before: "", after: "", page: null };
+    const put = (fields = {}) => fetch(endpoint + "/bookmark", { method: "PUT", headers: json, body: JSON.stringify({ ...mark, ...fields }) });
+    const save = () => pasteSnapshot(store, id, [para(1), para(2), para(3)].join("\n\n"));
+    save();
+    expect(await read()).toBeNull();
+    expect((await put()).status).toBe(200);
+    expect(await read()).toMatchObject({ block: 1, fraction: 0.5 });
+    expect((await put({ block: 0, words: "x".repeat(200) })).status).toBe(200);
+    for (const fields of [{ fraction: 1.1 }, { words: "x".repeat(201) }, { before: "y".repeat(49) }, { block: -1 }]) {
+      expect((await put(fields)).status).toBe(400);
+    }
+    save();
+    expect((await read()).block).toBe(0);
+    expect(getSnapshot(store, id)).not.toHaveProperty("bookmark");
+    expect((await fetch(endpoint + "/bookmark", { method: "DELETE", headers: json, body: "{}" })).status).toBe(200);
+    expect(await read()).toBeNull();
+    await put();
+    updateSource(store, id, { ...input, url: null, concepts: [] });
+    expect(await read()).toBeNull();
+    expect((await put()).status).toBe(409);
+    expect((await put({ url: null })).status).toBe(200);
+    await fetch(endpoint + "/delete", { method: "POST", headers: json, body: "{}" });
+    expect(store.db.get("SELECT 1 FROM source_bookmarks WHERE source_id = ?", id)).toBeFalsy();
+  });
+
   it("adds from a link, lists it with its copy, serves the copy, and only keeps highlights that are in it", async () => {
     const g = goal();
     const added = await fetch(`${base}/api/goals/${g.slug}/library/link`, { method: "POST", headers: json, body: JSON.stringify({ url: "https://www.example.org/posts/symmetric" }) });
