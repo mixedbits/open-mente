@@ -165,23 +165,25 @@ export function HomeworkTutor({ assignment, k, label, working, initial, turn, on
           void ask(question.trim());
         }}
       >
-        <textarea
-          ref={boxRef}
-          rows={2}
-          value={question}
-          maxLength={4000}
-          aria-label={`Ask the tutor about question ${label}`}
-          placeholder="What have you tried? Where are you stuck?"
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (stopOnEscape(e, busy, () => stop.stop())) return;
-            if (sendsOnEnter(e)) submitLikeItsButton(e.currentTarget.form);
-          }}
-        />
-        <div className="actions">
-          <SendOrStop busy={busy} className="btn small" onStop={() => stop.stop()}>
-            <button type="submit" className="btn small" disabled={!question.trim()}>Ask</button>
+        <div className="chat-box" onClick={(e) => e.target === e.currentTarget && boxRef.current?.focus()}>
+          <textarea
+            ref={boxRef}
+            rows={1}
+            value={question}
+            maxLength={4000}
+            aria-label={`Ask the tutor about question ${label}`}
+            placeholder="What have you tried? Where are you stuck?"
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (stopOnEscape(e, busy, () => stop.stop())) return;
+              if (sendsOnEnter(e)) submitLikeItsButton(e.currentTarget.form);
+            }}
+          />
+          <SendOrStop busy={busy} onStop={() => stop.stop()}>
+            <button type="submit" className="btn" disabled={!question.trim()}>Ask</button>
           </SendOrStop>
+        </div>
+        <div className="tutor-foot">
           <ActionCost estimate={costs?.homeworkTutor} />
         </div>
       </form>
