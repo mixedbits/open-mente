@@ -1,5 +1,6 @@
 import { hasDrawing, mount, plan, read, still, type Mounted, type Scene } from "@openmente/sketch";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { LuMaximize2 } from "react-icons/lu";
 
 /**
@@ -75,7 +76,8 @@ function ExpandableSketch({ block, scene }: { block: string; scene: Scene }) {
   return (
     <>
       <MovingSketch scene={scene} onExpand={setOpener} />
-      {opener && <SketchDialog block={block} opener={opener} onClose={() => setOpener(null)} />}
+      {/* On the page itself, not in the conversation it was opened from, which opening it could scroll. */}
+      {opener && createPortal(<SketchDialog block={block} opener={opener} onClose={() => setOpener(null)} />, document.body)}
     </>
   );
 }
@@ -92,7 +94,8 @@ export function showModalFrom(dialog: DialogElement, opener: HTMLElement | null)
   if (!dialog.open) dialog.showModal();
   return () => {
     if (dialog.open) dialog.close();
-    opener?.focus();
+    // (What it was opened from is on screen still: a focus that scrolls could only move the page under the learner.)
+    opener?.focus({ preventScroll: true });
   };
 }
 
