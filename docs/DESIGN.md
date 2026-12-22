@@ -1619,6 +1619,42 @@ Downloaded code is not run inside the gateway, ours included: a mistake in a plu
 **To try first, before the contract is fixed:** closing a process off on each platform; the shipped gateway (one Bun program) starting a plugin's script on each
 platform; a downloaded program on a Mac, where one that isn't signed is refused; and a frame's drag and keyboard in the app's web view.
 
+### PG0 findings (Apple silicon)
+
+- **Bundled worker.** A compiled Bun launcher started a second copy of itself with
+  `BUN_BE_BUN=1`, the script's folder as its working directory, and a JSON line over standard input.
+  The child replied on standard output and received only the Bun switch in its environment.
+  [Bun compatibility notes](https://bun.com/docs/compiler/compatibility).
+- **Process isolation.** A control worker read a temporary file outside its fixture folder and
+  connected to a temporary loopback listener. Under a macOS `sandbox-exec` test profile the
+  file read returned EPERM and only the control connected to the listener.
+  A deny-by-default profile with an allowlist for the fixture and system libraries aborted
+  before Bun could reply. This leaves full filesystem isolation unverified. Apple's supported
+  option to investigate is a separately sandboxed helper or XPC service.
+  [Apple sandbox documentation](https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/EnablingAppSandbox.html).
+- **Other platforms.** Linux and Windows were unavailable for native smoke tests. Linux
+  Landlock has filesystem controls and TCP controls on new kernels. A launcher would also need
+  to enforce other network restrictions and probe its kernel's supported ABI. Windows
+  AppContainer can restrict filesystem and network access. Both launch paths need validation
+  on their actual platforms. [Landlock](https://docs.kernel.org/userspace-api/landlock.html) ·
+  [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation).
+- **The frame.** A native WKWebView test frame with `sandbox="allow-scripts"` and
+  `connect-src 'none'` handled scripted pointer and arrow-key events, blocked reading its
+  parent's document, and reported a CSP violation on a loopback fetch. Focus through the
+  native view did not pass the scripted probe. Check focus with the host and real keyboard
+  input before shipping interactive controls.
+- **The engine.** Arasan 27.0's non-Intel disk image contains the ARM64 NEON engine. The
+  published SHA-256 matched. Its executable and NNUE weights total about 34.4 MiB and answered
+  `uci` and `isready` with the book omitted. The executable has an ad-hoc signature and
+  Gatekeeper rejected it for execution assessment. A distributable macOS plugin needs a
+  signing and notarization path before it can run a downloaded engine.
+  [Arasan 27.0](https://github.com/jdart1/arasan-chess/releases/tag/v27.0).
+
+PG1 can use the reviewed test worker and the app's own interactive kind. A production
+runner still needs platform isolation tests before it can claim filesystem confinement.
+The catalogue remains limited to reviewed plugins. Third-party plugin execution stays
+gated on PG6.
+
 ### Chess, the first plugin
 
 It uses every part of the contract, so it is what the contract is shaped by. Chemistry was to be first (PG2 before D174) and needs only kinds.
