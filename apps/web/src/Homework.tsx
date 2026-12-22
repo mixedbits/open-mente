@@ -25,9 +25,13 @@ export function mergeNext(qs: readonly Question[], i: number): Question[] {
 }
 
 /** Homework in its own wide window, from the strip at the right. */
-export function HomeworkModal({ onClose, ...of }: Parameters<typeof Homework>[0] & { onClose: () => void }) {
+export function HomeworkModal({ open, onClose, ...of }: Parameters<typeof Homework>[0] & { open: boolean; onClose: () => void }) {
+  // Made when it is first opened, and kept after: closing it loses nothing typed, read or being made.
+  const [made, setMade] = useState(open);
+  if (open && !made) setMade(true);
+  if (!made) return null;
   return (
-    <Modal title="Homework" keep onClose={onClose}>
+    <Modal title="Homework" keep shown={open} onClose={onClose}>
       <button type="button" className="icon-btn homework-close" aria-label="Close" onClick={onClose}>×</button>
       <Homework {...of} />
     </Modal>

@@ -594,10 +594,11 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .homework-split-row { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .homework-label input { width: 6em; }
 /* Homework in its window, from the strip: wide, and as tall as the window, so it doesn't jump as an assignment opens */
-dialog.modal:has(.homework) { width: min(960px, calc(100vw - 32px)); max-width: none; height: calc(100vh - 32px); max-height: none; }
+dialog.modal:has(.homework) { width: min(960px, calc(100vw - 32px)); max-width: none; height: calc(100vh - 32px); height: calc(100dvh - 32px); max-height: none; }
 .modal-body:has(.homework) { position: relative; align-content: start; }
 .modal-body .homework.panel { border: 0; padding: 0; box-shadow: none; background: none; }
-.homework-close { position: absolute; top: 14px; right: 16px; }
+/* Stays in reach down a long assignment. */
+.homework-close { position: sticky; top: 8px; justify-self: end; margin: -40px -8px 0 0; z-index: 2; background: var(--surface); }
 .modal-body .homework .actions { justify-content: flex-start; }
 /* A course's dates (SC3) */
 .course-dates { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }

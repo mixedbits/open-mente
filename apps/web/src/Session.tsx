@@ -715,7 +715,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
 
       {stepBody(phoneButton)}
-      {homeworkOpen && bp?.focus && <HomeworkModal slug={slug} lessons={[{ id: bp.focus.conceptId, title: bp.focus.title }]} conceptId={bp.focus.conceptId} onClose={() => setHomeworkOpen(false)} />}
+      {bp?.focus && <HomeworkModal key={`${slug}:${bp.focus.conceptId}`} open={homeworkOpen} slug={slug} lessons={[{ id: bp.focus.conceptId, title: bp.focus.title }]} conceptId={bp.focus.conceptId} onClose={() => setHomeworkOpen(false)} />}
 
       {session && active && !summary && pick && (
         <SelectionButtons pick={pick} notebookId={notebookId} noting={!!noting} canReport={!!session.lesson && pick.lesson && !reporting} onAsk={askPicked} onNote={notePicked} onReport={reportPicked} onGraph={graphPicked} />

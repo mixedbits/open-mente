@@ -175,7 +175,7 @@ export function GoalTools({ goal, tools, sheetConcepts, homework, onWorksheet, o
   return (
     <>
       <ToolRail tools={tools} sheetConcepts={sheetConcepts} homework={homework.length > 0} />
-      {tools.homeworkOpen && <HomeworkModal slug={goal.slug} lessons={homework} onClose={() => tools.setHomeworkOpen(false)} />}
+      {homework.length > 0 && <HomeworkModal key={goal.slug} open={tools.homeworkOpen} slug={goal.slug} lessons={homework} onClose={() => tools.setHomeworkOpen(false)} />}
       {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} onQueued={onQueued} />}
       {panelShown && <PanelResizer {...tutorPanel} />}
       {notesShown && <NotesDrawer tools={tools} />}
