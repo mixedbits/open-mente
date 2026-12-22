@@ -1,4 +1,5 @@
 import type { Position } from "figurefactory-chess/rules";
+import { wrongPins } from "./claims.ts";
 import { readBoard } from "./figure.ts";
 import { boardsIn, fensIn, linesIn, playLine, startPosition, titleOf, withoutBoards, writeFen } from "./lines.ts";
 
@@ -27,7 +28,9 @@ export function check(text: string): { ok: true } | { ok: false; notes: string[]
     const board = readBoard(block);
     const title = titleOf(block) || `number ${k + 1}`;
     notes.push(...board.wrong.map((wrong) => `The board "${title}": ${wrong}.`));
-    if ("script" in board) shown.set(writeFen(board.positions[0]!), board.positions[0]!);
+    if (!("script" in board)) return;
+    shown.set(writeFen(board.positions[0]!), board.positions[0]!);
+    notes.push(...wrongPins([title, ...board.captions], playLine(board.positions[0]!, board.sans).positions).map((wrong) => `The board "${title}" says ${wrong}`));
   });
   const start = startPosition();
   shown.delete(writeFen(start));

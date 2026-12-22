@@ -1,13 +1,15 @@
 import { inCheck, type Position } from "figurefactory-chess/rules";
 import { written } from "./check.ts";
 import { readBoard } from "./figure.ts";
+import { openingIn } from "./openings.ts";
+import { seen } from "./sees.ts";
 import { boardsIn, fensIn, legalMoves, type Line, linesIn, playLine, sanOf, startPosition, titleOf, unplayable, withoutBoards, writeFen } from "./lines.ts";
 
 /**
  * What is true of the board a request is about, so that a model doesn't have to work it out: the last board, position or
- * line of moves in it, and which that was (`of`). Nothing when there is none, or when what comes last can't be followed.
+ * line of moves in it, or the opening it names, and which that was (`of`). Nothing when there is none, or when what comes last can't be followed.
  */
-export function facts(text: string): { of: string; position: string; toMove: string; state?: string; legalMoves?: string } | null {
+export function facts(text: string): Facts | null {
   const last = lastShown(text);
   const position = last?.positions.at(-1);
   if (!last || !position || unplayable(position) !== undefined) return null;
@@ -19,8 +21,19 @@ export function facts(text: string): { of: string; position: string; toMove: str
     position: writeFen(position),
     toMove: position.turn === "w" ? "White" : "Black",
     ...(state ? { state } : {}),
+    ...seen(position),
     ...(legal.length ? { legalMoves: legal.map((move) => sanOf(position, move, legal)).join(" ") } : {}),
   };
+}
+
+export interface Facts {
+  of: string;
+  position: string;
+  toMove: string;
+  state?: string;
+  attacked: string[];
+  pinned: string;
+  legalMoves?: string;
 }
 
 /** A game or a position, with every position on the way to where it stands. */
@@ -36,7 +49,11 @@ function lastShown(text: string): Shown | undefined {
     ...fensIn(prose).map(({ at, is }) => ({ at, next: () => ({ of: "the position given", positions: [is] }) })),
     ...linesIn(prose).map(({ at, is }) => ({ at, next: (now: Shown | undefined) => afterLine(now, is) })),
   ];
-  return found.sort((a, b) => a.at - b.at).reduce<Shown | undefined>((now, { next }) => next(now), undefined);
+  const last = found.sort((a, b) => a.at - b.at).reduce<Shown | undefined>((now, { next }) => next(now), undefined);
+  // Only where nothing longer than a move is written: a line that can't be followed is about something else.
+  const opening = last || found.length > linesIn(prose).filter(({ is }) => is.moves.length < 2).length ? undefined : openingIn(prose);
+  if (!opening) return last;
+  return { of: `the ${opening.name}, after ${written(1, "w", opening.moves)}`, positions: playLine(startPosition(), opening.moves).positions };
 }
 
 function ofBoard(block: string): Shown | undefined {

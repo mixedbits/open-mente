@@ -50,6 +50,8 @@ export interface Board {
   sans: string[];
   played: number[];
   view: "w" | "b";
+  /** What its steps say. */
+  captions: string[];
   /** What is wrong with it, for its writer to put right: a move that can't be played, a position that isn't one. */
   wrong: string[];
 }
@@ -57,7 +59,7 @@ export interface Board {
 /** What the add-on reads of a figure. The versions are pinned to each other, so its shape is known. */
 interface Read {
   game: { positions: Position[]; moves: { san: string }[] };
-  steps: { moves: [from: number, to: number] }[];
+  steps: { caption: string; moves: [from: number, to: number] }[];
   view: "w" | "b";
 }
 
@@ -70,7 +72,7 @@ export function readBoard(block: string): Board | { wrong: string[] } {
   if (spec?.type !== "added") return { wrong: ["it isn't a chessboard"] };
   const { game, steps, view } = spec.data as Read;
   const played = [0, ...steps.map(({ moves }) => moves[1])];
-  return { script, positions: played.map((count) => game.positions[count]!), sans: game.moves.map(({ san }) => san), played, view, wrong: result.mustFix.map(plain) };
+  return { script, positions: played.map((count) => game.positions[count]!), sans: game.moves.map(({ san }) => san), played, view, captions: steps.map(({ caption }) => caption), wrong: result.mustFix.map(plain) };
 }
 
 /** A note of the engine's without the name of the field it is about, which its writer never wrote. */
