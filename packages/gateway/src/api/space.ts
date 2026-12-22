@@ -501,7 +501,7 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   if (!tutors[0]) return sendJson(res, 200, { ask: null });
   const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
   const { part, copy, copyTokens, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
-  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+  const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
   const [estimate, drawing, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, withDrawing(part))), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
   const cached = until === null ? null : { tokens: copyTokens, until: new Date(until).toISOString() };
   sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
@@ -596,7 +596,7 @@ function unreadableAfterEdit(err: unknown, prompt: ChosenPrompt | null): unknown
 async function sendSpaceGoals({ deps, store, home, res }: SpaceContext, goal: Goal, status: 200 | 201, loaded?: Config): Promise<void> {
   const config = loaded ?? (await loadConfig(home));
   const tutors = chainFor(config, "tutor");
-  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+  const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
   // The document's map goes with the request: its size is what the call mostly costs.
   const mapChars = Math.min(MAP_CHARS, spaceMaterial(store, goal.id).reduce((n, m) => n + m.sections.length * 450, 0));
   const estimate = tutors[0] ? await quickEstimate(() => estimateCalls(ctx, [{ purpose: "goals", calls: [1, 2], extraInput: Math.ceil(mapChars / 4) }])) : null;

@@ -134,7 +134,7 @@ async function showOrDeleteWorksheet(ctx: PracticeContext, worksheetId: string, 
 }
 
 /** `GET …/worksheets/estimate?concepts=N&count=M` — what making one would take (shown on its button, D56). */
-async function sendMakeEstimate({ deps, store, home, req, res }: PracticeContext): Promise<void> {
+async function sendMakeEstimate({ deps, store, home, req, res }: PracticeContext, goal: Goal): Promise<void> {
   const query = new URL(req.url ?? "", "http://x").searchParams;
   const concepts = Math.min(WORKSHEET_CONCEPTS_MAX, Math.max(1, Number(query.get("concepts")) || 1));
   const count = Math.min(WORKSHEET_MAX, Math.max(concepts, Number(query.get("count")) || 10));
@@ -143,7 +143,7 @@ async function sendMakeEstimate({ deps, store, home, req, res }: PracticeContext
   const estimate = await quickEstimate(async () => {
     const config = await loadConfig(home);
     if (!config.models.primary) return null;
-    return estimateWorksheet({ db: store.db, config, openrouter: deps.openrouterPrices }, writes);
+    return estimateWorksheet({ db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices }, writes);
   });
   sendJson(res, 200, { estimate });
 }
@@ -158,7 +158,7 @@ async function worksheetsOfGoal(ctx: PracticeContext, slug: string, estimate: bo
   }
   if (estimate) {
     if (method !== "GET") return false;
-    await sendMakeEstimate(ctx);
+    await sendMakeEstimate(ctx, goal);
     return true;
   }
   if (method === "GET") {

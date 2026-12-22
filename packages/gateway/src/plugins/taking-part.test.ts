@@ -151,7 +151,10 @@ describe("a call with a plugin on", () => {
     const read = await ask(Array<string>(PLUGIN_TOOL_ROUNDS + 1).fill(`Let me look.\n${tool()}`).concat("It goes to f3."), "tutor", chess, { live: true });
     expect(read.text).toContain("It goes to f3.");
     expect((await ask([tool("chess.unknown"), "Good."], "lesson")).text).toBe("Good.");
-    expect((await ask(["OPENMENTE_TOOL {bad", "Good."], "lesson")).text).toBe("Good.");
+    for (const bad of ["OPENMENTE_TOOL {bad", "```\nOPENMENTE_TOOL\n```", "**OPENMENTE_TOOL**", tool().replace("TOOL ", "TOOL")]) {
+      expect((await ask([bad, "Good."], "lesson")).text, bad).toBe("Good.");
+      expect((await ask([bad, "Good."], "tutor", chess, { live: true })).text, bad).toBe("Good.");
+    }
     const word = await ask(["OPEN lines, and\nOPENMENTE is the app's name.\nO"], "tutor", chess, { live: true });
     expect(word.shown).toBe("OPEN lines, and\nOPENMENTE is the app's name.\nO");
   });
@@ -174,6 +177,10 @@ describe("a call with a plugin on", () => {
   it("says under a reply already read what is wrong in it", async () => {
     const { text, shown, contexts } = await ask(["Play Nf9."], "tutor", chess, { live: true });
     expect(contexts).toHaveLength(1);
+    // Brackets in prose, or an object beside it, are no reason to say nothing.
+    for (const reply of ["Play Nf9 [1].", "Play Nf9 on [1, 2].", 'Play Nf9:\n\n```figure\n{"type":"flow"}\n```', 'So:\n\n```figure\n{"title":"Nf9"}\n```']) {
+      expect((await ask([reply], "tutor", chess, { live: true })).text, reply).toContain("Checked by the Chess plugin");
+    }
     expect(text).toBe("Play Nf9.\n\n*Checked by the Chess plugin: Nf9 is no square of the board. b*");
     expect(shown).toBe(text);
   });
@@ -183,6 +190,11 @@ describe("a call with a plugin on", () => {
     expect([text, shown, contexts.length]).toEqual(['{"s":"Nf9"}', '{"s":"Nf9"}', 1]);
     expect(kept.checked).toEqual({ by: "Chess", notes: "Nf9 is no square of the board. b" });
     expect(contexts[0]!.systemPrompt).not.toContain("OPENMENTE_TOOL");
+  });
+
+  it("has a reply nobody reads as it comes written again, however it was asked for", async () => {
+    const { text, kept } = await ask(['{"e":"Nf9"}', '{"e":"Nf3"}'], "copy_changes", chess, { live: true, unread: true, stablePrefix: true });
+    expect([text, kept.checked]).toEqual(['{"e":"Nf3"}', undefined]);
   });
 
   it("keeps the app's own prompt in the record, to be used again, and what plugins said in steps of its own", async () => {
@@ -202,7 +214,7 @@ describe("a call with a plugin on", () => {
   });
 
   it("is made without the plugin's part when the model fails on what was sent", async () => {
-    const long = await ask([tool(), new Error("the context is too long"), "The knight goes to f3."], "lesson");
+    const long = await ask([tool(), new Error("prompt is too long: 210000 tokens"), "The knight goes to f3."], "lesson");
     expect(long.text).toBe("The knight goes to f3.");
     expect(long.contexts.at(-1)).toEqual(context);
   });
@@ -212,8 +224,10 @@ describe("a call with a plugin on", () => {
     expect((await ask(["Good."], "lesson", chess, {}, crash)).text).toBe("Good.");
     host.install({ manifest, worker: join(tmpdir(), "nowhere.mjs") });
     expect((await ask(["Play Nf9."], "lesson")).text).toBe("Play Nf9.");
-    const credit = new Error("no credit");
-    expect((await ask([credit, credit, credit], "lesson")).text).toBeInstanceOf(ModelCallError);
+    // Which isn't asked for twice.
+    const failed = await ask([new Error("no credit"), "never"], "lesson");
+    expect(failed.text).toBeInstanceOf(ModelCallError);
+    expect(failed.contexts).toHaveLength(1);
   });
 
   it("keeps a picture of its figures as they are written, in a lesson's JSON too", async () => {
@@ -251,6 +265,18 @@ describe("a graded question still open", () => {
     expect(JSON.stringify(asked.contexts[0])).not.toContain("Facts for this request");
     expect(asked.text).toBe("Play Nf3.");
     expect(JSON.stringify((await withUsage({ background: true }, () => ask(["Good."], "lesson"))).contexts[0])).toContain("chess.best");
+  });
+
+  it("is one of a standing exam too, on what a goal teaches, until its time is over", async () => {
+    const learner = store.getGoal(chess).learnerId;
+    const at = new Date().toISOString();
+    store.db.run("INSERT INTO subfields (id, field, name, ladder, created_at) VALUES ('games', 'Games', 'Board games', 'academic', ?)", at);
+    store.addConcept(chess, { title: "Endgames", pack: "general", masteryCriteria: "Wins them." });
+    store.db.run("UPDATE concepts SET subfield_id = 'games'");
+    store.db.run("INSERT INTO standing_exams (id, subfield_id, rung, status, concept_ids, minutes, pledged_at, created_at, learner_id, deadline) VALUES ('e1', 'games', 1, 'open', '[]', 60, ?, ?, ?, ?)", at, at, learner, new Date(Date.now() + 3_600_000).toISOString());
+    expect(JSON.stringify((await ask(["Good."])).contexts[0])).not.toContain("chess.best");
+    store.db.run("UPDATE standing_exams SET deadline = ?", new Date(Date.now() - 1000).toISOString());
+    expect(JSON.stringify((await ask(["Good."])).contexts[0])).toContain("chess.best");
   });
 
   it("in another subject changes nothing here", async () => {

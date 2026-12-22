@@ -46,10 +46,9 @@ const READ_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["tutor", "figure
  * that way: it gets no facts and no answers then, and its moves are still checked. One prepared by itself gets all.
  */
 const ASKED_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["lesson", "lesson_guided", "figures"]);
-/** A lesson left at its check for longer than this isn't being taken. */
-const CHECK_LEFT_AFTER = 2 * 24 * 60 * 60_000;
 
-/** The goals in which the learner has a graded question open: a check, homework not handed in, a lesson's check under way. */
+
+/** The goals in which the learner has a graded question open: a check, homework not handed in, a lesson's check under way, or a standing exam on what they teach. */
 function openGradedGoals(store: Store, learnerId: string): string[] {
   return store.db.all<{ goal_id: string }>(
     `SELECT DISTINCT goal_id FROM (
@@ -57,13 +56,16 @@ function openGradedGoals(store: Store, learnerId: string): string[] {
        UNION ALL
        SELECT a.goal_id, g.learner_id FROM assignments a JOIN goals g ON g.id = a.goal_id WHERE a.made = 1 AND a.handed_in_at IS NULL
        UNION ALL
+       SELECT c.goal_id, e.learner_id FROM standing_exams e JOIN concepts c ON c.subfield_id = e.subfield_id JOIN goals g ON g.id = c.goal_id AND g.learner_id = e.learner_id
+       WHERE e.status IN ('open', 'grading') AND (e.deadline IS NULL OR e.deadline > ?)
+       UNION ALL
        SELECT s.goal_id, g.learner_id FROM sessions s JOIN goals g ON g.id = s.goal_id
-       WHERE s.status = 'active' AND coalesce(s.started_at, s.created_at) > ? AND
+       WHERE s.status = 'active' AND
          (json_extract(s.progress, '$.step') = 'check' OR
           (coalesce(json_array_length(s.progress, '$.checks'), 0) > 0 AND
            json_array_length(s.progress, '$.checks') < coalesce(json_array_length(s.assets, '$.lesson.checkQuestions'), 0)))
      ) WHERE learner_id = ?`,
-    new Date(Date.now() - CHECK_LEFT_AFTER).toISOString(), learnerId,
+    new Date().toISOString(), learnerId,
   ).map((row) => row.goal_id);
 }
 
@@ -212,28 +214,39 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
   };
 }
 
-/** The JSON a reply is, or holds; undefined when there is none. */
-export function jsonIn(text: string): unknown {
-  const [from, to] = [text.search(/[{[]/), Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"))];
+/** The object a reply holds, and the text round it; undefined when there is none. (A list in brackets is only prose: "see [1, 2]".) */
+function objectIn(text: string): { value: object; before: string; after: string } | undefined {
+  const [from, to] = [text.indexOf("{"), text.lastIndexOf("}")];
   if (from < 0 || to < from) return undefined;
   try {
-    return JSON.parse(text.slice(from, to + 1)) as unknown;
+    return { value: JSON.parse(text.slice(from, to + 1)) as object, before: text.slice(0, from), after: text.slice(to + 1) };
   } catch {
     return undefined;
   }
 }
 
+export function holdsObject(text: string): boolean {
+  return objectIn(text) !== undefined;
+}
+
+/** Whether a reply is an object and nothing else, but for a fence round it: one its caller reads, not a person. */
+export function isObject(text: string): boolean {
+  const found = objectIn(text);
+  return found !== undefined && /^\s*(?:```(?:json)?\s*)?$/i.test(found.before) && /^\s*(?:```\s*)?$/.test(found.after);
+}
+
 /** A reply as its reader will see it: its text, or the texts of the JSON it is, with nothing of how JSON writes them. */
 function asRead(text: string): string {
-  const waiting: unknown[] = [jsonIn(text)];
-  if (typeof waiting[0] !== "object") return text;
+  const object = objectIn(text);
+  if (!object) return text;
+  const waiting: unknown[] = [object.value];
   const found: string[] = [];
   while (waiting.length > 0) {
     const value = waiting.shift();
     if (typeof value === "string") found.push(value);
     else if (typeof value === "object" && value !== null) waiting.unshift(...Object.values(value));
   }
-  return found.join("\n\n");
+  return [object.before, ...found, object.after].join("\n\n");
 }
 
 /** The plugins' figures in a reply: in its text, or in the texts of the JSON it is. */

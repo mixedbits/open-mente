@@ -30,14 +30,14 @@ type ConceptWithGoal = ReturnType<Store["conceptWithGoal"]>;
 type Pack = NonNullable<ReturnType<typeof packFor>>;
 
 /** What "5 more problems" would take with the drill model (tokens; cost when priced). Never blocks the page. */
-async function moreProblemsEstimate({ deps, store, home }: PracticeContext, concept: ConceptWithGoal["concept"]) {
+async function moreProblemsEstimate({ deps, store, home }: PracticeContext, { concept, goal }: Pick<ConceptWithGoal, "concept" | "goal">) {
   const pack = packFor(concept);
   if (!pack) return null;
   if (pack.needsVerifier && !deps.verifier) return null;
   return quickEstimate(async () => {
     const config = await loadConfig(home);
     if (!config.models.primary) return null;
-    return estimatePractice({ db: store.db, config, openrouter: deps.openrouterPrices });
+    return estimatePractice({ db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices });
   });
 }
 
@@ -76,7 +76,7 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
   const { store, res } = ctx;
   try {
     const { goal, concept: c } = store.conceptWithGoal(conceptId);
-    const estimate = await moreProblemsEstimate(ctx, c);
+    const estimate = await moreProblemsEstimate(ctx, { concept: c, goal });
     sendJson(res, 200, {
       estimate,
       goal: { slug: goal.slug, statement: goal.statement, mode: goal.mode },

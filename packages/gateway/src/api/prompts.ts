@@ -527,7 +527,7 @@ async function estimateFor(deps: ReadyDeps, store: Store, target: PromptTarget, 
   const tokens = tokensOf(prompt);
   const config = await loadConfig(deps.home ?? openmenteHome());
   if (!config.models.primary) return null;
-  const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+  const ctx = { db: store.db, config, ...("goal" in target ? { goalId: target.goal.id } : {}), openrouter: deps.openrouterPrices };
   if (target.kind === "plan" || target.kind === "extension") return quickEstimate(() => estimatePlanPrompt(ctx, tokens));
   if (target.kind === "lesson") return quickEstimate(() => estimateSessionWithLesson(ctx, tokens, asksForLessonFigures(prompt.system)));
   const { purpose, calls } = promptCalls(deps, store, target);

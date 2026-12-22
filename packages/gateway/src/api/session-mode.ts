@@ -41,7 +41,7 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
       const concept = concepts.find((c) => c.id === focus.conceptId);
       // What the readings add to its prompt: the course's pages, the saved pages' text, the learner's notes.
       const chars = concept ? (lessonOptions(store, store.getGoal(s.goalId), concept, concepts, s.blueprint as Blueprint, sourcesFor(store, concept.id), other === "guided").sources?.length ?? 0) : 0;
-      const ectx = { db: store.db, config, openrouter: ctx.deps.openrouterPrices };
+      const ectx = { db: store.db, config, goalId: s.goalId, openrouter: ctx.deps.openrouterPrices };
       // And a scan's pages, as pictures (GU3c).
       estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars, read?.pages ?? 0) : writtenLessonEstimate(ectx, chars)) : null;
     }

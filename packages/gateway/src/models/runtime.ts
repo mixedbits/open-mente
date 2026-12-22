@@ -1,5 +1,5 @@
 import { runToolRounds } from "../plugins/model-tools.ts";
-import { jsonIn, takePart, type Found, type TakingPart } from "../plugins/taking-part.ts";
+import { holdsObject, isObject, takePart, type Found, type TakingPart } from "../plugins/taking-part.ts";
 import { createApiRegistry, createLlmRuntime, type Context, type Model, type SimpleStreamOptions } from "@openclaw/ai";
 import { registerBuiltInApiProviders } from "@openclaw/ai/providers";
 import type { Config } from "../config.ts";
@@ -82,6 +82,11 @@ export function buildModel(target: ModelTarget, images = false, maxTokens = 8192
   } as Model;
 }
 
+/** The provider said the prompt is longer than the model reads. */
+export function isTooLong(err: ModelCallError): boolean {
+  return /prompt is too long|too many tokens|context[ _-]?(length|window)|maximum context|input is too long|exceeds? the context/i.test(err.message);
+}
+
 /** The caller cancelled (e.g. the learner stopped preparing a session). Never retried or failed over. */
 export class CancelledError extends Error {
   constructor(message = "Cancelled.") {
@@ -134,6 +139,8 @@ export interface StreamOptions {
    * asked directly it gets a cache breakpoint of its own. Other models ignore it.
    */
   stablePrefix?: boolean;
+  /** Asked `live` only for what that brings (a cached start): nobody reads the reply as it comes. */
+  unread?: boolean;
   /**
    * What the call's record and the Queue page keep as its prompt, when that isn't all that was sent: without what plugins
    * added, which has steps of its own. A prompt used again is then the app's, and works with no plugin there.
@@ -299,10 +306,10 @@ async function streamWithPlugins<T extends StreamResult>(
   context: Context, onDelta: (text: string) => void, options: Omit<StreamOptions, "fallback">,
 ): Promise<T> {
   const { signal, pdf } = options;
-  const live = options.live === true;
+  const live = options.live === true && options.unread !== true;
   const given = { ...options, recordAs: { context, ...(pdf ? { pdf: pdf.context } : {}) }, ...(pdf ? { pdf: { ...pdf, context: part.add(pdf.context) } } : {}) };
   // No rounds of tools with a PDF, which goes with one request (D133), nor for a reply read as JSON while it comes, which has to be one piece.
-  const tools = pdf || options.stablePrefix !== undefined ? null : part.tools;
+  const tools = pdf || (live && options.stablePrefix !== undefined) ? null : part.tools;
   const ask = (input: Context, emit: (text: string) => void) =>
     tools ? runToolRounds(tools, input, (round, pass) => call(round, pass, given), emit, live, signal) : call(input, emit, given);
   let shown = false;
@@ -316,7 +323,8 @@ async function streamWithPlugins<T extends StreamResult>(
   } catch (error) {
     if (signal?.aborted) throw new CancelledError();
     // What plugins add makes a request longer, and may be why it failed: with nothing read yet, it is made without.
-    if (live && shown) throw error;
+    const fault = error instanceof ModelCallError ? error : null;
+    if ((live && shown) || (fault && !isTooLong(fault))) throw error;
     result = await call(context, onDelta);
   }
   let wrong: Found | null;
@@ -328,7 +336,7 @@ async function streamWithPlugins<T extends StreamResult>(
   }
   if (wrong !== null && live) {
     // It has been read already, and can't be taken back.
-    if (options.stablePrefix !== undefined || jsonIn(result.text) !== undefined) result = { ...result, checked: wrong };
+    if (options.stablePrefix !== undefined || isObject(result.text)) result = { ...result, checked: wrong };
     else {
       const note = `\n\n${checkedNote(wrong)}`;
       onDelta(note);
@@ -340,7 +348,7 @@ async function streamWithPlugins<T extends StreamResult>(
     try {
       const second = await ask({ ...input, messages: [...input.messages, { role: "user", content: again, timestamp: Date.now() }] }, () => {});
       // Only a whole reply takes the first one's place: not one cut off, nor one that lost its shape.
-      const whole = second.text.trim() !== "" && second.stopReason !== "length" && (jsonIn(result.text) === undefined || jsonIn(second.text) !== undefined);
+      const whole = second.text.trim() !== "" && second.stopReason !== "length" && (!holdsObject(result.text) || holdsObject(second.text));
       if (whole) result = second;
     } catch {
       if (signal?.aborted) throw new CancelledError();

@@ -85,7 +85,7 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     // One question: the roadmap and the recent turns go with it. At its most (FX7): a proposed change the roadmap refuses
     // is asked for once more, and a picture asked for carries the figures help (FE4), and the tutor looks at it (D166).
     const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput: promptTokens };
-    const ectx = { db: store.db, config, openrouter: deps.openrouterPrices };
+    const ectx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
     const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
     sendJson(res, 200, { messages, ask: model ? { estimate, more, model } : null });
     return true;

@@ -43,24 +43,21 @@ export function toolScope(host: PluginHost, plugins: readonly PluginManifest[], 
 }
 
 /**
- * A tool request is the end of a reply's last line. Examples, earlier lines and fenced blocks remain ordinary text. A
- * model may indent it, or write it after a sentence.
+ * What a reply ends by asking for: from the word to the end of its line, when nothing but marks comes after it. A model
+ * may indent it, write it after a sentence, or put it in a fence or in bold. A line with more text after it is ordinary.
  */
 function terminalToolLine(text: string): string | null {
-  const trimmed = text.trimEnd();
-  const start = trimmed.lastIndexOf("\n") + 1;
-  const at = trimmed.indexOf(FRAME, start);
-  if (at < 0 || (at > start && !/\s/.test(trimmed[at - 1]!))) return null;
-  const prefix = trimmed.slice(0, start);
-  if ((prefix.match(/^\s{0,3}(?:\x60{3,}|~{3,})/gm)?.length ?? 0) % 2 !== 0) return null;
-  return trimmed.slice(at);
+  const at = text.lastIndexOf(WORD);
+  if (at < 0 || /\w/.test(text[at - 1] ?? "")) return null;
+  const [line, ...after] = text.slice(at).split("\n");
+  return /[^\s`*~]/.test(after.join("")) ? null : line!;
 }
 
 export function toolRequest(text: string): { name: string; args: Record<string, Data> } | null {
-  const line = terminalToolLine(text);
-  if (!line || line.length > REQUEST_CHARS) return null;
+  const written = /\{.*\}/.exec(terminalToolLine(text) ?? "")?.[0];
+  if (!written || written.length > REQUEST_CHARS) return null;
   try {
-    const value = JSON.parse(line.slice(FRAME.length));
+    const value = JSON.parse(written);
     if (typeof value !== "object" || value === null || Object.keys(value).length !== 2 ||
         typeof value.name !== "string" || value.name.length > 100 ||
         typeof value.arguments !== "object" || value.arguments === null || Array.isArray(value.arguments)) return null;
@@ -72,7 +69,10 @@ export function toolRequest(text: string): { name: string; args: Record<string, 
 
 /** Text for the reader, with whatever asks for a tool left out, to the end of its line. */
 function readable(text: string): string {
-  return text.includes(WORD) ? text.split("\n").map((line) => (line.includes(WORD) ? line.slice(0, line.indexOf(WORD)).trimEnd() : line)).join("\n").trimEnd() : text;
+  if (!text.includes(WORD)) return text;
+  const kept = text.split("\n").map((line) => (line.includes(WORD) ? line.slice(0, line.indexOf(WORD)).replace(/[*`~\s]+$/, "") : line)).join("\n");
+  // Nor the fence it stood in.
+  return kept.replace(/```[^\n]*\n\s*(?:```|$)/g, "").trimEnd();
 }
 
 /** Passes a reply on as it is written, holding back only what is, or may turn out to be, a request for a tool. */
