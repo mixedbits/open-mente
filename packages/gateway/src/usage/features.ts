@@ -123,6 +123,8 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     ["lessonTutorPhoto", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: LESSON_TEXT_TOKENS + 1600, mayAddInput: FIGURE_HELP_TOKENS + LESSON_SUBJECT_GUIDANCE_TOKENS + LESSON_FIGURES_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS + DRAWING_OUTPUT_TOKENS }, one("integrity", [0, 2]), one("figures", [0, 1]), figureLooks(2)]],
     // The tutor beside practice or a worksheet asked about a photo of the learner's work from the phone (PT1b): with the picture.
     ["tutorPhoto", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: 1600, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()]],
+    // The homework tutor (HW2): each reply reviewed before it is shown, and written and reviewed once more if it crosses the line; the assignment and the course's passages go with it.
+    ["homeworkTutor", [{ ...one("tutor", [1, 2]), ...MAY_DRAW, extraInput: 2500, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, one("integrity", [1, 2]), figureLooks(2)]],
     // The advisor (not a lesson's instructions: no rule to draw unasked); its page's own estimate, when it is quick enough, counts its instructions.
     ["advisor", [{ ...one("tutor"), mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()]],
     // An answer graded by a model (open answers, writing, tasks, explain-it checks), or its second opinion.

@@ -148,7 +148,7 @@ function PhonePhoto({ target, photo, onUse, took, sees, gradable, markUsed, subm
                 ? "Submit the photo grades it as it is: your grader's model reads it and grades it in one step, and what it read is kept as your answer. (Your tutor's model can't see pictures, so it can't read it into text for you.)"
                 : sees.read
                   ? `The photo goes to your tutor's model, which copies it into text and formulas as written, mistakes included, for you to check. Nothing is graded${submits ? " yet" : ""}.`
-                  : "Your models can't see pictures, so this photo can't be read or graded here. Type your answer, or choose a model that can see pictures in Settings."}
+                  : "Your models can't see pictures, so this photo can't be read or graded here. Type it in the box, or choose a model that can see pictures in Settings."}
           </span>
         </>
       ) : (

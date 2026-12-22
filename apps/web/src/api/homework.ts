@@ -1,4 +1,5 @@
-import { call, send, sendAs } from "./http.ts";
+import { call, readEvents, send, sendAs } from "./http.ts";
+import { followTurn, newTurnKey, stopOnAbort, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
 import { withToken } from "./token.ts";
 
 // Homework (HW1a, D170): a goal's assignments, uploaded, their questions split out, with the learner's working.
@@ -56,3 +57,43 @@ export const readAssignmentPage = (slug: string, page: string, signal: AbortSign
 /** Page `position` (from 0) kept with the assignment: the next, or one sent again. */
 export const addAssignmentPage = (id: number, position: number, data: string) => sendAs<{ pages: number }>("POST", `/api/assignments/${id}/pages`, { position, data });
 export const assignmentPageUrl = (id: number, position: number) => withToken(`/api/assignments/${id}/pages/${position}`);
+
+/** A message of a question's conversation with the homework tutor (HW2). */
+export interface HomeworkMessage {
+  id: number;
+  key: string;
+  role: "user" | "assistant";
+  text: string;
+  /** The title of the reading its numbered quotes are from. */
+  source?: string;
+}
+const tutorPath = (id: number, key?: string) => `/api/assignments/${id}/tutor${key ? `/${encodeURIComponent(key)}` : ""}`;
+/** Every question's conversation, and its turn under way (or the last, when it failed); `refused`: why this course has no homework tutor. */
+export const homeworkTutor = (id: number) => call<{ refused: string | null; messages: HomeworkMessage[]; turns: Record<string, TutorTurnView> }>(tutorPath(id));
+
+/** What a turn of the homework tutor came to: the conversation as kept, or null where only that it ended is known. */
+const keptOf = (end: TurnEnd): HomeworkMessage[] | null => {
+  if (end.ended === "error") throw new Error(end.message);
+  if (end.ended === "stopped") return null;
+  return (end.data as { messages?: HomeworkMessage[] }).messages ?? null;
+};
+const stopHomeworkTutor = (id: number, key: string) => (which: StopWhich) => send("POST", `${tutorPath(id, key)}/stop`, which);
+
+/** Ask the homework tutor about a question (HW2): the reply comes once it has been checked. The turn is the gateway's (JB1): only Stop ends it. */
+export async function askHomeworkTutor(id: number, key: string, ask: { question: string; drill?: string; working: string }, signal: AbortSignal): Promise<HomeworkMessage[] | null> {
+  const turn = newTurnKey();
+  const release = stopOnAbort(signal, () => stopHomeworkTutor(id, key)({ key: turn }));
+  try {
+    const res = await fetch(tutorPath(id, key), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...ask, key: turn }), signal });
+    let end: TurnEnd = { ended: "stopped" };
+    await readEvents(res, (name, data) => {
+      if (name === "done") end = { ended: "done", data };
+      else if (name === "error") end = { ended: "error", message: (data as { message: string }).message };
+    });
+    return keptOf(end);
+  } finally {
+    release();
+  }
+}
+/** Follow a reply left running when the page went (JB1). */
+export const followHomeworkTutor = async (id: number, key: string, turn: number, signal: AbortSignal) => keptOf(await followTurn(`${tutorPath(id, key)}/turns/${turn}`, () => {}, stopHomeworkTutor(id, key), turn, signal));

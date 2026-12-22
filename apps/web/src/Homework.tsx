@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { HomeworkTutor } from "./HomeworkTutor.tsx";
 import { MathText } from "./MathText.tsx";
 import { AskOnPhone, PhoneAnswers, PhoneDraft, PhonePages } from "./PhoneLink.tsx";
 import { base64 } from "./phone/encoding.ts";
@@ -17,7 +18,7 @@ export function mergeNext(qs: readonly Question[], i: number): Question[] {
   const b = qs[i + 1];
   if (!a || !b) return [...qs];
   const working = [a.working, b.working].filter((w) => w.trim()).join("\n\n");
-  return [...qs.slice(0, i), { label: a.label, prompt: `${a.prompt}\n\n${b.prompt}`, working }, ...qs.slice(i + 2)];
+  return [...qs.slice(0, i), { ...a, prompt: `${a.prompt}\n\n${b.prompt}`, working }, ...qs.slice(i + 2)];
 }
 
 /** "Due Jan 10" (or "Due today", "Was due Jan 3"), or nothing: as the due date reads against today. */
@@ -211,9 +212,13 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
     setProgress(null);
   }
   /** Pages the phone sent while the assignment was being added are kept with it too; then their link has no more to do. */
-  async function takeLastPages(id: number) {
+  async function takeLastPages(id: number, linked: boolean) {
     for (let n = pages.length; ; ) {
-      const phone = await api.phoneStatus(phoneTarget);
+      const phone = await api.phoneStatus(phoneTarget).catch((e) => {
+        // With no phone link, there is nothing to take: its status failing isn't the pages'.
+        if (linked) throw e;
+        return { open: false as const };
+      });
       if (!phone.open) return;
       const next = phone.photos?.[0];
       if (!next || n >= api.MAX_ASSIGNMENT_PAGES) break;
@@ -246,7 +251,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
       setMade(a);
       // (A page already there is put in its own place again.)
       for (const [i, p] of pages.entries()) await api.addAssignmentPage(a.id, i, p.data);
-      await takeLastPages(a.id);
+      await takeLastPages(a.id, !!made || !!phone?.open);
       onAdded(a);
     } catch (e) {
       setError(a ? `The assignment was added, but not all its pages: ${(e as Error).message}` : (e as Error).message);
@@ -394,14 +399,19 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   const [busy, setBusy] = useState(false);
   const [showPages, setShowPages] = useState(false);
   const saver = useWorkingSaver(id, setError);
+  /** The tutor's conversations (HW2), read with the assignment. */
+  const [tutor, setTutor] = useState<Awaited<ReturnType<typeof api.homeworkTutor>> | null>(null);
   useEffect(() => {
     api.getAssignment(id).then(setA).catch((e: Error) => setError(e.message));
+    api.homeworkTutor(id).then(setTutor).catch((e: Error) => setError(e.message));
   }, [id]);
 
   async function saveSplit(questions: Question[]) {
     setBusy(true);
     try {
-      setA(await api.updateAssignment(id, { questions: questions.map((q) => ({ working: q.working, label: q.label.trim() || "?", prompt: q.prompt.trim() })) }));
+      setA(await api.updateAssignment(id, { questions: questions.map((q) => ({ ...(q.key ? { key: q.key } : {}), working: q.working, label: q.label.trim() || "?", prompt: q.prompt.trim() })) }));
+      // The conversations follow their questions, under their new keys.
+      setTutor(await api.homeworkTutor(id));
       setEditing(null);
       setError(null);
     } catch (e) {
@@ -434,6 +444,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
       </div>
       <h2>{a.title}</h2>
       <p className="hint">{[dueLine(a.due), a.lesson, a.graded && "To hand in"].filter(Boolean).join(" · ")}</p>
+      {tutor?.refused && <p className="alert muted-alert">{tutor.refused}</p>}
       {a.intro && <MathText className="homework-intro" text={a.intro} />}
       {error && <p className="error-text" role="alert">{error}</p>}
       {a.pages > 0 && (
@@ -499,7 +510,23 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
                     work(i, all);
                   }} />}
                 />
-                {q.key && <div className="actions"><AskOnPhone k={q.key} /></div>}
+                {q.key && (
+                  <div className="actions homework-help">
+                    <AskOnPhone k={q.key} />
+                    {tutor && !tutor.refused && (
+                      <HomeworkTutor
+                        key={q.key}
+                        assignment={id}
+                        k={q.key}
+                        label={q.label}
+                        working={() => q.working}
+                        initial={tutor.messages.filter((m) => m.key === q.key)}
+                        turn={tutor.turns[q.key] ?? null}
+                        onKept={(kept) => setTutor((t) => t && { ...t, turns: Object.fromEntries(Object.entries(t.turns).filter(([k]) => k !== q.key)), messages: [...t.messages.filter((m) => m.key !== q.key), ...kept] })}
+                      />
+                    )}
+                  </div>
+                )}
               </li>
             ))}
           </ol>

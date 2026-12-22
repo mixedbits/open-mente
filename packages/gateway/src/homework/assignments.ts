@@ -68,6 +68,8 @@ export const QuestionSchema = z.strictObject({
   label: z.string().trim().min(1).max(20),
   prompt: z.string().trim().min(1).max(MAX_MATERIAL),
   working: z.string().max(MAX_WORKING).default(""),
+  /** The question it was before it was corrected, by its key: its conversation with the tutor goes with it (HW2). */
+  key: z.string().max(80).optional(),
 });
 
 export const NewAssignmentSchema = z.strictObject({
@@ -162,6 +164,17 @@ export function getAssignment(store: Store, id: number): Assignment {
   return { ...summary(r), goalId: r.goal_id, intro: r.intro, questionList };
 }
 
+/** The conversations with the tutor follow their questions as corrected (HW2): each question's new key; one removed takes its own along. */
+function followQuestions(store: Store, id: number, was: readonly (string | undefined)[]): void {
+  const now = getAssignment(store, id).questionList.map((q) => q.key);
+  const to = new Map(was.flatMap((k, i) => (k ? [[k, now[i]!] as const] : [])));
+  for (const m of store.db.all<{ id: number; key: string }>("SELECT id, question_key AS key FROM assignment_messages WHERE assignment_id = ?", id)) {
+    const key = to.get(m.key) ?? (now.includes(m.key) ? m.key : null);
+    if (key === null) store.db.run("DELETE FROM assignment_messages WHERE id = ?", m.id);
+    else if (key !== m.key) store.db.run("UPDATE assignment_messages SET question_key = ? WHERE id = ?", key, m.id);
+  }
+}
+
 function putQuestions(store: Store, id: number, questions: readonly AssignmentQuestion[]): void {
   store.db.run("DELETE FROM assignment_questions WHERE assignment_id = ?", id);
   questions.forEach((q, i) => store.db.run("INSERT INTO assignment_questions (assignment_id, position, label, prompt, working) VALUES (?, ?, ?, ?, ?)", id, i, q.label, q.prompt, q.working));
@@ -206,7 +219,10 @@ export function updateAssignment(store: Store, id: number, patch: z.infer<typeof
       new Date().toISOString(),
       id,
     );
-    if (patch.questions) putQuestions(store, id, patch.questions);
+    if (patch.questions) {
+      putQuestions(store, id, patch.questions);
+      followQuestions(store, id, patch.questions.map((q) => q.key));
+    }
   });
   return getAssignment(store, id);
 }

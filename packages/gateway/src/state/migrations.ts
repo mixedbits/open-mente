@@ -1468,4 +1468,16 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (assignment_id, position)
   );
   `,
+  // 89 — the homework tutor's conversations (HW2): each question of an assignment has its own, by the question's key.
+  `
+  CREATE TABLE assignment_messages (
+    id            INTEGER PRIMARY KEY,
+    assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+    question_key  TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('user','assistant')),
+    text          TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+  );
+  CREATE INDEX assignment_messages_by_question ON assignment_messages (assignment_id, question_key, id);
+  `,
 ];
