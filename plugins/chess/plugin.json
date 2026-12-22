@@ -1,0 +1,22 @@
+{
+  "manifest": {
+    "contract": 1,
+    "id": "chess",
+    "title": "Chess",
+    "subjects": ["chess"],
+    "about": "Boards in lessons and with the tutor that play their moves and that you can move on, with every move checked by the rules.",
+    "guidance": "Show a position or a line on a board rather than in words alone. Name squares and moves in standard notation, and number the moves of a line (1. e4 e5 2. Nf3). Say why a move is good: what it attacks, defends or prepares. For a puzzle, show the position and ask, with no answer on the board or its title.",
+    "facts": true,
+    "checks": true,
+    "kinds": [
+      {
+        "name": "board",
+        "tasks": [],
+        "help": "A chessboard that plays its moves; the learner can move on from any point. Rows: moves \"e4 e5 Nf3 Nc6\" plays a move a step. step \"caption\" moves=\"Bb5\" arrow=\"b5>c6 c6>e5\" mark=\"e5\" color=red plays its moves together, then points at things; every part is optional. position \"FEN\" starts elsewhere than a new game. arrow \"f3>e5\" and mark \"e5 f7\" stay throughout. view black turns the board. squares \"e4 h8\" shows a part. Only legal moves are played, and pieces move by themselves: never describe motion. At most 40 steps, one idea each."
+      }
+    ]
+  },
+  "version": "0.1.0",
+  "worker": "worker.mjs",
+  "frame": "frame.js"
+}

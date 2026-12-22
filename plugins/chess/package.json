@@ -1,0 +1,20 @@
+{
+  "name": "@openmente/plugin-chess",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "node scripts/build.ts"
+  },
+  "dependencies": {
+    "@openmente/plugin-sdk": "workspace:*",
+    "figurefactory": "github:mixedbits/figure-factory#v0.3.0",
+    "figurefactory-chess": "github:mixedbits/figure-factory#v0.3.0&path:/packages/chess"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

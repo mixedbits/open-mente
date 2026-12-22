@@ -1,0 +1,176 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { manifestSchema } from "../../../packages/gateway/src/plugins/host.ts";
+import type { Data } from "@openmente/plugin-sdk";
+import { answer, still } from "./answer.ts";
+import { check, written } from "./check.ts";
+import { facts } from "./facts.ts";
+import { type Board, figures, readBoard } from "./figure.ts";
+import { linesIn, writeFen } from "./lines.ts";
+
+const RUY = `kind: chess.board
+title: The Ruy Lopez
+moves "e4 e5 Nf3 Nc6"
+step "The bishop attacks the knight" moves="Bb5" arrow="b5>c6 c6>e5"`;
+const FORK = `kind: chess.board
+title: A fork
+position "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1"
+step "Check, and the rook" moves="Nc7+"`;
+const fenced = (block: string) => `Look:\n\n\`\`\`interactive\n${block}\n\`\`\`\n`;
+/** Right texts that an eager reading of their moves would call wrong. */
+const RIGHT = [
+  "After 1. e4 e5 2. Nf3, e5 is attacked.", "After 1. e4 e5 2. Nf3 e5 is attacked.", "1. e4 e5 2. Nf3 Nc6 3. Bc4, f7 is under fire.",
+  "1. e4 e5 2. Nf3 Nc6 3. Bb5, Bc4 or d4 are the main moves.", "White opens 1. e4, d4 or c4.", "1. e4, d4, e5, d5: the centre squares.",
+  "The Italian is 1. e4 e5 2. Nf3 Nc6 3. Bc4. The Najdorf runs 2. Nf3 d6 3. d4 cxd4 4. Nxd4.",
+  fenced(RUY) + "Against the French, 3. Nc3 Bb4 4. e5 c5.", "1. e4 (1. d4 d5) e5 2. Nf3 Nc6 3. Bb5", "1. e4 {King's pawn} c5 2. Nf3 d6 3. d4 cxd4",
+  "Pawn ending: 1. e4 Kf7 2. Ke2 Ke6", "Back rank: 1. h3 Rd1+ 2. Kh2", "Puzzle A: 1. Nf3+ Kh1 2. Qg2#", fenced(FORK) + "Another: 1. Nf6+ Kh8 2. Rg8#",
+  "You cannot play 1. e4 e5 2. Ke3 because the king moves one square.", "1. e4 e5 2. O-O is not allowed: the bishop is in the way.", "Which is illegal? B) 1. e4 e5 2. Bxe5",
+  "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Qe2 Nf6 5. Nf3-g5",
+  "The four main replies:\n1. e4 e5 (Open Game)\n2. e4 c5 (Sicilian)\n3. e4 e6 (French)\n4. e4 c6 (Caro-Kann)", "1. e4 e5\n2. e4 c5\n3. d4 d5", "1. Nf3 Nf6\n2. Nc3 Nc6\n3. Nf3 Nc6",
+  "Kings on e1 and e8, pawns on e2 and e7. The race: 1. e4 e5 2. Kf2 Kf7.", "Each side has a king and the a- and h-pawns, a pure race. After 1. a4 h5 2. a5 h4 3. a6 h3 4. a7 h2 5. a8=Q h1=Q",
+  "Knight ending: 1. Nf3 d5 2. Ke2 d4 3. Kd3", "Puzzle: White to play. 1. Nf3 Nf6 2. Nxe5 regains the pawn.", "From a middlegame: 1. d4 e5 2. Nxe5 Nxe5 3. dxe5",
+  "Exchange on d5: 1. c4 e6 2. cxd5 exd5 3. Nc3", "Minority attack from a Carlsbad structure: 1. b4 a6 2. a4 b5 3. axb5 cxb5", "Chess960: 1. e4 e5 2. O-O",
+];
+const board = (block: string): Board => {
+  const read = readBoard(block);
+  if (!("script" in read)) throw new Error(read.wrong.join(" "));
+  return read;
+};
+
+describe("a board in a text", () => {
+  it("is read, with the position at every step", () => {
+    const { positions, sans, played, wrong } = board(RUY);
+    expect(sans).toEqual(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+    expect(played).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(writeFen(positions[5]!)).toBe("r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3");
+    expect(wrong).toEqual([]);
+  });
+
+  it("agrees with the figure on how many moves each step plays, in a long game too", () => {
+    const shuffle = Array.from({ length: 60 }, (_, k) => ["Nf3", "Nf6", "Ng1", "Ng8"][k % 4]).join(" ");
+    const long = board(`kind: chess.board\nmoves "${shuffle}"\nstep "And then" moves="e4"`);
+    const drawn = figures.renderFigure(long.script);
+    if (!drawn.ok) throw new Error();
+    expect(drawn.timeline!.steps).toHaveLength(long.positions.length - 1);
+    expect(long.played.at(-1)).toBe(61);
+    for (const step of [0, 3, long.positions.length - 1]) {
+      const at = figures.renderFigure(long.script, { step });
+      if (!at.ok) throw new Error();
+      expect(at.svg).toContain(long.positions[step]!.turn === "w" ? "White to move" : "Black to move");
+    }
+  });
+
+  it("is read as meant when it is written with colons, without quotes, or as a whole figure", () => {
+    const { script } = board(RUY);
+    expect(board(`Title: The Ruy Lopez\nkind: chess.board\nmoves: e4 e5 Nf3 Nc6\nstep: "The bishop attacks the knight" moves="Bb5" arrow="b5>c6 c6>e5"`).script).toBe(script);
+    expect(board(`kind: chess.board\nchess "Mine"\nmoves "e4"`).script).toBe('chess "Mine"\nmoves "e4"');
+    expect(board(`kind: chess.board\ntitle: He said "go"\nposition: r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1`).positions).toHaveLength(1);
+    expect(board("kind: chess.board").positions).toHaveLength(1);
+  });
+
+  it("has a picture and words that stand alone, small enough to keep", () => {
+    const kept = still(RUY)!;
+    expect(kept.svg).toMatch(/^<svg\s[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"[\s\S]*<\/svg>\s*$/);
+    expect(kept.svg).not.toContain("data-timeline");
+    expect(kept.svg.length).toBeLessThan(60_000);
+    expect(kept.words).toContain("The Ruy Lopez.");
+    expect(kept.words).toContain("bishops c1 b5");
+    expect(kept.words).toContain("Moves: 1. e4 e5 2. Nf3 Nc6 3. Bb5.");
+    expect(still(`kind: chess.board\nposition "nonsense"`)).toBeNull();
+    const all = still(`kind: chess.board\nmoves "${Array.from({ length: 200 }, (_, k) => ["Nf3", "Nf6", "Ng1", "Ng8"][k % 4]).join(" ")}"\n${Array.from({ length: 20 }, (_, k) => `step "${"long ".repeat(50)}${k}" arrow="a1>h8 a8>h1" mark="a1 b2 c3 d4"`).join("\n")}`)!;
+    expect(all.svg.length).toBeLessThan(60_000);
+  });
+});
+
+describe("the rules, checking a text", () => {
+  it("find nothing wrong in one that is right", () => {
+    for (const text of [
+      "No chess here. In 1. e4 there is one move.",
+      fenced(RUY) + "After **3. Bb5** a6 4. Ba4 Nf6 White castles: 5. O-O.",
+      "The main line is 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6, or 3. Bc4 Bc5, the Italian; also 3...Nf6.",
+      fenced(FORK) + "So 1. Nc7+ Kd7 2. Nxa8 wins the rook.",
+      // A list of first moves is no game.
+      "Good first moves:\n1. e4\n2. d4\n3. c4\n4. Nf3",
+      // About a board that isn't in the text: nothing can be said.
+      "In that position 1. Rd8+ Rxd8 2. Rxd8# is mate, and 17. Qxh7+ Kf8 too.",
+      "1. e4! e5?! 2. Nf3 1-0",
+      "From r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1 White plays 1. Nc7+ and takes the rook.",
+      ...RIGHT,
+      "It scored 3.5 points, see figure 2. b) and 4. a6.",
+    ]) expect(check(text), text).toEqual({ ok: true });
+  });
+
+  it("name a move that can't be played, and what could be", () => {
+    const bad = check(fenced(RUY.replace("Nc6", "Nc5")));
+    expect(bad).toMatchObject({ ok: false });
+    expect(JSON.stringify(bad)).toContain("The Ruy Lopez");
+    expect(JSON.stringify(bad)).toMatch(/Nc5.*Nc6/);
+    const line = check("Play 1. e4 e5 2. Nf3 Nc6 3. Bb6 now.");
+    expect(line).toMatchObject({ ok: false });
+    expect(JSON.stringify(line)).toMatch(/Bb6.*Bb5/);
+    // From the board in the text, not only from the start of a game.
+    expect(check(fenced(FORK) + "Then 1. Nc7+ Kd7 2. Nxb8 wins.")).toMatchObject({ ok: false });
+    expect(check(fenced(`kind: chess.board\nposition "8/8/8 w"`))).toMatchObject({ ok: false });
+  });
+
+  it("find a wrong line past brackets, comments and commas, and a wrong board in a list", () => {
+    for (const text of ["1. e4 (1. d4 d5) e5 2. Nf3 {normal} Nc6 3. Bb6", "1. e4 e5, 2. Nf3 Nc6, 3. Bb6", `- See:\n  ${fenced(RUY.replace("Nc6", "Nc5")).replaceAll("\n", "\n  ")}`]) expect(check(text), text).toMatchObject({ ok: false });
+  });
+
+  it("take any text, quickly", () => {
+    const knights = (count: number) => Array.from({ length: count }, (_, k) => `${k % 2 ? "" : `${k / 2 + 1}. `}${["Nf3", "Nf6", "Ng1", "Ng8"][k % 4]}`).join(" ");
+    const manyGames = `${Array.from({ length: 24 }, (_, k) => `rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - ${k} 1`).join("\n")}\n\n${`${knights(200)} Qh8\n\n`.repeat(25)}`;
+    const started = performance.now();
+    for (const text of ["1. ".repeat(13_000), "1. e4 ".repeat(6000), "```interactive\n".repeat(2500), "1/".repeat(20_000), `1. ${"a4 ".repeat(13_000)}`, "((((1. e4 {", "rnbqkbnr/".repeat(4000), "(".repeat(40_000), "1. " + " ,".repeat(20_000), "1. e4" + " ".repeat(39_000), fenced(`kind: chess.board\ntitle: a${" ".repeat(39_000)}b`), manyGames]) {
+      expect(() => check(text)).not.toThrow();
+      expect(() => facts(text)).not.toThrow();
+    }
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it("read lines only as far as their numbers follow", () => {
+    const linesOf = (text: string) => linesIn(text).map(({ is: { number, turn, moves } }) => ({ number, turn, moves }));
+    expect(linesOf("1. e4 e5 2. Nf3 3. Bb5")).toEqual([{ number: 1, turn: "w", moves: ["e4", "e5", "Nf3"] }, { number: 3, turn: "w", moves: ["Bb5"] }]);
+    expect(linesOf("12...Qxf7+ 13.Kxf7")).toEqual([{ number: 12, turn: "b", moves: ["Qxf7+", "Kxf7"] }]);
+    expect(written(12, "b", ["Qxf7+", "Kxf7", "Kd8"])).toBe("12… Qxf7+ 13. Kxf7 Kd8");
+  });
+});
+
+describe("the facts", () => {
+  it("are of the last board, position or game asked about", () => {
+    expect(facts(fenced(RUY))).toMatchObject({ toMove: "Black", position: expect.stringContaining("1B2p3") });
+    expect(facts(fenced(FORK))).toMatchObject({ state: "check", legalMoves: expect.stringContaining("Kd7") });
+    // What is written after a board is what is asked about, when it can be followed; and which it is, is said.
+    expect(facts(`${fenced(RUY)}Now what about r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1?`)).toMatchObject({ of: "the position given", position: expect.stringContaining("3N4") });
+    expect(facts(`${fenced(RUY)}In my game I played 1. d4 d5 2. c4 e6 3. Nc3.`)).toMatchObject({ of: "the text, after 1. d4 d5 2. c4 e6 3. Nc3", toMove: "Black" });
+    expect(facts(`${fenced(RUY)}I play 3... a6 4. Ba4 Nf6 now.`)).toMatchObject({ toMove: "White", position: expect.stringContaining("B3P3") });
+    expect(facts(`${fenced(RUY)}Is 3... a6 good?`)).toMatchObject({ of: 'the board "The Ruy Lopez", after its last move' });
+    expect(facts("From r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1 I went 1. Nc7+ Kd7")).toMatchObject({ toMove: "White", position: expect.stringContaining("2Nk4") });
+    expect(facts("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 (4. Ba4 is usual) dxc6 5. O-O. What now?")).toMatchObject({ toMove: "Black", position: expect.stringContaining("RNBQ1RK1") });
+    expect(facts(`${fenced(RUY)}Against the French, 3. Nc3 Bb4 4. e5 c5?`)).toBeNull();
+    expect(facts("I played 1. f3 e5 2. g4 Qh4#")).toMatchObject({ state: "checkmate" });
+    expect(facts("What does 1. e4 do?")).toBeNull();
+    expect(facts("How does a knight move?")).toBeNull();
+    // Fits what the app gives a plugin's facts, in the position with the most moves there can be.
+    expect(JSON.stringify(facts("R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1")).length).toBeLessThan(2000);
+  });
+});
+
+describe("the plugin", () => {
+  it("is described as the app reads it", () => {
+    const { manifest } = JSON.parse(readFileSync("plugin.json", "utf8")) as { manifest: unknown };
+    expect(manifestSchema.parse(manifest).id).toBe("chess");
+  });
+
+  it("answers each thing it is asked", () => {
+    const read = answer({ method: "read", text: RUY });
+    expect(answer({ method: "still", description: read as Data })).toMatchObject({ words: expect.stringContaining("Ruy") });
+    expect(answer({ method: "read", text: `kind: chess.board\nposition "x"` })).toBeNull();
+  });
+
+  it.runIf(existsSync("dist/worker.mjs"))("runs as built, on a line in and a line out", () => {
+    const run = spawnSync(process.execPath, ["dist/worker.mjs"], { input: `${JSON.stringify({ id: 7, method: "check", place: "lesson", text: "1. e4 e5 2. Nf3 Nc6 3. Bb6" })}\n`, env: {}, encoding: "utf8" });
+    expect(JSON.parse(run.stdout)).toMatchObject({ id: 7, result: { ok: false } });
+  });
+});
