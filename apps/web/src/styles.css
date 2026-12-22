@@ -1910,3 +1910,8 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .interactive-plane { margin: 0; display: grid; gap: 6px; max-width: 420px; }
 .interactive-plane iframe { width: 100%; height: 310px; border: 1px solid var(--line); border-radius: var(--radius); }
 .interactive-plane figcaption { color: var(--muted); font-size: 13px; }
+/* A plugin's figure: its picture, or a card with its title when no picture was kept, and which plugin it needs. */
+.plugin-widget { margin: 10px 0; display: grid; gap: 6px; max-width: 560px; }
+.plugin-widget img { display: block; max-width: 100%; max-height: 80vh; object-fit: contain; object-position: left; }
+.plugin-widget-title { margin: 10px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.plugin-widget figcaption { display: grid; gap: 2px; font-size: 13.5px; }

@@ -31,6 +31,7 @@ export type ReviewedPlugin = {
   /** Absolute path selected by the host. Requests never provide paths or programs. */
   worker: string;
   verify?: () => Promise<void>;
+  version?: string;
 };
 
 const WORKER_TIMEOUT = 2000;
@@ -57,6 +58,10 @@ export class PluginHost {
 
   list(): PluginManifest[] {
     return [...this.#plugins.values()].map(({ manifest }) => manifest);
+  }
+
+  versionOf(id: string): string {
+    return this.#plugins.get(id)?.version ?? "";
   }
 
   async call(pluginId: string, operation: PluginOperation, signal?: AbortSignal): Promise<Data> {
@@ -87,7 +92,8 @@ function allows(manifest: PluginManifest, operation: PluginOperation): boolean {
   switch (operation.method) {
     case "facts": return manifest.facts === true;
     case "check": return manifest.checks === true;
-    case "read": return manifest.kinds?.some((kind) => kind.name === operation.kind) ?? false;
+    case "read":
+    case "still": return manifest.kinds?.some((kind) => kind.name === operation.kind) ?? false;
     case "grade": return manifest.kinds?.some((kind) => kind.name === operation.kind && kind.tasks.includes(operation.task)) ?? false;
     case "tool": {
       const fields = manifest.tools?.find((item) => item.name === operation.name)?.arguments;
@@ -161,9 +167,11 @@ export function pluginsForGoal(store: Store, host: PluginHost, goalId: string) {
   const settings = new Map(store.db.all<{ plugin_id: string; enabled: number }>(
     "SELECT plugin_id, enabled FROM goal_plugins WHERE goal_id = ?", goal.id,
   ).map((row) => [row.plugin_id, row.enabled !== 0]));
+  const off = new Set(store.db.all<{ plugin_id: string }>("SELECT plugin_id FROM plugins_off").map((row) => row.plugin_id));
   return host.list().map((manifest) => ({
     manifest,
-    enabled: settings.get(manifest.id) ?? matches(manifest, goal.statement),
+    // Off for everything comes first; a goal's own choice is kept for when it is on again.
+    enabled: !off.has(manifest.id) && (settings.get(manifest.id) ?? matches(manifest, goal.statement)),
   }));
 }
 

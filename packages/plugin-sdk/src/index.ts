@@ -1,3 +1,7 @@
+import { pluginName, readWidget } from "./widget.ts";
+
+export * from "./widget.ts";
+
 /** Data that can cross the plugin process boundary. */
 export type Data = null | boolean | number | string | Data[] | { [key: string]: Data };
 export const PLUGIN_CONTRACT = 1;
@@ -38,6 +42,8 @@ export type PluginRequest =
   | { id: number; method: "check"; place: PluginPlace; text: string }
   | { id: number; method: "tool"; name: string; args: Record<string, Data> }
   | { id: number; method: "read"; kind: string; text: string }
+  /** The figure as a picture that stands on its own, and in words: `{ svg, words }`. Kept, and shown when the plugin isn't there. */
+  | { id: number; method: "still"; kind: string; description: Data }
   | { id: number; method: "grade"; kind: string; description: Data; task: string; answer: Data };
 
 export type PluginReply = { id: number; result: Data } | { id: number; error: string };
@@ -109,4 +115,12 @@ export function planeStill({ point, point2 }: Plane): { svg: string; words: stri
   const line = b ? `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#475fc2" stroke-width="2"/>` : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><rect width="240" height="240" fill="white"/><path d="M20 120H220M120 20V220" stroke="#334155"/>${line}<circle cx="${a[0]}" cy="${a[1]}" r="5" fill="#008a99"/></svg>`;
   return { svg, words: planeWords({ title: "Points on a plane", point: first ?? { x: 0, y: 0 }, ...(second ? { point2: second } : {}) }) };
+}
+
+/** An `interactive` block in words, for a place that shows no picture of it (paper, a note): never the block's own rows. */
+export function figureWords(block: string): string {
+  const widget = readWidget(block);
+  if (widget) return `${widget.title || "A figure"} (an interactive figure, made with the ${pluginName(widget.plugin)} plugin)`;
+  const plane = readPlane(block);
+  return plane ? planeWords(plane) : "A figure that can't be shown here.";
 }
