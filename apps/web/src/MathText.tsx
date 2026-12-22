@@ -3,6 +3,7 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { FigureBlock, FigureStatus, figureStage } from "./FigureBlock.tsx";
+import { readWidget } from "@openmente/plugin-sdk";
 import { textParts, type TextPart } from "@openmente/sketch/fences";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { MovingFigure, type FigureDrawing, type Movable } from "./MovingFigure.tsx";
@@ -413,7 +414,8 @@ export function MathText({ text, className, movable = false, live = false }: { t
         const stage = live ? figureStage(piece) : null;
         if (stage) blocks.push(<FigureStatus key={`fs${pi}`} stage={stage} />);
       } else if (piece.line && piece.lang === "interactive") {
-        if (++interactivesSeen <= 4) blocks.push(<InteractiveBlock key={`interactive${pi}`} block={piece.body} />);
+        // At most four frames a text; a plugin's figure is a picture and needs none.
+        if (readWidget(piece.body) !== null || ++interactivesSeen <= 4) blocks.push(<InteractiveBlock key={`interactive${pi}`} block={piece.body} />);
         else blocks.push(<pre key={`interactive${pi}`}><code>{piece.body}</code></pre>);
       } else if (isFigure(piece)) {
         // A figure (FE4): drawn by FigureFactory and set playing; past the first twelve, only when asked.

@@ -1,4 +1,5 @@
 import { handleGoalPlugins } from "./api/plugin-goals.ts";
+import { handlePlugins } from "./api/plugins.ts";
 import type { PluginHost } from "./plugins/host.ts";
 import { sendPlaneFrame } from "./plugins/plane-frame.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -158,6 +159,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       sendJson(res, 200, geometryToMove(url.searchParams.get("block") ?? "", moves, frame));
       return;
     }
+    if (await handlePlugins(opts.store, opts.plugins, req, res, url.pathname)) return;
     if (await handleGoalPlugins(opts.store, opts.plugins, req, res, url.pathname)) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;

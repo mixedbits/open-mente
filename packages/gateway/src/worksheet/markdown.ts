@@ -1,4 +1,5 @@
 import { DRAWINGS_MAX, drawingsIn, type Drawn } from "../draw/drawings.ts";
+import { planeWords, pluginName, readPlane, readWidget } from "@openmente/plugin-sdk";
 import { textParts } from "@openmente/sketch/fences";
 import { figureIn } from "../draw/figure.ts";
 import { drawingWidth } from "./drawing-size.ts";
@@ -318,6 +319,14 @@ export function readMarkdown(text: string, draw: DrawMath = () => null, figures:
       if (still === null) blocks.push({ kind: "code", text: fenced });
       else if (typeof still === "string") blocks.push(...readProse(FIGURE_NOT_PRINTED[still], draw));
       else blocks.push(still);
+      continue;
+    }
+    if (language === "interactive") {
+      // A figure to work with: paper has its words, and never the block's own text.
+      const widget = readWidget(fenced);
+      const plane = widget ? null : readPlane(fenced);
+      const words = widget ? `${widget.title || "A figure"} (an interactive figure, made with the ${pluginName(widget.plugin)} plugin: open it in OpenMente)` : plane ? planeWords(plane) : "";
+      if (words) blocks.push({ kind: "paragraph", text: [{ kind: "text", text: words, bold: false, italic: false }] });
       continue;
     }
     if (language !== "draw") {

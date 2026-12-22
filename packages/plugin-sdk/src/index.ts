@@ -1,3 +1,5 @@
+export * from "./widget.ts";
+
 /** Data that can cross the plugin process boundary. */
 export type Data = null | boolean | number | string | Data[] | { [key: string]: Data };
 export const PLUGIN_CONTRACT = 1;
@@ -38,6 +40,8 @@ export type PluginRequest =
   | { id: number; method: "check"; place: PluginPlace; text: string }
   | { id: number; method: "tool"; name: string; args: Record<string, Data> }
   | { id: number; method: "read"; kind: string; text: string }
+  /** The figure as a picture that stands on its own, and in words: `{ svg, words }`. Kept, and shown when the plugin isn't there. */
+  | { id: number; method: "still"; kind: string; description: Data }
   | { id: number; method: "grade"; kind: string; description: Data; task: string; answer: Data };
 
 export type PluginReply = { id: number; result: Data } | { id: number; error: string };

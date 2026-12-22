@@ -1560,4 +1560,17 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (goal_id, plugin_id)
   );
   `,
+  // Plugins turned off for everything, and the picture and words kept of each figure a plugin has drawn, by the hash of
+  // the figure's own text: what is shown when the plugin is off, gone or can't draw it.
+  `
+  CREATE TABLE plugins_off (plugin_id TEXT PRIMARY KEY);
+  CREATE TABLE plugin_stills (
+    id          TEXT PRIMARY KEY,
+    plugin_id   TEXT NOT NULL,
+    plugin_name TEXT NOT NULL,
+    svg         TEXT NOT NULL,
+    words       TEXT NOT NULL,
+    made_at     TEXT NOT NULL
+  );
+  `,
 ];
