@@ -2336,53 +2336,28 @@ on it (a guided lesson is a lesson whose reading is its whole body).
 - An uploaded assignment records nothing once it is back: no grade the teacher gave.
 - A link behind a sign-in gets **Add the file**, nothing more.
 
-## 13n. A bookmark in a saved link (BM1 complete, BM2 planned; D173)
+## 13n. A bookmark in a saved link (BM1, built; BM2 planned; D173)
 
-**What the learner does.** While reading a saved link (in research, in a lesson's reading, or from a
-goal's resources: all one reader), **Bookmark** keeps their place. Opening that link again goes to
-it. **Clear bookmark** forgets it. A link has at most one: bookmarking again moves it. It is the
-learner's mark only: no model is asked, and no tutor or grader is told of it.
+**It works as a note's highlight does** (after trying a first version that kept the place at the top
+of the view, which came back to more or less than was meant, behind a bar of buttons). Select text
+in a saved link and choose **Bookmark**, beside **Add note**: exactly those words stay highlighted,
+in the bookmark's own colour. Opening the link again goes to them. A link has one: bookmarking other
+words takes its place. It is the learner's mark only: no model is asked, and no tutor or grader is
+told of it.
 
-**The control** stays in reach while scrolling (the page's head scrolls away in the Reader view):
-a small button at the reading's edge, **Bookmark**; with one kept, **Go to bookmark**, **Move here**
-and **Clear**.
+**The control**, shown only when there is a bookmark, is two small buttons at the reading's edge:
+go to it, and remove it.
 
-**Coming back.** Opened plainly, the page goes to the bookmark and says so, with **Go to the top**.
-A lesson's "where to look" (its heading, or a PDF's page) is only where a reading starts, so **the
-bookmark beats it**. Something asked for just now (a note's passage, a tutor's quote, a section
-picked) wins, and **Go to bookmark** is offered.
+**Coming back.** Opened plainly, or at a lesson's "where to look", the page goes to the bookmark.
+Something asked for just now (a note's passage, a tutor's quote, a section picked) wins.
 
-**What is kept** (`source_bookmarks`: `source_id` its key, so one each, `REFERENCES
-library_sources(id) ON DELETE CASCADE`): the block of the copy, how far down that block the view was
-(a long paragraph or table is taller than the window), the words at that spot (up to 200 characters),
-a PDF's page, and when. A link's address changed (`updateSource` drops the copy) drops the bookmark
-too. A source belongs to a goal, so the same address saved in two goals has a bookmark in each.
+**What is kept** (`source_bookmarks`, one a source): the selected words, as a note's quote is, and
+the letters just before and after, which tell them from the same words elsewhere. In the Original
+the sealed frame says what is around the selection (`where`), and marks and goes to the words that
+have those neighbours. The words gone from the page (a copy saved again), it says so.
 
-**Going back** finds the words by their letters and digits (as quotes are matched: `lettersOfCopy`,
-`wordsInCopy`), choosing the occurrence nearest the kept block; the words gone (a copy saved or
-changed again), it goes to the block and says the page has changed.
-
-**The views.**
-- *Reader and a PDF's Text:* the block crossing the top of the view and how far into it, measured
-  for this (`blockInView`, which the tutor is told, takes the first block below a quarter of the
-  window, so it would drift on **Move here**).
-- *Original* (the default): the page is in a sealed frame that scrolls inside itself and can't say
-  where it is. New messages: `where`, answered by `place` with the first words at the top of the
-  view, **skipping fixed and sticky elements** (a site's header); and a `find` that puts them **at
-  the top** (today's centres them) and takes words before and after, so a phrase in a menu or
-  contents list isn't taken for the passage. The app keeps the block too, worked out from the words
-  in its copy. What the frame says stays a claim: kept only as words to look for, never shown as the
-  app's or given to a model. Words not found in the page (very long pages pass the script's read
-  limit): it says so and offers the Reader at the block.
-- *A PDF's Pages* (BM2): the page in view. It has no words, so switching to Text goes to the first
-  block of that page, and a bookmark made in Text goes in Pages to the page that holds its words.
-
-A bookmark made in Reader or Original works in the other where the copy has its words; words the
-copy leaves out work on the Original only, and the Reader says so.
-
-**Not in this:** remembering the last place by itself, several bookmarks in one link, the phone.
-
-**Steps.** BM1: the table and routes, the control, Reader and Original. BM2: PDF pages.
+**Not in this:** a PDF's Pages (BM2), remembering a place without selecting, several bookmarks, the
+phone.
 
 ## 14. Open questions
 

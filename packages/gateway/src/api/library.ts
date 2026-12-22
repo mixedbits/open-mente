@@ -165,7 +165,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
         return true;
       }
       if (method !== "PUT") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
-      const mark = BookmarkInput.parse(await readJsonBody(req, 16_384));
+      const mark = BookmarkInput.parse(await readJsonBody(req, 32_768));
       const source = getSource(store, id);
       const copy = getSnapshot(store, id);
       if (mark.url !== source.url || !copy || (mark.block !== null && mark.block >= copy.blocks.length)) {
@@ -279,7 +279,8 @@ const BookmarkInput = z.strictObject({
   url: z.string().nullable(),
   block: z.int().nonnegative().nullable(),
   fraction: z.number().min(0).max(1),
-  words: z.string().max(200),
+  // The selected passage, as a note's quote is kept.
+  words: z.string().max(4000),
   before: z.string().max(48),
   after: z.string().max(48),
   page: z.null(),

@@ -609,6 +609,7 @@ const RULES = [
 ];
 const PAINTS = {
   "om-mark": "background-color: rgba(245, 165, 36, 0.32)",
+  "om-bookmark": "background-color: rgba(96, 165, 250, 0.4)",
   "om-note": "text-decoration: underline; text-decoration-color: #f5a524; text-decoration-thickness: 2px",
   "om-found": "background-color: rgba(245, 165, 36, 0.6)",
 };
@@ -662,7 +663,7 @@ const plainBox = (css) => {
   ours.add(box);
   return box;
 };
-const BOXES = { "om-mark": "background: rgba(245, 165, 36, 0.32)", "om-note": "border-bottom: 2px solid #f5a524; box-sizing: border-box", "om-found": "background: rgba(245, 165, 36, 0.5)" };
+const BOXES = { "om-mark": "background: rgba(245, 165, 36, 0.32)", "om-bookmark": "background: rgba(96, 165, 250, 0.4)", "om-note": "border-bottom: 2px solid #f5a524; box-sizing: border-box", "om-found": "background: rgba(245, 165, 36, 0.5)" };
 function layBoxes(name, parts) {
   if (layers[name]) {
     Array.from(layers[name].el.children).concat(layers[name].el).forEach((el) => ours.delete(el));
@@ -689,11 +690,23 @@ const layAgain = () => Object.keys(layers).forEach((name) => layBoxes(name, laye
 
 let wanted = [];
 let marks = [];
+/* Words are found by their letters: the brackets or full stop selected with a bookmark are taken in again. */
+function withEnds(parts, words) {
+  const punctuation = "[^\\p{L}\\p{N}\\s]*";
+  const opening = new RegExp("^" + punctuation, "u").exec(words)[0];
+  const closing = new RegExp(punctuation + "$", "u").exec(words)[0];
+  const first = parts[0].range;
+  const last = parts[parts.length - 1].range;
+  if (opening && first.startContainer.data && first.startContainer.data.slice(0, first.startOffset).endsWith(opening)) first.setStart(first.startContainer, first.startOffset - opening.length);
+  if (closing && last.endContainer.data && last.endContainer.data.startsWith(closing, last.endOffset)) last.setEnd(last.endContainer, last.endOffset + closing.length);
+}
 function* placeMarks() {
   const placed = [];
   for (const m of wanted) {
-    const parts = yield* placesOf(m.quote, isReachable);
-    if (parts) placed.push({ id: m.id, note: m.note, parts });
+    // A bookmark is the one with these neighbours, whole; else found as a note's passage is.
+    const parts = (m.context && (yield* bookmarkParts(m.quote, m.context, isReachable, true))) || (yield* placesOf(m.quote, isReachable));
+    if (parts && m.bookmark) withEnds(parts, m.quote);
+    if (parts) placed.push({ id: m.id, note: m.note, bookmark: !!m.bookmark, parts });
     /* What is found is marked, even if the rest takes too long. */
     marks = placed;
   }
@@ -702,7 +715,8 @@ function mark() {
   marks = [];
   start("marks", placeMarks(), () => {
     const all = (list) => [].concat(...list.map((m) => m.parts));
-    paint("om-mark", all(marks));
+    paint("om-mark", all(marks.filter((m) => !m.bookmark)));
+    paint("om-bookmark", all(marks.filter((m) => m.bookmark)));
     paint("om-note", all(marks.filter((m) => m.note)));
   });
 }
@@ -733,58 +747,40 @@ function floating(el) {
   return false;
 }
 
-function* where(inset) {
+/* The letters just before and after what is selected, to tell it from the same words elsewhere. */
+function* around() {
+  const picked = window.getSelection();
+  if (!picked || picked.isCollapsed || !picked.rangeCount) return null;
+  const range = picked.getRangeAt(0);
   const read = yield* pageText();
-  let best = -1;
-  let top = window.innerHeight;
-  letPointerFindAll(true);
-  try {
-    for (const piece of read.pieces) {
-      yield;
-      const el = piece.drawing || piece.node.parentElement;
-      if (piece.end === piece.start || floating(el)) continue;
-      const range = makeRange();
-      range.selectNodeContents(piece.drawing || piece.node);
-      const box = range.getBoundingClientRect();
-      if (box.bottom <= inset || box.top >= top || box.right <= 0 || box.left >= window.innerWidth) continue;
-      /* Locate the first visible line even in a text node thousands of lines long. */
-      const letterAt = (i) => partsOf(read, i, i + 1)[0];
-      let lo = piece.start, hi = piece.end;
-      while (lo < hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        const rect = letterAt(mid).range.getBoundingClientRect();
-        if ((rect.top + rect.bottom) / 2 < inset) lo = mid + 1;
-        else hi = mid;
-      }
-      for (let i = lo; i < piece.end; i++) {
-        yield;
-        const part = letterAt(i);
-        const rect = part.range.getBoundingClientRect();
-        if (rect.top >= top) break;
-        if (rect.width && rect.left >= 0 && rect.left < window.innerWidth && showsAt(rect, part)) {
-          best = i;
-          top = rect.top;
-          break;
-        }
-      }
-    }
-    if (best < 0) return null;
-    return {
-      words: read.letters.slice(best, best + 48),
-      before: read.letters.slice(Math.max(0, best - 48), best),
-      after: read.letters.slice(best + 48, best + 96)
-    };
-  } finally {
-    letPointerFindAll(false);
+  let from = -1;
+  let to = -1;
+  for (const piece of read.pieces) {
+    yield;
+    const node = piece.drawing || piece.node;
+    if (piece.end === piece.start || !range.intersectsNode(node)) continue;
+    let first = piece.start;
+    let last = piece.end;
+    if (!piece.drawing && node === range.startContainer) while (first < last && read.at[first] < range.startOffset) first++;
+    if (!piece.drawing && node === range.endContainer) while (last > first && read.at[last - 1] >= range.endOffset) last--;
+    if (first === last) continue;
+    if (from < 0) from = first;
+    to = last;
   }
+  if (from < 0) return null;
+  return {
+    words: read.letters.slice(from, Math.min(to, from + 48)),
+    before: read.letters.slice(Math.max(0, from - 48), from),
+    after: read.letters.slice(to, to + 48)
+  };
 }
 
 /* Rank repetitions by matching neighbours before moving the page to test visibility. */
-function* bookmarkParts(quote, context) {
+function* bookmarkParts(quote, context, test = isSeen, whole = false) {
   const read = yield* pageText();
   const letters = read.letters;
   const key = bare(quote);
-  for (const words of [key, key.slice(0, 16)]) {
+  for (const words of whole ? [key] : [key, key.slice(0, 16)]) {
     if (!words.length) return null;
     const matches = [];
     let from = yield* indexIn(letters, words, 0);
@@ -806,16 +802,14 @@ function* bookmarkParts(quote, context) {
     }
     for (const match of matches) {
       const parts = partsOf(read, match.from, match.from + words.length);
-      if (yield* isSeen(parts)) return parts;
+      if (yield* test(parts)) return parts;
     }
     if (key.length <= 16) break;
   }
   return null;
 }
 
-let bookmarkElement = null;
 function* alignTop(part) {
-  bookmarkElement = part.el;
   yield* bringIntoView(part, 0);
   const first = () => rectsOf(part)[0];
   for (let box = part.el; box && !isThePage(box); box = box.parentElement) {
@@ -884,15 +878,8 @@ window.addEventListener("message", (e) => {
     wanted = m.marks.filter(isMark).slice(0, MAX_MARKS);
     mark();
   }
-  if (m.type === "top") {
-    for (let box = bookmarkElement; box && !isThePage(box); box = box.parentElement) {
-      if (/auto|scroll/.test(boxOf(box).down)) box.scrollTop = 0;
-    }
-    window.scrollTo(0, 0);
-    forgetBoxes();
-  }
   if (m.type === "where") {
-    start("where", where(m.inset || 0), (place) => {
+    start("where", around(), (place) => {
       say(Object.assign({ type: "place", seq: m.seq, words: "", before: "", after: "" }, place));
     });
   }
