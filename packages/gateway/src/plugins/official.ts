@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { PLUGIN_CONTRACT, type PluginManifest } from "@openmente/plugin-sdk";
 import { manifestSchema, type ReviewedPlugin } from "./host.ts";
@@ -33,15 +33,15 @@ const MOST_BYTES = 400 * 1024 * 1024;
 
 /** A file's place in the folder: plain names only, the same on every system, none that Windows keeps for itself. */
 const PLAIN = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/i;
-const path = z.string().max(300).refine((name) => name.split("/").length <= 8 && name.split("/").every((part) => PLAIN.test(part) && !part.endsWith(".")));
+export const NAME = z.string().max(300).refine((name) => name.split("/").length <= 8 && name.split("/").every((part) => PLAIN.test(part) && !part.endsWith(".")));
 
 const descriptionSchema = z.strictObject({
   manifest: z.unknown(),
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
   /** Systems it runs on, as `darwin-arm64`; none named: any. */
   platforms: z.array(z.string().regex(/^[a-z0-9]+-[a-z0-9]+$/)).min(1).max(12).optional(),
-  worker: path,
-  files: z.record(path, z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.int().min(0).max(MOST_BYTES) })),
+  worker: NAME,
+  files: z.record(NAME, z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.int().min(0).max(MOST_BYTES) })),
 });
 
 export type Refusal = "unofficial" | "changed" | "newer_app" | "other_computer";
@@ -105,11 +105,13 @@ async function sha256(file: string): Promise<string> {
   return hash.digest("hex");
 }
 
-export async function checkOfficial(folder: string, options: CheckOptions = {}): Promise<Checked> {
+export async function checkOfficial(given: string, options: CheckOptions = {}): Promise<Checked> {
+  // Without a slash at its end, which would have a link to a folder taken for the folder.
+  const folder = resolve(given);
   const { keys = OFFICIAL_KEYS, platform = `${process.platform}-${process.arch}` } = options;
   try {
     // A link to a folder could be pointed elsewhere after it was checked.
-    if (!(await lstat(folder)).isDirectory()) return refuse("unofficial");
+    if (!(await lstat(folder).catch(() => undefined))?.isDirectory()) return refuse("unofficial");
     const description = await smallFile(join(folder, DESCRIPTION), MOST_DESCRIPTION);
     const signature = await smallFile(join(folder, SIGNATURE), 400);
     const signed = /^([a-z0-9-]{1,40}) ([A-Za-z0-9+/]{86}==)\s*$/.exec(signature?.toString("latin1") ?? "");

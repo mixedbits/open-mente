@@ -10,8 +10,9 @@
  * that the app runs. `plugin.json` is written by hand but for `files`: `manifest`, `version`, `worker`, `platforms`.
  */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { checkOfficial, NAME } from "../../gateway/src/plugins/official.ts";
 
 /** As `packages/gateway/src/plugins/official.ts` reads it. */
 const SIGNED = "openmente-plugin-v1\n";
@@ -32,6 +33,8 @@ export function signFolder(folder: string, privateKey: string, keyName: string):
   const names = filesUnder(folder).map((file) => relative(folder, file).split(sep).join("/")).filter((name) => !OWN.includes(name) && !LEFT_BY_SYSTEMS.includes(name.split("/").at(-1)!)).sort();
   description["files"] = Object.fromEntries(names.map((name) => {
     const bytes = readFileSync(join(folder, name));
+    if (!NAME.safeParse(name).success) throw new Error(`"${name}" can't be a file's name in a plugin: letters, digits, ".", "_" and "-" only, not starting with "." or "-"`);
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(bytes.toString("latin1"))) throw new Error(`"${name}" holds a private key, which must never be published`);
     return [name, { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }];
   }));
   const text = Buffer.from(`${JSON.stringify(description, null, 2)}\n`);
@@ -40,11 +43,29 @@ export function signFolder(folder: string, privateKey: string, keyName: string):
   writeFileSync(join(folder, "plugin.sig"), `${keyName} ${signature}\n`);
 }
 
+/** Signs a folder and asks the app's own check about it: what the app would refuse is not left signed. */
+export async function signAndCheck(folder: string, keyFile: string, keyName: string): Promise<void> {
+  const signature = join(folder, "plugin.sig");
+  rmSync(signature, { force: true });
+  const privateKey = readFileSync(keyFile, "utf8");
+  signFolder(folder, privateKey, keyName);
+  const { version, worker, platforms, files } = JSON.parse(readFileSync(join(folder, "plugin.json"), "utf8")) as { version?: string; worker?: string; platforms?: string[]; files: Record<string, unknown> };
+  const checked = await checkOfficial(folder, { keys: { [keyName]: publicKeyOf(privateKey) }, ...(platforms?.[0] ? { platform: platforms[0] } : {}) });
+  if (checked.ok) return;
+  rmSync(signature, { force: true });
+  if (!worker || !Object.hasOwn(files, worker)) throw new Error(`plugin.json names ${worker ?? "no file"} as its worker, which isn't in the folder`);
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version ?? "")) throw new Error(`plugin.json gives the version as "${version}": write three numbers, as 1.2.0`);
+  throw new Error("the app can't read this plugin.json: check its manifest against PluginManifest in packages/plugin-sdk");
+}
+
+function publicKeyOf(privateKey: string): string {
+  return Buffer.from(createPublicKey(privateKey).export({ format: "jwk" }).x!, "base64url").toString("base64");
+}
+
 export function newKey(): { privateKey: string; publicKey: string } {
   const { privateKey } = generateKeyPairSync("ed25519");
   const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const { x } = createPublicKey(pem).export({ format: "jwk" });
-  return { privateKey: pem, publicKey: Buffer.from(x!, "base64url").toString("base64") };
+  return { privateKey: pem, publicKey: publicKeyOf(pem) };
 }
 
 if (import.meta.main) {
@@ -55,8 +76,8 @@ if (import.meta.main) {
     writeFileSync(args[0]!, made.privateKey, { mode: 0o600, flag: "wx" });
     console.log(`public key: ${made.publicKey}`);
   } else if (command === "sign" && args.length === 3) {
-    signFolder(args[0]!, readFileSync(args[1]!, "utf8"), args[2]!);
-    console.log("signed");
+    await signAndCheck(args[0]!, args[1]!, args[2]!);
+    console.log("signed, and checked as the app checks it");
   } else {
     console.error("sign.ts new-key <file> | sign.ts sign <folder> <key file> <key name>");
     process.exitCode = 2;

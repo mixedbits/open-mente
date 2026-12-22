@@ -12,9 +12,13 @@ describe("the places a plugin may take part", () => {
     }
   });
 
-  it("are the ones the design lists", () => {
+  it("are as the design says, part by part", () => {
     const design = readFileSync(new URL("../../../../docs/DESIGN.md", import.meta.url), "utf8");
-    const listed = [...design.slice(design.indexOf("#### Every model call"), design.indexOf("#### Every place it is shown")).matchAll(/`([a-z_]+)`/g)].map((match) => match[1]);
-    expect([...new Set(listed)].sort()).toEqual([...PURPOSES].sort());
+    const table = design.slice(design.indexOf("#### Every model call"), design.indexOf("#### Every place it is shown"));
+    const said: Record<string, string[]> = {};
+    for (const [, purposes, parts] of table.matchAll(/^\|[^|]*\| ((?:`[a-z_]+`(?:, )?)+) \| ([a-z, ]+) \|$/gm)) {
+      for (const [, purpose] of purposes!.matchAll(/`([a-z_]+)`/g)) said[purpose!] = parts === "nothing" ? [] : parts!.split(", ").sort();
+    }
+    expect(said).toEqual(Object.fromEntries(Object.entries(MODEL_PLACES).map(([purpose, { may }]) => [purpose, [...may].sort()])));
   });
 });

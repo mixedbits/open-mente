@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { newKey, signFolder } from "../../../plugin-sdk/scripts/sign.ts";
+import { newKey, signAndCheck, signFolder } from "../../../plugin-sdk/scripts/sign.ts";
 import { PluginHost } from "./host.ts";
 import { OFFICIAL_KEYS } from "./official-keys.ts";
 import { checkOfficial, officialPlugin } from "./official.ts";
@@ -126,7 +126,7 @@ describe("anything else is refused", () => {
     }
     const link = `${folder}-link`;
     symlinkSync(folder, link);
-    expect((await checkOfficial(link, { keys, platform })).ok).toBe(false);
+    for (const named of [link, `${link}/`]) expect((await checkOfficial(named, { keys, platform })).ok).toBe(false);
   });
 
   it("when it was made for another version of the app, even by us", async () => {
@@ -146,6 +146,31 @@ describe("anything else is refused", () => {
     describeIt({ worker: "missing.mjs" });
     sign();
     expect(await reasonOf()).toBe("changed");
+  });
+
+  it("before it is ever published, when a publisher signs what the app would refuse", async () => {
+    const keyFile = join(base, `key${count}.pem`);
+    writeFileSync(keyFile, ours.privateKey);
+    await signAndCheck(folder, keyFile, "test-1");
+    expect(await reasonOf({ keys })).toBe("official");
+    for (const [what, slip, message] of [
+      ["a name", () => writeFileSync(join(folder, "LICENSE (MIT).txt"), "1"), /LICENSE \(MIT\)\.txt/],
+      ["a version", () => describeIt({ version: "1.0.0-beta" }), /version/],
+      ["no worker", () => describeIt({ worker: "gone.mjs" }), /gone\.mjs/],
+      ["the key itself", () => writeFileSync(join(folder, "data", "my.key"), ours.privateKey), /private key/],
+    ] as const) {
+      const kept = `${folder}-kept`;
+      cpSync(folder, kept, { recursive: true });
+      slip();
+      await expect(signAndCheck(folder, keyFile, "test-1"), what).rejects.toThrow(message);
+      // Nothing half signed is left to be published by mistake.
+      expect(await reasonOf({ keys }), what).toBe("unofficial");
+      rmSync(folder, { recursive: true });
+      renameSync(kept, folder);
+    }
+    const inside = join(folder, "publisher.pem");
+    writeFileSync(inside, ours.privateKey);
+    await expect(signAndCheck(folder, inside, "test-1")).rejects.toThrow("private key");
   });
 
   it("with a message for the learner that says what to do", async () => {

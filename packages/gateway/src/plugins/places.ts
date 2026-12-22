@@ -2,7 +2,9 @@ import type { Purpose } from "../usage/scope.ts";
 
 /**
  * Every place the app asks a model for something, and what a plugin may do there (DESIGN §13i). The type holds the
- * list to be whole: a new purpose doesn't compile until it says here what plugins may do with it.
+ * list to be whole: a new purpose doesn't compile until it says here what plugins may do with it. Only a call made for a
+ * goal has plugins at all, since it is the goal that says which: the advisor asks as `tutor` with no goal, and is only told
+ * what the plugins that are on can teach.
  *
  * - **guidance**: how the subject is taught, added to what the model is told.
  * - **facts**: what the plugin's code worked out, added as data.
