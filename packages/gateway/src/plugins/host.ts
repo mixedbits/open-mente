@@ -36,11 +36,14 @@ export type ReviewedPlugin = {
 
 const WORKER_TIMEOUT = 2000;
 const MAX_WORKERS = 4;
+/** Calls waiting for a worker: past these a plugin is asked for more than it is ever needed for. */
+const MAX_WAITING = 60;
 
 /** A separate, short-lived process for a reviewed worker. A process alone doesn't give filesystem confinement. */
 export class PluginHost {
   #plugins = new Map<string, ReviewedPlugin>();
   #running = 0;
+  #waiting: (() => void)[] = [];
   #next = 1;
   constructor(entries: readonly ReviewedPlugin[] = []) {
     for (const entry of entries) this.install(entry);
@@ -68,11 +71,13 @@ export class PluginHost {
     const plugin = this.#plugins.get(pluginId);
     if (!plugin) throw new Error("Plugin is unavailable.");
     if (!allows(plugin.manifest, operation)) throw new Error("Plugin does not offer this operation.");
-    if (this.#running >= MAX_WORKERS) throw new Error("Plugin workers are busy.");
+    if (this.#waiting.length >= MAX_WAITING) throw new Error("Plugin workers are busy.");
     const id = this.#next++;
     const input = JSON.stringify({ ...operation, id }) + "\n";
     if (Buffer.byteLength(input) > PLUGIN_MESSAGE_BYTES) throw new Error("Plugin request is too large.");
-    this.#running++;
+    // Several lessons may be written at once: a call waits its turn rather than go without.
+    if (this.#running >= MAX_WORKERS) await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    else this.#running++;
     try {
       signal?.throwIfAborted();
       await plugin.verify?.();
@@ -80,7 +85,9 @@ export class PluginHost {
       signal?.throwIfAborted();
       return await workerReply(plugin.worker, id, input, signal);
     } finally {
-      this.#running--;
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#running--;
     }
   }
 }

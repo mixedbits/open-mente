@@ -4,6 +4,7 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
+import { pluginsForAdvisor } from "../plugins/taking-part.ts";
 import { ADVISOR_CHARS, ADVISOR_HISTORY, advisorMessages, advisorSystemPrompt, clearAdvisor, keepAdvisorTurn, startAdvisedGoal } from "../goal/advisor.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
@@ -62,7 +63,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     const model = chainFor(config, "tutor")[0] ?? null;
     // What goes with every question: the instructions with the learner's goals, and the recent turns, at about four characters a token.
     const history = learner ? advisorMessages(store, learner.id).slice(-ADVISOR_HISTORY).reduce((n, m) => n + m.text.length, 0) : 0;
-    const extraInput = learner ? Math.ceil((advisorSystemPrompt(store, learner).length + history) / 4) : 0;
+    const extraInput = learner ? Math.ceil((advisorSystemPrompt(store, learner).length + pluginsForAdvisor().length + history) / 4) : 0;
     const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput };
     const ectx = { db: store.db, config, openrouter: deps.openrouterPrices };
     const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
@@ -95,7 +96,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
         chainFor(config, "tutor"),
         config,
         // A question that asks for a picture carries the figures help after it (SK2, FE4).
-        { systemPrompt: advisorSystemPrompt(store, learner), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}${figureHelpFor(question)}`, timestamp: Date.now() }] },
+        { systemPrompt: advisorSystemPrompt(store, learner) + pluginsForAdvisor(), messages: [{ role: "user", content: `${transcript ? `Conversation so far:\n${transcript}\n\nLearner: ` : ""}${question}${figureHelpFor(question)}`, timestamp: Date.now() }] },
         figures.push,
         resolveTarget,
         { ...drawingTurn(question, ADVISOR_REPLY_TOKENS), signal: abort.signal, live: true },

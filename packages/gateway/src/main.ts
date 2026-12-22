@@ -1,6 +1,7 @@
 // First: every outbound request goes through the gate (D151), before any other module is loaded.
 import "./net/gate-on.ts";
 import { PluginHost } from "./plugins/host.ts";
+import { setPlugins } from "./plugins/taking-part.ts";
 import { setGatewayHost } from "./net/egress.ts";
 import { visionChain } from "./models/vision.ts";
 import { loadConfig, openmenteHome, tightenPrivateHome } from "./config.ts";
@@ -138,8 +139,10 @@ const phone = new PhoneLinks({
   note: phoneNote(store),
   // Whether a photo can be read or graded here (PH9): by a model that can see it.
   sees: async (role) => (await visionChain(await loadConfig(home), role, { openrouter: openrouterPrices })).length > 0, ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
+const plugins = new PluginHost();
+setPlugins({ store, host: plugins });
 const server = createGateway({
-  plugins: new PluginHost(), token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+  plugins, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 setGatewayHost(`127.0.0.1:${bound}`);

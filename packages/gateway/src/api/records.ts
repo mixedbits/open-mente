@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { CodeStep, ModelStep, StepTokens } from "../models/build-record.ts";
+import { gradedWorkOpen } from "../plugins/taking-part.ts";
 import { parseModelRef } from "../models/refs.ts";
 import { RECORD_KINDS, recordOf, versionOf, versionsOf, type BuildRecord, type RecordKind, type RecordVersion } from "../state/build-records.ts";
 import type { Store } from "../state/store.ts";
@@ -60,6 +61,9 @@ async function recordView(record: BuildRecord, config: Config, openrouter: OpenR
   return { id: record.id, version: record.version, createdAt: record.createdAt, model: record.model, how: record.how, fromVersion: record.fromVersion, calls, tokens, costUsd, steps };
 }
 
+/** A step in which a plugin's code said something. */
+const byPlugin = (step: BuildRecord["steps"][number]): boolean => step.kind === "code" && (step.label === "Plugin tool" || step.label === "Plugin check");
+
 /** Kinds whose records are asked for by their goal (its id or its name in the address): the latest one is shown. */
 const BY_GOAL = new Set<RecordKind>(["space_goals"]);
 
@@ -100,6 +104,9 @@ export async function handleRecords(deps: RecordsDeps, req: IncomingMessage, res
     if (!other) throw new HttpError(404, "not_found", "That version isn't kept.");
     shown = other;
   }
+  // What a plugin's code found may answer a question still open: it is shown again when the question is done with.
+  const learnerId = shown.goalId ? store.getGoal(shown.goalId).learnerId : store.currentLearner()?.id;
+  if (learnerId && shown.steps.some(byPlugin) && gradedWorkOpen(store, learnerId)) shown = { ...shown, steps: shown.steps.filter((step) => !byPlugin(step)) };
   const config = await loadConfig(deps.home ?? openmenteHome());
   sendJson(res, 200, { versions, current: record.version, record: await recordView(shown, config, deps.openrouterPrices) });
   return true;

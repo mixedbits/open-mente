@@ -45,10 +45,10 @@ describe("an official plugin", () => {
     const checked = await officialPlugin(folder, { keys, platform });
     if (!checked.ok) throw new Error(checked.message);
     const host = new PluginHost([checked.plugin]);
-    expect(await host.call("fixture", { method: "facts", place: "lesson", subject: "geometry" })).toMatchObject({ facts: "A point has two coordinates." });
+    expect(await host.call("fixture", { method: "facts", place: "lesson", subject: "geometry", text: "" })).toMatchObject({ facts: "A point has two coordinates." });
     // Changed after it was let in, it doesn't run again.
     writeFileSync(join(folder, "worker.mjs"), "process.stdout.write('changed')");
-    await expect(host.call("fixture", { method: "facts", place: "lesson", subject: "geometry" })).rejects.toThrow("aren't the ones that were published");
+    await expect(host.call("fixture", { method: "facts", place: "lesson", subject: "geometry", text: "" })).rejects.toThrow("aren't the ones that were published");
   });
 
   it("stays official when its folder was looked into", async () => {

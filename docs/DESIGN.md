@@ -1593,12 +1593,17 @@ takes part through two points, and no page or feature is written with a plugin i
 | | `transcript` | guidance, facts |
 | The settings page's test | `test` | nothing |
 
-- **Tutors** get nothing that answers a graded question still open. **Whether help was given** on graded work (`integrity`) is the app's to judge.
+- **Tutors** get nothing that answers a graded question still open in any goal their plugin is on for (no facts, no check, no tool that says it may answer; how to teach and how to draw stay), and never in
+  homework. The same is kept out of the record of how a thing was made until then. **Whether help was given** on graded work (`integrity`) is the app's to judge.
 - **Only a call made for a goal** has plugins, since the goal says which. The advisor asks as `tutor` with no goal: it is only told what the plugins that are on can
   teach, as in the table above.
 
+**How it is asked** (built, PG3; `plugins/taking-part.ts`). Every call goes through `streamWithFallback`, which asks what the plugins on for its goal add. What is the same from call to call (guidance, how a
+figure is written) goes with the instructions; facts go after what is asked, so that a long prompt's start is still read from the provider's cache. A plugin's code is given the end of the request, to find in it what it knows. A tutor's reply is still
+read as it is written: only a line that asks for a tool is held back.
+
 A check that finds a mistake is a reason to ask the model again, once, with what was wrong. If it is still wrong, or the check itself fails, the
-text is used and says so where a learner would act on it. **A plugin never costs the learner their lesson or their reply.** (The exception is the
+text is used. A reply that was read as it was written can't be taken back: what is wrong in it is said under it, with the plugin's name. **A plugin never costs the learner their lesson or their reply.** (The exception is the
 app's own rule: a question whose key can't be shown right is dropped, as today.)
 
 #### Every place it is shown

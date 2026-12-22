@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aboutGradedWork } from "../plugins/taking-part.ts";
 import type { Config } from "../config.ts";
 import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
@@ -187,9 +188,10 @@ export async function answerHomework(deps: TutorDeps, store: Store, id: number, 
   const proved = provedAnswers(store, a);
   const look = tutorFigureLook(llm, ask.question, { goalId: goal.id });
   const write = async (extra = "") => {
-    const r = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
+    // Homework is the learner's to answer, handed in or not: no plugin helps with it.
+    const r = await aboutGradedWork(true, () => withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(deps.streamer, chainFor(deps.config, "tutor"), deps.config, { systemPrompt: system + extra, messages: [{ role: "user", content: message, timestamp: Date.now() }] }, () => {}, deps.resolve ?? resolveTarget, { ...drawingTurn(ask.question, TUTOR_REPLY_TOKENS), signal: run.signal }),
-    );
+    ));
     // Its figure is looked at before it is reviewed, so what is read is what is shown (D26, D166).
     return (await lookAtFigures(r.text, look)).text.trim();
   };

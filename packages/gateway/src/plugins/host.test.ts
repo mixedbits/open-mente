@@ -12,7 +12,7 @@ const worker = fileURLToPath(new URL("./test-worker.mjs", import.meta.url));
 describe("the plugin boundary", () => {
   it("runs a reviewed worker outside the gateway and passes only the request", async () => {
     const host = new PluginHost([{ manifest, worker }]);
-    const result = await host.call("fixture", { method: "facts", place: "lesson", subject: "geometry" });
+    const result = await host.call("fixture", { method: "facts", place: "lesson", subject: "geometry", text: "" });
     expect(result).toMatchObject({ facts: "A point has two coordinates." });
     expect((result as { environment: string[] }).environment.filter(key => key !== "__CF_USER_TEXT_ENCODING")).toEqual([]);
     expect(result).not.toMatchObject({ process: process.pid });
@@ -23,7 +23,7 @@ describe("the plugin boundary", () => {
 
   it("rejects unregistered workers, duplicate capabilities and large replies", async () => {
     const host = new PluginHost([{ manifest, worker }]);
-    await expect(host.call("other", { method: "facts", place: "lesson", subject: "geometry" })).rejects.toThrow("unavailable");
+    await expect(host.call("other", { method: "facts", place: "lesson", subject: "geometry", text: "" })).rejects.toThrow("unavailable");
     await expect(host.call("fixture", { method: "check", place: "lesson", text: "oversize" })).rejects.toThrow("too large");
     expect(manifestSchema.safeParse({ ...manifest, kinds: [...manifest.kinds!, ...manifest.kinds!] }).success).toBe(false);
     expect(manifestSchema.safeParse({ ...manifest, id: "../outside" }).success).toBe(false);

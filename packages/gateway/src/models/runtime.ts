@@ -1,4 +1,5 @@
-import { pluginToolScope, runToolRounds } from "../plugins/model-tools.ts";
+import { runToolRounds } from "../plugins/model-tools.ts";
+import { takePart, type TakingPart } from "../plugins/taking-part.ts";
 import { createApiRegistry, createLlmRuntime, type Context, type Model, type SimpleStreamOptions } from "@openclaw/ai";
 import { registerBuiltInApiProviders } from "@openclaw/ai/providers";
 import type { Config } from "../config.ts";
@@ -110,8 +111,6 @@ export interface StreamResult {
 
 export interface StreamOptions {
   maxTokens?: number;
-  /** Keep intermediate tool requests and model drafts out of the live queue preview. */
-  privateOutput?: boolean;
   signal?: AbortSignal;
   onThinking?: () => void;
   /** The learner reads the text as it arrives: it must not be held until the reply is finished. */
@@ -173,7 +172,7 @@ export async function streamText(
   let failure: string | null = null;
   const started = performance.now();
   // Inside a queue item's build, what the model writes is kept for the Queue page to show (QO1).
-  const output = options.privateOutput ? null : outputFor(ref, context);
+  const output = outputFor(ref, context);
   try {
     const model = buildModel(target, options.images ?? false, options.maxTokens);
     const onPayload = payloadChange(target.provider, options.pdf);
@@ -269,29 +268,69 @@ export async function streamWithFallback(
   resolve: (ref: string, config: Config) => Promise<ModelTarget> = resolveTarget,
   options: Omit<StreamOptions, "fallback"> = {},
 ): Promise<StreamResult & { failures: ModelCallError[]; sentPdf: boolean }> {
-  const tools = pluginToolScope();
-  if (!tools || options.pdf) return streamOnce(streamer, chain, config, context, onDelta, resolve, options);
-  // A terminal tool request is part of the transport, never learner-facing output.
-  const deadline = AbortSignal.timeout(120_000);
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const call = (input: Context, emit: (text: string) => void, given = options) => streamOnce(streamer, chain, config, input, emit, resolve, given);
+  let part: TakingPart | null;
   try {
-    const result = await runToolRounds(
-      tools, context,
-      (input) => streamOnce(streamer, chain, config, input, () => {}, resolve, { ...options, signal, privateOutput: true }),
-      signal,
-    );
-    const output = outputFor(result.ref, context);
-    if (result.text) {
-      output?.text(result.text);
-      onDelta(result.text);
-    }
-    output?.end("ok", null);
-    return result;
+    part = await takePart(context, options.signal);
   } catch (error) {
     if (options.signal?.aborted) throw new CancelledError();
-    if (deadline.aborted) throw new ModelCallError(chain[0] ?? "", "Plugin tool turn timed out.");
-    if (error instanceof ModelCallError) throw error;
-    throw new ModelCallError(chain[0] ?? "", (error as Error).message);
+    throw error;
+  }
+  // With no plugin on for the goal the call is made as it always was.
+  return part ? streamWithPlugins(part, call, context, onDelta, options) : call(context, onDelta);
+}
+
+/** A call plugins take part in. Whatever goes wrong on their side, the learner has the reply the model wrote. */
+async function streamWithPlugins<T extends { text: string }>(
+  part: TakingPart, call: (input: Context, emit: (text: string) => void, options?: Omit<StreamOptions, "fallback">) => Promise<T>,
+  context: Context, onDelta: (text: string) => void, options: Omit<StreamOptions, "fallback">,
+): Promise<T> {
+  const { signal, pdf } = options;
+  const live = options.live === true && !options.stablePrefix;
+  const given = pdf ? { ...options, pdf: { ...pdf, context: part.add(pdf.context) } } : options;
+  // The PDF goes with one request (D133), so what is asked with it has no rounds of tools.
+  const { tools } = part;
+  const ask = (input: Context, emit: (text: string) => void) =>
+    tools && !pdf ? runToolRounds(tools, input, (round, pass) => call(round, pass, given), emit, live, signal) : call(input, emit, given);
+  let shown = false;
+  const emit = (text: string) => {
+    shown = true;
+    onDelta(text);
+  };
+  let result: T;
+  try {
+    result = await ask(part.add(context), emit);
+  } catch (error) {
+    if (signal?.aborted) throw new CancelledError();
+    if (error instanceof ModelCallError || error instanceof CancelledError || (live && shown)) throw error;
+    result = await call(context, onDelta);
+  }
+  const wrong = await reviewed(part, result.text, signal);
+  if (wrong !== null && live) {
+    // It has been read already: what is wrong in it is said under it.
+    const note = `\n\n*Checked by the ${wrong.by} plugin: ${wrong.notes}*`;
+    onDelta(note);
+    result = { ...result, text: result.text + note };
+  } else if (wrong !== null) {
+    const again = `Your reply was:\n${result.text}\n\nCode that knows the subject found this wrong in it: ${JSON.stringify(wrong.notes)}\nWrite the whole reply again with that put right, in the same format as before.`;
+    try {
+      const second = await ask({ ...part.add(context), messages: [...part.add(context).messages, { role: "user", content: again, timestamp: Date.now() }] }, () => {});
+      if (second.text.trim()) result = second;
+    } catch {
+      if (signal?.aborted) throw new CancelledError();
+      // The first reply is what there is.
+    }
+  }
+  part.keep(result.text);
+  return result;
+}
+
+async function reviewed(part: TakingPart, text: string, signal: AbortSignal | undefined): ReturnType<TakingPart["review"]> {
+  try {
+    return await part.review(text, signal);
+  } catch (error) {
+    if (signal?.aborted) throw new CancelledError();
+    throw error;
   }
 }
 
@@ -319,7 +358,7 @@ async function streamOnce(
           target,
           attached?.context ?? context,
           (d) => {
-            if (!plainOptions.privateOutput) emitted = true;
+            emitted = true;
             onDelta(d);
           },
           { ...plainOptions, fallback: failures.length > 0, ...(attached ? { pdf: attached } : {}) },

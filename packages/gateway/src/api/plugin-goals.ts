@@ -12,6 +12,7 @@ export async function handleGoalPlugins(
   if (!store || !host) throw new HttpError(503, "plugins_unavailable", "Plugins aren't available.");
   const [, goal, id] = match;
   try {
+    if (store.getGoal(goal!).learnerId !== store.currentLearner()?.id) throw new HttpError(404, "not_found", "That goal isn't here.");
     if (req.method === "GET" && !id) {
       sendJson(res, 200, { plugins: pluginsForGoal(store, host, goal!) });
       return true;

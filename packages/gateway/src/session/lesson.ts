@@ -10,6 +10,7 @@ import { ASKS_FOR_CODE, LESSON_TEMPLATE, lessonRequest, lessonSystem, MORE_SYSTE
 import { checkLessonFigures } from "./lesson-figures.ts";
 import { lookAtFigure, tutorFigureLook } from "../draw/figure-look.ts";
 import { LESSON_FIGURES_MOST, LESSON_LOOKS_PER_FIGURE, subjectFigureGuidance } from "../draw/figure-rule.ts";
+import { withoutUnreadFigures } from "../plugins/taking-part.ts";
 import { subjectFit } from "./subject-fit.ts";
 import { examplesFound, proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
@@ -69,7 +70,7 @@ export async function generateLesson(
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   const asked = await checksToAsk(deps, goal, concept, value.checkQuestions, opts.programming);
   if (value.checkQuestions.length) recordCodeStep("Prove the check questions", checksFound(value.checkQuestions.length, asked));
-  const sections = placeFigures(value.sections, opts.figures);
+  const sections = placeFigures(value.sections, opts.figures).map((section) => ({ ...section, body: withoutUnreadFigures(section.body) }));
   const standard = opts.standard?.trim();
   const written: VerifiedLesson = { ...value, sections, workedExamples, checkQuestions: asked, ...(reading ? { reading } : {}), ...(standard ? { standard } : {}) };
   const checkQuestions = await coverObjectives(deps, goal, concept, written, opts.programming);

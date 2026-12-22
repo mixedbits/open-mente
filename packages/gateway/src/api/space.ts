@@ -381,7 +381,7 @@ async function sendSpace({ deps, store, home, res }: SpaceContext, goal: Goal): 
   // Every model the work can reach: the planner, the tutor and the grader, with what each falls back to.
   const models = [...new Set((["planner", "tutor", "grader", "drill"] as const).flatMap((role) => chainFor(config, role)))];
   const model = models[0] ?? null;
-  const estimates = model ? await spaceEstimates({ db: store.db, config, openrouter: deps.openrouterPrices }, store, goal) : null;
+  const estimates = model ? await spaceEstimates({ db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices }, store, goal) : null;
   const tutors = chainFor(config, "tutor");
   sendJson(res, 200, {
     // The tutor answers questions about the material: it, not the planner, is who the passages go to.
