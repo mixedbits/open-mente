@@ -1,0 +1,37 @@
+import type { PluginRequest } from "@openmente/plugin-sdk";
+import { check } from "./check.ts";
+import { facts } from "./facts.ts";
+import { figures, readBoard } from "./figure.ts";
+import { written } from "./check.ts";
+
+/** What the app asks this plugin: what its `plugin.json` says it does. */
+export type Request = Asked<"facts", "text"> | Asked<"check", "text"> | Asked<"read", "text"> | Asked<"still", "description">;
+type Asked<Method extends PluginRequest["method"], What extends string> = Pick<Extract<PluginRequest, { method: Method }>, "method" | (What & keyof Extract<PluginRequest, { method: Method }>)>;
+
+/** The width a still picture is drawn for. */
+const STILL_WIDTH = 480;
+const MOST_WORDS = 1900;
+
+export function answer(request: Request): unknown {
+  switch (request.method) {
+    case "facts": return facts(request.text);
+    case "check": return check(request.text);
+    // The block itself is the description: it is all the page needs too, and is read again there.
+    case "read": return "script" in readBoard(request.text) ? { block: request.text } : null;
+    case "still": return still(String((request.description as { block?: unknown }).block));
+  }
+}
+
+/** The board after its last step, and in words what it shows and what was played to get there. */
+export function still(block: string): { svg: string; words: string } | null {
+  const board = readBoard(block);
+  if (!("script" in board)) return null;
+  const steps = board.played.length - 1;
+  const drawn = figures.renderFigure(board.script, { maxWidth: STILL_WIDTH, id: "chess", ...(steps > 0 ? { step: steps } : {}) });
+  if (!drawn.ok) return null;
+  const label = /aria-label="([^"]*)"/.exec(drawn.svg)?.[1] ?? "A chessboard.";
+  const shown = label.replace(/&(quot|apos|#39|lt|gt|amp);/g, (_, name: string) => ({ quot: '"', apos: "'", "#39": "'", lt: "<", gt: ">", amp: "&" })[name]!);
+  const first = board.positions[0]!;
+  const moves = board.sans.length ? ` Moves: ${written(first.fullmove, first.turn, board.sans)}.` : "";
+  return { svg: drawn.svg, words: (shown + moves).slice(0, MOST_WORDS) };
+}

@@ -1,10 +1,14 @@
 packages:
   - packages/*
   - apps/*
+  # Official plugins: built and published each on its own, never part of the app's download.
+  - plugins/*
 
 allowBuilds:
   # bun's postinstall links the platform binary used to compile the gateway sidecar.
   bun: true
+  # Its binary comes with its platform's package; the script only checks it.
+  esbuild: false
   # Not needed at runtime (version checks / optional setup in @openclaw/ai's deps).
   "@google/genai": false
   protobufjs: false

@@ -1,0 +1,64 @@
+import { inCheck, type Position } from "figurefactory-chess/rules";
+import { written } from "./check.ts";
+import { readBoard } from "./figure.ts";
+import { boardsIn, fensIn, legalMoves, type Line, linesIn, playLine, sanOf, startPosition, unplayable, withoutBoards, writeFen } from "./lines.ts";
+
+/**
+ * What is true of the board a request is about, so that a model doesn't have to work it out: the last board, position or
+ * line of moves in it, and which that was (`of`). Nothing when there is none, or when what comes last can't be followed.
+ */
+export function facts(text: string): { of: string; position: string; toMove: string; state?: string; legalMoves?: string } | null {
+  const last = lastShown(text);
+  const position = last?.positions.at(-1);
+  if (!last || !position || unplayable(position) !== undefined) return null;
+  const legal = legalMoves(position);
+  const check = inCheck(position);
+  const state = legal.length === 0 ? (check ? "checkmate" : "stalemate") : check ? "check" : undefined;
+  return {
+    of: last.of,
+    position: writeFen(position),
+    toMove: position.turn === "w" ? "White" : "Black",
+    ...(state ? { state } : {}),
+    ...(legal.length ? { legalMoves: legal.map((move) => sanOf(position, move, legal)).join(" ") } : {}),
+  };
+}
+
+/** A game or a position, with every position on the way to where it stands. */
+interface Shown {
+  of: string;
+  positions: Position[];
+}
+
+function lastShown(text: string): Shown | undefined {
+  const prose = withoutBoards(text);
+  const found: { at: number; next: (now: Shown | undefined) => Shown | undefined }[] = [
+    ...boardsIn(text).map(({ at, is }) => ({ at, next: () => ofBoard(is) })),
+    ...fensIn(prose).map(({ at, is }) => ({ at, next: () => ({ of: "the position given", positions: [is] }) })),
+    ...linesIn(prose).map(({ at, is }) => ({ at, next: (now: Shown | undefined) => afterLine(now, is) })),
+  ];
+  return found.sort((a, b) => a.at - b.at).reduce<Shown | undefined>((now, { next }) => next(now), undefined);
+}
+
+function ofBoard(block: string): Shown | undefined {
+  const board = readBoard(block);
+  if (!("script" in board)) return undefined;
+  const title = /^\s*title\s*:\s*(.+?)\s*$/im.exec(block)?.[1];
+  return { of: `the board${title ? ` "${title.slice(0, 120)}"` : ""}, after its last move`, positions: playLine(board.positions[0]!, board.sans).positions };
+}
+
+function afterLine(now: Shown | undefined, line: Line): Shown | undefined {
+  // One move alone is talk ("3. Bb5 is the main move"), and leaves what is shown as it is.
+  if (line.moves.length < 2) return now;
+  const known = now?.positions ?? [];
+  const from = [
+    ...known.filter(({ turn, fullmove }) => turn === line.turn && fullmove === line.number),
+    // A puzzle's moves are often numbered from 1, whatever its position says.
+    ...(line.number === 1 ? [...known.slice(0, 1), startPosition()].filter(({ turn }) => turn === line.turn) : []),
+  ];
+  for (const position of from) {
+    const { positions, error } = playLine(position, line.moves);
+    if (error === undefined) return { of: `the text, after ${written(line.number, line.turn, line.moves)}`, positions: [...known.slice(0, Math.max(0, known.indexOf(position))), ...positions] };
+  }
+  // About a board that isn't known: the one before it is no longer what is asked about.
+  return undefined;
+}
