@@ -23,8 +23,6 @@ const ABOUT_MISTAKES = /\b(?:illegal|impossible|cannot|can not|can['’]?t|(?:no
 export function check(text: string): { ok: true } | { ok: false; notes: string[] } {
   const notes: string[] = [];
   const prose = withoutBoards(text);
-  /** Every position the text shows, on the way through its boards and lines too. */
-  const passed: Position[] = fensIn(prose).map(({ is }) => is);
   const shown = new Map(fensIn(prose).map(({ is }) => [writeFen(is), is]));
   boardsIn(text).forEach(({ is: block }, k) => {
     const board = readBoard(block);
@@ -32,8 +30,7 @@ export function check(text: string): { ok: true } | { ok: false; notes: string[]
     notes.push(...board.wrong.map((wrong) => `The board "${title}": ${wrong}.`));
     if (!("script" in board)) return;
     shown.set(writeFen(board.positions[0]!), board.positions[0]!);
-    passed.push(...playLine(board.positions[0]!, board.sans).positions);
-    notes.push(...wrongPins([title, ...board.captions].join("\n"), board.positions, true));
+    notes.push(...wrongPins([title, ...board.captions], playLine(board.positions[0]!, board.sans).positions).map((wrong) => `The board "${title}" says ${wrong}`));
   });
   const start = startPosition();
   shown.delete(writeFen(start));
@@ -48,9 +45,7 @@ export function check(text: string): { ok: true } | { ok: false; notes: string[]
         room -= played.at(-1)!.sans.length + 1;
       }
       if (room < 0) break;
-      const whole = played.filter(({ error }) => error === undefined);
-      passed.push(...whole.flatMap(({ positions }) => positions));
-      if (played.length === 0 || whole.length > 0) continue;
+      if (played.length === 0 || played.some(({ error }) => error === undefined)) continue;
       const best = played.reduce((a, b) => (b.sans.length > a.sans.length ? b : a));
       if (best.sans.length < best.fitted || (best.fitted === FITTED.guessed && ABOUT_POSITIONS.test(paragraph)) || (line.loose && best.sans.length === line.moves.length - 1)) continue;
       // A numbered list of openings, not a game: "1. e4 e5", "2. e4 c5".
@@ -58,7 +53,6 @@ export function check(text: string): { ok: true } | { ok: false; notes: string[]
       notes.push(`In the line "${written(line.number, line.turn, line.moves)}": ${best.error}.`);
     }
   }
-  notes.push(...wrongPins(prose, passed));
   const found = [...new Set(notes)].slice(0, MOST_NOTES);
   return found.length ? { ok: false, notes: found } : { ok: true };
 }

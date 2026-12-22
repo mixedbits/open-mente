@@ -1,48 +1,31 @@
-import type { Position } from "figurefactory-chess/rules";
-import { squareOf } from "figurefactory-chess/rules";
-import { pinsIn } from "./sees.ts";
+import { type Position, squareOf } from "figurefactory-chess/rules";
+import { mayBePinned } from "./sees.ts";
 
 /**
- * What a text says of a board that the board itself can answer. Only a plain statement that a named piece on a named
- * square is pinned, and only when a position shown has that piece there and it is pinned in none of them.
+ * What a board's own captions say of it that the board can answer: that a piece is pinned. Only there is it certain which
+ * position is meant. In running text it isn't: a pin may be in a line the text only names, or be denied a sentence later.
  */
 
 const KINDS: Readonly<Record<string, string>> = { pawn: "p", knight: "n", bishop: "b", rook: "r", queen: "q" };
-const PINNED = /\b(?:pin|pins|pinned|pinning)\b(?!-)/i;
-/** Said of what may be, was, or isn't: not a claim about the board shown. */
-const MAY_BE = /\b(?:if|unless|would|could|can|may|might|becomes?|will|not|no|never|without|avoids?|breaks?|un-?pin\w*|threat\w*|escape\w*|until|so-called|illusion|looks?|seems?)\b|n['’]t\b|\?/i;
-/** Said of a position after moves the text may only name. */
-const ELSEWHERE = /\b(?:after|once|when|before|then|later|variations?|lines?|defen[cs]es?)\b|\d\.{1,3}\s*[KQRBNOa-h]/i;
-const PIECE = "(?:(?:white|black)(?:['’]s)? )?(?:(pawn|knight|bishop|rook|queen)(?: (?:on|at))? ([a-h][1-8])|([a-h][1-8])[- ](pawn|knight|bishop|rook|queen)|([NBRQ])([a-h][1-8]))\\b";
-/** The three ways it is said outright: "pins the knight on c6", "the pinned knight on c6", "the knight on c6 is pinned". */
-const SAID = [
-  new RegExp(`\\bpin(?:s|ning) (?:down )?(?:the )?${PIECE}`, "i"),
-  new RegExp(`\\bpinned ${PIECE}`, "i"),
-  new RegExp(`\\b${PIECE} (?:is|stays|remains)(?: (?:now|still|already|also|absolutely|therefore))? pinned\\b`, "i"),
-];
 const LETTERS: Readonly<Record<string, string>> = { N: "knight", B: "bishop", R: "rook", Q: "queen" };
+const PIECE = "(?:(?:white|black)(?:['’]s)? )?(?:(pawn|knight|bishop|rook|queen)(?: (?:on|at))? ([a-h][1-8])|([a-h][1-8])[- ](pawn|knight|bishop|rook|queen)|([NBRQ])([a-h][1-8]))\\b";
+/** The ways it is said outright: "pins the knight on c6", "the pinned knight on c6", "The knight on c6 is pinned". */
+const SAID = [new RegExp(`\\bpins (?:the )?${PIECE}`, "i"), new RegExp(`\\bpinned ${PIECE}`, "i"), new RegExp(`^(?:the )?${PIECE} is pinned\\b`, "i")];
+/** Said of what may be, was, isn't, or is in another position: nothing the board shown can answer. */
+const ELSEWHERE = /\b(?:if|unless|would|could|can|may|might|becomes?|will|not|no|never|neither|nor|without|avoids?|breaks?|threat\w*|until|so-called|looks|seems?|after|once|when\w*|before|then|next|later|with|soon|moment|ideas?|plans?|wants?|imagine|suppose|variations?|lines?|defen[cs]es?|mistakes?|wrong|false|true|myth|think|believes?|sa(?:y|ys|id)|claims?|only|formerly)\b|n['’]t\b|\?/i;
 
-/** The piece a sentence says outright is pinned. */
-function pinnedPiece(sentence: string): { name: string; square: string } | undefined {
-  for (const way of SAID) {
-    const found = way.exec(sentence);
-    if (!found) continue;
+export function wrongPins(captions: readonly string[], positions: readonly Position[]): string[] {
+  return captions.flatMap((caption) => caption.split(/(?<=[.!?])\s+/)).flatMap((sentence) => {
+    if (ELSEWHERE.test(sentence)) return [];
+    const found = SAID.map((way) => way.exec(sentence)).find((each) => each !== null);
+    if (!found) return [];
+    // Another square named, but as where a piece stands, may be a move that isn't on the board yet.
+    if (/[a-h][1-8]/i.test(sentence.replace(found[0], "").replace(/\b(?:on|at) [a-h][1-8]\b/gi, ""))) return [];
     const [, name, square, square2, name2, letter, square3] = found;
-    return { name: (name ?? name2 ?? LETTERS[letter!.toUpperCase()]!).toLowerCase(), square: (square ?? square2 ?? square3)!.toLowerCase() };
-  }
-  return undefined;
-}
-
-export function wrongPins(text: string, positions: readonly Position[], ofBoard = false): string[] {
-  if (!PINNED.test(text)) return [];
-  const sentences = text.replace(/[*_`]+/g, "").split(/(?<=[!?;:]|[^\d.]\.)\s+|\n+/);
-  return sentences.flatMap((sentence) => {
-    if (!PINNED.test(sentence) || MAY_BE.test(sentence) || (!ofBoard && ELSEWHERE.test(sentence))) return [];
-    const said = pinnedPiece(sentence);
-    const square = said && squareOf(said.square);
-    if (!said || square === undefined) return [];
-    const there = positions.filter(({ board }) => board[square]?.toLowerCase() === KINDS[said.name]);
-    if (there.length === 0 || there.some(({ board }) => pinsIn(board).some((pin) => pin.square === square))) return [];
-    return [`The ${said.name} on ${said.square} isn't pinned in any position shown: a pinned piece stands right between its attacker and a more valuable piece of its own side, with nothing else in between.`];
+    const piece = (name ?? name2 ?? LETTERS[letter!.toUpperCase()]!).toLowerCase();
+    const at = squareOf(square ?? square2 ?? square3!)!;
+    const there = positions.filter(({ board }) => board[at]?.toLowerCase() === KINDS[piece]);
+    if (there.length === 0 || there.some(({ board }) => mayBePinned(board, at))) return [];
+    return [`"${sentence.slice(0, 120)}": the ${piece} on ${(square ?? square2 ?? square3!).toLowerCase()} isn't pinned on this board. A pinned piece stands between its attacker and a better piece of its own side, with nothing else in between, not even a pawn.`];
   });
 }

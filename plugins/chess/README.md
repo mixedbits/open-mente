@@ -8,7 +8,7 @@ An official plugin. It isn't in the app's download. In a goal about chess:
   (`1. e4 e5 2. Nf3`), from the start of a game or a position the text shows. A move that can't be played goes back to the
   model, with what could be. Where the start is only a guess
   (a puzzle or an ending told in words, a line from later in a game) nothing is said, rather than something wrong.
-  So does a piece said outright to be pinned, when it is in no position shown.
+  So does a board whose caption says that a piece is pinned when it isn't.
 - **Facts for the models:** the position asked about (or the opening named), who is to move, the legal moves, and what is
   attacked, defended and pinned, so that no model has to work them out.
 

@@ -10,7 +10,7 @@ import { type Board, figures, readBoard } from "./figure.ts";
 import { after, inCheck, legalMoves, readFen, START } from "figurefactory-chess/rules";
 import { linesIn, playLine, startPosition, writeFen } from "./lines.ts";
 import { LINES } from "./openings.ts";
-import { pinsIn, reaching, seen } from "./sees.ts";
+import { NOT_PINNED, pinsIn, reaching, seen } from "./sees.ts";
 
 const RUY = `kind: chess.board
 title: The Ruy Lopez
@@ -149,12 +149,12 @@ describe("what stands how on a board", () => {
   const RUY_FEN = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3";
 
   it("is counted right: attackers, defenders and pins", () => {
-    expect(seen(at(RUY_FEN))).toEqual({ attacked: ["Black pawn e5: by knight f3; defended by knight c6", "Black knight c6: by bishop b5; defended by pawn b7 and pawn d7"], pinned: "nothing" });
+    expect(seen(at(RUY_FEN))).toEqual({ attacked: ["Black pawn e5: by knight f3; defended by knight c6", "Black knight c6: by bishop b5; defended by pawn b7 and pawn d7"], pinned: NOT_PINNED });
     // With the d-pawn gone from d7 the knight is pinned.
     expect(seen(at(RUY_FEN.replace("pppp1ppp/2n5", "ppp2ppp/2np4"))).pinned).toBe("knight c6 to king e8 by bishop b5");
     expect(seen(at("4k3/4r3/8/8/8/4Q3/8/4RK2 b - - 0 1")).pinned).toBe("rook e7 to king e8 by queen e3");
     // Behind it is a piece worth less than the attacker, or its own side attacks: no pin.
-    expect(seen(at("4k3/8/8/3r4/3n4/8/3Q4/4K3 b - - 0 1")).pinned).toBe("nothing");
+    expect(seen(at("4k3/8/8/3r4/3n4/8/3Q4/4K3 b - - 0 1")).pinned).toBe(NOT_PINNED);
     expect(seen(at("3qk3/8/5n2/6B1/8/8/8/4K3 b - - 0 1")).pinned).toBe("knight f6 to queen d8 by bishop g5");
   });
 
@@ -180,25 +180,38 @@ describe("what stands how on a board", () => {
     }
   });
 
-  it("answers a claim that a piece is pinned, and only a plain one", () => {
-    const line = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 is the main line.\n\n";
-    for (const wrong of ["The bishop pins the knight on c6 to the king.", "So the knight on c6 is pinned.", "Black's pinned c6 knight can't help."]) expect(check(line + wrong.replace(" can't help", " stands there")), wrong).toMatchObject({ ok: false, notes: [expect.stringContaining("knight on c6 isn't pinned")] });
-    expect(check(fenced(RUY.replace("The bishop attacks the knight", "The bishop pins Nc6 to the king")))).toMatchObject({ ok: false });
+  it("answers what a board's own captions say is pinned, and only when it is said outright", () => {
+    const says = (caption: string, moves = "e4 e5 Nf3 Nc6 Bb5") => check(fenced(`kind: chess.board\ntitle: A board\nmoves "${moves}"\nstep "${caption}" mark="e4"`));
+    for (const wrong of ["The bishop pins the knight on c6 to the king", "The bishop pins Nc6 to the king on e8. White now threatens Nxe5.", "The knight on c6 is pinned", "Look at the pinned c6 knight"]) expect(says(wrong), wrong).toMatchObject({ ok: false, notes: [expect.stringContaining("the knight on c6 isn't pinned on this board")] });
+    expect(check(fenced(RUY.replace("The Ruy Lopez", "The pinned knight on c6")))).toMatchObject({ ok: false });
     for (const right of [
-      "The knight on c6 is not pinned: the d7 pawn is in the way.", "If the d-pawn moves, the knight on c6 is pinned.", "After 3... d6 the knight on c6 is pinned.", "Is the knight on c6 pinned?",
-      "The pin is what makes the e5 pawn weak.", "The bishop on b5 puts pin-like pressure on the knight on c6.", "In the Steinitz Defence the knight on c6 is pinned.", "The knight on f6 is pinned.", "A pinned knight on c3 is a common sight in the Nimzo-Indian.",
-    ]) expect(check(line + right), right).toEqual({ ok: true });
-    expect(check(fenced(`kind: chess.board\nmoves "e4 e5 Nf3 d6 d4 Bg4"\nstep "The bishop pins the knight on f3 to the queen" arrow="g4>d1"`))).toEqual({ ok: true });
+      "The knight on c6 is not pinned: the d7 pawn is in the way", "If the d-pawn moves, the knight on c6 is pinned", "After d6 the knight on c6 is pinned", "Is the knight on c6 pinned?", "True or false: the knight on c6 is pinned",
+      "d6 leaves the knight on c6 pinned", "The pawn that defends the knight on c6 is pinned", "The pressure pins down the knight on c6", "Many think the knight on c6 is pinned", "In the Steinitz Defence the knight on c6 is pinned", "The knight on f6 is pinned",
+    ]) expect(says(right), right).toEqual({ ok: true });
+    // On the way through a step, not only where it ends.
+    expect(check(fenced(`kind: chess.board\nmoves "e4 e5 Nf3 d6 d4"\nstep "The bishop pins the knight on f3" moves="Bg4 dxe5 Bxf3 Qxf3"`))).toEqual({ ok: true });
+    expect(says("Bg5 pins the knight on f6", "e4 e6 d4 d5 Nc3 Nf6")).toEqual({ ok: true });
+    // A loose piece behind it is a pin to some.
+    expect(check(fenced(`kind: chess.board\nposition "r5k1/8/2n5/8/4Q3/8/8/6K1 b - - 0 1"\nstep "The queen pins the knight on c6 to the rook" mark="a8"`))).toEqual({ ok: true });
+    // In running text nothing is said of it.
+    expect(check("1. e4 e5 2. Nf3 Nc6 3. Bb5\n\nThe knight on c6 is pinned.")).toEqual({ ok: true });
+  });
+
+  it("says when a list is cut short", () => {
+    const { attacked } = seen(at("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"));
+    expect(attacked.length).toBe(12);
+    expect(seen(at("qqqqkqqq/8/8/8/8/8/8/QQQQKQQQ w - - 0 1")).attacked.at(-1)).not.toMatch(/undefined/);
   });
 
   it("knows the openings people name", () => {
     for (const { name, moves } of LINES) expect(playLine(startPosition(), moves).error, name).toBeUndefined();
-    expect(facts("Concept: The Ruy Lopez: ideas behind 3. Bb5")).toMatchObject({ of: "the Ruy Lopez, after 1. e4 e5 2. Nf3 Nc6 3. Bb5", pinned: "nothing" });
-    expect(facts("The Najdorf Sicilian")).toMatchObject({ of: expect.stringContaining("Najdorf Sicilian, after 1. e4 c5") });
+    expect(facts("Concept: The Ruy Lopez: ideas behind 3. Bb5")).toMatchObject({ of: "the Ruy Lopez, after 1. e4 e5 2. Nf3 Nc6 3. Bb5", pinned: NOT_PINNED });
+    expect(facts("Concept: The Najdorf Sicilian")).toMatchObject({ of: expect.stringContaining("Najdorf Sicilian, after 1. e4 c5") });
     // Two that part ways, or a line of its own: not guessed at.
-    expect(facts("The Ruy Lopez and the Italian Game")).toBeNull();
-    expect(facts("Ruy Lopez: 3... Nd4 4. Nxd4 exd4")).toBeNull();
-    expect(facts("I speak Spanish and French")).toBeNull();
+    expect(facts("Concept: The Ruy Lopez and the Italian Game")).toBeNull();
+    expect(facts("Concept: Ruy Lopez: 3... Nd4 4. Nxd4 exd4")).toBeNull();
+    // In passing, or another opening whose name holds this one's.
+    for (const other of ["Lessons already written: The Ruy Lopez, Pins.\nConcept: The Lucena position", "Concept: The Semi-Slav Defence", "Concept: The Accelerated Dragon variation", "Concept: Philidor's Defence in rook endings", "Concept: Not the Sicilian: 1. d4"]) expect(facts(other), other).toBeNull();
   });
 });
 

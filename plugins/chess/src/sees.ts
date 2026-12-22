@@ -75,7 +75,22 @@ export function pinsIn(board: Board): Pin[] {
   return pins;
 }
 
-const MOST_ATTACKED = 10;
+/** Whether a piece stands in line between an attacker and any piece of its own side but a pawn: a pin in the widest sense people use. */
+export function mayBePinned(board: Board, square: number): boolean {
+  const piece = board[square]!;
+  return [...STRAIGHT, ...DIAGONAL].some(([files, ranks]) => {
+    const [by, to] = [firstFrom(board, square, files, ranks), firstFrom(board, square, -files, -ranks)];
+    return by !== undefined && to !== undefined && isWhite(board[by]!) !== isWhite(piece) && isWhite(board[to]!) === isWhite(piece) && kindOf(board[to]!) !== "p" && slides(board[by]!, files, ranks);
+  });
+}
+
+export const NOT_PINNED = "nothing, to the king or to a piece worth more than its attacker";
+const MOST_ATTACKED = 14;
+const MOST_PINS = 6;
+/** The first of a list, and how many more there are: a list cut short in silence would be taken for all of it. */
+function firstOf(list: string[], most: number): string[] {
+  return list.length > most ? [...list.slice(0, most), `and ${list.length - most} more`] : list;
+}
 
 /** What a writer would otherwise have to work out: what is attacked, by what, what defends it, and what is pinned. */
 export function seen({ board }: Position): { attacked: string[]; pinned: string } {
@@ -88,6 +103,6 @@ export function seen({ board }: Position): { attacked: string[]; pinned: string 
     return [`${isWhite(piece) ? "White" : "Black"} ${pieceName(board, square)}: by ${names(attackers)}; defended by ${defenders.length ? names(defenders) : "nothing"}`];
   });
   const pins = pinsIn(board).map(({ square, by, to }) => `${pieceName(board, square)} to ${pieceName(board, to)} by ${pieceName(board, by)}`);
-  return { attacked: attacked.slice(0, MOST_ATTACKED), pinned: pins.slice(0, 6).join("; ") || "nothing" };
+  return { attacked: firstOf(attacked, MOST_ATTACKED), pinned: firstOf(pins, MOST_PINS).join("; ") || NOT_PINNED };
 }
 
