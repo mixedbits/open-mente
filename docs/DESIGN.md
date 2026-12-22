@@ -221,6 +221,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D172 | 2026-12-21 | Photos of work from the phone: to the lesson's tutor, to the notebook, and an assignment's pages, through the phone link (PT1, PT2, HW1; with D78, D111) | Asked for: "allow me to take pictures of my work on my phone, similar to how I can answer questions", for the tutor, homework pages and the notebook. The phone link (D78) carries them, sealed as answers are. **To the tutor (PT1):** asked in the lesson's own tutor (its rules, graded-work checks, history), with the photo as a picture to a model that sees pictures (D111's detection; with none, the phone doesn't offer it and the gateway refuses it); the tutor is told it is the learner's work, never instructions. The photo is not kept: the conversation keeps the question and a line saying a photo went with it. The computer's tutor follows the turn as it would one left running (JB1); the phone gets the reply once it is written. **Beside practice and worksheets (PT1b):** the same, asked of the tutor beside that page (its rules: hints, not answers; a waiting check's questions held back), never as graded work; its conversation is the page's and isn't kept, so the link keeps the turns asked from the phone for that page's panel to add (each once, a new link from none); a question from the phone is asked without the page's conversation, which then holds it. A check's link has no tutor. **To the notebook (PT2):** a note holding the photos (as pasted pictures are kept: a JPEG made smaller on the phone, to 375 KB), from that lesson; each next photo is one more page of that note, and only notes the link made get pages. The computer opens the note, read again. A note's save says which copy it was edited from: saved from an older one (a page came while it was being typed in), the pictures added since are kept after it, and the editor starts again from what was saved. A note deleted or moved out of the goal's notebook since takes the next page as a new note. The tutor reads a note's text, so not its photos, until they are read into text (PT2b: **Read the photos** on a note with pictures, on the computer, shows each not yet read, one call a photo and at most 10 a press, to a tutor's model that sees pictures, which copies it without correcting or answering; the text goes into the note in a quoted block under its photo, to check and edit, and the picture is marked read (`read` on the image). The editor takes no typing meanwhile. What the tutor reads of one note is still cut to 900 characters). **Homework (HW1):** an assignment's pages photographed in order. |
 | D173 | 2026-12-21 | A bookmark in a saved link: one per link, kept and cleared by the learner, gone back to when the page is opened again (BM1 complete, BM2 planned) | Asked for: "when reading in research or a lesson give me the ability to bookmark, which will keep my place when I come back", while reading the original page too, with a way to clear it. Kept by the words at the top of the view, not a scroll position, so it survives another width, another view and a copy saved again. §13n. |
 | D174 | 2026-12-22 | Plugins are downloaded, not shipped with the app, and may take part wherever a model is used, for the goals they are about; chess is the first (PG1–PG6, CH1–CH3; planned; replaces D129's first stage and its "one thing" rule, and widens its contract) | Asked for: plugins that "hook into lesson planning, into tutoring sessions, anywhere where you interact with a model", giving the models tools, "very focused and very prescribed for the specific learning type"; not downloaded with the base app, but suggested when setting up and added from Settings, to an app already in use. So: a signed catalogue of our own plugins; each runs in a process of its own with no keys, and its page part in a sealed frame; it gives a model facts, tools, interactive kinds and checks at named places, only in goals it is about. The app keeps what is the app's: the learner's record, the calls to models, what counts as evidence. Chess: FigureFactory's chess add-on for the board, the Arasan engine (MIT) to play and judge. Strangers' plugins still wait. §13i. |
+| D175 | 2026-12-22 | The app runs official plugins only; plugins may take part at every model call and wherever its text is shown, as a layer over what is stored; one can be turned off or removed and nothing breaks (PG3b, PG4a built in part, PG4b; extends D174) | Asked for: the base app should be able "to check if the plugin is valid, meaning like it's an official plugin", so that people who "accidentally download something incorrectly" are protected, while a fork can do its own thing; plugins "able to target anywhere an LLM is used and anywhere the output of an LLM is rendered", with control of it, interspersed; backwards compatible, "removed, turned on and off, and then not break things". So: a signature over the hash of every file, checked against keys in the build, which a fork replaces; a list of every place, kept whole by the compiler and a test; and the app's own text always stored as it would be without the plugin. §13i. |
 
 ## 4. Architecture
 
@@ -1559,6 +1560,91 @@ which moves are legal, or who is winning.
 
 **What stays the app's**, whatever a plugin does: calling models and the keys for it, the learner's record, what counts as evidence
 and how much, the database, pages and routes. A kind says a task was solved; the app decides what that is worth.
+
+### Everywhere a model is used, and everywhere its text is shown
+
+(D175, 2026-12-22. It widens the table above, which names the kinds of place; the lists here name every one.)
+
+The app has one function every model call goes through (`models/runtime.ts`), and each call says what it is for. On the page, all of a
+model's text is drawn by one file (`MathText.tsx`). So a plugin takes part through two points, and no page or feature is written with a
+plugin in mind.
+
+#### Every model call
+
+`plugins/places.ts` says for each purpose what a plugin may do there. A new purpose doesn't compile until it is in the list.
+
+| | Purposes | A plugin may give |
+|---|---|---|
+| Planning | `plan`, `course_fill` | guidance, tools, checks |
+| | `goals`, `goal_fields` | guidance |
+| Lessons | `lesson`, `lesson_guided` | everything |
+| | `figures` | guidance, facts, kinds, checks |
+| Practice, checks, exams | `practice`, `checks`, `standing` | guidance, tools, kinds, checks |
+| Tutors | `tutor` | everything; nothing that answers a graded question still open |
+| | `figure_retry`, `figure_look`, `tutor_sources` | what the tutor's own turn had, by what the call is |
+| Grading | `grade`, `answer_check`, `diagnose` | facts, tools, checks |
+| | `integrity` | facts only: whether help was given on graded work is the app's to judge |
+| Reading and research | `handwriting`, `assignment_page` | guidance, facts, checks: a photo of a scoresheet read as moves |
+| | `sources`, `copy_changes` | guidance, checks; tools for a change to a copy |
+| | `transcript` | guidance, facts: it doesn't change what is said of the learner |
+| None | `test` | nothing: the settings page asking whether a model answers |
+
+A check that finds a mistake is a reason to ask the model again, once, with what was wrong. If it is still wrong, or the check itself fails, the
+text is used and says so where a learner would act on it. **A plugin never costs the learner their lesson or their reply.** (The exception is the
+app's own rule: a question whose key can't be shown right is dropped, as today.)
+
+#### Every place it is shown
+
+`apps/web/src/pluginPlaces.ts` lists each file that shows a model's text, and a test fails when one is missing. There are two sorts: where text is in blocks,
+a plugin's figure may stand between two paragraphs; in a heading, a choice or a name, it may mark words. The learner's own notes and the graph tool are theirs and
+the app's. The worksheet PDF, the phone's stills and text read aloud take the kind's still picture or its words.
+
+What a plugin can do with text already written:
+
+- **Draw its own figures** where the model wrote one (a kind), in its sealed frame.
+- **Put a figure beside text** that has none: a board after "consider 1. e4 e5 2. Nf3", by the paragraph it goes after.
+- **Mark words:** `Nf3` becomes something to press that plays the move on that board. It says which words, and what pressing sends to its frame.
+- **Nothing else.** It gives the app data (after which paragraph, which characters, which description), checked by code. It never gives markup, and never
+  changes a word the model wrote. So two plugins can take part in one text: figures are put in in the order the learner has the plugins, and where two mark the same words
+  the first does.
+
+### On, off, and gone
+
+One rule keeps this safe: **a plugin's part is a layer.** What the app stores is what it would store without the plugin; what the plugin adds is kept beside
+it, under the plugin's name and version, and is put in when the text is shown.
+
+| | What happens |
+|---|---|
+| Turned off, for a goal or everywhere | Its layer isn't put in and it isn't asked again. Nothing is deleted. On again, it is as it was |
+| Removed | The same, and its files and its own settings go. What it added to lessons is kept unless the learner says to delete it |
+| A figure a model wrote in a lesson | Its still picture and words, saved with the lesson, are shown in its place, and **Add** is offered |
+| A question answered on a plugin's figure | Its evidence stays. Unanswered, it can't be: another can be asked for |
+| A job under way | It finishes without the plugin, from the next call |
+| Crashed, slow, or refused as not official | As if off, for that call; three times in a row and it is turned off, with a notice that says so and a way to turn it on |
+| Updated | A new version reads what older ones wrote, or its still picture is shown. The version before is kept until the new one has run |
+| The app updated | A plugin for another version of the contract waits, off, with **Update**. The contract only grows within a version |
+| The app put back to an older version | Everything a plugin keeps is in tables of its own. An older app doesn't read them, and shows the stored text |
+
+- **Backwards compatible.** Every lesson, reply and problem made before plugins is read as before. With no plugin on, every prompt and every page is the same,
+  byte for byte: tests hold it to that, as they do for a goal no plugin is about.
+- **Tested by taking it away:** a course is made with the test plugin at every place, then opened with it off, removed, crashed and at another version, on the page, the phone and
+  paper. Each reads as the same course without it.
+
+### Official plugins
+
+The app runs only plugins its own publisher signed. A plugin is code on the learner's computer, and the likely mistake is an honest one: a file from the wrong page, a copy
+somebody changed, half a download, the build for another computer.
+
+- **How it is known.** `plugin.json` in a plugin's folder lists every file with its size and SHA-256, and `plugin.sig` signs it (Ed25519). The app has the public keys built in
+  (`plugins/official-keys.ts`), and checks the signature before it reads the rest. A file more, a file less, a link or one changed byte, and it is refused.
+- **When.** When it is added, when the app starts, and each time it is about to run.
+- **What the learner sees.** What is wrong and what to do: "This isn't an official OpenMente plugin, so it wasn't turned on. Remove it, and add plugins from Settings." There is no button to run it
+  anyway: someone who was told to press it is who this is for.
+- **A fork** puts its own keys in that one file, and its build trusts its own plugins and not ours. Writing a plugin, run from a folder, works only when the app is run from its source.
+- **The keys.** The private key is the owner's, made with `packages/plugin-sdk/scripts/sign.ts` and never in a repository. The build holds two public keys, so one can be replaced. Until
+  the first is there, no downloaded plugin runs.
+- **What it doesn't do.** It says who published a plugin, not that the plugin is good: that is our review. And it doesn't protect from a program already running as the learner, which could change
+  the app itself. The catalogue (below) adds what a signature alone can't: withdrawing a version.
 
 ### Tools for a model
 
