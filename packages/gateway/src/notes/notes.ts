@@ -239,7 +239,7 @@ export function updateNote(store: Store, id: number, input: NoteInput): Note {
     const same = store.db.get("SELECT 1 FROM notebooks a, notebooks b WHERE a.id = ? AND b.id = ? AND a.learner_id IS b.learner_id", cur.notebookId, input.notebookId);
     if (!same) throw new StateError("not_found", "That notebook doesn't exist.");
   }
-  const doc = input.doc && input.base !== undefined && input.base !== cur.updatedAt ? withPicturesOf(input.doc, cur.doc) : (input.doc ?? cur.doc);
+  const doc = input.doc && input.base !== undefined && input.base !== cur.updatedAt ? withPicturesOf(withReadsOf(input.doc, cur.doc), cur.doc) : (input.doc ?? cur.doc);
   // An explanation stays one (it came from graded work); a note and a question can become each other.
   const kind = cur.kind === "explanation" ? cur.kind : (input.kind ?? cur.kind);
   store.db.run(
@@ -258,6 +258,37 @@ export function updateNote(store: Store, id: number, input: NoteInput): Note {
   return getNote(store, id);
 }
 
+/** The first line of the quoted block that holds a photo's copied text (PT2b). */
+export const PHOTO_TEXT_LABEL = "From the photo:";
+const isPhotoText = (n: Node | undefined) => n?.type === "blockquote" && n.content?.[0]?.content?.[0]?.text === PHOTO_TEXT_LABEL;
+
+/** A save from before a note's photos were read (PT2b): the read marks and the copied text are kept with their pictures. */
+function withReadsOf(doc: Record<string, unknown>, was: unknown): Record<string, unknown> {
+  const reads = new Map<string, Node | null>();
+  const gather = (n: Node) => n.content?.forEach((c, i) => {
+    // (A picture placed twice has its text under one: the other doesn't take it away.)
+    if (c.type === "image" && c.attrs?.read && !reads.get(String(c.attrs.src ?? ""))) reads.set(String(c.attrs.src ?? ""), isPhotoText(n.content![i + 1]) ? n.content![i + 1]! : null);
+    gather(c);
+  });
+  gather(was as Node);
+  if (!reads.size) return doc;
+  const keep = (n: Node): Node =>
+    n.content
+      ? {
+          ...n,
+          content: n.content.flatMap((c, i) => {
+            const src = c.type === "image" && !c.attrs?.read ? String(c.attrs?.src ?? "") : "";
+            if (!src || !reads.has(src)) return [keep(c)];
+            const text = reads.get(src);
+            reads.delete(src);
+            const marked = { ...c, attrs: { ...c.attrs, read: true } };
+            return text && !isPhotoText(n.content![i + 1]) ? [marked, text] : [marked];
+          }),
+        }
+      : n;
+  return keep(doc as Node) as Record<string, unknown>;
+}
+
 /**
  * The phone adds pages at a note's end (PT2): the pictures ending `was` that `doc` has nowhere (a picture taken out of
  * the middle, or moved into a list, isn't brought back), kept after it.
@@ -269,10 +300,17 @@ function withPicturesOf(doc: Record<string, unknown>, was: unknown): Record<stri
     n.content?.forEach(walk);
   };
   walk(doc as Node);
+  // The run of pictures at the end, each with its copied text if read (PT2b).
   const end: Node[] = [];
+  let under: Node[] = [];
   for (const n of [...((was as Node).content ?? [])].reverse()) {
+    if (isPhotoText(n)) {
+      under = [n];
+      continue;
+    }
     if (n.type !== "image") break;
-    if (!has.has(String(n.attrs?.src ?? ""))) end.unshift(n);
+    if (!has.has(String(n.attrs?.src ?? ""))) end.unshift(n, ...under);
+    under = [];
   }
   return end.length ? { ...doc, content: [...((doc as Node).content ?? []), ...end] } : doc;
 }

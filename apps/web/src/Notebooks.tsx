@@ -1,3 +1,4 @@
+import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FormulaText } from "./MathText.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
@@ -134,6 +135,32 @@ export function NotebookPane({
       setSaving(!ok ? "failed" : pending.current.size ? "saving" : "saved");
     }
     return ok;
+  }
+  /** The note whose photos are being read: its editor alone takes no typing. */
+  const [reading, setReading] = useState<number | null>(null);
+  /** The open note's document as typed, which the note's state doesn't follow (its editor owns it). */
+  const [typed, setTyped] = useState<{ key: string; doc: unknown } | null>(null);
+  const openNow = useRef<number | null>(null);
+  openNow.current = note?.id ?? null;
+  /** Copy the text of a note's photos into it (PT2b), once what was typed is saved. */
+  async function readPhotos(id: number) {
+    setReading(id);
+    const here = () => live.current && openNow.current === id;
+    try {
+      if (!(await flush())) return;
+      const done = await api.readNotePhotos(id);
+      base.current.set(id, done.note.updatedAt);
+      if (!live.current) return;
+      // A title or switch changed meanwhile, not yet saved, stays as typed.
+      const { doc: _doc, ...waiting } = pending.current.get(id) ?? {};
+      setNote((n) => (n?.id === id ? { ...done.note, ...waiting } : n));
+      setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: done.note.text, updatedAt: done.note.updatedAt } : n)));
+      if (here()) setError([done.empty ? `No text was found in ${done.empty === 1 ? "one photo" : `${done.empty} photos`}.` : "", done.left ? `${done.left} photo${done.left === 1 ? "" : "s"} left to read: press again.` : ""].filter(Boolean).join(" ") || null);
+    } catch (e) {
+      if (here()) setError((e as Error).message);
+    } finally {
+      if (live.current) setReading(null);
+    }
   }
   function edit(id: number, input: NoteInput) {
     pending.current.set(id, { ...pending.current.get(id), ...input });
@@ -338,9 +365,13 @@ export function NotebookPane({
               {takenOut?.has(note.id) && <p className="hint note-not-found">Its passage was taken out of the copy. Your note is kept, with its words.</p>}
             </figure>
           )}
-          <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
-            <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
-          </Suspense>
+          {/* Not typed in while its photos are read: what is read goes into the note as saved. */}
+          <div inert={reading === note.id}>
+            <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
+              <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => { setTyped({ key: `${note.id}:${note.updatedAt}`, doc }); edit(note.id, { doc }); }} />
+            </Suspense>
+          </div>
+          <ReadPhotos doc={typed?.key === `${note.id}:${note.updatedAt}` ? typed.doc : note.doc} reading={reading === note.id} busy={reading !== null} onRead={() => void readPhotos(note.id)} />
           {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a lesson on ${note.origin.label}` : ""}.</p>}
           {!footer && noteFoot(note)}
         </div>
@@ -377,6 +408,35 @@ export function NotebookPane({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** How many of a note's pictures haven't had their text copied into it. */
+export function unreadPictures(doc: unknown): number {
+  const found = new Set<string>();
+  const walk = (n: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }) => {
+    const src = String(n.attrs?.src ?? "");
+    // (The kinds the gateway can show a model: not a sketch or figure kept as SVG.)
+    if (n.type === "image" && !n.attrs?.read && /^data:image\/(?:jpeg|png|webp|gif);base64,/.test(src)) found.add(src);
+    (n.content as (typeof n)[] | undefined)?.forEach(walk);
+  };
+  walk(doc as Parameters<typeof walk>[0]);
+  return found.size;
+}
+
+/** Read the photos (PT2b): under a note with pictures the tutor can't read yet, with what one photo costs. */
+export function ReadPhotos({ doc, reading, busy = false, onRead }: { doc: unknown; reading: boolean; /** Another note's are being read: one at a time. */ busy?: boolean; onRead: () => void }) {
+  const costs = useActionEstimates();
+  const unread = unreadPictures(doc);
+  if (!unread) return null;
+  return (
+    <div className="actions">
+      <button type="button" className="btn secondary small" disabled={reading || busy} onClick={onRead}>
+        {reading ? "Reading…" : unread === 1 ? "Read the photo" : `Read the ${unread} photos`}
+      </button>
+      {costs?.handwriting && <span className="hint">{costText(costs.handwriting, "a photo")}</span>}
+      <span className="hint">Your tutor reads a note's text, not its pictures: this copies what they say under each, for you to check.</span>
     </div>
   );
 }

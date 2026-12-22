@@ -318,6 +318,12 @@ const KeptImage = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      // Its text has been copied into the note (PT2b): not read again.
+      read: {
+        default: false,
+        parseHTML: (el: HTMLElement) => el.getAttribute("data-read") === "true",
+        renderHTML: (attrs: { read?: boolean }) => (attrs.read ? { "data-read": "true" } : {}),
+      },
       src: {
         default: null,
         parseHTML: (el: HTMLElement) => {
