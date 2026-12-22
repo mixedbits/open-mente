@@ -1128,8 +1128,20 @@ describe("the tutor reads the whole copy (RT1)", () => {
     usage = { input: 2000, output: 100, cacheRead: 5000, cacheWrite: 0 };
     replies.push({ sentences: [{ text: "Attention.", passage: null, quote: null }] });
     await tutor(slug, { question: "What is this about?", reading: { sourceId, block: 0 } });
+    // The call as the ledger keeps it.
+    store.db.run("INSERT INTO model_calls (ts, purpose, provider, model, input, output, cache_read, cache_write, duration_ms, status, fallback, background, goal_id) VALUES (?, 'tutor', 'ollama', 'test', 2000, 100, 5000, 0, 10, 'ok', 0, 0, ?)", new Date().toISOString(), store.getGoal(slug).id);
     const after = (await ask(slug, sourceId)).ask;
-    expect(after.cached.tokens).toBeGreaterThan(500);
+    // A drawing is counted apart: the question's own range doesn't assume one.
+    expect(after.drawing.costUsd[1]).toBeGreaterThan(after.estimate.costUsd[1]);
+    // The copy as the call was billed, not as guessed from its text, and known, so the range is the reply's alone.
+    expect(after.cached.tokens).toBe(5000);
+    expect(after.estimate.tokens[0]).toBeGreaterThan(5000 + 2000 * 0.6);
+    expect(before.estimate.tokens[1]).toBeGreaterThan(before.estimate.tokens[0]);
+    // Another material makes another start of the prompt: what was billed for the first isn't said of it.
+    await post(`/api/goals/${slug}/space/material`, { title: "Sediment", text: Array.from({ length: 80 }, (_, i) => `Sediment note ${i}: sediment settles where water slows, over many years of floods.`).join("\n\n") });
+    const more = (await ask(slug, sourceId)).ask;
+    expect(more.cached).toBeNull();
+    expect(more.estimate.tokens[1]).toBeGreaterThan(more.estimate.tokens[0] * 1.5);
     expect(Date.parse(after.cached.until)).toBeGreaterThan(Date.now());
     expect(after.estimate.costUsd[1]).toBeLessThan(before.estimate.costUsd[1]);
   });

@@ -6,17 +6,18 @@ import { addSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { withBuildRecord } from "../models/build-record.ts";
 import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
+import { parseModelRef } from "../models/refs.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
-import { cachedUntil, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
+import { billedTokens, cachedUntil, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
 import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -47,7 +48,7 @@ const PricedSchema = z.strictObject({ sourceId: z.number().int(), at: z.number()
 /** A turn with the tutor: a question, a selected passage to ask about, or a passage to have explained simply. */
 const TutorSchema = z
   .strictObject({
-    question: z.string().trim().min(2).max(500).optional(),
+    question: z.string().trim().min(2).max(SPACE_QUESTION_CHARS).optional(),
     selection: z.strictObject({ sourceId: z.number().int(), text: z.string().trim().min(3).max(SELECTION_CHARS) }).optional(),
     explain: z.boolean().optional(),
     /** The document open beside the tutor, and the block of it at the top of the learner's view (RT1). */
@@ -408,8 +409,8 @@ async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
       const plan = await estimatePlan(ctx, planningChars(store, goal));
       return Promise.all(DEPTHS.map(async (d) => ({ depth: d, plan, sessions: await estimateSession(ctx, DEPTH_INFO[d].concepts) })));
     }),
-    // One question to the tutor about the first document (RT1), and the tutor's looks at its figure (D166).
-    quickEstimate(() => estimateCalls(ctx, [question.part, figureLooks()])),
+    // One question to the tutor about the first document (RT1).
+    quickEstimate(() => estimateCalls(ctx, [question.part])),
     // Explaining a reply back: one grading call, once more if its reply can't be used.
     quickEstimate(() => estimateCalls(ctx, [{ purpose: "grade", calls: [1, 2] }])),
   ]);
@@ -434,19 +435,49 @@ async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal):
  * One question to the tutor, as estimated (RT1): the copies that start the prompt, read from the model's cache while
  * they are in it, else written to it (Claude asked directly) or sent as they are; and what the question adds (the
  * instructions, the recent turns, the notebook's open questions, a selection and passages picked by its words, and the
- * sections asked about when the copy is too long to send whole). A reply that can't be used is asked for once more.
+ * sections asked about when the copy is too long to send whole). (A reply that can't be used is asked for once more; it
+ * is rare, about 3 in 100, so it isn't in the range.) Once a question was answered with the copies cached, they and what
+ * a question adds are counted as those calls were billed: a model's own count can be half as much again as a guess from the text.
  */
-async function questionPart(config: Config, store: Store, goal: Goal, open: number | null, openrouter?: OpenRouterPrices): Promise<{ part: Part; copy: TutorCopy; until: number | null }> {
+async function questionPart(config: Config, store: Store, goal: Goal, open: number | null, openrouter?: OpenRouterPrices): Promise<{ part: Part; copy: TutorCopy; copyTokens: number; until: number | null }> {
   const ref = chainFor(config, "tutor")[0];
   const copy = tutorCopy(store, goal.id, open, await copyTokenLimit(config, TUTOR_RESERVE_TOKENS, openrouter));
   const until = ref && copy.reads === "whole" ? cachedUntil(ref, copy.prefix) : null;
   const writes = !!ref && copy.reads === "whole" && writesCache(ref, config);
-  const rest = DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
-  const input = copyInput(tokensOf(copy.prefix), until !== null, writes);
-  // A question that asks for a picture carries the figures help too, and its reply a figure (SK2, FE4). Its instructions say it may draw (until the learner's history has them). The reply has no quotes unless asked (RT7).
-  const part: Part = { purpose: "tutor", calls: [1, 2], wholeInput: rest + input.sent, cache: input.cache, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS, extraOutputUntilCalibrated: -CITATIONS_OUTPUT, extraUntilCalibrated: FIGURE_RULE_TOKENS };
-  return { part, copy, until };
+  const guess = tokensOf(copy.prefix);
+  const billed = ref && (until !== null || writes) ? billedQuestion(store, goal.id, ref, copy.prefix, guess) : null;
+  const rest = billed?.rest ?? DEFAULT_PROFILES.tutor.input + Math.ceil(TUTOR_CHARS / 4) + copy.sectionsTokens;
+  const input = copyInput(billed?.copy ?? guess, until !== null, writes);
+  // Its instructions say it may draw (until the learner's history has them); what a drawing adds is counted apart (`withDrawing`). The reply has no quotes unless asked (RT7).
+  const part: Part = { purpose: "tutor", calls: [1, 1], wholeInput: rest + input.sent, cache: { ...input.cache, measured: !!billed?.exact }, extraOutputUntilCalibrated: -CITATIONS_OUTPUT, extraUntilCalibrated: FIGURE_RULE_TOKENS };
+  return { part, copy, copyTokens: billed?.copy ?? guess, until };
 }
+
+/**
+ * What a question like this was billed: the start of the prompt (the instructions and the copies), and what else it
+ * sent, on average. `exact`: this very start was billed so. After a restart that isn't known, and the goal's latest
+ * question stands for it when it was about as long as `guess`: as an estimate, spread as one. Null without either.
+ */
+function billedQuestion(store: Store, goalId: string, ref: string, prefix: string, guess: number): { copy: number; rest: number; exact: boolean } | null {
+  const parsed = parseModelRef(ref);
+  if (!parsed) return null;
+  const calls = store.db.all<{ input: number; cached: number }>(
+    "SELECT input, cache_read + cache_write AS cached FROM model_calls WHERE goal_id = ? AND purpose = 'tutor' AND status = 'ok' AND provider = ? AND model = ? AND cache_read + cache_write > 0 ORDER BY ts DESC LIMIT 20",
+    goalId,
+    parsed.provider,
+    parsed.model,
+  );
+  const exact = billedTokens(ref, prefix);
+  const copy = exact ?? calls.find((c) => c.cached >= guess * 0.8 && c.cached <= guess * 2)?.cached;
+  if (copy === undefined) return null;
+  // Only calls that had these copies cached: another tutor's, or one that sent the copy as plain input, says nothing of this.
+  const alike = calls.filter((c) => Math.abs(c.cached - copy) <= copy * 0.1);
+  if (!alike.length) return null;
+  return { copy, rest: Math.round(alike.reduce((sum, c) => sum + c.input, 0) / alike.length), exact: exact !== null };
+}
+
+/** The same question asking for a picture: it carries the figures help, its reply a figure (SK2, FE4), and the tutor looks at it (D166). */
+const withDrawing = (question: Part): Part[] => [{ ...question, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()];
 
 /** **Sources** on an answer (RT7): one call reading what a question reads (at most), and writing the answer's quotes. */
 function sourcesPart(question: Part): Part {
@@ -469,11 +500,11 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   const tutors = chainFor(config, "tutor");
   if (!tutors[0]) return sendJson(res, 200, { ask: null });
   const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
-  const { part, copy, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
+  const { part, copy, copyTokens, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
   const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
-  const [estimate, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part, figureLooks()])), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
-  const cached = until === null ? null : { tokens: tokensOf(copy.prefix), until: new Date(until).toISOString() };
-  sendJson(res, 200, { ask: { estimate, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
+  const [estimate, drawing, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, withDrawing(part))), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
+  const cached = until === null ? null : { tokens: copyTokens, until: new Date(until).toISOString() };
+  sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
 }
 
 // /space/tutor — the conversation beside the document. A question's passages are found on this

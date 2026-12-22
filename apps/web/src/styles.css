@@ -1544,8 +1544,6 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .goal-tutor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .goal-tutor > .hint { margin: 0; }
 .goal-tutor-thread { flex: 1; min-height: 0; }
-.goal-tutor-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.goal-tutor-ask textarea { flex: 1 1 180px; min-width: 0; }
 .roadmap-proposal { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 6px; }
 .roadmap-proposal ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .roadmap-proposal .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1554,8 +1552,13 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .tutor-foot { font-size: 12.5px; }
 .tutor-foot .hint, .tutor-foot .link { font-size: 12.5px; }
 .tutor-ask-row input, .tutor-ask-row textarea { flex: 1; min-width: 160px; }
-/* A chat box starts one line tall and grows as it is typed in. */
-.goal-tutor-ask textarea, .tutor-ask-row textarea[rows="1"] { min-height: 40px; resize: none; }
+/* A tutor's question box, as chat apps have it: one box at the panel's width, a line tall and growing as it is typed in
+   (growingBoxes.ts), with Ask, or Stop, in it at the end. */
+.chat-box { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 6px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; cursor: text; }
+.chat-box:has(textarea:focus-visible) { border-color: var(--accent); outline: 1px solid var(--accent); }
+.chat-box textarea { min-height: 38px; max-height: 40vh; padding: 8px 8px 4px; border: 0; background: none; resize: none; }
+.chat-box textarea:focus, .chat-box textarea:focus-visible { outline: none; box-shadow: none; }
+.chat-box .btn { align-self: flex-end; }
 .tutor-about { display: grid; gap: 2px; }
 
 /* A research space: the document, its contents, and the tutor and notebook beside it (D66) */

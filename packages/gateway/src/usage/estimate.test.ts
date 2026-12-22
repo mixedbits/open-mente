@@ -60,6 +60,11 @@ describe("estimates", () => {
     expect(written.costUsd![0]).toBeCloseTo(((1000 * 4 + 50_000 * 5 + output) / 1e6) * 0.6);
     expect(read.costUsd![0]).toBeCloseTo(((1000 * 4 + 50_000 * 0.2 + output) / 1e6) * 0.6);
     expect(read.tokens).toEqual(sent.tokens);
+    // Known from the last call: counted as it is, and only the rest strays.
+    const known = await estimateCalls({ db: store.db, config }, [{ ...question, cache: { read: 50_000, write: 0, measured: true } }]);
+    const rest = 1000 + DEFAULT_PROFILES.tutor.output;
+    expect(known.tokens).toEqual([Math.round(50_000 + rest * 0.6), Math.round(50_000 + rest * 1.8)]);
+    expect(known.costUsd![1]).toBeCloseTo((50_000 * 0.2 + (1000 * 4 + output) * 1.8) / 1e6);
   });
 
   it("counts input a call carries only sometimes at the high end alone (the sketch help, SK2)", async () => {

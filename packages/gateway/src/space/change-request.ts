@@ -67,7 +67,7 @@ export function callSize(config: Config): CallSize {
 
 /** How many calls one request may make: a copy that needs more (a long one, on a model on this computer) is asked about a section at a time. */
 export const REQUEST_CALLS = 40;
-export const REQUEST_WORDS = 600;
+export const REQUEST_WORDS = 1500;
 /** How many calls run at once, for a copy in parts. */
 const AT_ONCE = 3;
 /** How many operations one change may make at once. */

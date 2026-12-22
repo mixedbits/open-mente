@@ -165,6 +165,8 @@ export const recommendSpaceGoals = (slug: string, prompt?: PromptChoice) => send
  */
 export interface SpaceAsk {
   estimate: Estimate | null;
+  /** The same with a drawing in the reply, asked for in the question. */
+  drawing?: Estimate | null;
   /** What **Sources** on an answer costs (RT7). */
   sources?: Estimate | null;
   model: string;

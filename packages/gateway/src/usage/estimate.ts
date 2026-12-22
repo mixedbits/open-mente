@@ -151,7 +151,8 @@ export interface Part {
   /** All the input tokens of a call that the learner's history says nothing of (one carrying a PDF): used in place of the usual input. */
   wholeInput?: number;
   /** Input tokens of a call read from the provider's cache, and written to it, when known (a copy sent whole, RT1): used in place of the usual. */
-  cache?: { read: number; write: number };
+  /** `measured`: as the last such call was billed, not guessed from the text: the estimate doesn't spread it. */
+  cache?: { read: number; write: number; measured?: boolean };
   /** Output tokens each call may write on top of the job's usual reply (text it may give back, as a fix to a copy can). */
   extraOutput?: number;
   /**
@@ -238,12 +239,17 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const c = usual.calibrated;
     calibrated &&= c;
     const spread = c ? SPREAD.calibrated : SPREAD.default;
-    const per = profile.input + profile.output + profile.cacheRead + cacheWrite;
+    // What is known of the cache is counted as it is, once a call; the rest strays as estimates do.
+    const known = part.cache?.measured ? { read: profile.cacheRead, write: cacheWrite } : { read: 0, write: 0 };
+    const rest = { ...profile, cacheRead: profile.cacheRead - known.read, cacheWrite: cacheWrite - known.write };
+    const times = [part.calls[0] * multiplier[0], part.calls[1] * multiplier[1]] as const;
+    const per = rest.input + rest.output + rest.cacheRead + rest.cacheWrite;
     const mayAdd = part.mayAddInput ?? 0;
     const mayWrite = part.mayAddOutput ?? 0;
     const lo = part.calls[0] * multiplier[0] * spread[0];
     const hi = part.calls[1] * multiplier[1] * spread[1];
-    tokens = [tokens[0] + per * lo, tokens[1] + (per + mayAdd + mayWrite) * hi];
+    const knownTokens = known.read + known.write;
+    tokens = [tokens[0] + per * lo + knownTokens * times[0], tokens[1] + (per + mayAdd + mayWrite) * hi + knownTokens * times[1]];
 
     if (!ref) continue;
     if (!prices.has(ref)) {
@@ -256,9 +262,10 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
       continue;
     }
     if (!price.input && !price.output) free.add(ref);
-    const one = costOf(price, { ...profile, cacheWrite });
-    const most = costOf(price, { ...profile, input: profile.input + mayAdd, output: profile.output + mayWrite, cacheWrite });
-    cost = [cost[0] + one * lo, cost[1] + most * hi];
+    const one = costOf(price, rest);
+    const most = costOf(price, { ...rest, input: rest.input + mayAdd, output: rest.output + mayWrite });
+    const knownCost = costOf(price, { input: 0, output: 0, cacheRead: known.read, cacheWrite: known.write });
+    cost = [cost[0] + one * lo + knownCost * times[0], cost[1] + most * hi + knownCost * times[1]];
   }
   return {
     tokens: [Math.round(tokens[0]), Math.round(tokens[1])],

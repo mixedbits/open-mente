@@ -30,12 +30,14 @@ const PASSAGES = 6;
 const HISTORY = 8;
 /** How much of an earlier turn, of the notebook, and of a selected passage goes along. */
 const TURN_CHARS = 600;
+/** The longest question a research space's tutor takes. (In any script it still fits the address that prices a change it asks for.) */
+export const SPACE_QUESTION_CHARS = 1500;
 const NOTES_CHARS = 2500;
 export const SELECTION_CHARS = 4000;
 /** What one question adds to the prompt, at most: a selected passage and the other passages, the recent turns, the notebook's open questions. */
 export const TUTOR_CHARS = SELECTION_CHARS + (PASSAGES - 1) * 1200 + HISTORY * TURN_CHARS + NOTES_CHARS;
 /** The rest of a question's prompt, at most: the level, audience and reading lines, the question, and what is asked for an explanation. */
-const QUESTION_LINES_CHARS = 2000;
+const QUESTION_LINES_CHARS = 1500 + SPACE_QUESTION_CHARS;
 /** How long a reply may be. */
 const REPLY_TOKENS = 3500;
 /** What a reply's quotes cost in output, about: a reply isn't cited unless asked (RT7), so a question's estimate leaves them out. */
