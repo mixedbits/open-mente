@@ -14,6 +14,7 @@ import { Store, type Goal } from "../state/store.ts";
 import { mainPromptOf, recordOfSession } from "../state/build-records.ts";
 import { keepVersion, lessonVersions } from "./lesson-versions.ts";
 import { lessonModeFor, setLessonMode } from "./guided.ts";
+import { LessonQueue } from "./queue.ts";
 import { SessionScheduler } from "./scheduler.ts";
 import { SessionPreparer, type SessionAssets } from "./prepare.ts";
 
@@ -180,6 +181,56 @@ describe("a guided lesson (GU1b)", () => {
     const first = preparer.switchMode(store.session(ready.id), "written");
     await expect(preparer.switchMode(store.session(ready.id), "written")).rejects.toThrow(/already/);
     await first.catch(() => {});
+  });
+});
+
+describe("a lesson written the other way, through the queue (FX6)", () => {
+  const WRITTEN = { ...GUIDED, intro: "A lesson written for you about induction.", sections: [{ heading: "The idea", body: "Show the first case, then the step." }] };
+  let queue: LessonQueue;
+  beforeEach(() => {
+    queue = new LessonQueue(store, preparer, { studyable: () => null, buildPlan: async () => ({ type: "cancelled" }), gapMs: 0 });
+  });
+  afterEach(() => queue.stop());
+  const assetsOf = (id: string) => store.session(id).assets as unknown as SessionAssets;
+  async function started() {
+    keepReading();
+    asCsvCourse();
+    const { id } = await preparer.prepare(goal.id, undefined, conceptId);
+    store.updateSession(id, { status: "active", startedAt: true, progress: { step: "learn" } });
+    return id;
+  }
+
+  it("is kept beside the one being read, until the learner goes to it", async () => {
+    const id = await started();
+    streamer.replies.push(JSON.stringify(WRITTEN));
+    const item = queue.addRewrite(id, "written");
+    expect(item).toMatchObject({ kind: "rewrite", sessionId: id, context: "written", conceptId });
+    // Asked for twice, it is one item.
+    expect(queue.addRewrite(id, "written").id).toBe(item.id);
+    await queue.settled();
+    expect(store.queueItem(item.id).state).toBe("ready");
+    expect(assetsOf(id).lesson).toMatchObject({ guided: true, intro: GUIDED.read });
+    expect(assetsOf(id).otherLesson).toMatchObject({ mode: "written", lesson: { intro: WRITTEN.intro } });
+    // Gone to: no call more, and its item leaves the queue.
+    const calls = streamer.sent.length;
+    await preparer.switchMode(store.session(id), "written");
+    expect(assetsOf(id).lesson!.intro).toBe(WRITTEN.intro);
+    expect(streamer.sent).toHaveLength(calls);
+    store.tidyLessonQueue();
+    expect(store.lessonQueue()).toEqual([]);
+  });
+
+  it("isn't written once the lesson's check is begun, and says so when it can't be written", async () => {
+    const id = await started();
+    streamer.replies.push("not json", "not json either");
+    const item = queue.addRewrite(id, "written");
+    await queue.settled();
+    expect(store.queueItem(item.id)).toMatchObject({ state: "failed" });
+    expect(assetsOf(id).lesson!.guided).toBe(true);
+    store.updateSession(id, { progress: { step: "check", checks: [{ index: 0, answer: "It starts the chain.", score: 1, feedback: "", misconception: null, model: null }] } });
+    store.tidyLessonQueue();
+    expect(store.lessonQueue()).toEqual([]);
+    expect(() => queue.addRewrite(id, "written")).toThrow(/check is begun/);
   });
 });
 

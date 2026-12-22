@@ -73,6 +73,21 @@ export function enqueuePractice(ctx: StoreContext, goalId: string, conceptId: st
   return ctx.store.queueItem(id);
 }
 
+export function enqueueRewrite(ctx: StoreContext, goalId: string, conceptId: string, sessionId: string, mode: string): QueueRow {
+  const id = randomUUID();
+  ctx.db.run(
+    "INSERT INTO lesson_queue (id, kind, goal_id, concept_id, context, position, state, session_id, created_at) VALUES (?, 'rewrite', ?, ?, ?, ?, 'waiting', ?, ?)",
+    id,
+    goalId,
+    conceptId,
+    mode,
+    positionAheadOfWaiting(ctx),
+    sessionId,
+    ctx.iso(),
+  );
+  return ctx.store.queueItem(id);
+}
+
 export function enqueuePlan(ctx: StoreContext, goalId: string, feedback: string | null): QueueRow {
   const id = randomUUID();
   ctx.db.run(
@@ -204,6 +219,14 @@ export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
   ctx.db.run(
     `DELETE FROM lesson_queue WHERE kind = 'practice'
        AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status = 'active'))`,
+  );
+  // A lesson written the other way (FX6) is wanted while its lesson can still be taught so (nothing of its check
+  // answered); written, until it is gone to (it is then the lesson, and no longer the one kept beside it).
+  ctx.db.run(
+    `DELETE FROM lesson_queue WHERE kind = 'rewrite'
+       AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status IN ('ready','active')
+         AND coalesce(json_array_length(s.progress, '$.checks'), 0) = 0 AND coalesce(json_array_length(s.progress, '$.teach'), 0) = 0
+         AND (lesson_queue.state != 'ready' OR json_extract(s.assets, '$.otherLesson.mode') = lesson_queue.context)))`,
   );
   // A roadmap (QP1) is built for a goal that has none: once the goal has one (a draft was approved), its item leaves
   // the queue. One that is ready says a draft waits to be looked at: it leaves when that draft is gone (rejected).

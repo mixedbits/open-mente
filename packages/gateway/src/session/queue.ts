@@ -9,7 +9,8 @@ import type { PlanBuilder } from "../planner/run-build.ts";
 import type { AssessmentProgress, AssessmentRow } from "../assessment/assessments.ts";
 import { StateError, type QueueRow, type QueueState, type Store, type WorksheetRow } from "../state/store.ts";
 import type { Blueprint } from "./blueprint.ts";
-import type { PrepareProgress, SessionAssets, SessionPreparer } from "./prepare.ts";
+import type { LessonMode } from "./guided.ts";
+import { wantsWay, type PrepareProgress, type SessionAssets, type SessionPreparer } from "./prepare.ts";
 
 /** How long a hold lasts unless the page holding it says again that it still is (it says so every 20 s). */
 const HOLD_MS = 60_000;
@@ -267,6 +268,23 @@ export class LessonQueue {
     const session = this.#store.session(sessionId);
     const focus = (session.blueprint as Blueprint).focus!;
     const row = this.#store.enqueuePractice(session.goalId, focus.conceptId, sessionId);
+    this.#kick();
+    return row;
+  }
+
+  /**
+   * Have a lesson, ready or under way, written the other way (FX6): guided by its readings, or for the learner. Like
+   * practice, it goes ahead of the lessons that are waiting and doesn't count toward the most the queue holds. Asked
+   * for twice, it is one item.
+   */
+  addRewrite(sessionId: string, mode: LessonMode): QueueRow {
+    this.#store.tidyLessonQueue();
+    const same = this.#store.lessonQueue().find((q) => q.kind === "rewrite" && q.sessionId === sessionId);
+    if (same?.state === "failed") return this.retry(same.id);
+    if (same) return same;
+    const session = this.#store.session(sessionId);
+    if (!wantsWay(session, mode)) throw new StateError("conflict", "This lesson can't be written another way now: its check is begun, or it is there already.");
+    const row = this.#store.enqueueRewrite(session.goalId, (session.blueprint as Blueprint).focus!.conceptId, sessionId, mode);
     this.#kick();
     return row;
   }
@@ -565,6 +583,32 @@ export class LessonQueue {
     }
   }
 
+  /** Write a lesson the other way (FX6), kept beside the one there is until the learner goes to it. */
+  async #buildRewrite(item: QueueRow, abort: AbortController): Promise<void> {
+    const store = this.#store;
+    const mode = item.context as LessonMode;
+    const wanted = () => {
+      try {
+        return !!item.sessionId && wantsWay(store.session(item.sessionId), mode);
+      } catch {
+        return false;
+      }
+    };
+    // Its check was begun, or it was finished or thrown away, while this waited: nothing to write.
+    if (!wanted()) return void store.dequeueLesson(item.id);
+    this.#setState(item.id, "building", { stage: "lesson", message: null });
+    try {
+      await this.#preparer.writeOther(item.sessionId!, mode, abort.signal);
+      if (!this.#gone(item.id)) this.#setState(item.id, "ready", { stage: null });
+    } catch (err) {
+      if (this.#gone(item.id)) return;
+      if (!wanted()) return void store.dequeueLesson(item.id);
+      // Stopped because the models changed: written again with the new ones.
+      if (err instanceof CancelledError || abort.signal.aborted) return void this.#setState(item.id, "waiting", { stage: null });
+      this.#setState(item.id, "failed", { stage: null, message: this.#failureMessage(err) });
+    }
+  }
+
   /** Why a roadmap couldn't be built, with its first problems when the planner named some. */
   #planFailure(end: Extract<BuildEnd, { type: "error" }>): string {
     if (!end.problems?.length) return end.message;
@@ -674,6 +718,7 @@ export class LessonQueue {
 
   async #build(item: QueueRow, abort: AbortController): Promise<void> {
     if (item.kind === "practice") return this.#buildPractice(item, abort);
+    if (item.kind === "rewrite") return this.#buildRewrite(item, abort);
     if (item.kind === "plan") return this.#buildRoadmap(item, abort);
     if (item.kind === "checkpoint") return this.#buildCheckpoint(item, abort);
     if (item.kind === "worksheet") return this.#buildWorksheet(item, abort);

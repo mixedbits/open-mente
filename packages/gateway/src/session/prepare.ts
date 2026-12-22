@@ -151,6 +151,12 @@ export function canSwitchLesson(s: SessionRow): boolean {
   return s.status === "active" && !some(s.progress.checks) && !some(s.progress.teach);
 }
 
+/** Could the lesson be taught that way, and isn't yet, nor kept so? What is worth writing (FX6). */
+export function wantsWay(s: SessionRow, mode: LessonMode): boolean {
+  const { lesson, otherLesson } = s.assets as unknown as SessionAssets;
+  return !!lesson && canSwitchLesson(s) && (lesson.guided ? "guided" : "written") !== mode && otherLesson?.mode !== mode;
+}
+
 /**
  * Builds study sessions ahead of time (DESIGN §8.4). One preparation per goal at a time: a
  * background tick and a learner clicking "Start session" share the same in-flight work.
@@ -301,34 +307,17 @@ export class SessionPreparer {
   readonly #switching = new Set<string>();
 
   async #switchMode(session: SessionRow, mode: LessonMode): Promise<SessionRow> {
-    const { store, home } = this.#deps;
+    const { store } = this.#deps;
     const assets = session.assets as unknown as SessionAssets;
     const focus = (session.blueprint as Blueprint).focus;
     if (!focus || !assets.lesson) throw new StateError("invalid", "This lesson has nothing to teach another way.");
     const now: LessonMode = assets.lesson.guided ? "guided" : "written";
     if (mode === now) return session;
     const kept = assets.otherLesson?.mode === mode ? assets.otherLesson : null;
-    let next: { lesson: VerifiedLesson; model: string | null; steps: BuildStep[] | null };
     // A kept lesson's build is named again as how the session's lesson was made.
-    if (kept) next = { lesson: kept.lesson, model: kept.model, steps: (kept.recordId != null ? recordById(store.db, kept.recordId)?.steps : null) ?? null };
-    else {
-      const config = await loadConfig(home);
-      if (!config.models.primary) throw new Error("Connect a model first.");
-      const goal = store.getGoal(session.goalId);
-      const concepts = store.concepts(session.goalId);
-      const concept = concepts.find((c) => c.id === focus.conceptId);
-      if (!concept) throw new StateError("not_found", "This lesson's concept is gone.");
-      const opts = lessonOptions(store, goal, concept, concepts, session.blueprint as Blueprint, sourcesFor(store, concept.id), mode === "guided");
-      const llm = { streamer: this.#deps.streamer, config, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
-      const read = mode === "guided" ? await guidedScans(store, home, session.goalId, concept.id, config, this.#deps.openrouter) : null;
-      if (read && !read.readable) throw new StateError("invalid", "This lesson's reading is a scan, and none of your tutor's models can see pictures: it can't be guided by it.");
-      const proving = { ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) };
-      const built = await withUsage({ goalId: session.goalId, sessionId: session.id }, () =>
-        withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts))),
-      );
-      if (concept.oneConcept) built.value.lesson.tooBig = null;
-      next = { ...built.value, steps: built.steps };
-    }
+    const next = kept
+      ? { lesson: kept.lesson, model: kept.model, steps: (kept.recordId != null ? recordById(store.db, kept.recordId)?.steps : null) ?? null }
+      : await this.#writeWay(session, mode);
     // (Read again: the lesson may have been started meanwhile, while the other was written.)
     const fresh = store.session(session.id);
     // (Or its check was opened meanwhile, from another page: its questions aren't changed under an answer.)
@@ -343,6 +332,49 @@ export class SessionPreparer {
     return store.updateSession(session.id, {
       assets: { ...had, lesson: next.lesson, models: { ...had.models, lesson: next.model }, otherLesson: { mode: was, lesson: had.lesson, model: had.models.lesson ?? null, recordId: hadRecord } },
     });
+  }
+
+  /** The session's lesson written that way: guided by its readings, or for the learner. Nothing is saved. */
+  async #writeWay(session: SessionRow, mode: LessonMode, signal?: AbortSignal): Promise<{ lesson: VerifiedLesson; model: string; steps: BuildStep[] }> {
+    const { store, home } = this.#deps;
+    const focus = (session.blueprint as Blueprint).focus!;
+    const config = await loadConfig(home);
+    if (!config.models.primary) throw new Error("Connect a model first.");
+    const goal = store.getGoal(session.goalId);
+    const concepts = store.concepts(session.goalId);
+    const concept = concepts.find((c) => c.id === focus.conceptId);
+    if (!concept) throw new StateError("not_found", "This lesson's concept is gone.");
+    const opts = lessonOptions(store, goal, concept, concepts, session.blueprint as Blueprint, sourcesFor(store, concept.id), mode === "guided");
+    const read = mode === "guided" ? await guidedScans(store, home, session.goalId, concept.id, config, this.#deps.openrouter) : null;
+    if (read && !read.readable) throw new StateError("invalid", "This lesson's reading is a scan, and none of your tutor's models can see pictures: it can't be guided by it.");
+    const { streamer, resolve, verifier } = this.#deps;
+    const proving = { streamer, config, ...(signal ? { signal } : {}), ...(resolve ? { resolve } : {}), ...(verifier ? { verifier } : {}) };
+    const built = await withUsage({ goalId: session.goalId, sessionId: session.id }, () =>
+      withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts))),
+    );
+    if (concept.oneConcept) built.value.lesson.tooBig = null;
+    return { ...built.value, steps: built.steps };
+  }
+
+  /**
+   * Write the lesson the other way for the queue (FX6) and keep it beside the one there is, which goes on being taught:
+   * nothing the learner is reading or answering changes until they go to it (`switchMode`, which then costs nothing).
+   */
+  async writeOther(sessionId: string, mode: LessonMode, signal: AbortSignal): Promise<void> {
+    const { store } = this.#deps;
+    if (this.#switching.has(sessionId)) throw new StateError("conflict", "This lesson is already being set up another way.");
+    this.#switching.add(sessionId);
+    try {
+      const next = await this.#writeWay(store.session(sessionId), mode, signal);
+      if (signal.aborted) throw new CancelledError();
+      const fresh = store.session(sessionId);
+      if (!wantsWay(fresh, mode)) throw new StateError("conflict", "This lesson's check was begun meanwhile: it is taught as it was.");
+      const recordId = keepRecord(store.db, { kind: "lesson", goalId: fresh.goalId, subject: (fresh.blueprint as Blueprint).focus!.conceptId, sessionId, model: next.model, steps: next.steps, how: "fresh", fromRecordId: null });
+      const had = fresh.assets as unknown as SessionAssets;
+      store.updateSession(sessionId, { assets: { ...had, otherLesson: { mode, lesson: next.lesson, model: next.model, recordId } } });
+    } finally {
+      this.#switching.delete(sessionId);
+    }
   }
 
   /**

@@ -2254,7 +2254,9 @@ of which could be kept, isn't prepared ahead in the background (it would be writ
 written by the same call as the objectives and the check, from the reading's own methods, proved as a written
 lesson's are, and shown after the reading, before **I've read it, check me**; a link above the reading goes to them.
 **Write me a lesson**, above the reading, has today's lesson written in its place, with its cost shown; the reading is kept
-to go back to at no cost, and the other way round, until something of the lesson's check is answered.
+to go back to at no cost, and the other way round, until something of the lesson's check is answered. It is written
+through the lesson queue (FX6, a `rewrite` item): kept beside the reading when it is done, and gone to from the lesson's
+page, or **Open** on the queue's note, so nothing changes under a learner reading or answering meanwhile.
 
 ### Homework (HW1–HW3; D170)
 

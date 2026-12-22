@@ -1517,4 +1517,34 @@ export const MIGRATIONS: readonly string[] = [
     saved_at TEXT NOT NULL
   );
   `,
+  // 93 — a lesson under way written the other way through the queue (FX6): a sixth kind of item, "rewrite", about the
+  // lesson in `session_id` (`context` is the way: guided or written). The table is made again to widen the kind; every row is kept.
+  `
+  CREATE TABLE lesson_queue_next (
+    id            TEXT PRIMARY KEY,
+    kind          TEXT NOT NULL DEFAULT 'lesson' CHECK (kind IN ('lesson','practice','plan','checkpoint','worksheet','rewrite')),
+    goal_id       TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    concept_id    TEXT REFERENCES concepts(id) ON DELETE CASCADE,
+    context       TEXT,
+    position      REAL NOT NULL,
+    state         TEXT NOT NULL CHECK (state IN ('waiting','building','ready','failed')),
+    stage         TEXT,
+    message       TEXT,
+    session_id    TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    created_at    TEXT NOT NULL,
+    rebuild       INTEGER NOT NULL DEFAULT 0,
+    started_at    TEXT,
+    ended_at      TEXT,
+    assessment_id TEXT,
+    worksheet_id  TEXT,
+    prompt        TEXT,
+    again_of      TEXT,
+    CHECK (kind IN ('plan','checkpoint','worksheet') OR concept_id IS NOT NULL)
+  );
+  INSERT INTO lesson_queue_next (id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at, assessment_id, worksheet_id, prompt, again_of)
+    SELECT id, kind, goal_id, concept_id, context, position, state, stage, message, session_id, created_at, rebuild, started_at, ended_at, assessment_id, worksheet_id, prompt, again_of FROM lesson_queue;
+  DROP TABLE lesson_queue;
+  ALTER TABLE lesson_queue_next RENAME TO lesson_queue;
+  CREATE INDEX lesson_queue_order ON lesson_queue (position);
+  `,
 ];

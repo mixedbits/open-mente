@@ -237,9 +237,10 @@ export interface QueueRow {
    * A lesson to build, the practice problems of the lesson under way in `sessionId` (PQ1), or the goal's roadmap
    * (QP1: it is about no concept, and `context` is what the learner asked to change), or a check: a milestone's
    * checkpoint (CQ1: about no concept either; `context` is the milestone's id), or the starting-point check (PQ2:
-   * `context` is null), or a worksheet (WQ1: about no concept either; `context` is what was asked for, as JSON).
+   * `context` is null), or a worksheet (WQ1: about no concept either; `context` is what was asked for, as JSON),
+   * or the lesson in `sessionId` written the other way (FX6: `context` is the way, guided or written).
    */
-  kind: "lesson" | "practice" | "plan" | "checkpoint" | "worksheet";
+  kind: "lesson" | "practice" | "plan" | "checkpoint" | "worksheet" | "rewrite";
   goalId: string;
   goalSlug: string;
   goalStatement: string;

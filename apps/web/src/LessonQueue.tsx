@@ -6,7 +6,7 @@ import { ActionCost, useActionEstimates, useGoalEstimate, type ActionEstimates }
 import { QueueOutput } from "./QueueOutput.tsx";
 import { QueueProgress } from "./QueueProgress.tsx";
 import { hasOutput } from "./queueOutput.ts";
-import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, isStartingPoint, isWorksheet, itemActions, itemProgress, queueTitle, showToOpen, worksheetRequest, worksheetTitle } from "./queueItems.ts";
+import { OPEN_LABEL, canMove, forWhom, isCheckpoint, isPlan, isPractice, isRewrite, isStartingPoint, isWorksheet, itemActions, itemProgress, queueTitle, showToOpen, worksheetRequest, worksheetTitle } from "./queueItems.ts";
 
 export { queueTitle } from "./queueItems.ts";
 
@@ -152,7 +152,7 @@ export function LessonQueue({
                     </button>
                     {learners.length > 1 && <> · for {forWhom(item)}</>}
                   </span>
-                  {item.context && !isCheckpoint(item) && !isWorksheet(item) && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
+                  {item.context && !isCheckpoint(item) && !isWorksheet(item) && !isRewrite(item) && <span className="hint">{isPlan(item) ? "Changes asked for" : "Focus"}: {item.context}</span>}
                   {rebuiltReady(item, mine) && <span className="hint">{REBUILT_READY}</span>}
                   <QueueProgress {...itemProgress(view, item)} />
                   {(hasOutput(item) || outputOpen) && (
