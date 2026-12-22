@@ -3,7 +3,14 @@ import { bare } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import type { FrameRect, FromFrame, ToFrame } from "./originalMessages.ts";
 import { addressToRead, placeInWindow, readMessage, type WindowPlace } from "./originalPage.ts";
+import type { Passage } from "./bookmark.ts";
 import { appLink } from "./links.ts";
+
+export interface OriginalControls {
+  where: () => Promise<Passage | null>;
+  go: (place: Passage, done: (seen: boolean) => void) => void;
+  top: () => void;
+}
 
 /** A passage of the page with a note on it. `words`: the learner's own, if any. */
 export interface PageNote {
@@ -75,6 +82,7 @@ export function OriginalPage({
   onSelect,
   onOpenNote,
   onShowInReader,
+  onControls,
 }: {
   src: string;
   title: string;
@@ -86,26 +94,62 @@ export function OriginalPage({
   onSelect: (selection: { text: string; place: WindowPlace } | null) => void;
   onOpenNote: (noteId: number) => void;
   /** The learner asks to see the words that can't be seen here, or the page that can't be shown, in the reader. */
-  onShowInReader: () => void;
+  onShowInReader: (bookmark?: boolean) => void;
+  onControls: (controls: OriginalControls | null) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const around = useRef<HTMLDivElement>(null);
   const column = useColumn(around);
   const [status, setStatus] = useState<"opening" | "ready" | "gone">("opening");
   const [link, setLink] = useState<string | null>(null);
+  const bookmarkSearch = useRef(false);
   const [unseen, setUnseen] = useState(false);
   const [tip, setTip] = useState<{ text: string; place: WindowPlace } | null>(null);
   const [choices, setChoices] = useState<{ x: number; y: number; notes: { id: number; label: string }[] } | null>(null);
   const loads = useRef(0);
   const hasSelection = useRef(false);
   /** The words being looked for: what is left to try when the frame can't see these. */
-  const search = useRef<{ seq: number; left: string[] }>({ seq: 0, left: [] });
+  const search = useRef<{ seq: number; left: string[]; done?: (seen: boolean) => void }>({ seq: 0, left: [] });
 
   const send = (message: ToFrame) => frame.current?.contentWindow?.postMessage(message, "*");
   const placeOf = (rect: FrameRect): WindowPlace | null => {
     const box = frame.current?.getBoundingClientRect();
     return box ? placeInWindow(rect, box, window.innerHeight) : null;
   };
+
+  const pending = useRef<{ seq: number; finish: (place: Passage | null) => void } | null>(null);
+  const request = useRef(0);
+  useEffect(() => {
+    if (status !== "ready") return;
+    onControls({
+      where: () => new Promise((resolve) => {
+        pending.current?.finish(null);
+        const seq = ++request.current;
+        const timer = setTimeout(() => pending.current?.finish(null), 8000);
+        pending.current = { seq, finish(place) {
+          clearTimeout(timer);
+          pending.current = null;
+          resolve(place);
+        } };
+        const inset = Math.max(0, -(frame.current?.getBoundingClientRect().top ?? 0));
+        send({ om: 1, type: "where", seq, inset });
+      }),
+      go: ({ words, before, after }, done) => {
+        bookmarkSearch.current = true;
+        setUnseen(false);
+        search.current = { seq: search.current.seq + 1, left: [], done };
+        send({ om: 1, type: "find", seq: search.current.seq, quote: words, top: { before, after } });
+      },
+      top: () => {
+        setUnseen(false);
+        send({ om: 1, type: "top" });
+      },
+    });
+    return () => {
+      pending.current?.finish(null);
+      onControls(null);
+    };
+  }, [status, onControls]);
 
   function lookForNext() {
     const [quote, ...left] = search.current.left;
@@ -139,6 +183,11 @@ export function OriginalPage({
     if (message.type === "ready") return setStatus(status === "opening" ? "ready" : "gone");
     if (status !== "ready") return;
     switch (message.type) {
+      case "place": {
+        const { seq, words, before, after } = message;
+        if (pending.current?.seq === seq) pending.current.finish({ words, before, after });
+        return;
+      }
       case "selection": {
         const place = message.rect && placeOf(message.rect);
         return select(message.text && place ? { text: message.text, place } : null);
@@ -158,6 +207,8 @@ export function OriginalPage({
       }
       case "found":
         if (message.seq !== search.current.seq) return;
+        search.current.done?.(message.seen);
+        delete search.current.done;
         if (!message.seen) return lookForNext();
         return frame.current?.scrollIntoView({ block: "nearest" });
       case "key":
@@ -205,6 +256,7 @@ export function OriginalPage({
   useEffect(() => {
     setUnseen(false);
     if (status !== "ready" || !find || find.quotes.length === 0) return;
+    bookmarkSearch.current = false;
     search.current.left = find.quotes;
     lookForNext();
   }, [status, find?.seq]);
@@ -226,7 +278,7 @@ export function OriginalPage({
     return (
       <div className="panel original-gone" role="alert">
         <p>The saved page can't be shown here, so it was closed.</p>
-        <button type="button" className="btn small" onClick={onShowInReader}>Show it in the reader</button>
+        <button type="button" className="btn small" onClick={() => onShowInReader()}>Show it in the reader</button>
       </div>
     );
   }
@@ -239,7 +291,7 @@ export function OriginalPage({
           {unseen && (
             <div className="original-bar" role="status">
               <span>These words can't be seen on the original page.</span>
-              <button type="button" className="btn small" onClick={onShowInReader}>Show them in the reader</button>
+              <button type="button" className="btn small" onClick={() => onShowInReader(bookmarkSearch.current)}>Show them in the reader</button>
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => setUnseen(false)}>×</button>
             </div>
           )}

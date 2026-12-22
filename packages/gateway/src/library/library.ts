@@ -181,6 +181,7 @@ export function updateSource(store: Store, id: number, input: SourceInput): Libr
       id,
     );
     setLinks(store, id, current.goalId, input.concepts);
+    if ((input.url ?? null) !== current.url) store.db.run("DELETE FROM source_bookmarks WHERE source_id = ?", id);
     // A different link is a different page: a copy downloaded from the old one isn't it (RD1). Pasted text stays.
     if ((input.url ?? null) !== current.url && store.db.run("DELETE FROM snapshots WHERE source_id = ? AND via = 'link'", id).changes) {
       store.db.run("DELETE FROM snapshot_images WHERE source_id = ?", id);

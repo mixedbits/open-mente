@@ -19,6 +19,7 @@ export type FromFrame = { om: 1 } & (
   /** What is selected; "" when nothing is any more. At most 4,000 characters. */
   | { type: "selection"; text: string; rect: FrameRect | null }
   | { type: "scrolled" }
+  | { type: "place"; seq: number; words: string; before: string; after: string }
   /** A link was clicked. It goes nowhere: the app offers to open it in the browser. */
   | { type: "link"; href: string }
   /** A mark was clicked or pointed at; null when the pointer has left it. */
@@ -34,7 +35,9 @@ export type ToFrame = { om: 1 } & (
   /** The passages to mark, in place of any before. `note`: it has the learner's own words on it. */
   | { type: "marks"; marks: { id: number; quote: string; note: boolean }[] }
   /** Bring these words into view and point them out for a moment. */
-  | { type: "find"; seq: number; quote: string }
+  | { type: "where"; seq: number; inset: number }
+  | { type: "top" }
+  | { type: "find"; seq: number; quote: string; top?: { before: string; after: string } }
 );
 
 /** The attribute that keeps a link's address, which the link itself has lost. */

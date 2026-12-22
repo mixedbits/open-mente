@@ -1335,6 +1335,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .add-link-row input { flex: 1; min-width: 0; }
 .paste-copy { display: grid; gap: 8px; margin-top: 10px; }
 .reader { max-width: 760px; }
+.reading-bookmark { position: sticky; bottom: 12px; z-index: 3; align-self: flex-end; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; max-width: 100%; padding: 5px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 3px 14px rgb(0 0 0 / .1); }
+.reading-bookmark [role=status] { font-size: 13px; color: var(--muted); padding: 4px 8px; }
+@media (max-width: 700px) { .workspace .reading-bookmark { bottom: 86px; } }
 /* (Nothing in a saved page is drawn outside its panel.) */
 .reader-body { overflow: hidden; overflow: clip; font-size: 17px; line-height: 1.7; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 28px 32px; overflow-wrap: anywhere; }
 .reader-body h2 { font-size: 20px; margin-top: 10px; }

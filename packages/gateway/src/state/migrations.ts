@@ -1504,4 +1504,17 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE milestones ADD COLUMN covers TEXT;
   ALTER TABLE assignments ADD COLUMN from_course INTEGER NOT NULL DEFAULT 0;
   `,
+  // 92 — one learner-set reading position per saved source (BM1, D173).
+  `
+  CREATE TABLE source_bookmarks (
+    source_id INTEGER PRIMARY KEY REFERENCES library_sources(id) ON DELETE CASCADE,
+    block INTEGER,
+    fraction REAL NOT NULL,
+    words TEXT NOT NULL,
+    preceding TEXT NOT NULL,
+    following TEXT NOT NULL,
+    page INTEGER,
+    saved_at TEXT NOT NULL
+  );
+  `,
 ];

@@ -8,7 +8,8 @@ import { selectionText } from "./selection.ts";
 import { firstPageOf, PdfPages } from "./PdfPages.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
-import { OriginalPage, type PageNote } from "./OriginalPage.tsx";
+import { ReadingBookmark } from "./ReadingBookmark.tsx";
+import { OriginalPage, type OriginalControls, type PageNote } from "./OriginalPage.tsx";
 import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
 import { ReplayOfferView } from "./CleanUp.tsx";
@@ -303,6 +304,10 @@ export function Reader({
       })
       .catch(() => {});
   const body = useRef<HTMLDivElement | null>(null);
+  const [bookmark, setBookmark] = useState<api.Bookmark | null>(null);
+  const [bookmarkFallback, setBookmarkFallback] = useState(false);
+  useEffect(() => setBookmarkFallback(false), [goto?.seq, find]);
+  const [frame, setFrame] = useState<OriginalControls | null>(null);
   /** The page as it looks is asked for; it shows when the copy has it. */
   const [wantsOriginal, setWantsOriginal] = useState(opensAsOriginal);
   const original = wantsOriginal && !!data?.snapshot.original;
@@ -326,6 +331,7 @@ export function Reader({
       .getSnapshot(sourceId)
       .then(async (d) => {
         if (!live) return;
+        setBookmark(d.bookmark);
         setData(d);
         const book = await api.getGoalNotebook(d.source.goalSlug).catch(() => null);
         if (!live || !book) return;
@@ -396,13 +402,13 @@ export function Reader({
   const loaded = !!data;
   useEffect(() => {
     // Asked for a section instead: that wins over a passage found earlier.
-    if (original || pages || found < 0 || (goto && goto.block !== null)) return;
+    if (bookmarkFallback || original || pages || found < 0 || (goto && goto.block !== null)) return;
     const el = body.current?.children[found];
     el?.scrollIntoView({ block: "center" });
   }, [found, goto?.seq, original, pages]);
   // Opened at the heading its "where to look" names (RL1b): only a heading, so words that merely mention it don't count.
   useEffect(() => {
-    if (original || pages || !data || find || !heading) return;
+    if (original || pages || !data || find || bookmark || goto?.block != null || !heading) return;
     const key = (t: string) => t.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const asked = key(heading);
     if (!asked) return;
@@ -411,7 +417,7 @@ export function Reader({
   }, [loaded, heading, original, pages]);
   // A section picked in a space's contents: the block it starts at goes to the top.
   useEffect(() => {
-    if (original || !goto || goto.block === null || !loaded) return;
+    if (bookmarkFallback || original || !goto || goto.block === null || !loaded) return;
     (body.current?.children[goto.block] ?? body.current)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [goto?.seq, loaded, original]);
   // Where the learner is, for the tutor (RT1): the block at the top of the view, measured at most once a frame while
@@ -508,7 +514,8 @@ export function Reader({
     keepFullWidth(full);
   }
 
-  function show(asOriginal: boolean) {
+  function show(asOriginal: boolean, atBookmark = false) {
+    setBookmarkFallback(atBookmark);
     setWantsOriginal(asOriginal);
     keepOpeningAs(asOriginal);
     setPick(null);
@@ -526,7 +533,7 @@ export function Reader({
   }
   // Back in the reader for a note's words the original doesn't show.
   useEffect(() => {
-    if (!original && askedNote) noteMarks.reveal(askedNote.id);
+    if (!original && !bookmarkFallback && askedNote) noteMarks.reveal(askedNote.id);
   }, [original]);
 
   const openNote = (noteId: number) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 })));
@@ -716,9 +723,10 @@ export function Reader({
           title={snapshot.title}
           notes={pageNotes}
           find={goesTo}
+          onControls={setFrame}
           onSelect={selectOnOriginal}
           onOpenNote={openNote}
-          onShowInReader={() => show(false)}
+          onShowInReader={(atBookmark) => show(false, atBookmark)}
         />
       )}
       {pages && (
@@ -755,6 +763,20 @@ export function Reader({
           return <p key={i} className={at(i)} title={tutorTitle(i)}>{text}</p>;
         })}
       </div>
+      {!pages && !viewing && (
+        <ReadingBookmark
+          key={source.id}
+          source={source}
+          mark={bookmark}
+          onChange={setBookmark}
+          copy={copy}
+          article={body}
+          original={original}
+          frame={frame}
+          requested={!!goesTo && !bookmarkFallback}
+          requestId={goesTo?.seq ?? 0}
+        />
+      )}
       {/* While a note is being written, a new selection doesn't offer to replace it. */}
       {pick && notebookId && !noting && (
         <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
