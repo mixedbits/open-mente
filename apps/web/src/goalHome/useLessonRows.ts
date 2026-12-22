@@ -46,7 +46,7 @@ function waitingItem(goal: GoalSummary["goal"], c: { id: string; title: string }
  * What each concept row shows (T4): the lesson queue (QU1), the goal's own lesson (under way or prepared ahead),
  * and the flashcards due on each concept. Looked at again every few seconds while a lesson of this goal is being built.
  */
-export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, onQueued: (() => void) | undefined) {
+export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, onQueued: (() => void) | undefined, onChanged: () => void) {
   // The whole queue: a row says of its lesson what the toast and the Queue page say, which counts every item.
   const [queueView, setQueueView] = useState<api.LessonQueueView>({ items: [], held: false });
   const queueItems = queueView.items;
@@ -90,12 +90,13 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
     const t = setInterval(() => setLookAgain((n) => n + 1), 4000);
     return () => clearInterval(t);
   }, [building]);
-  const queue = (c: { id: string; title: string }) => {
+  const queue = (c: { id: string; title: string }, length?: api.LessonLength) => {
     setQueueError(null);
     // Shown as queued at once; the queue's own answer replaces it.
     setQueueView((q) => ({ ...q, items: [...q.items, waitingItem(goal, c)] }));
     // Its readings first (GU4): the lesson is made from them.
-    keepReadings(goal.slug, c.id)
+    (length ? api.setLessonLength(c.id, length).then(onChanged) : Promise.resolve())
+      .then(() => keepReadings(goal.slug, c.id))
       .then(() => api.queueLesson(goal.slug, c.id))
       .then((q) => {
         setQueueView(q);

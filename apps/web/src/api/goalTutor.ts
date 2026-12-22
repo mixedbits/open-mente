@@ -22,7 +22,8 @@ export interface GoalMessage {
 export interface GoalTutorView {
   messages: GoalMessage[];
   /** What one question costs, and who answers; null without a model. */
-  ask: { estimate: Estimate | null; model: string } | null;
+  /** `more`: at its most, with a drawing in the reply (FX7). */
+  ask: { estimate: Estimate | null; more?: Estimate | null; model: string } | null;
 }
 
 const goalTutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/tutor`;

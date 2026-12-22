@@ -80,6 +80,7 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
           canAsk={!!view.ask}
           reread={async () => (await api.advisor()).messages}
           estimate={view.ask?.estimate ?? costs?.advisor ?? null}
+          most={view.ask?.more ?? null}
           slug=""
           goalsFrom={{ started, start: (g) => api.startAdvisedGoal(g) }}
           onGoalStarted={onGoalStarted}

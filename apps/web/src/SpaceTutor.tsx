@@ -5,7 +5,7 @@ import { TutorArtworks } from "./TutorArtworks.tsx";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { ChangeOffer, ConversationChange, Estimate, HeldChange, PricedChange, SpaceAsk, SpaceMessage, SpaceView, TutorSentence, TutorTurnView } from "./api.ts";
-import { CostHint, costText, modelsText, useModelsChanged } from "./CostEstimate.tsx";
+import { CostHint, costText, modelsText, useModelsChanged, MoreWith } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { CheckUnderstanding } from "./CheckUnderstanding.tsx";
 import { holdsBlocks, InlineText, MathText } from "./MathText.tsx";
@@ -730,7 +730,7 @@ export function SpaceTutor({
             <span className="hint">
               {/* With a change the words may ask for, the same range as the row above: never the question's alone. */}
               {estimate && <CostHint estimate={footEstimate(estimate, offer, read.now)} per={offer ? "question with its change" : "question"} />}
-              {!offer && ask?.drawing && <span title={`A question that asks for a drawing costs ${upTo(ask.drawing)}`}>, more with a drawing</span>}
+              {!offer && <MoreWith most={ask?.drawing} />}
               {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
             <ModelChoice role="tutor" compact />
@@ -742,12 +742,6 @@ export function SpaceTutor({
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
   );
-}
-
-/** The most something costs, in a few words: "up to $0.12", or in tokens without a price. */
-export function upTo(e: Estimate): string {
-  if (e.costUsd && e.costUsd[1] > 0) return `up to ${api.formatUsd(e.costUsd[1])}`;
-  return `up to ${api.formatTokens(e.tokens[1])} tokens`;
 }
 
 /** The cost under the box: the question's, or, while its words may change the copy and the change is priced for them, the question's and the change's. */

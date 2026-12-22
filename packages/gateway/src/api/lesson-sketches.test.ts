@@ -261,23 +261,19 @@ describe("the estimate", () => {
   it("counts a drawing turn's output at high effort, the rule in the input, and the tutor's looks at its figure (D166)", async () => {
     const ctx = { db: store.db, config: await loadConfig(home) };
     const actions = await estimateActions(ctx);
-    const one = { purpose: "tutor" as const, calls: [1, 2] as [number, number], mayAddInput: FIGURE_HELP_TOKENS };
-    const others: Part[] = [{ purpose: "integrity", calls: [0, 2] }];
-    // As it was before (SK2, LC1): no rule in the instructions, no figure in the reply, no look.
-    const tutorBefore = await estimateCalls(ctx, [one, ...others]);
-    const lessonBefore = await estimateCalls(ctx, [{ ...one, extraInput: LESSON_TEXT_TOKENS, mayAddOutput: CHANGE_TOKENS }, ...others, { purpose: "figures", calls: [0, 1] }]);
-    // Two calls at most, each with room for a figure, its thinking and the rule in its input; and the looks, each the
-    // drawing, the spec and the notes in and a figure out: two a draft, two drafts for the lesson's tutor.
+    // A reply as it usually is: one call, no drawing assumed (FX7). The rule that the tutor may draw is in its input.
+    const plain = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1] }]);
+    expect(actions.tutor!.tokens[0]).toBeGreaterThan(plain.tokens[0]);
+    expect(actions.tutor!.tokens[1] - plain.tokens[1]).toBeLessThan(2 * FIGURE_RULE_TOKENS);
+    // At its most: two calls, each with room for a figure, its thinking and the rule in its input; and the looks, each the
+    // drawing, the spec and the notes in and a figure out: two a draft, two drafts for the lesson's tutor, whose reply may
+    // also end with a change to the lesson.
     const look = FIGURE_LOOK_INPUT_TOKENS + FIGURE_LOOK_OUTPUT_TOKENS;
-    for (const [now, before, looks] of [[actions.tutor!, tutorBefore, 2], [actions.lessonTutor!, lessonBefore, 4]] as const) {
-      expect(now.tokens[0]).toBeGreaterThan(before.tokens[0]);
-      expect(now.tokens[1] - before.tokens[1]).toBeGreaterThanOrEqual(2 * (DRAWING_OUTPUT_TOKENS + FIGURE_RULE_TOKENS) + looks * look);
-    }
+    expect(actions.tutorMore!.tokens[1] - actions.tutor!.tokens[1]).toBeGreaterThanOrEqual(2 * (DRAWING_OUTPUT_TOKENS + FIGURE_HELP_TOKENS) + 2 * look);
+    expect(actions.lessonTutorMore!.tokens[1] - actions.lessonTutor!.tokens[1]).toBeGreaterThanOrEqual(2 * (DRAWING_OUTPUT_TOKENS + FIGURE_HELP_TOKENS + CHANGE_TOKENS) + 4 * look);
     // A look's input counts the picture at its largest and a figure as long as the tutor writes one.
     expect(FIGURE_LOOK_INPUT_TOKENS).toBeGreaterThanOrEqual(LOOK_IMAGE_TOKENS + FIGURE_OUTPUT_TOKENS);
-    // The advisor (no rule to draw unasked): the help when asked, a figure and its thinking out, and up to two looks.
-    const withoutLooks = await estimateCalls(ctx, [{ purpose: "tutor", calls: [1, 1], mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }]);
-    expect(actions.advisor!.tokens[0]).toBe(withoutLooks.tokens[0]);
-    expect(actions.advisor!.tokens[1] - withoutLooks.tokens[1]).toBeGreaterThanOrEqual(2 * look);
+    // The advisor: no rule to draw unasked, so a plain reply.
+    expect(actions.advisor!.tokens).toEqual(plain.tokens);
   });
 });

@@ -65,7 +65,7 @@ export function TutorCard({ phone }: { phone: PhoneState }) {
               <button type="button" className="btn" disabled={busy !== null} onClick={() => void send()}>
                 {asking ? "Your tutor is answering…" : "Ask my tutor"}
               </button>
-              {tutorCost && <CostHint estimate={tutorCost} />}
+              {tutorCost && <span><CostHint estimate={tutorCost} /><span className="hint">, more with a drawing</span></span>}
             </div>
           </>
         )}

@@ -119,7 +119,7 @@ export function roadmapCostShort(estimate: GoalEstimate | null): string | null {
   return `${priced(r) ? `≈ ${formatUsdRange(r.costUsd)}` : tokenRange(r.tokens)} to finish${part ? ` (${part.work})` : ""}`;
 }
 
-export type ActionEstimates = Record<"tutor" | "lessonTutor" | "homeworkTutor" | "advisor" | "report" | "handwriting" | "assignmentPage" | "gradePhoto" | "moreChecks" | "practice" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
+export type ActionEstimates = Record<"tutor" | "tutorMore" | "lessonTutor" | "lessonTutorMore" | "homeworkTutor" | "homeworkTutorMore" | "advisor" | "report" | "handwriting" | "assignmentPage" | "gradePhoto" | "moreChecks" | "practice" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
 
 let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | null = null;
 
@@ -171,6 +171,18 @@ export function useActionEstimates(version: unknown = null): ActionEstimates | n
 export function invalidateActionEstimates(): void {
   actionsCache = null;
   for (const changed of whenModelsChange) changed();
+}
+
+/** The most something costs, in a few words: "up to $0.12", or in tokens without a price. */
+export function upTo(e: Estimate): string {
+  if (priced(e)) return `up to ${api.formatUsd(e.costUsd[1])}`;
+  return `up to ${formatTokens(e.tokens[1])} tokens`;
+}
+
+/** After a tutor's usual cost (FX7): that a drawing, or `what`, costs more, and how much on hover. */
+export function MoreWith({ most, what = "a drawing" }: { most: Estimate | null | undefined; what?: string }) {
+  if (!most) return null;
+  return <span className="hint" title={`A reply with ${what} costs ${upTo(most)}`}>, more with {what}</span>;
 }
 
 /** The estimate for one action, or nothing while it's unknown. */

@@ -19,6 +19,7 @@ import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, lessonPrompt, type VerifiedLesson } from "./lesson.ts";
+import { lengthFor, lessonMinutes } from "./lesson-length.ts";
 import { guidedReadings, lessonModeFor, writeGuidedLesson, type GuidedScans, type LessonMode } from "./guided.ts";
 import type { PromptOverrides } from "../prompts/overrides.ts";
 import type { LessonOptions } from "./lesson-prompt.ts";
@@ -74,7 +75,8 @@ export function lessonOptions(store: Store, goal: Goal, concept: ConceptView, co
   const offered = [...(fromDocument?.figures ?? []), ...(fromCourse?.figures ?? [])];
   return {
     programming: hasProgramming(concept),
-    minutes: blueprint.plan.learnMin,
+    minutes: lessonMinutes(blueprint.plan.learnMin, lengthFor(concept)),
+    length: lengthFor(concept),
     remediation: blueprint.remediation,
     refresh: blueprint.refresh ?? false,
     prereqTitles: concept.prereqs.map((p) => concepts.find((c) => c.id === p)?.title ?? "").filter(Boolean),

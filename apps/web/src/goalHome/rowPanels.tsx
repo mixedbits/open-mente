@@ -1,3 +1,5 @@
+import * as api from "../api.ts";
+import { LengthChoice } from "../LengthChoice.tsx";
 import type { ConceptView, PromptChoice } from "../api.ts";
 import { ActionCost } from "../CostEstimate.tsx";
 import { PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice } from "../PromptChoice.tsx";
@@ -103,7 +105,11 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
   // Closed once the queue has it; refused, it stays open with what was typed and why.
   const build = async () => {
     setAgain({ ...again, busy: true, error: null });
-    const error = await rows.lessons.rebuild(c, again.focus.trim() || null, prompts.choice);
+    // (The length picked is kept only now: cancelled, nothing of the concept changed.)
+    const pickedLength = prompts.how === "fresh" ? again.length : undefined;
+    const refused = pickedLength === undefined ? null : await api.setLessonLength(c.id, pickedLength).then(() => null, (e: Error) => e.message);
+    const error = refused ?? (await rows.lessons.rebuild(c, again.focus.trim() || null, prompts.choice));
+    if (pickedLength !== undefined && !refused) rows.onChanged();
     if (error) setAgain({ ...again, busy: false, error });
     else close();
   };
@@ -138,6 +144,8 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
           onChange={(e) => setAgain({ ...again, focus: e.target.value })}
         />
       </label>
+      {/* (The same prompt as last time asks for the length it asked for then.) */}
+      {c.autoLength && prompts.how === "fresh" && <LengthChoice conceptId={c.id} chosen={c.lessonLength ?? null} auto={c.autoLength} disabled={again.busy ?? false} onPick={(length) => setAgain({ ...again, length })} />}
       <PromptChoiceControl how={prompts.how} onPick={prompts.pick} same={prompts.same} what="lesson" learnerName={prompts.learnerName} />
       {prompts.editing && (
         <PromptEditorDialog

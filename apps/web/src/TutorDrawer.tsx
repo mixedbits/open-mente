@@ -4,7 +4,7 @@ import type { OnDelta } from "./api/http.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { fencedBlocks } from "@openmente/sketch/fences";
 import { isGraphBlock } from "./graphSaved.ts";
-import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { ActionCost, useActionEstimates, MoreWith } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { keptAfterStop, SendOrStop, stopOnEscape, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 import { MathText } from "./MathText.tsx";
@@ -147,6 +147,8 @@ export function TutorDrawer({
   onKeep,
   title = "Ask the tutor",
   estimate,
+  most,
+  mostWith,
   goalsFrom,
   onClear,
   canAsk = true,
@@ -190,6 +192,9 @@ export function TutorDrawer({
   title?: string;
   /** What a reply costs, where it isn't a lesson tutor's. */
   estimate?: Estimate | null;
+  /** What a reply costs at its most (FX7), and what makes it cost so ("a drawing" unless said). */
+  most?: Estimate | null | undefined;
+  mostWith?: string;
   /** Goals it suggests are started here, not from the goal being studied (the advisor's): the goals already there, and how one is started. */
   goalsFrom?: { started: { title: string; slug: string }[]; start: (g: { title: string; why: string }) => Promise<unknown> };
   /** The conversation is kept: Start over clears it. */
@@ -602,7 +607,10 @@ export function TutorDrawer({
           </div>
         )}
         <div className="tutor-ask-row tutor-foot">
-          <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
+          <span>
+            <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
+            {(estimate !== undefined ? estimate : costs?.tutor) && <MoreWith most={most !== undefined ? most : costs?.tutorMore} {...(mostWith ? { what: mostWith } : {})} />}
+          </span>
           {showModel && <ModelChoice role="tutor" compact />}
         </div>
       </div>

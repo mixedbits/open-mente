@@ -169,6 +169,8 @@ export function usePastLessonTools(view: PastLessonView | null, onOpenGoal: (slu
         reread={async () => (await api.getPastLesson(session.id)).session.messages}
         reveal={panels.reveal}
         estimate={costs?.lessonTutor}
+        most={costs?.lessonTutorMore}
+        mostWith="a drawing or a change to the lesson"
         renderChange={versions.changeLine}
         concept={focus?.title ?? null}
         gradedOption={false}

@@ -43,7 +43,7 @@ let totalRejected = 0;
 for (const c of concepts) {
   if (only && !c.title.toLowerCase().includes(only)) continue;
   const concept: ConceptView = {
-    id: c.title, title: c.title, kind: "knowledge", pack: "math", masteryCriteria: c.masteryCriteria, estHours: null,
+    id: c.title, title: c.title, kind: "knowledge", pack: "math", masteryCriteria: c.masteryCriteria, estHours: null, lessonLength: null, autoLength: "standard",
     prereqs: [], mastery: { estimate: null, confidence: 0, evidenceCount: 0 }, lessons: 0, status: "ready", openMisconceptions: [],
     placed: false, gatedBy: null, optional: false, big: false,
   };
