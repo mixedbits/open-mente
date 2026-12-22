@@ -1,3 +1,4 @@
+import type { CourseRows } from "./outline.ts";
 import type { Context } from "@openclaw/ai";
 import type { Config } from "../config.ts";
 import type { PlanPdf } from "../goal/pdf.ts";
@@ -192,6 +193,8 @@ export const StoredPlanSchema = z.object({
   resources: z.record(z.string(), z.array(z.string().max(2000)).max(8)).optional(),
   /** With `resources`: each lesson's pages of its PDF, where its row gives them (SC2b). */
   pages: z.record(z.string(), z.string().max(20)).optional(),
+  /** With `madeFrom`: its due dates, homework rows and exam rows (SC3), by concept key. */
+  course: z.custom<CourseRows>().optional(),
   /** With `madeFrom`: the planner filled in what the rows left out (SC1b); `model` is the planner's. */
   filled: z.boolean().optional(),
   attempts: z.number(),

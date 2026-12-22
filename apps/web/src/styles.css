@@ -594,6 +594,8 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .homework-split-row { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .homework-label input { width: 6em; }
 .lesson-tabs { margin-top: 8px; }
+/* A course's dates (SC3) */
+.course-dates { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
 /* Make an assignment (HW3) */
 .homework-concepts { display: grid; gap: 6px; }
 .homework-add .homework-concepts .check { display: flex; align-items: baseline; gap: 8px; }

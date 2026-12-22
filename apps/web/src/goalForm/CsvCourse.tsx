@@ -1,4 +1,4 @@
-import { fileKey, matchCourseFiles, ROLE_LABELS, resourcesOf, type CsvRole, type CsvTable, type ReadCourse } from "../courseCsv.ts";
+import { dueIn, fileKey, matchCourseFiles, ROLE_LABELS, resourcesOf, type CsvRole, type CsvTable, type ReadCourse } from "../courseCsv.ts";
 import { COURSE_ACCEPT } from "../fileText.ts";
 
 const ROLES = Object.keys(ROLE_LABELS) as CsvRole[];
@@ -8,7 +8,7 @@ const ROLES = Object.keys(ROLE_LABELS) as CsvRole[];
  * course from being made; and the rows left out. Nothing is made until the goal is created.
  */
 export function CsvCourse({ table, roles, read, files, lost = [], onFiles, onRoles, onText }: { table: CsvTable; roles: CsvRole[]; read: ReadCourse; files: File[]; /** Files chosen in this draft before the app was closed: to be chosen again. */ lost?: string[]; onFiles: (files: File[]) => void; onRoles: (roles: CsvRole[]) => void; onText: () => void }) {
-  const skipped = new Map(read.skipped.map((s) => [s.row, s.why]));
+  const skipped = new Map(read.skipped.map((s) => [s.row, s]));
   const links = table.rows.reduce((n, r) => n + resourcesOf(r, roles).filter((a) => !fileKey(a)).length, 0);
   const { matched, unnamed, missing } = matchCourseFiles(read.outline, files);
   const named = matched.length + missing.length;
@@ -48,14 +48,16 @@ export function CsvCourse({ table, roles, read, files, lost = [], onFiles, onRol
           </thead>
           <tbody>
             {table.rows.map((row, i) => (
-              <tr key={i} className={skipped.has(i + 2) ? "csv-skipped" : undefined}>
+              <tr key={i} className={skipped.has(i + 2) && !skipped.get(i + 2)!.kept ? "csv-skipped" : undefined}>
                 <th scope="row" className="muted">{i + 2}</th>
                 {row.map((cell, c) => (
                   <td key={c} className={roles[c] === "resource" ? "csv-link" : roles[c] === "unused" ? "muted" : undefined} title={roles[c] === "resource" ? cell : undefined}>
                     {cell}
+                    {/* The day it was read as, to check. */}
+                    {roles[c] === "due" && dueIn(cell) && dueIn(cell) !== cell && <span className="hint"> → {dueIn(cell)}</span>}
                   </td>
                 ))}
-                {skipped.has(i + 2) && <td className="hint">{skipped.get(i + 2)}</td>}
+                {skipped.has(i + 2) && <td className="hint">{skipped.get(i + 2)!.why}</td>}
               </tr>
             ))}
           </tbody>

@@ -4,7 +4,7 @@
  * chapter_title,pdf_url`); what matters is a group, the lesson's name and its resources. No model is asked.
  */
 
-export type CsvRole = "group" | "groupNumber" | "lesson" | "lessonNumber" | "resource" | "pages" | "description" | "unused";
+export type CsvRole = "group" | "groupNumber" | "lesson" | "lessonNumber" | "resource" | "pages" | "description" | "kind" | "due" | "unused";
 
 export const ROLE_LABELS: Record<CsvRole, string> = {
   group: "Group",
@@ -14,6 +14,8 @@ export const ROLE_LABELS: Record<CsvRole, string> = {
   resource: "Resource",
   pages: "Pages",
   description: "Description",
+  kind: "Kind of row",
+  due: "Due date",
   unused: "Not used",
 };
 
@@ -31,10 +33,15 @@ export interface OutlineLesson {
   resources: string[];
   /** The pages of its PDF it reads, "12–30" or "7" (SC2b). */
   pages: string | null;
+  /** When it is due, YYYY-MM-DD (SC3). */
+  due: string | null;
 }
 
 export interface CourseOutline {
   groups: { title: string | null; lessons: OutlineLesson[] }[];
+  /** Homework and exam rows (SC3): each with the lesson it comes after, counted through the course. */
+  homework: { title: string; due: string | null; after: number; description: string | null; resources: string[] }[];
+  exams: { title: string; due: string | null; after: number }[];
 }
 
 /** What a roadmap can hold (the planner's own limits, DESIGN §8.2). */
@@ -135,6 +142,44 @@ export function pagesIn(cell: string): string | null {
   return to === from ? String(from) : `${from}–${to}`;
 }
 
+/** A row's kind, by its cell: a homework row or an exam row; anything else (or nothing) is a lesson. */
+const HOMEWORK_VALUE = /^(?:homework|hw|h\.w\.|assignment|problem[ -]?set|p[ -]?set|pset|worksheet)\b/i;
+const EXAM_VALUE = /^(?:exam|examination|mid[ -]?term|final(?: exam)?|test|quiz)\b/i;
+const LESSON_VALUE = /^(?:lesson|lecture|class|session|reading|recitation|topic)\b/i;
+export const rowKind = (cell: string): "homework" | "exam" | "lesson" => (HOMEWORK_VALUE.test(cell.trim()) ? "homework" : EXAM_VALUE.test(cell.trim()) ? "exam" : "lesson");
+const KIND_HEADER = /^\s*(?:type|kind|category|row[ _-]?type)\s*$/i;
+const DUE_HEADER = /\bdue\b|deadline|\bdate\b|^when$/i;
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DAY_MS = 86_400_000;
+
+/**
+ * A cell's date as YYYY-MM-DD, or null: "2027-02-14", "Feb 14, 2027", "14 February", "2/14/2027" (month first,
+ * unless the first number can't be a month). With no year, the next time that day comes (one just past counts).
+ */
+export function dueIn(cell: string, today: Date = new Date()): string | null {
+  const text = cell.trim().toLowerCase().replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/, "").replace(/(\d)(?:st|nd|rd|th)\b/g, "$1");
+  let y: number | null = null;
+  let m = 0;
+  let d = 0;
+  let found: RegExpExecArray | null;
+  if ((found = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text))) [y, m, d] = [Number(found[1]), Number(found[2]), Number(found[3])];
+  else if ((found = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(text))) {
+    const [a, b] = [Number(found[1]), Number(found[2])];
+    [m, d] = a > 12 ? [b, a] : [a, b];
+    y = found[3] ? Number(found[3].length === 2 ? `20${found[3]}` : found[3]) : null;
+  } else if ((found = /^([a-z]{3,})\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/.exec(text))) [m, d, y] = [MONTHS.indexOf(found[1]!.slice(0, 3)) + 1, Number(found[2]), found[3] ? Number(found[3]) : null];
+  else if ((found = /^(\d{1,2})[\s-]+([a-z]{3,})\.?(?:[,\s-]+(\d{4}))?$/.exec(text))) [d, m, y] = [Number(found[1]), MONTHS.indexOf(found[2]!.slice(0, 3)) + 1, found[3] ? Number(found[3]) : null];
+  else return null;
+  const on = (year: number) => {
+    const at = new Date(Date.UTC(year, m - 1, d));
+    return at.getUTCMonth() === m - 1 && at.getUTCDate() === d ? at : null;
+  };
+  let at = y === null ? on(today.getUTCFullYear()) : on(y);
+  if (y === null && at && at.getTime() < today.getTime() - 60 * DAY_MS) at = on(today.getUTCFullYear() + 1);
+  return at ? at.toISOString().slice(0, 10) : null;
+}
+
 const LESSON_WORDS = /title|lesson|topic|chapter|lecture|session|name|subject/i;
 const GROUP_WORDS = /part|unit|module|week|section|group|block|term/i;
 const DESCRIPTION_WORDS = /desc|objective|summary|note|about|outcome/i;
@@ -170,6 +215,12 @@ export function guessRoles({ header, rows }: CsvTable): CsvRole[] {
   const roles: CsvRole[] = header.map(() => "unused");
   const values = header.map((_, c) => filled(rows, c));
   const free = (c: number) => roles[c] === "unused" && values[c]!.length > 0;
+
+  // A column that says which rows are homework or exams, and one of dates.
+  const kind = header.findIndex((h, c) => free(c) && values[c]!.some((v) => rowKind(v) !== "lesson") && (KIND_HEADER.test(h) || values[c]!.every((v) => rowKind(v) !== "lesson" || LESSON_VALUE.test(v))));
+  if (kind >= 0) roles[kind] = "kind";
+  const due = header.findIndex((h, c) => free(c) && DUE_HEADER.test(h) && values[c]!.filter((v) => dueIn(v)).length >= values[c]!.length * 0.5);
+  if (due >= 0) roles[due] = "due";
 
   header.forEach((h, c) => {
     if (share(values[c]!, URL_VALUE) >= 0.5 || (RESOURCE_WORDS.test(h) && share(values[c]!, FILE_VALUE) >= 0.5)) roles[c] = "resource";
@@ -233,27 +284,41 @@ export interface ReadCourse {
   lessons: number;
   /** Why the course can't be made as the roles stand: shown above Create, which waits for none. */
   problems: string[];
-  /** What is left out, said on its row. */
-  skipped: { row: number; why: string }[];
+  /** What is left out, said on its row; `kept`: the row is still read. */
+  skipped: { row: number; why: string; kept?: true }[];
 }
 
 /** The course as the roles read it: lessons in the CSV's order, grouped where the group changes. */
 export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]): ReadCourse {
   const col = (role: CsvRole) => roles.indexOf(role);
   const problems: string[] = [];
-  for (const role of ["group", "groupNumber", "lesson", "lessonNumber", "pages", "description"] as const) {
+  for (const role of ["group", "groupNumber", "lesson", "lessonNumber", "pages", "description", "kind", "due"] as const) {
     if (roles.filter((r) => r === role).length > 1) problems.push(`Only one column can be ${ROLE_LABELS[role]}.`);
   }
   const [g, gn, l, ln, d, p] = [col("group"), col("groupNumber"), col("lesson"), col("lessonNumber"), col("description"), col("pages")];
   if (l < 0) problems.push("Choose the column that names the lessons.");
 
+  const [k, u] = [col("kind"), col("due")];
   const groups: CourseOutline["groups"] = [];
+  const homework: CourseOutline["homework"] = [];
+  const exams: CourseOutline["exams"] = [];
   const skipped: ReadCourse["skipped"] = [];
   let lastKey: string | null = null;
   let lessons = 0;
   rows.forEach((row, i) => {
     const cell = (c: number) => (c >= 0 ? row[c]! : "");
     const title = cell(l);
+    const what = k >= 0 ? rowKind(cell(k)) : "lesson";
+    const due = dueIn(cell(u));
+    if (u >= 0 && cell(u) && !due) skipped.push({ row: i + 2, why: `"${cell(u)}" isn't a date this reads: the row has none.`, kept: true });
+    if (what !== "lesson") {
+      // Named by its own cell, or by its kind and number.
+      const name = (title || cell(k) || (what === "exam" ? "Exam" : "Homework")).slice(0, 200);
+      const after = Math.max(0, lessons - 1);
+      if (what === "exam") exams.push({ title: name, due, after });
+      else homework.push({ title: name, due, after, description: cell(d).slice(0, 2000) || null, resources: resourcesOf(row, roles).filter((r) => r.length <= 2000).slice(0, MAX_RESOURCES) });
+      return;
+    }
     if (l >= 0 && title.length < 2) {
       skipped.push({ row: i + 2, why: title ? "A lesson name needs two letters or more: left out." : "No lesson name: left out." });
       return;
@@ -263,7 +328,7 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
     if (key !== lastKey || !groups.length) groups.push({ title: groupTitle, lessons: [] });
     lastKey = key;
     const lessonRef = labelled(ln >= 0 ? noun(header[ln]!) : "", cell(ln), title);
-    groups.at(-1)!.lessons.push({ title: title.slice(0, 120), ref: [groupTitle, lessonRef].filter(Boolean).join(", ").slice(0, 200), description: cell(d).slice(0, 500) || null, resources: resourcesOf(row, roles).filter((r) => r.length <= 2000).slice(0, MAX_RESOURCES), pages: pagesIn(cell(p)) });
+    groups.at(-1)!.lessons.push({ title: title.slice(0, 120), ref: [groupTitle, lessonRef].filter(Boolean).join(", ").slice(0, 200), description: cell(d).slice(0, 500) || null, resources: resourcesOf(row, roles).filter((r) => r.length <= 2000).slice(0, MAX_RESOURCES), pages: pagesIn(cell(p)), due });
     lessons++;
   });
   if (l >= 0) {
@@ -280,7 +345,7 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
     if (lessons > MAX_LESSONS) problems.push(`A roadmap holds up to ${MAX_LESSONS} lessons; this has ${lessons}. Split the CSV into two goals.`);
     if (groups.length > MAX_GROUPS) problems.push(`A roadmap holds up to ${MAX_GROUPS} groups; this has ${groups.length}.`);
   }
-  return { outline: { groups }, lessons, problems, skipped };
+  return { outline: { groups, homework, exams }, lessons, problems, skipped };
 }
 
 /** A cell's file name as it is matched to a file chosen with the CSV (SC2c): without its folder, in lower case, as the gateway matches it. Null for a link. */
@@ -296,7 +361,7 @@ export function fileKey(address: string): string | null {
  */
 export function matchCourseFiles<F extends { name: string }>(outline: CourseOutline, files: readonly F[]): { matched: F[]; unnamed: F[]; missing: string[] } {
   const named = new Map<string, string>();
-  for (const g of outline.groups) for (const l of g.lessons) for (const r of l.resources) {
+  for (const { resources } of [...outline.groups.flatMap((g) => g.lessons), ...outline.homework]) for (const r of resources) {
     const key = fileKey(r);
     if (key && !named.has(key)) named.set(key, r.trim().split(/[\\/]/).pop()!.trim());
   }

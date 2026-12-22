@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileKey, guessRoles, matchCourseFiles, pagesIn, parseCsv, readCourse, readCsvTable, resourcesOf, type CsvRole } from "./courseCsv.ts";
+import { dueIn, rowKind, fileKey, guessRoles, matchCourseFiles, pagesIn, parseCsv, readCourse, readCsvTable, resourcesOf, type CsvRole } from "./courseCsv.ts";
 
 const OCW = "https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/resources";
 /** MIT 6.042's breakdown, as Joel gave it (2026-12-20), cut to its first two parts. */
@@ -69,7 +69,7 @@ describe("readCourse", () => {
     expect(read.problems).toEqual([]);
     expect(read.lessons).toBe(8);
     expect(read.outline.groups.map((g) => [g.title, g.lessons.length])).toEqual([["Part I: Proofs", 4], ["Part II: Structures", 4]]);
-    expect(read.outline.groups[0]!.lessons[0]).toEqual({ title: "Propositions", ref: "Part I: Proofs, Chapter 1: Propositions", description: null, resources: [`${OCW}/mit6_042jf10_chap01/`], pages: null });
+    expect(read.outline.groups[0]!.lessons[0]).toEqual({ title: "Propositions", ref: "Part I: Proofs, Chapter 1: Propositions", description: null, resources: [`${OCW}/mit6_042jf10_chap01/`], pages: null, due: null });
     // A row with no link has none.
     expect(read.outline.groups[1]!.lessons[3]!.resources).toEqual([]);
   });
@@ -125,13 +125,44 @@ describe("a pages column (SC2b)", () => {
 });
 
 describe("files chosen with the CSV (SC2c)", () => {
-  const lesson = (title: string, resources: string[]) => ({ title, ref: title, description: null, resources, pages: null });
-  const outline = { groups: [{ title: null, lessons: [lesson("Propositions", ["readings/Book.pdf"]), lesson("Induction", ["book.pdf", "https://course.test/notes.pdf"]), lesson("Sets", ["sets.txt"])] }] };
+  const lesson = (title: string, resources: string[]) => ({ title, ref: title, description: null, resources, pages: null, due: null });
+  const outline = { groups: [{ title: null, lessons: [lesson("Propositions", ["readings/Book.pdf"]), lesson("Induction", ["book.pdf", "https://course.test/notes.pdf"]), lesson("Sets", ["sets.txt"])] }], homework: [], exams: [] };
   it("matches a cell's file name to a chosen file by its name, without its folder or its case, once", () => {
     expect(fileKey("https://course.test/book.pdf")).toBeNull();
     const { matched, unnamed, missing } = matchCourseFiles(outline, [{ name: "BOOK.pdf" }, { name: "slides.pdf" }]);
     expect(matched).toEqual([{ name: "BOOK.pdf" }]);
     expect(unnamed).toEqual([{ name: "slides.pdf" }]);
     expect(missing).toEqual(["sets.txt"]);
+  });
+});
+
+describe("homework, exams and dates (SC3)", () => {
+  const csv = `type,topic,due,reading
+lesson,Sets,2027-02-01,
+lesson,Logic,,
+homework,Problem set 1,"Feb 8, 2027",ps1.pdf
+exam,Midterm,2/15/2027,
+lesson,Proofs,soon,
+lesson,Induction,,`;
+  const table = readCsvTable(csv)!;
+
+  it("finds the column of row kinds and the one of dates", () => {
+    expect(guessRoles(table)).toEqual<CsvRole[]>(["kind", "lesson", "due", "resource"]);
+  });
+
+  it("reads homework and exam rows apart from the lessons, each after the lesson above it", () => {
+    const read = readCourse(table, guessRoles(table));
+    expect(read.lessons).toBe(4);
+    expect(read.outline.homework).toEqual([{ title: "Problem set 1", due: "2027-02-08", after: 1, description: null, resources: ["ps1.pdf"] }]);
+    expect(read.outline.exams).toEqual([{ title: "Midterm", due: "2027-02-15", after: 1 }]);
+    expect(read.outline.groups.flatMap((g) => g.lessons).map((l) => l.due)).toEqual(["2027-02-01", null, null, null]);
+    expect(read.skipped).toEqual([{ row: 6, why: `"soon" isn't a date this reads: the row has none.`, kept: true }]);
+    expect(matchCourseFiles(read.outline, []).missing).toEqual(["ps1.pdf"]);
+  });
+
+  it("reads dates however a course writes them, and a day with no year as the next one", () => {
+    const today = new Date("2026-12-21T12:00:00Z");
+    for (const [cell, day] of [["Mon, March 3rd 2027", "2027-03-03"], ["3 Mar 2027", "2027-03-03"], ["14/2/2027", "2027-02-14"], ["Feb 14", "2027-02-14"], ["Dec 10", "2026-12-10"], ["2/30/2027", null], ["week 3", null]]) expect(dueIn(cell!, today), cell!).toBe(day);
+    expect(["HW 2", "Problem set", "Midterm exam", "Final", "Lecture", ""].map(rowKind)).toEqual(["homework", "homework", "exam", "exam", "lesson", "lesson"]);
   });
 });

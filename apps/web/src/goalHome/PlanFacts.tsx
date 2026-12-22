@@ -41,13 +41,31 @@ interface TimeFactProps {
 }
 
 function TimeFact({ goal, plan, fitFlag, onChanged, onEditStudyTimes }: TimeFactProps) {
+  // A course's date that doesn't fit is said too (SC3), when the goal's own deadline has nothing to say.
+  const events = plan.plan.timeFit.events ?? [];
+  const late = events.some((e) => e.fit === "infeasible");
+  const flag = fitFlag ?? (late ? "A date doesn't fit" : events.some((e) => e.fit === "tight") ? "A date is tight" : null);
   return (
-    <details className="fact" open={fitFlag !== null}>
+    <details className="fact" open={flag !== null}>
       <summary>
         <span className="fact-label">Time</span>
         <span className="fact-value">{fitHeadline(plan.plan.timeFit)}</span>
-        {fitFlag && <span className={`fact-flag ${plan.plan.timeFit.fit === "infeasible" ? "error" : "warn"}`}>{fitFlag}</span>}
+        {flag && <span className={`fact-flag ${plan.plan.timeFit.fit === "infeasible" || late ? "error" : "warn"}`}>{flag}</span>}
       </summary>
+      {/* A course's dates (SC3), each with whether what it covers fits before it. */}
+      {plan.plan.timeFit.events && plan.plan.timeFit.events.length > 0 && (
+        <ul className="course-dates" role="list">
+          {plan.plan.timeFit.events.map((e) => (
+            <li key={`${e.at}:${e.title}`}>
+              <strong>{new Date(`${e.at}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</strong> {e.title}
+              <span className="hint">
+                {e.kind === "exam" ? " · exam" : " · due"}
+                {e.fit === "tight" ? " · tight" : e.fit === "infeasible" ? ` · doesn't fit: ${e.requiredWeeklyHours === null || !Number.isFinite(e.requiredWeeklyHours) ? "no time left" : `about ${e.requiredWeeklyHours} h a week`}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <FitBanner
         tf={plan.plan.timeFit}
         approved

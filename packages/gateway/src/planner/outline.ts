@@ -12,6 +12,10 @@ import { timeFit, type TimeFit } from "./timefit.ts";
 
 const MAX_LESSONS = 60;
 
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
+/** A homework or exam row (SC3): where it falls, after which lesson (counted through the course). */
+const Row = { title: z.string().trim().min(1).max(200), due: Day, after: z.number().int().min(0).max(MAX_LESSONS - 1) };
+
 export const OutlineSchema = z
   .strictObject({
     groups: z
@@ -28,6 +32,8 @@ export const OutlineSchema = z
                 resources: z.array(z.string().trim().min(1).max(2000)).max(8).default([]),
                 /** Its row's pages ("12–30", "7"), which of its PDF's pages the lesson reads (SC2b). */
                 pages: z.string().trim().regex(/^\d{1,5}(?:–\d{1,5})?$/).nullable().default(null),
+                /** When it is due (SC3). */
+                due: Day,
               }),
             )
             .min(1),
@@ -35,6 +41,8 @@ export const OutlineSchema = z
       )
       .min(1)
       .max(16),
+    homework: z.array(z.strictObject({ ...Row, description: z.string().trim().max(2000).nullable(), resources: z.array(z.string().trim().min(1).max(2000)).max(8).default([]) })).max(60).default([]),
+    exams: z.array(z.strictObject(Row)).max(20).default([]),
   })
   .refine((o) => count(o) >= 3, "A course needs at least 3 lessons.")
   // A goal's concepts each have their own name (the database keeps them so).
@@ -77,7 +85,7 @@ function keyOf(title: string, i: number): string {
 export function draftFromOutline(outline: Outline, goal: Goal): Draft {
   const goalPack = packOf([goal.statement, goal.why].filter(Boolean).join("\n"), "general");
   let i = 0;
-  const groups = outline.groups.map((g, gi) => ({
+  const written = outline.groups.map((g, gi) => ({
     // A milestone's title has two letters or more ("A" is a group the CSV names, but too short to stand alone).
     title: g.title && g.title.length >= 2 ? g.title : outline.groups.length === 1 ? "The course" : `Group ${gi + 1}`,
     lessons: g.lessons.map((l): ConceptDraft => {
@@ -95,6 +103,7 @@ export function draftFromOutline(outline: Outline, goal: Goal): Draft {
       };
     }),
   }));
+  const groups = splitAtExams(written, outline);
   const lessons = groups.flatMap((g) => g.lessons);
   const draft = DraftSchema.parse({
     summary: `Your course as your CSV lays it out: ${lessons.length} lessons in ${groups.length === 1 ? "one group" : `${groups.length} groups`}, in its order.`,
@@ -119,6 +128,45 @@ export function draftFromOutline(outline: Outline, goal: Goal): Draft {
   return draft;
 }
 
+/** An exam row closes the milestone it falls in (SC3): a group it falls inside is split there. */
+function splitAtExams(groups: { title: string; lessons: ConceptDraft[] }[], outline: Outline): { title: string; lessons: ConceptDraft[] }[] {
+  const ends = new Set(outline.exams.map((e) => e.after));
+  // (A roadmap holds 16 groups: where splitting would pass that, the groups stay, and the checkpoints still cover.)
+  if (groups.length + ends.size > 16) return groups;
+  let at = 0;
+  return groups.flatMap((g) => {
+    const parts: ConceptDraft[][] = [[]];
+    for (const l of g.lessons) {
+      parts.at(-1)!.push(l);
+      if (ends.has(at++)) parts.push([]);
+    }
+    return parts.filter((p) => p.length).map((p, n) => ({ title: n ? `${g.title} (continued)`.slice(0, 120) : g.title, lessons: p }));
+  });
+}
+
+/** The course's dated and graded rows by the concept keys they cover, kept with the draft until it is approved (SC3). */
+export function outlineCourse(outline: Outline, draft: Draft): CourseRows {
+  const keys = draft.concepts.map((c) => c.key);
+  const at = (i: number) => Math.min(i, keys.length - 1);
+  const exams = [...outline.exams].sort((a, b) => a.after - b.after);
+  let from = 0;
+  return {
+    due: Object.fromEntries(outline.groups.flatMap((g) => g.lessons).flatMap((l, i) => (l.due ? [[keys[i]!, l.due]] : []))),
+    homework: outline.homework.map((h) => ({ title: h.title, material: h.description || h.title, due: h.due, lesson: keys[at(h.after)]! })),
+    exams: exams.map((e) => {
+      const covers = keys.slice(from, at(e.after) + 1);
+      from = at(e.after) + 1;
+      return { title: e.title, due: e.due, last: keys[at(e.after)]!, covers };
+    }),
+  };
+}
+
+export interface CourseRows {
+  due: Record<string, string>;
+  homework: { title: string; material: string; due: string | null; lesson: string }[];
+  exams: { title: string; due: string | null; last: string; covers: string[] }[];
+}
+
 /** Each lesson's pages, where its row gives them, by its concept's key (SC2b). */
 export function outlinePages(outline: Outline, draft: Draft): Record<string, string> {
   const lessons = outline.groups.flatMap((g) => g.lessons);
@@ -134,7 +182,9 @@ export function outlineResources(outline: Outline, draft: Draft): Record<string,
   const lessons = outline.groups.flatMap((g) => g.lessons);
   const out: Record<string, string[]> = {};
   draft.concepts.forEach((c, i) => {
-    if (lessons[i]?.resources.length) out[c.key] = lessons[i]!.resources;
+    // A homework row's resources go with the lesson before it (SC3).
+    const all = [...new Set([...(lessons[i]?.resources ?? []), ...outline.homework.filter((h) => h.after === i).flatMap((h) => h.resources)])].slice(0, 8);
+    if (all.length) out[c.key] = all;
   });
   return out;
 }

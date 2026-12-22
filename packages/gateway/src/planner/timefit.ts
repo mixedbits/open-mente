@@ -23,6 +23,16 @@ export interface TimeFit {
   /** The goal asks for more hours a week than the learner's study times add up to. */
   overcommitted: boolean;
   profileWeeklyHours: number;
+  /** A course's dates still ahead (SC3), each with its own fit (the plan's `fit` is the goal's own deadline's). */
+  events?: EventFit[];
+}
+
+export interface EventFit {
+  kind: "exam" | "due";
+  title: string;
+  at: string;
+  fit: Fit;
+  requiredWeeklyHours: number | null;
 }
 
 const DAY = 86_400_000;

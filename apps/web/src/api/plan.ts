@@ -24,6 +24,8 @@ export interface ConceptDraft {
 }
 
 export interface TimeFit {
+  /** A course's dates still ahead (SC3), each with whether the lessons it covers fit before it. */
+  events?: { kind: "exam" | "due"; title: string; at: string; fit: "no_deadline" | "on_track" | "tight" | "infeasible"; requiredWeeklyHours: number | null }[];
   studyHours: number;
   totalHours: number;
   weeklyHours: number;
