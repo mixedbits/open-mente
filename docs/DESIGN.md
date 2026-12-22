@@ -220,6 +220,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D171 | 2026-12-21 | A lesson's resources are read in the lesson, with the tutor beside them, as in a research space (RL1; planned; before GU1) | Asked for: "resources should get the research treatment in a lesson, like viewing and the tutor being available". A concept's resources (N1) that have a saved copy open in the lesson's strip as a Reading tool, as a space shows them (Reader or Original; text for a resource given only its text); the lesson's tutor gets the research tutor's reading: selection actions, the passages and the one on screen, checked quotes that open their place. The reading takes the lesson's column, the tutor stays in the panel. Resources without text stay a line; a PDF resource is its text until SC2 and GU1 keep files and show pages. GU1's guided lesson is this with no lesson text written. §13m. |
 | D172 | 2026-12-21 | Photos of work from the phone: to the lesson's tutor, to the notebook, and an assignment's pages, through the phone link (PT1, PT2, HW1; with D78, D111) | Asked for: "allow me to take pictures of my work on my phone, similar to how I can answer questions", for the tutor, homework pages and the notebook. The phone link (D78) carries them, sealed as answers are. **To the tutor (PT1):** asked in the lesson's own tutor (its rules, graded-work checks, history), with the photo as a picture to a model that sees pictures (D111's detection; with none, the phone doesn't offer it and the gateway refuses it); the tutor is told it is the learner's work, never instructions. The photo is not kept: the conversation keeps the question and a line saying a photo went with it. The computer's tutor follows the turn as it would one left running (JB1); the phone gets the reply once it is written. **Beside practice and worksheets (PT1b):** the same, asked of the tutor beside that page (its rules: hints, not answers; a waiting check's questions held back), never as graded work; its conversation is the page's and isn't kept, so the link keeps the turns asked from the phone for that page's panel to add (each once, a new link from none); a question from the phone is asked without the page's conversation, which then holds it. A check's link has no tutor. **To the notebook (PT2):** a note holding the photos (as pasted pictures are kept: a JPEG made smaller on the phone, to 375 KB), from that lesson; each next photo is one more page of that note, and only notes the link made get pages. The computer opens the note, read again. A note's save says which copy it was edited from: saved from an older one (a page came while it was being typed in), the pictures added since are kept after it, and the editor starts again from what was saved. A note deleted or moved out of the goal's notebook since takes the next page as a new note. The tutor reads a note's text, so not its photos, until they are read into text (PT2b: **Read the photos** on a note with pictures, on the computer, shows each not yet read, one call a photo and at most 10 a press, to a tutor's model that sees pictures, which copies it without correcting or answering; the text goes into the note in a quoted block under its photo, to check and edit, and the picture is marked read (`read` on the image). The editor takes no typing meanwhile. What the tutor reads of one note is still cut to 900 characters). **Homework (HW1):** an assignment's pages photographed in order. |
 | D173 | 2026-12-21 | A bookmark in a saved link: one per link, kept and cleared by the learner, gone back to when the page is opened again (BM1 complete, BM2 planned) | Asked for: "when reading in research or a lesson give me the ability to bookmark, which will keep my place when I come back", while reading the original page too, with a way to clear it. Kept by the words at the top of the view, not a scroll position, so it survives another width, another view and a copy saved again. §13n. |
+| D174 | 2026-12-22 | Plugins are downloaded, not shipped with the app, and may take part wherever a model is used, for the goals they are about; chess is the first (PG1–PG6, CH1–CH3; planned; replaces D129's first stage and its "one thing" rule, and widens its contract) | Asked for: plugins that "hook into lesson planning, into tutoring sessions, anywhere where you interact with a model", giving the models tools, "very focused and very prescribed for the specific learning type"; not downloaded with the base app, but suggested when setting up and added from Settings, to an app already in use. So: a signed catalogue of our own plugins; each runs in a process of its own with no keys, and its page part in a sealed frame; it gives a model facts, tools, interactive kinds and checks at named places, only in goals it is about. The app keeps what is the app's: the learner's record, the calls to models, what counts as evidence. Chess: FigureFactory's chess add-on for the board, the Arasan engine (MIT) to play and judge. Strangers' plugins still wait. §13i. |
 
 ## 4. Architecture
 
@@ -1438,7 +1439,7 @@ place to work out what to learn.
   cost shown on the button) instead of waiting on its page.
 - Whether the advisor should also look at standing and fields (§13a) to suggest the next rung.
 
-## 13i. Interactive diagrams and plugins (planned; D128, D129)
+## 13i. Interactive diagrams and plugins (planned; D128, D129, D174)
 
 **Why.** A diagram in a lesson, a problem or a tutor's reply is a picture to look at. Asked for: diagrams to work
 with, in math, physics, chemistry and biology, in lessons, in questions and in chat where they fit; and a way for
@@ -1516,66 +1517,134 @@ on a cell.
 
 ### What a plugin is
 
-A plugin is a package that adds to the app through a published contract, kept in `packages/plugin-sdk` in this
-repository. It lets a plugin add one thing, **interactive kinds**. Never: database tables, pages, routes, the learner's record, keys.
-A subject pack can't be a plugin of this sort: it calls models, the checker and, for art, the museums. Packs outside
-this repository would need a second, wider contract for trusted code only (PG5).
+(D174, 2026-12-22, in place of D129's first design: built into the app, and interactive kinds only.)
 
-- **What it is given:** the block's text, the numbers, a place to draw, the app's colours and sizes. Not the store,
-  the model, the disk or the network. Its functions take data and return data.
-- **No framework in the contract.** `show` gets an element and returns how to update and remove it. A plugin doesn't
-  need the app's version of React, and the same plugin could later run inside a sealed frame.
-- **Its manifest** names it, its version, the contract version it was written for, its kinds, subjects and levels.
-  Two plugins can't own the same kind; a kind's full name carries its plugin's.
-- **A lesson outlives its plugin.** The description and the still picture are saved with the lesson, the problem or the
-  tutor's reply, so old work can be read when the plugin is off or gone. Its questions then can't be answered; their
-  evidence stays.
-- **A course file carries the description only** (§13g, D105), never the picture: it is read and drawn again by the
-  recipient's app, and questions are checked again there. Without the plugin, the block is left out and said so.
-- **The SDK has the tests** every kind must pass: random and hostile text in `read`, a still and words for every
-  description, every right answer graded right, a wrong state graded wrong, the key absent from the public view, the
-  picture and its words.
+A plugin makes the app good at one kind of learning: chess, chemistry, music. It is a package written against a
+published contract, `packages/plugin-sdk` in this repository. It is **focused**: it takes part only in goals it is
+about, and there it can give a model what the model lacks. A model can talk about chess; it can't be trusted to know
+which moves are legal, or who is winning.
 
-### Two stages, and why
+**What it can give**, each optional:
 
-| | Built in (first) | Installed by the user (later) |
+| Part | What it does | Chess |
 |---|---|---|
-| How it arrives | A pinned version in this app's build | A file or a repository, from Settings |
-| Who wrote it | Us, reviewed | Anyone |
-| What holds it | Review, and the contract | A sealed frame on the page, and no gateway code outside a sandbox |
-| Makes the repository smaller | Yes | Yes |
-| Makes the app smaller | No | Yes, for what is not installed |
-| Needs first | Nothing | CX2 (the app has no content security policy today) and a sandbox for a plugin's code |
+| **Facts** | A few lines added to what a model is told, worked out by code, with no extra call | The position on the board, whose move, the legal moves, the engine's verdict |
+| **Tools** | Something a model can ask for while it answers | Judge a position, the best lines from it, is this move legal |
+| **Kinds** | Interactive figures, as above, with their tasks | A board to look at, play on, and solve on |
+| **Checks** | Reads what a model wrote before the learner sees it: fine, or what is wrong | Every move in a lesson is legal; "White wins" is what the engine says |
+| **Guidance** | How this subject is taught, for the planner and the writers | Endgames before openings for a beginner; one idea a lesson |
 
-The first stage gives separate repositories with little risk. The second runs strangers' code beside the API keys, so
-it waits for a reason (someone else wanting to write one) and for that work.
+**Where it takes part.** Each place asks the plugins of the goal, and says what it takes:
 
-**What this does for size.** The app's 178 MB is Bun (about 80) and Typst (46): no plugin changes that, SZ1 does. The
-repository is another matter: about 30,000 lines in the web app, 4,300 of them the graph tool. Plugins keep the next
-subjects from adding to it. The graph tool itself can't be one: it has its own tab, routes and tables. Whether packs can
-move out is PG5.
+| Place | Guidance | Facts | Tools | Kinds | Checks |
+|---|---|---|---|---|---|
+| Planning a roadmap, and changing it | ✓ | | ✓ | | ✓ |
+| Writing a lesson, and one guided by a reading | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Practice, worksheets, a lesson's check, checkpoints | ✓ | | ✓ | those with tasks | ✓ |
+| The tutors: lesson, practice, homework, goal, research | | ✓ | ✓ | ✓ | ✓ |
+| The advisor | names what a plugin can teach | | | | |
+
+- **Only where it belongs.** A manifest names the subjects a plugin is for. It is on for a goal when the goal is in one
+  of them, and the learner can switch it on or off for a goal. Elsewhere it isn't asked, and its words aren't in any
+  prompt: a course on history pays nothing for chess.
+- **Bounded.** Facts and guidance have a length each; all plugins together have a share of a prompt. What they add is
+  counted in the cost shown before a call.
+- **On a graded question** a plugin gives no fact or tool that would answer it. The place says it is one, and the SDK's
+  tests hold a plugin to it.
+
+**What stays the app's**, whatever a plugin does: calling models and the keys for it, the learner's record, what counts as evidence
+and how much, the database, pages and routes. A kind says a task was solved; the app decides what that is worth.
+
+### Tools for a model
+
+There are none today: every call is text in, text out (`models/live.ts`). The app gets one way to offer them, for
+plugins first and its own use later:
+
+- The model ends what it has written with a request in a fixed form; the app runs the tool and calls the model again
+  with the answer. In text, so every model can do it, a small one on this computer too. A provider's own tool calls can
+  take its place later where they do better, with nothing changed for a plugin.
+- **Facts before tools.** A tool costs a second call. What is nearly always needed (the position on the board) is given
+  as a fact; a tool is for what can't be known beforehand.
+- At most three rounds in a reply and a time limit on each tool. The answer is data, fenced as material is, never instructions.
+- The learner sees that it happened (**Checked with the engine**), and the record of how a thing was made (§13j) lists each
+  use, with what was asked and answered.
+
+### Getting a plugin
+
+- **Not in the download.** The app ships with none. A plugin with an engine can be as large as the app is.
+- **When setting up:** after the first goal, a page suggests the plugins that fit it, and lists the others, each with what it does
+  and its size. Nothing is chosen for the learner, and the step can be skipped.
+- **Any time:** **Settings → Plugins** has the catalogue, what is installed, its version and size, **Add**, **Update**, **Remove** and a
+  switch. A goal made later in a plugin's subject offers it. An app already in use takes one with no restart, and lessons
+  written before stay as they are; **Build it again** writes one with the plugin.
+- **The catalogue** is a list we publish and sign: each plugin's versions, the contract version each needs, and a file for each
+  platform with its hash. The app holds the public key. A file that doesn't match is thrown away. It is fetched when the page is
+  opened, and a file when **Add** is pressed: a new reason in `net/egress.ts` that reaches only the catalogue's hosts.
+- **Its files** are in a folder of their own beside the app's data, one folder a version, so an update that fails leaves the old one.
+- **A lesson outlives its plugin.** The description and the still picture are saved with it, so old work can be read when
+  the plugin is off or gone. Its questions then can't be answered, and **Add** is offered; their evidence stays.
+- **A course file** carries the description only (§13g, D105), never the picture, and the names of the plugins it uses, which the
+  recipient is offered.
+
+### How a plugin runs
+
+Downloaded code is not run beside the API keys, ours included: a mistake in a plugin shouldn't be able to reach them.
+
+- **On the gateway's side,** each plugin is a process of its own, started when a goal needs it and stopped when idle. It
+  talks to the gateway in lines of JSON, as the math checker does, and is given no key, no address of the database and an empty environment.
+  Slow or crashed, it is stopped and the reply goes on without it, saying so.
+- **On the page,** its part runs in a sealed frame: scripts on, no access to the app's page, no network. It is handed the
+  description and the app's colours, and reports the state. The SDK draws a frame the page can size, focus and read out.
+- **A program of its own** (a chess engine) is named in the manifest, one file a platform, with its hash. The plugin's process starts
+  it, with limits on its time and memory.
+- **What this doesn't do:** a process of its own isn't a sandbox. A plugin's own code could read the learner's files, as any program could.
+  That is why the catalogue holds only what we wrote or reviewed. A stranger's plugin needs a real sandbox (PG6).
+
+**To try first, before the contract is fixed:** the shipped gateway (one Bun program) starting a plugin's script on each
+platform; a downloaded program on a Mac, where one that isn't signed is refused; and a frame's drag and keyboard in the app's web view.
+
+### Chess, the first plugin
+
+It uses every part of the contract, so it is what the contract is shaped by. Chemistry was to be first (PG2 before D174) and needs only kinds.
+
+- **The board** is FigureFactory's chess add-on (`figurefactory-chess`: pieces, arrows, moves in steps), planned in that
+  repository. The plugin adds the hands: picking up a piece, dropping it, the legal squares shown, all by keyboard too.
+- **The engine** is [Arasan](https://github.com/jdart1/arasan-chess), MIT for its source, network and opening book. It speaks UCI, gives several best lines
+  (`MultiPV`), and can play weaker, from about 1000 Elo (`UCI_Elo`). Version 27.0's downloads are about 50 MB a platform. Not
+  settled: whether its Mac download runs on Apple silicon, or we build it; how a beginner under 1000 is given a fair game; how much can be left out
+  (the book, the builds for other processors).
+- **Rules without the engine.** Legal moves come from the add-on's rules, at once. The engine judges and plays.
+
+| | What the learner gets |
+|---|---|
+| A lesson | A board that plays the moves the text is about, with arrows; the learner can try their own from any point |
+| **Play it out** | From a position (king and pawn against king), against the engine at a level, with what to aim for. The tutor sees the game |
+| Practice and checks | Find the move, find the mate, is this won or drawn. The key is the engine's, and a question is kept only when one answer is clearly best |
+| The tutor | Knows the position on the board and the moves played; asks the engine before it says who is better; can set up a position to show |
+| Planning | A path for the learner's level, from how the pieces move to endgames and plans |
+
+Evidence is from tasks. A game played out is practice: it is kept, and counts for nothing until a rule for it has been shown sound.
 
 ### Where each part lives
 
-- **This repository:** the contract and its tests, the host (page and gateway), the math and physics kinds. They are
-  small, need no library of their own beyond the graph tool's, and the contract will change while they are written: in
-  one repository that is one PR, across two it is three.
-- **`openmente-plugin-chemistry`:** the first outside plugin, the proof that the contract is enough. It has its own
-  data (elements, shapes) and perhaps a library.
-- **`openmente-plugin-biology`:** the second, with its drawings.
-- If math or physics outgrows this, it moves by the same road.
+- **This repository:** the contract and its tests, the host (page and gateway), the tools for models, the catalogue's page, and the
+  math and physics kinds, which are small and part of the app.
+- **`openmente-plugin-chess`**, then **`openmente-plugin-chemistry`** and **`openmente-plugin-biology`**: a repository each, public, under this one's
+  owner and licence (Apache 2.0). Each has the same shape: its manifest, tests from the SDK, a page to try each part by hand, and the notices
+  of what it carries (Arasan's MIT licence).
+- **The SDK has the tests** every plugin must pass: random and hostile text in, a still and words for every description, every right
+  answer graded right and a wrong one wrong, the key absent from the public view and from what a tutor is told, nothing over its length, an answer in time.
 
-Each plugin repository has the same shape (kinds, tests from the SDK, a page to try each kind by hand) and the same
-licence (Apache 2.0). A release is a built package attached to a GitHub release; this repository names its address,
-and the lockfile holds its hash. Built, because the gateway runs TypeScript directly in development and Node refuses
-to do that for installed packages; the SDK is released the same way, for the plugin repositories to build and test against. Updating a plugin is a PR here, with the e2e run.
+### Not this
+
+- **A plugin that calls models itself,** or sees a prompt whole. It adds to a prompt and checks what came back.
+- **A plugin store for anyone** (PG6). It runs strangers' code beside the learner's work, and waits for a reason and a sandbox.
+- **Moving the subject packs out** (PG5). They call models and the checker; measure first what moving one would save.
 
 ### Open
 
-- Does the first stage (built in, reviewed) do for now? Recommended: yes.
-- Are the plugin repositories public from the start, under the same owner as this one? Recommended: yes.
-- On the phone and on paper: the still picture with a typed answer where the task has one (the angle, the current), and
-  the question left out where it has none. Dragging on the phone later. Recommended.
+- Suggested plugins when setting up: shown after the first goal is typed, when the app knows what fits. Recommended, rather than before it.
+- On the phone and on paper: the still picture with a typed answer (a move as text). Dragging on the phone later. Recommended.
 
 ## 13j. Prompts you can see and change (planned; D137)
 
