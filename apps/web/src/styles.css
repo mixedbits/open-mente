@@ -1919,6 +1919,7 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 /* Settings → Plugins: a plugin and its switch side by side, under each other where the page is narrow. */
 .plugin-row { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 20px; margin-top: 14px; }
 .plugin-row p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.plugin-row > div:first-child { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .plugin-none { margin: 0; }
 .plugin-actions { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 .plugin-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }

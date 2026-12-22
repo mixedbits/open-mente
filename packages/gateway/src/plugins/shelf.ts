@@ -1,4 +1,4 @@
-import { readdir, readFile, rm } from "node:fs/promises";
+import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pluginName, type PluginManifest } from "@openmente/plugin-sdk";
 import { manifestSchema, type PluginHost } from "./host.ts";
@@ -23,9 +23,6 @@ export interface ShelfOptions extends CheckOptions {
   writing?: readonly string[];
 }
 
-/** A folder's name that can be a plugin's id, or a version. */
-const NAMED = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-
 /** Newest first, number by number. */
 function byVersion(a: string, b: string): number {
   const [x, y] = [a, b].map((version) => version.split(".").map((part) => Number.parseInt(part, 10) || 0));
@@ -39,6 +36,7 @@ export class PluginShelf {
   readonly #options: ShelfOptions;
   #refused: RefusedPlugin[] = [];
   readonly #writing = new Set<string>();
+  #loading: Promise<void> = Promise.resolve();
 
   constructor(folder: string, host: PluginHost, options: ShelfOptions = {}) {
     this.#folder = resolve(folder);
@@ -55,10 +53,25 @@ export class PluginShelf {
     return this.#writing.has(id);
   }
 
+  /** Until what is on the shelf is known: before that, "no plugins" would be a wrong answer. */
+  get ready(): Promise<void> {
+    return this.#loading;
+  }
+
   /** Puts what is on the shelf into the host. It never throws: a plugin that can't be read is refused, and the app starts. */
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    this.#loading = this.#load().catch((error: unknown) => console.error(`[plugins] they couldn't be read: ${(error as Error).message}`));
+    return this.#loading;
+  }
+
+  /** The plugins' folder, if it is one: a link to another place is nothing of the app's, to run from or to delete in. */
+  async #here(): Promise<boolean> {
+    return (await lstat(this.#folder).catch(() => undefined))?.isDirectory() === true;
+  }
+
+  async #load(): Promise<void> {
     this.#refused = [];
-    for (const id of await foldersIn(this.#folder)) {
+    for (const id of (await this.#here()) ? await foldersIn(this.#folder) : []) {
       const refusal = await this.#take(id);
       if (refusal) this.#refused.push({ id, name: pluginName(id), ...refusal });
     }
@@ -95,18 +108,25 @@ export class PluginShelf {
 
   /** Takes a plugin, or what was refused, off this computer. What it drew stays; a folder of its writer's is only let go of. */
   async remove(id: string): Promise<boolean> {
-    if (!NAMED.test(id)) return false;
-    const was = this.#host.list().some((plugin) => plugin.id === id) || this.#refused.some((plugin) => plugin.id === id);
-    if (!was) return false;
+    await this.ready;
+    // Only what was found here by this name: a name is never made into a path otherwise.
+    const was = this.#host.list().find((plugin) => plugin.id === id)?.title ?? this.#refused.find((plugin) => plugin.id === id)?.name;
+    if (was === undefined) return false;
     this.#host.remove(id);
-    if (!this.#writing.delete(id)) await rm(join(this.#folder, id), { recursive: true, force: true });
     this.#refused = this.#refused.filter((plugin) => plugin.id !== id);
+    if (this.#writing.delete(id)) return true;
+    try {
+      if ((await this.#here()) && (await foldersIn(this.#folder)).includes(id)) await rm(join(this.#folder, id), { recursive: true, force: true });
+    } catch (error) {
+      console.error(`[plugins] ${id} couldn't be deleted: ${(error as Error).message}`);
+      this.#refused = [...this.#refused, { id, name: was, reason: "changed", message: `It is turned off, but its files couldn't be deleted. Delete the folder "${id}" in ${this.#folder} yourself.` }];
+    }
     return true;
   }
 }
 
-/** The names of the folders in one that could be a plugin's or a version's; links and files are nobody's. */
+/** The names of the folders in one, but the hidden; links and files are nobody's. */
 async function foldersIn(folder: string): Promise<string[]> {
   const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
-  return entries.filter((entry) => entry.isDirectory() && NAMED.test(entry.name)).map((entry) => entry.name).sort();
+  return entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name).sort();
 }

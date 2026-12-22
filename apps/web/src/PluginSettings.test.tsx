@@ -15,7 +15,9 @@ describe("Settings → Plugins", () => {
   it("says what each plugin is and does, with a switch and Remove", () => {
     const html = rows({ plugins: [chess] });
     for (const said of ["Chess", "version 1.0.0", "Boards to play on.", "Used in goals about chess, strategy. It adds interactive figures, how a subject is taught and checks on what the models write."]) expect(html).toContain(said);
-    expect(html).toMatch(/role="switch"[^>]*aria-label="Chess, on"[^>]*checked=""|checked=""[^>]*aria-label="Chess, on"|aria-label="Chess, on" checked=""/);
+    expect(html).toMatch(/<input[^>]*role="switch"[^>]*>/);
+    expect(/<input[^>]*>/.exec(html)![0]).toContain('aria-label="Chess"');
+    expect(/<input[^>]*>/.exec(html)![0]).toContain("checked");
     expect(html).toContain('aria-label="Remove Chess"');
     expect(rows({ plugins: [{ ...chess, enabled: false, failing: true }] })).not.toContain("failed several times");
     expect(rows({ plugins: [{ ...chess, failing: true }] })).toContain("failed several times");

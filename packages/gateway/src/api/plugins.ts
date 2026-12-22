@@ -8,6 +8,15 @@ import { pluginIsOff, setPluginOff, widgetView } from "../plugins/widgets.ts";
 import type { Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
+/** A plugin's id, or a refused folder's name, from the address. It is only ever looked for among those there are. */
+function nameIn(written: string | undefined): string | undefined {
+  try {
+    return written === undefined ? undefined : decodeURIComponent(written);
+  } catch {
+    return undefined;
+  }
+}
+
 /** What a plugin takes part in, for the learner to know what they have turned on. */
 function partsOf({ guidance, facts, checks, tools, kinds }: PluginManifest): string[] {
   return [
@@ -20,9 +29,10 @@ function partsOf({ guidance, facts, checks, tools, kinds }: PluginManifest): str
 
 /** The plugins that are here, each on or off for everything, and how a figure of one is shown. */
 export async function handlePlugins(store: Store | undefined, host: PluginHost | undefined, shelf: PluginShelf | undefined, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const id = /^\/api\/plugins\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/.exec(path)?.[1];
+  const id = nameIn(/^\/api\/plugins\/([^/]{1,600})$/.exec(path)?.[1]);
   if (path !== "/api/plugins" && path !== "/api/widget" && !id) return false;
   if (!store || !host) throw new HttpError(503, "plugins_unavailable", "Plugins aren't available.");
+  await shelf?.ready;
   const list = () => ({
     plugins: host.list().map((plugin) => ({
       id: plugin.id,

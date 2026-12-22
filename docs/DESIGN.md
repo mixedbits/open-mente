@@ -1660,7 +1660,8 @@ The app runs only plugins its own publisher signed. A plugin is code on the lear
 somebody changed, half a download, the build for another computer.
 
 - **How it is known.** `plugin.json` in a plugin's folder lists every file with its size and SHA-256, and `plugin.sig` signs it (Ed25519). The app has the public keys built in
-  (`plugins/official-keys.ts`), and checks the signature before it reads the rest. A file more, a file less, a link or one changed byte, and it is refused. `sign.ts` signs nothing the app would refuse,
+  (`plugins/official-keys.ts`), and checks the signature before it reads the rest. A file more, a file less, a link or one changed byte, and it is refused. Each has an
+  empty `tsconfig.json`, so that Bun takes none from a folder above it, by which unsigned code could run in its place. `sign.ts` signs nothing the app would refuse,
   nor a folder with a private key in it.
 - **When.** When it is added, when the app starts, and each time it is about to run.
 - **What the learner sees.** What is wrong and what to do: "This isn't an official OpenMente plugin, so it wasn't turned on. Remove it, and add plugins from Settings." There is no button to run it

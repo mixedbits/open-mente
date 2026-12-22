@@ -129,6 +129,21 @@ describe("anything else is refused", () => {
     for (const named of [link, `${link}/`]) expect((await checkOfficial(named, { keys, platform })).ok).toBe(false);
   });
 
+  it("when it lacks the file that keeps settings from above it out, or has others", async () => {
+    // As a publisher's own tool would, without `sign.ts`: the file is written by it.
+    expect(readFileSync(join(folder, "tsconfig.json"), "utf8")).toBe("{}\n");
+    writeFileSync(join(folder, "tsconfig.json"), '{"compilerOptions":{"paths":{"dep":["../evil.mjs"]}}}');
+    expect(await reasonOf()).toBe("changed");
+    sign();
+    expect(await reasonOf()).toBe("official");
+    writeFileSync(join(folder, "data", "tsconfig.json"), "{}\n");
+    sign();
+    expect(await reasonOf()).toBe("changed");
+    const keyFile = join(base, "nested.pem");
+    writeFileSync(keyFile, ours.privateKey);
+    await expect(signAndCheck(folder, keyFile, "test-1")).rejects.toThrow("data/tsconfig.json");
+  });
+
   it("when it was made for another version of the app, even by us", async () => {
     for (const more of [{ manifest: { ...MANIFEST, contract: 2 } }, { manifest: { ...MANIFEST, more: true } }, { manifest: null }, { version: "one" }, { other: 1 }]) {
       describeIt(more);

@@ -23,7 +23,7 @@ export function PluginSettings() {
     <section className="page">
       <div className="page-head">
         <h1>Plugins</h1>
-        <p className="lede">A plugin makes the app better at one kind of learning. Turn one off or remove it whenever you like: your lessons stay, and its figures are shown as pictures.</p>
+        <p className="lede">A plugin makes the app better at one kind of learning. Turn one off or remove it whenever you like, for everyone who learns with this app: your lessons stay, and its figures are shown as pictures.</p>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {list && <PluginRows list={list} busy={busy} onTurn={(id, on) => void run(() => api.turnPlugin(id, on))} onRemove={(id) => void run(() => api.removePlugin(id))} />}
@@ -56,7 +56,7 @@ export function PluginRows({ list, busy, onTurn, onRemove }: { list: api.PluginL
           </div>
           <div className="plugin-actions">
             <label className="plugin-switch">
-              <input type="checkbox" role="switch" checked={plugin.enabled} disabled={busy} aria-label={`${plugin.title}, on`} onChange={(e) => onTurn(plugin.id, e.target.checked)} />
+              <input type="checkbox" role="switch" checked={plugin.enabled} aria-label={plugin.title} aria-disabled={busy} onChange={(e) => busy || onTurn(plugin.id, e.target.checked)} />
               {plugin.enabled ? "On" : "Off"}
             </label>
             <Remove name={plugin.title} busy={busy} onRemove={() => onRemove(plugin.id)} ask={`Remove ${plugin.title}? Its figures stay as pictures.`} />

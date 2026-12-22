@@ -27,6 +27,13 @@ export const SIGNATURE = "plugin.sig";
 /** What a system leaves in a folder somebody has looked into. Nothing of a plugin reads them, so they change nothing. */
 const LEFT_BY_SYSTEMS = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
+/**
+ * A file every plugin has, saying nothing. Bun reads the nearest `tsconfig.json` at or above a program to find what it
+ * imports: without one of the plugin's own, one lying in a folder above it could have unsigned code run in its place.
+ */
+export const SETTINGS = { name: "tsconfig.json", text: "{}\n" };
+const SETTINGS_HASH = createHash("sha256").update(SETTINGS.text).digest("hex");
+
 const MOST_DESCRIPTION = 512 * 1024;
 const MOST_FILES = 2000;
 const MOST_BYTES = 400 * 1024 * 1024;
@@ -132,6 +139,7 @@ export async function checkOfficial(given: string, options: CheckOptions = {}): 
     const there = await filesIn(folder);
     const listed = Object.entries(files);
     if (there === undefined || there.size !== listed.length + 2 || !Object.hasOwn(files, worker)) return refuse("changed");
+    if (files[SETTINGS.name]?.sha256 !== SETTINGS_HASH || listed.some(([file]) => /(?:^|\/)[jt]sconfig\.json$/i.test(file) && file !== SETTINGS.name)) return refuse("changed");
     if (listed.reduce((sum, [, { size }]) => sum + size, 0) > MOST_BYTES) return refuse("changed");
     if (listed.some(([file, { size }]) => file === DESCRIPTION || file === SIGNATURE || there.get(file) !== size)) return refuse("changed");
     for (const [file, { sha256: expected }] of listed) if ((await sha256(join(folder, file))) !== expected) return refuse("changed");

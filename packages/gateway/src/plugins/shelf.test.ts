@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,42 @@ describe("the plugins on this computer", () => {
     expect(shelf.refused().map(({ id, reason }) => [id, reason])).toEqual([["empty", "unofficial"], ["fake", "unofficial"]]);
   });
 
+  it("are named whatever their folder is called, and can be removed by that name", async () => {
+    for (const name of ["chess (1)", "My Plugin", "ünï"]) put("chess", "1.0.0", { at: join(folder, name, "1.0.0") });
+    const shelf = await shelve();
+    expect(shelf.refused().map(({ id }) => id).sort()).toEqual(["My Plugin", "chess (1)", "ünï"].sort());
+    expect(await shelf.remove("chess (1)")).toBe(true);
+    expect(existsSync(join(folder, "chess (1)"))).toBe(false);
+  });
+
+  it("are neither run nor deleted through a link to another folder", async () => {
+    const photos = join(folder, "docs", "Photos");
+    mkdirSync(photos, { recursive: true });
+    put("chess", "1.0.0", { at: join(folder, "docs", "chess", "1.0.0") });
+    symlinkSync(join(folder, "docs"), join(folder, "plugins"));
+    const shelf = new PluginShelf(join(folder, "plugins"), host, { keys });
+    await shelf.load();
+    expect([host.list(), shelf.refused()]).toEqual([[], []]);
+    expect(await shelf.remove("Photos")).toBe(false);
+    expect(existsSync(photos)).toBe(true);
+  });
+
+  it("are said to be still there when they can't be deleted", async () => {
+    put("chess", "1.0.0");
+    const shelf = await shelve();
+    chmodSync(join(folder, "chess"), 0o500);
+    try {
+      expect(await shelf.remove("chess")).toBe(true);
+      expect(host.list()).toEqual([]);
+      expect(shelf.refused()).toMatchObject([{ id: "chess", name: "CHESS" }]);
+      expect(shelf.refused()[0]!.message).toContain("couldn't be deleted");
+    } finally {
+      chmodSync(join(folder, "chess"), 0o700);
+    }
+    expect(await shelf.remove("chess")).toBe(true);
+    expect([existsSync(join(folder, "chess")), shelf.refused()]).toEqual([false, []]);
+  });
+
   it("aren't taken from under another's name, or another version's", async () => {
     put("chess", "1.0.0", { at: join(folder, "music", "1.0.0") });
     put("chess", "1.0.0", { at: join(folder, "chess", "9.0.0") });
@@ -99,7 +135,9 @@ describe("the plugins' page", () => {
     put("chess", "1.0.0", { manifest: { about: "Boards.", guidance: "One idea.", checks: true, kinds: [{ name: "board", help: "x", tasks: [] }] } });
     put("fake", "1.0.0", { signed: false });
     const store = new Store(statePath(mkdtempSync(join(base, "home"))));
-    const pluginShelf = await shelve();
+    // Asked before the plugins are known, the page waits rather than says there are none.
+    const pluginShelf = new PluginShelf(folder, host, { keys });
+    void pluginShelf.load();
     const server = createGateway({ token: TEST_TOKEN, store, plugins: host, pluginShelf, streamer: { streamSimple: () => (async function* () {})() } as never });
     const address = `http://127.0.0.1:${await listen(server, 0)}`;
     const ask = async (method: string, path: string, body?: object) => {
