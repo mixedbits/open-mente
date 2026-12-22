@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { LuBookmark, LuBookmarkCheck, LuBookmarkX } from "react-icons/lu";
 import { clearBookmark, putBookmark, type Bookmark } from "./api.ts";
 import { fromOriginal, inReader, restoreReader } from "./bookmark.ts";
 import type { CopyLetters } from "./originalPage.ts";
@@ -82,9 +83,9 @@ export function ReadingBookmark({ source, mark, onChange, copy, article, origina
     <div className="reading-bookmark" role="group" aria-label="Reading bookmark">
       {message && <span role="status">{message}</span>}
       {returned && <button type="button" className="btn ghost small" onClick={top}>Go to the top</button>}
-      {mark && <button type="button" className="btn ghost small" disabled={busy || !ready} onClick={go}>Go to bookmark</button>}
-      <button type="button" className="btn secondary small" disabled={busy || !ready} onClick={() => void save(false)}>{mark ? "Move here" : "Bookmark"}</button>
-      {mark && <button type="button" className="btn ghost small" aria-label="Clear bookmark" disabled={busy} onClick={() => void save(true)}>Clear</button>}
+      {mark && <button type="button" className="btn ghost small" disabled={busy || !ready} onClick={go}><LuBookmarkCheck aria-hidden="true" />Go to bookmark</button>}
+      <button type="button" className="btn secondary small" disabled={busy || !ready} onClick={() => void save(false)}><LuBookmark aria-hidden="true" />{mark ? "Move here" : "Bookmark"}</button>
+      {mark && <button type="button" className="btn ghost small" aria-label="Clear bookmark" disabled={busy} onClick={() => void save(true)}><LuBookmarkX aria-hidden="true" />Clear</button>}
     </div>
   );
 }

@@ -11,7 +11,7 @@ const INLINE = /^(A|B|I|SPAN|EM|IMG|MATH|MI)$/i;
 const WINDOW = { innerWidth: 800, innerHeight: 600 };
 
 /** `tick`: how many milliseconds pass each time the script looks at the clock. */
-function open(body: string, tick = 0) {
+function open(body: string, tick = 0, /** What the pointer finds on top of everything, as for a layer a style sheet adds to it. */ over: string | null = null) {
   const { document, Document, Element } = parseHTML(`<!doctype html><html><head></head><body>${body}</body></html>`);
   const said: Record<string, unknown>[] = [];
   const heard: Record<string, ((e: unknown) => void)[]> = {};
@@ -42,7 +42,10 @@ function open(body: string, tick = 0) {
     getBoundingClientRect() { return line; }
   }
   proto.createRange = () => new FakeRange();
-  proto.elementsFromPoint = () => Array.from(document.querySelectorAll("body *")).reverse();
+  proto.elementsFromPoint = () => {
+    const found = Array.from(document.querySelectorAll("body *")).reverse();
+    return over ? [document.querySelector(over)!, ...found, document.body] : found;
+  };
   Object.defineProperty(proto, "currentScript", { configurable: true, get: () => null });
   for (const [name, value] of Object.entries({ clientWidth: 800, clientHeight: 600, scrollWidth: 800, scrollHeight: 600, clientLeft: 0, clientTop: 0 })) {
     Object.defineProperty(document.documentElement, name, { configurable: true, value });
@@ -51,7 +54,8 @@ function open(body: string, tick = 0) {
   (Element.prototype as unknown as Record<string, unknown>).getBoundingClientRect = () => line;
 
   const window = {
-    ...WINDOW, parent: app, pageXOffset: 0, pageYOffset: 0, getComputedStyle: (el: Element, pseudo?: string) => (stylesRead++, pseudo ? null : styleOf(el)), scrollTo() {}, scrollBy() {},
+    ...WINDOW, parent: app, pageXOffset: 0, pageYOffset: 0, // (`data-after`: the opacity of a layer a style sheet adds to the element.)
+    getComputedStyle: (el: Element, pseudo?: string) => (stylesRead++, pseudo ? (pseudo === "::after" && el.getAttribute("data-after") ? { content: '""', opacity: el.getAttribute("data-after")!, visibility: "visible", position: "fixed", zIndex: "60", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none", width: "0px", height: "0px" } : null) : styleOf(el)), scrollTo() {}, scrollBy() {},
     matchMedia: () => ({ matches: false }), getSelection: () => ({ isCollapsed: true }),
     addEventListener: (type: string, listener: (e: unknown) => void) => (heard[type] ??= []).push(listener),
   };
@@ -84,6 +88,19 @@ function open(body: string, tick = 0) {
 describe("the script in a saved page's frame (OV3)", () => {
   it("is plain enough for older web views, and can be put in a page", () => {
     expect(FRAME_SCRIPT).not.toMatch(/<\/script|\(\?<[=!]|\?\?=|\.at\(|replaceAll|structuredClone/i);
+  });
+
+  it("sees words under a see-through layer added to a box that holds them, though the box has its own ground", () => {
+    const words = "<p>The words of a page with a grain over it.</p>";
+    const wrap = (attrs: string, inside = words) => `<div id="wrap" ${attrs} style="background-color: rgb(250, 249, 245)">${inside}</div>`;
+    const found = (page: string, over: string) => open(page, 0, over).find("words of a page");
+    expect(found(wrap('data-after="0.05"'), "#wrap")).toBe(true);
+    // Found above for anything else, its ground is taken to cover, as before: a solid layer, or none it can see.
+    expect(found(wrap('data-after="1"'), "#wrap")).toBe(false);
+    expect(found(wrap(""), "#wrap")).toBe(false);
+    // Text sent behind the box, and a box that doesn't hold it, still hide it.
+    expect(found(wrap('data-after="0.05"', `<div style="z-index: -1">${words}</div>`), "#wrap")).toBe(false);
+    expect(found(`${words}<div id="curtain" data-after="0.05" style="background-color: rgb(0, 0, 0)"></div>`, "#curtain")).toBe(false);
   });
 
   it("bookmarks the text under a fixed or sticky header and bounds the words it reports", () => {
