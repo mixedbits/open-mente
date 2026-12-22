@@ -71,6 +71,8 @@ export class SessionScheduler {
         const s = this.#store.currentSession(g.id);
         // The next lesson is waiting in the lesson queue (QU1): nothing to prepare ahead.
         if ((!s || (s.status === "ready" && !this.#preparer.isFresh(s))) && this.#preparer.shelvedNext?.(g.id)) return false;
+        // Its readings are downloaded when the learner builds or starts it (GU4), and the lesson made from them then.
+        if (this.#preparer.awaitsReadings?.(g.id)) return false;
         if (!s) return true;
         if (s.status === "active" || s.status === "preparing") return false;
         if (s.status === "failed") return now.getTime() - new Date(s.createdAt).getTime() > 3600_000; // retry hourly
@@ -99,6 +101,7 @@ export class SessionScheduler {
         if (!(await this.#allowed())) return;
         if (!this.#store.currentSession(goalId) && this.#preparer.shelvedNext?.(goalId)) return; // waiting in the lesson queue (QU1)
         if (this.#queueIsBuildingFor(goalId)) return;
+        if (this.#preparer.awaitsReadings?.(goalId)) return; // its readings come first (GU4)
         await withUsage({ background: true }, () => this.#preparer.prepare(goalId));
       } catch (err) {
         if (!(err instanceof CancelledError)) console.error(`[scheduler] ${(err as Error).message}`);

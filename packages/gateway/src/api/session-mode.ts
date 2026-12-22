@@ -3,14 +3,14 @@ import { loadConfig } from "../config.ts";
 import { sourcesFor } from "../library/library.ts";
 import type { Blueprint } from "../session/blueprint.ts";
 import { guidedLessonEstimate, lessonModeFor, setLessonMode, writtenLessonEstimate, type LessonMode } from "../session/guided.ts";
-import { guidedScans, lessonOptions, type SessionAssets } from "../session/prepare.ts";
+import { canSwitchLesson, guidedScans, lessonOptions, type SessionAssets } from "../session/prepare.ts";
 import { StateError, type SessionRow } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import type { SessionContext } from "./session-context.ts";
 import { sessionView } from "./session-view.ts";
 
 /**
- * Guided by the reading · Written for me (GU2, D169): how a lesson is taught, chosen before it is started.
+ * Guided by the reading · Written for me (GU2, D169): how a lesson is taught, chosen until its check is begun (GU4).
  * `GET /api/sessions/:id/lesson-mode` (what it is, whether it can be guided, what the other way costs, or that it is
  * kept) and `POST` { mode } (the concept's lessons are taught that way from now; this one is written so, or the one
  * kept is brought back).
@@ -36,7 +36,7 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
     const guidable = now === "guided" || (lessonModeFor(store, s.goalId, focus.conceptId).guidable && (read === null || read.readable));
     const kept = assets.otherLesson?.mode === other;
     let estimate = null;
-    if (guidable && !kept && s.status === "ready") {
+    if (guidable && !kept && canSwitchLesson(s)) {
       const concepts = store.concepts(s.goalId);
       const concept = concepts.find((c) => c.id === focus.conceptId);
       // What the readings add to its prompt: the course's pages, the saved pages' text, the learner's notes.
@@ -45,12 +45,12 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
       // And a scan's pages, as pictures (GU3c).
       estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars, read?.pages ?? 0) : writtenLessonEstimate(ectx, chars)) : null;
     }
-    sendJson(ctx.res, 200, { mode: now, guidable, canSwitch: guidable && s.status === "ready", other: { mode: other, kept, estimate } });
+    sendJson(ctx.res, 200, { mode: now, guidable, canSwitch: guidable && canSwitchLesson(s), other: { mode: other, kept, estimate } });
     return;
   }
   if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
   const { mode } = ModeSchema.parse(await readJsonBody(ctx.req));
-  if (s.status !== "ready") throw new HttpError(409, "not_ready", "A lesson under way is taught as it was: choose for the next one.");
+  if (!canSwitchLesson(s)) throw new HttpError(409, "not_ready", "You've started this lesson's check, so it is taught as it was: choose for the next one.");
   if (mode === "guided" && !lessonModeFor(store, s.goalId, focus.conceptId).guidable) throw new HttpError(409, "conflict", "This lesson has no reading kept to be guided by.");
   try {
     const done = await ctx.preparer.switchMode(s, mode);

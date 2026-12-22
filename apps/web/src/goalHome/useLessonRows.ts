@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "../api.ts";
 import type { GoalSummary } from "../api.ts";
 import type { RowFacts } from "../conceptRow.ts";
+import { keepReadings, useFetchingReadings } from "../courseDownload.ts";
 import { isLesson } from "../queueItems.ts";
 
 /** Each concept's latest finished lesson, by its session id, from the goal's finished lessons (newest first). */
@@ -49,9 +50,12 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
   // The whole queue: a row says of its lesson what the toast and the Queue page say, which counts every item.
   const [queueView, setQueueView] = useState<api.LessonQueueView>({ items: [], held: false });
   const queueItems = queueView.items;
+  // Lessons whose readings are being downloaded (GU4): not in the queue yet, and shown on their rows as being built.
+  const fetching = useFetchingReadings();
+  const fetched = summary.concepts.filter((c) => fetching.has(c.id)).map((c): api.QueueItem => ({ ...waitingItem(goal, c), state: "building", fetching: fetching.get(c.id)! }));
   // (A lesson's practice being made, PQ1, and a goal's roadmap being built, QP1, are in the queue too: neither is
   // a lesson waiting on a concept's row.)
-  const queuedLessons = queueItems.filter(isLesson);
+  const queuedLessons = [...fetched, ...queueItems.filter((i) => isLesson(i) && !fetched.some((f) => f.conceptId === i.conceptId))];
   const [ownLesson, setOwnLesson] = useState<RowFacts["session"]>(null);
   const [dueByConcept, setDueByConcept] = useState<Map<string, api.DueCard[]>>(new Map());
   const [queueError, setQueueError] = useState<{ id: string; message: string } | null>(null);
@@ -90,8 +94,9 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
     setQueueError(null);
     // Shown as queued at once; the queue's own answer replaces it.
     setQueueView((q) => ({ ...q, items: [...q.items, waitingItem(goal, c)] }));
-    api
-      .queueLesson(goal.slug, c.id)
+    // Its readings first (GU4): the lesson is made from them.
+    keepReadings(goal.slug, c.id)
+      .then(() => api.queueLesson(goal.slug, c.id))
       .then((q) => {
         setQueueView(q);
         onQueued?.();
@@ -113,6 +118,8 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
   const rebuild = async (c: { id: string }, context: string | null, prompt?: api.PromptChoice): Promise<string | null> => {
     setQueueError(null);
     try {
+      // (A prompt chosen writes a lesson of its own, without the reading as its body.)
+      if (!prompt) await keepReadings(goal.slug, c.id);
       setQueueView(await api.rebuildLesson(goal.slug, c.id, context, prompt));
       onQueued?.();
       return null;

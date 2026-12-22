@@ -129,7 +129,9 @@ function lessonInQueue(state: Extract<RowState, { kind: "queued" | "building" }>
     </span>
   );
   const hint = state.item.rebuild ? "The lesson there is stays as it was" : "Nothing is built; you can build it again later";
-  const items: Item[] = [{ label: itemActions(state.item).takeOut, hint, onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }, ...practice, ...readItem];
+  // (Not in the queue yet while its readings are downloaded: nothing to take out.)
+  const takeOut: Item[] = state.item.fetching ? [] : [{ label: itemActions(state.item).takeOut, hint, onSelect: () => queueChange(c, api.unqueueLesson(state.item.id)) }];
+  const items: Item[] = [...takeOut, ...practice, ...readItem];
   return { main, items };
 }
 

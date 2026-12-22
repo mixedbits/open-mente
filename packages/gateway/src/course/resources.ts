@@ -97,6 +97,16 @@ export function listCourseResources(store: Store, goalId: string): CourseResourc
     .map((r) => toResource(store, r, chosenFileNames(store, goalId)));
 }
 
+/**
+ * Do the lesson's readings from the course's CSV wait for the learner (GU4)? Some are still to be downloaded, a scan's
+ * pages are still to be drawn, or none could be kept: made now, its lesson would be written without them.
+ */
+export function readingsWaiting(store: Store, goalId: string, conceptId: string): boolean {
+  const rows = listCourseResources(store, goalId).filter((r) => r.conceptId === conceptId);
+  if (!rows.length) return false;
+  return !rows.some((r) => r.status === "kept") || rows.some((r) => r.pictures.length > 0 || (r.status === "waiting" && (r.kind === "link" || r.chosen)));
+}
+
 export function getCourseResource(store: Store, id: number): CourseResource & { goalId: string } {
   const r = store.db.get<Row & { goal_id: string }>(`SELECT r.id, r.goal_id, r.concept_id, c.title, r.address, r.status, r.problem, r.source_id, r.pages, d.id AS document_id, CASE WHEN d.id IS NOT NULL AND d.file IS NOT NULL AND NOT EXISTS (SELECT 1 FROM course_document_pages p WHERE p.document_id = d.id AND p.text != '') THEN 1 ELSE 0 END AS scan FROM course_resources r JOIN concepts c ON c.id = r.concept_id ${DOC} WHERE r.id = ?`, id);
   if (!r) throw new StateError("not_found", "That resource isn't in the course.");

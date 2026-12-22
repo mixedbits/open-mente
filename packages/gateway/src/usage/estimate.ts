@@ -92,8 +92,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   goal_fields: { input: 400, output: 40, cacheRead: 0 },
   /** Filling in a CSV course's lessons (SC1b): the instructions; each lesson adds its own (see planner/fill-in.ts). Estimated, not yet measured. */
   course_fill: { input: 900, output: 300, cacheRead: 0 },
-  /** A guided lesson's frame (GU1b): the instructions; its readings are counted where it is estimated (session/guided.ts). Estimated, not yet measured. */
-  lesson_guided: { input: 800, output: 1500, cacheRead: 0 },
+  /** A guided lesson's frame (GU1b): the instructions; its readings are counted where it is estimated (session/guided.ts); its worked examples (GU4). Estimated, not yet measured. */
+  lesson_guided: { input: 1000, output: 3000, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */

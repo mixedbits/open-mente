@@ -16,6 +16,7 @@ function withoutDots(text: string): string {
 export function doingText({ item, ahead, held }: ItemProgress): string | null {
   if (item.state === "ready") return null;
   if (item.state === "failed") return item.message ?? "Couldn't be built.";
+  if (item.fetching) return withoutDots(item.fetching);
   if (item.state === "building" && isPlan(item)) return withoutDots(planStageText(item.stage));
   if (item.state === "building" && isCheckpoint(item)) return checkpointStageText(item.stage);
   if (item.state === "building" && isWorksheet(item)) return worksheetStageText(item.stage);

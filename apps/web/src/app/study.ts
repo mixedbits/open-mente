@@ -1,4 +1,5 @@
 import * as api from "../api.ts";
+import { keepReadings } from "../courseDownload.ts";
 import type { AppActions } from "./actions.ts";
 import type { AppState } from "./state.ts";
 
@@ -66,6 +67,8 @@ export async function startSession(app: AppState, actions: AppActions, slug: str
     return actions.openSession(slug, chosen ? asked : null, context);
   }
   try {
+    // Its course readings are downloaded first (GU4): the lesson is made from them. The goal's page says so meanwhile.
+    await keepReadings(slug, asked.id);
     const { item, ...queue } = await api.queueLessonFirst(slug, asked.id, context);
     app.queueChanged(queue);
     // Built already (asked for earlier): it is started, as from its toast.

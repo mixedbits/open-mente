@@ -108,6 +108,8 @@ export interface SessionView {
   lesson: Lesson | null;
   /** The lesson has practice still to be made, when the learner gets to it (PD1). */
   practicePending?: boolean;
+  /** It has been taught the other way too (GU2), so a passage highlighted may be in that one. */
+  switched?: boolean;
   items: PracticeItem[];
   /** Interleaved problems from an earlier concept. */
   reviewItems?: PracticeItem[];
@@ -353,7 +355,7 @@ export interface LessonMode {
   mode: "guided" | "written";
   /** It has a reading kept to be guided by. */
   guidable: boolean;
-  /** Not started yet: the other way can be chosen. */
+  /** Its check isn't begun (GU4): the other way can be chosen. */
   canSwitch: boolean;
   other: { mode: "guided" | "written"; kept: boolean; estimate: Estimate | null };
 }

@@ -45,6 +45,8 @@ export async function restoreVersion(ctx: LessonContext): Promise<void> {
     if (!last || last.n !== body.latest) throw new HttpError(409, "conflict", "The lesson changed meanwhile. Look at its versions again.");
     // Undo brings back the version just before the latest, and is named for what it undoes.
     if (body.undo && body.n !== last.n - 1) throw new HttpError(409, "conflict", "Undo brings back the version just before the latest.");
+    // The versions are of the lesson written in its place (GU4): its reading has none.
+    if (now.lesson?.guided) throw new HttpError(409, "conflict", "This lesson is guided by its reading: go to the lesson written for you to bring a version of it back.");
     const text = versionText(store.db, s.id, body.n);
     if (!text || !now.lesson) throw new HttpError(404, "not_found", "There is no such version of this lesson.");
     if (sameText(text, now.lesson)) throw new HttpError(409, "conflict", "The lesson already reads as that version.");

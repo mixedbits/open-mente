@@ -61,7 +61,8 @@ export async function reportProblem(ctx: LessonContext): Promise<void> {
     const corrected = { ...judged.lesson, checkQuestions: now.lesson.checkQuestions };
     row = store.updateSession(row.id, { assets: { ...now, lesson: corrected, reports: [...(now.reports ?? []), judged.report] } });
     // A lesson with versions (LC1) keeps the corrected one as a version too, so its list stays whole.
-    if (judged.report.edits.length && lessonVersions(store.db, row.id).length) {
+    // (Not a guided one: the versions are of the lesson written in its place, GU4.)
+    if (!now.lesson.guided && judged.report.edits.length && lessonVersions(store.db, row.id).length) {
       keepVersion(store.db, row.id, now.lesson, corrected, { kind: "report", summary: "Corrected after a report" }, new Date().toISOString());
     }
     return row;

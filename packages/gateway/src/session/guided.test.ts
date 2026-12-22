@@ -12,7 +12,9 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import { mainPromptOf, recordOfSession } from "../state/build-records.ts";
+import { keepVersion, lessonVersions } from "./lesson-versions.ts";
 import { lessonModeFor, setLessonMode } from "./guided.ts";
+import { SessionScheduler } from "./scheduler.ts";
 import { SessionPreparer, type SessionAssets } from "./prepare.ts";
 
 // A guided lesson (GU1b, GU2): the course's readings are the lesson; one call writes its frame and its check.
@@ -22,6 +24,7 @@ const GUIDED = {
   title: "Induction",
   objectives: ["You will be able to prove a statement by induction."],
   read: "Read pages 3–4 of the course notes, and look for the two parts every proof by induction has.",
+  workedExamples: [{ objective: "O1", problem: "Show that 1 + 2 + … + n = n(n+1)/2.", steps: "Show it for n = 1, then add n + 1 to both sides." }, { problem: "?" }],
   keyIdeas: ["A proof by induction has a base case and a step."],
   commonMistakes: ["Forgetting the base case."],
   cards: [{ front: "The two parts of a proof by induction?", back: "The base case and the step." }],
@@ -103,8 +106,10 @@ describe("a guided lesson (GU1b)", () => {
     asCsvCourse();
     const ready = await preparer.prepare(goal.id, undefined, conceptId);
     const assets = ready.assets as unknown as SessionAssets;
-    expect(assets.lesson).toMatchObject({ guided: true, sections: [], workedExamples: [], intro: GUIDED.read, keyIdeas: GUIDED.keyIdeas });
+    expect(assets.lesson).toMatchObject({ guided: true, sections: [], intro: GUIDED.read, keyIdeas: GUIDED.keyIdeas });
     expect(assets.lesson!.checkQuestions).toMatchObject([{ kind: "explain", question: GUIDED.checkQuestions[0]!.question, rubric: ["the chain needs a start"], objective: "O1" }]);
+    // Worked examples come after the reading (GU4); one that can't be used is left out.
+    expect(assets.lesson!.workedExamples).toMatchObject([{ problem: GUIDED.workedExamples[0]!.problem, verified: false }]);
     // One call, sent the reading as material.
     expect(streamer.sent).toHaveLength(1);
     expect(streamer.sent[0]!.user).toContain("Strong induction assumes every earlier case");
@@ -124,8 +129,27 @@ describe("a guided lesson (GU1b)", () => {
     expect(back.session.lesson).toMatchObject({ guided: true, intro: GUIDED.read });
     expect(streamer.sent).toHaveLength(1);
 
-    // Once it is started, it is taught as it is.
+    // Started, it can still be written for the learner, and the reading gone back to (GU4)…
     await fetch(`${base}/api/sessions/${ready.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect((await (await post("written")).json()).session).toMatchObject({ status: "active", lesson: { intro: "A lesson written for you about induction." } });
+    expect((await (await post("guided")).json()).session.lesson.guided).toBe(true);
+    // The written one's versions aren't the reading's: none are shown, and none brought back over it.
+    const written1 = (store.session(ready.id).assets as unknown as SessionAssets).otherLesson!.lesson;
+    keepVersion(store.db, ready.id, written1, { ...written1, intro: "Changed by the tutor." }, { kind: "change", summary: "Shorter" }, new Date().toISOString());
+    const restore = await fetch(`${base}/api/sessions/${ready.id}/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: 1, latest: 2 }) });
+    expect(restore.status).toBe(409);
+    expect((store.session(ready.id).assets as unknown as SessionAssets).lesson).toMatchObject({ guided: true, intro: GUIDED.read });
+    // A worked example corrected after a report: the reading's lesson, and no version of the written one.
+    streamer.replies.push(JSON.stringify({ verdict: "right", reason: "You're right.", edits: [{ part: "e1.steps", find: "Show it for n = 1", replace: "Check it for n = 1" }] }));
+    const report = await fetch(`${base}/api/sessions/${ready.id}/report`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quote: "Show it for n = 1", problem: "It should say check." }) });
+    expect(report.status).toBe(200);
+    expect((store.session(ready.id).assets as unknown as SessionAssets).lesson!.workedExamples[0]!.steps).toContain("Check it for n = 1");
+    expect(lessonVersions(store.db, ready.id)).toHaveLength(2);
+    // Its check open on another page: its questions aren't changed under an answer.
+    store.updateSession(ready.id, { progress: { step: "check" } });
+    expect((await post("written")).status).toBe(409);
+    // …until its check is begun: then it is taught as it is.
+    store.updateSession(ready.id, { progress: { checks: [{ index: 0, answer: "It starts the chain.", score: 1, feedback: "", misconception: null, model: null }] } });
     expect((await post("written")).status).toBe(409);
     expect((await (await fetch(`${base}/api/sessions/${ready.id}/lesson-mode`)).json()).canSwitch).toBe(false);
   });
@@ -156,6 +180,39 @@ describe("a guided lesson (GU1b)", () => {
     const first = preparer.switchMode(store.session(ready.id), "written");
     await expect(preparer.switchMode(store.session(ready.id), "written")).rejects.toThrow(/already/);
     await first.catch(() => {});
+  });
+});
+
+describe("worked examples after the reading (GU4)", () => {
+  it("are proved as a written lesson's are: a wrong answer isn't shown", async () => {
+    const math = store.addConcept(goal.id, { title: "Sums", pack: "math", masteryCriteria: "Add." });
+    const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title: "Course notes", excerpt: READING, concepts: [{ conceptId: math }] }));
+    pasteSnapshot(store, source.id, READING);
+    setLessonMode(store, math, "guided");
+    const example = (answer: string) => ({ problem: `What is 2 + 2? (${answer})`, steps: "Add them.", answer, check: "2 + 2", variables: [] });
+    streamer.replies.push(JSON.stringify({ ...GUIDED, workedExamples: [example("4"), example("5")] }));
+    const verifier = { call: async (_fn: string, args: unknown[]) => ({ ok: args[2] === "4", reason: "stated answer 5 != computed 4" }) };
+    const proving = new SessionPreparer({ store, streamer, home, verifier: verifier as never, resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) });
+    const ready = await proving.prepare(goal.id, undefined, math);
+    expect((ready.assets as unknown as SessionAssets).lesson!.workedExamples).toMatchObject([{ answer: "4", verified: true }]);
+    expect(streamer.sent.at(-1)!.system).toContain("computes it independently with SymPy");
+  });
+});
+
+describe("a lesson whose readings aren't downloaded yet (GU4)", () => {
+  it("isn't written ahead without them", async () => {
+    store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "10:00", minutes: 60 })) });
+    const scheduler = new SessionScheduler(store, preparer);
+    const add = (status: string, address: string) => store.db.run("INSERT INTO course_resources (goal_id, concept_id, position, address, status) VALUES (?, ?, 0, ?, ?)", goal.id, conceptId, address, status);
+    expect(scheduler.due()).toEqual([goal.id]);
+    add("waiting", "chapter.pdf");
+    add("waiting", "https://example.edu/chapter.pdf");
+    expect(scheduler.due()).toEqual([]);
+    // None could be kept: the learner adds the file, or asks for the lesson without it.
+    store.db.run("UPDATE course_resources SET status = 'failed'");
+    expect(scheduler.due()).toEqual([]);
+    store.db.run("UPDATE course_resources SET status = 'kept' WHERE address LIKE 'https%'");
+    expect(scheduler.due()).toEqual([goal.id]);
   });
 });
 

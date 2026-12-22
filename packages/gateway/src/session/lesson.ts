@@ -11,7 +11,7 @@ import { checkLessonFigures } from "./lesson-figures.ts";
 import { lookAtFigure, tutorFigureLook } from "../draw/figure-look.ts";
 import { LESSON_FIGURES_MOST, LESSON_LOOKS_PER_FIGURE, subjectFigureGuidance } from "../draw/figure-rule.ts";
 import { subjectFit } from "./subject-fit.ts";
-import { proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
+import { examplesFound, proveChecks, proveWorkedExamples, withoutEssays } from "./lesson-prove.ts";
 import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type LessonFigure, type LessonReading, type VerifiedLesson } from "./lesson-schema.ts";
 
 export { gradingKeyIdeas, LessonSchema, MAX_CHECKS, teachPlaces } from "./lesson-schema.ts";
@@ -101,14 +101,6 @@ async function placeDrawnFigures(deps: LlmDeps, goal: Goal, concept: ConceptView
   }
   if (placed) recordCodeStep("Look at the drawn figures", `${placed} looked at, ${fixed} redrawn.`);
   return { ...lesson, sections };
-}
-
-/** What proving the worked examples found, as the record of the build says it (PX1). */
-function examplesFound(written: number, kept: readonly { verified: boolean }[]): string {
-  const proved = kept.filter((e) => e.verified).length;
-  const dropped = written - kept.length;
-  const droppedText = dropped ? `; ${dropped} dropped, their answer wrong` : "";
-  return `${proved} of ${written} proved right by code${droppedText}.`;
 }
 
 /** What proving the check questions found (PX1). */

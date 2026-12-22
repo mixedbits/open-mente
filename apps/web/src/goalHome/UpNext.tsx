@@ -1,5 +1,6 @@
 import type { ConceptView, GoalEstimate } from "../api.ts";
 import { CostHint } from "../CostEstimate.tsx";
+import { useFetchingReadings } from "../courseDownload.ts";
 import type { useBigTopic } from "./conceptChanges.ts";
 import { standing } from "./conceptText.ts";
 
@@ -91,7 +92,7 @@ function bigTopic(next: ConceptView, { topic }: Props) {
 }
 
 /** Next is a concept of this goal: its lesson. */
-function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus, setFocus, focusOpen, setFocusOpen, onSession }: Props) {
+function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus, setFocus, focusOpen, setFocusOpen, onSession }: Props, fetching: string | undefined) {
   return (
     <div className="panel next">
       <div>
@@ -113,7 +114,8 @@ function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus,
         )}
       </div>
       <div className="cta">
-        <button type="button" className="btn" onClick={() => onSession(focus)}>Start lesson</button>
+        <button type="button" className="btn" disabled={!!fetching} onClick={() => onSession(focus)}>Start lesson</button>
+        {fetching && <span className="hint" role="status">{fetching}</span>}
         {dueCards > 0 && <span className="hint">{dueCards} review{dueCards === 1 ? "" : "s"} due</span>}
         {estimate && <CostHint estimate={estimate.session} per="a lesson" />}
       </div>
@@ -123,9 +125,11 @@ function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus,
 
 export function UpNext(props: Props) {
   const { next } = props;
+  // Its readings are being downloaded before the lesson is built (GU4).
+  const fetching = useFetchingReadings();
   if (next?.sameAs) return studiedInAnotherGoal(next, next.sameAs, props);
   if (next?.subgoal) return topicWithItsRoadmap(next, next.subgoal, props);
   if (next?.big) return bigTopic(next, props);
   if (!next) return null;
-  return nextLesson(next, props);
+  return nextLesson(next, props, fetching.get(next.id));
 }
