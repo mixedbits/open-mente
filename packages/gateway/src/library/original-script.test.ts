@@ -66,10 +66,6 @@ function open(body: string, tick = 0, /** What the pointer finds on top of every
     said,
     tell,
     document,
-    where() {
-      tell("message", { source: app, data: { om: 1, type: "where", seq: 17, inset: 0 } });
-      return said.find((m) => m.type === "place");
-    },
     stylesRead: () => stylesRead,
     /** Runs what the script put off; how many times it had to. */
     wait() {
@@ -101,12 +97,6 @@ describe("the script in a saved page's frame (OV3)", () => {
     // Text sent behind the box, and a box that doesn't hold it, still hide it.
     expect(found(wrap('data-after="0.05"', `<div style="z-index: -1">${words}</div>`), "#wrap")).toBe(false);
     expect(found(`${words}<div id="curtain" data-after="0.05" style="background-color: rgb(0, 0, 0)"></div>`, "#curtain")).toBe(false);
-  });
-
-  it("bookmarks the text under a fixed or sticky header and bounds the words it reports", () => {
-    const page = open('<div style="position:fixed"><span>Menu</span></div><div style="position:sticky">Contents</div><p>Body text here</p>');
-    expect(page.where()).toMatchObject({ seq: 17, words: "bodytexthere" });
-    expect(open("<p>" + "x".repeat(1000) + "</p>").where()?.words).toHaveLength(48);
   });
 
   it("says it is ready once the page has loaded", () => {

@@ -9,6 +9,7 @@ import { firstPageOf, PdfPages } from "./PdfPages.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import { ReadingBookmark } from "./ReadingBookmark.tsx";
+import { LuBookmark } from "react-icons/lu";
 import { OriginalPage, type OriginalControls, type PageNote } from "./OriginalPage.tsx";
 import { keepFullWidth, keepOpeningAs, lettersOfCopy, opensAsOriginal, opensFullWidth, quoteForFrame, sectionQuotes, wordsInCopy, type WindowPlace } from "./originalPage.ts";
 import { blockHolds, blockOfHighlight, ReaderTable, spanInTable } from "./ReaderTable.tsx";
@@ -494,8 +495,12 @@ export function Reader({
   // The original (OV3): its notes and what to go to, in the words its frame looks for.
   const copy = useMemo(() => lettersOfCopy(data?.snapshot.blocks ?? []), [data]);
   const pageNotes = useMemo(
-    () => now.marked.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
-    [now, copy],
+    () => [
+      ...now.marked.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
+      // (Notes are numbered from 1: the bookmark is 0.)
+      ...(bookmark?.words ? [{ id: 0, quote: quoteForFrame(copy, bookmark.words), words: "", bookmark: { before: bookmark.before, after: bookmark.after } }] : []),
+    ],
+    [now, copy, bookmark],
   );
   const goesTo = (() => {
     if (askedNote) return { quotes: [askedNote.quote], seq: askedNote.seq };
@@ -538,6 +543,23 @@ export function Reader({
 
   const openNote = (noteId: number) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 })));
 
+  /** Bookmark the selected words: one a link, so it takes the place of one before. */
+  async function bookmarkPick(picked: NonNullable<typeof pick>) {
+    if (!data) return;
+    // What is around them, read now: the selection is still there.
+    let around = { before: "", after: "" };
+    const sel = window.getSelection();
+    if (original) around = (await frame?.where()) ?? around;
+    else if (body.current && sel && sel.rangeCount > 0) around = anchorOf(body.current, sel.getRangeAt(0)) ?? around;
+    setPick(null);
+    window.getSelection()?.removeAllRanges();
+    try {
+      const saved = await api.putBookmark(data.source.id, data.source.url, { words: picked.text, before: around.before, after: around.after, block: picked.blocks?.from ?? null, fraction: 0, page: null });
+      setBookmark(saved.bookmark);
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    }
+  }
   /** A note on a passage was saved (NB5): it is marked in the text, and the notebook beside it shows it. */
   function noted({ doc: _doc, ...note }: Note) {
     setNoting(null);
@@ -768,18 +790,18 @@ export function Reader({
           key={source.id}
           source={source}
           mark={bookmark}
-          onChange={setBookmark}
-          copy={copy}
+          onClear={() => setBookmark(null)}
           article={body}
           original={original}
           frame={frame}
           requested={!!goesTo && !bookmarkFallback}
-          requestId={goesTo?.seq ?? 0}
+          version={copyVersion}
+          marked={now}
         />
       )}
       {/* While a note is being written, a new selection doesn't offer to replace it. */}
       {pick && notebookId && !noting && (
-        <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 400 : 160))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+        <div className="ask-selection" style={{ left: Math.max(8, Math.min(pick.x - (onAsk ? 190 : 70), window.innerWidth - (onAsk ? 500 : 270))), top: pick.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
           {onAsk &&
             ([["Ask the tutor", false], ["Explain simply", true]] as const).map(([label, explain]) => (
               <button
@@ -809,6 +831,13 @@ export function Reader({
           >
             Add note
           </button>
+          {/* A PDF's pages keep no bookmark yet (BM2). */}
+          {!pages && (
+            <button type="button" className="btn small secondary" onClick={() => void bookmarkPick(pick)}>
+              <LuBookmark aria-hidden="true" />
+              Bookmark
+            </button>
+          )}
         </div>
       )}
       <NoteChoices at={noteMarks.choices} onOpen={(noteId) => (onOpenNote ? onOpenNote(noteId) : setNotes((n) => ({ open: true, refresh: n.refresh + 1, noteId, openSeq: n.openSeq + 1 })))} onClose={noteMarks.closeChoices} />

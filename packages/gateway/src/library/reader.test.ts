@@ -267,8 +267,8 @@ describe("the reader over HTTP", () => {
     expect(await read()).toBeNull();
     expect((await put()).status).toBe(200);
     expect(await read()).toMatchObject({ block: 1, fraction: 0.5 });
-    expect((await put({ block: 0, words: "x".repeat(200) })).status).toBe(200);
-    for (const fields of [{ fraction: 1.1 }, { words: "x".repeat(201) }, { before: "y".repeat(49) }, { block: -1 }]) {
+    expect((await put({ block: 0, words: "x".repeat(4000) })).status).toBe(200);
+    for (const fields of [{ fraction: 1.1 }, { words: "x".repeat(4001) }, { before: "y".repeat(49) }, { block: -1 }]) {
       expect((await put(fields)).status).toBe(400);
     }
     save();

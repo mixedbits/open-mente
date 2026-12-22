@@ -3,13 +3,18 @@ import { bare } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
 import type { FrameRect, FromFrame, ToFrame } from "./originalMessages.ts";
 import { addressToRead, placeInWindow, readMessage, type WindowPlace } from "./originalPage.ts";
-import type { Passage } from "./bookmark.ts";
 import { appLink } from "./links.ts";
+
+/** Words of a page and what is around them. */
+export interface Passage {
+  words: string;
+  before: string;
+  after: string;
+}
 
 export interface OriginalControls {
   where: () => Promise<Passage | null>;
   go: (place: Passage, done: (seen: boolean) => void) => void;
-  top: () => void;
 }
 
 /** A passage of the page with a note on it. `words`: the learner's own, if any. */
@@ -17,6 +22,8 @@ export interface PageNote {
   id: number;
   quote: string;
   words: string;
+  /** Not a note: the bookmark. */
+  bookmark?: { before: string; after: string };
 }
 
 /** How long a page may take to say it is ready once it has loaded. */
@@ -131,18 +138,13 @@ export function OriginalPage({
           pending.current = null;
           resolve(place);
         } };
-        const inset = Math.max(0, -(frame.current?.getBoundingClientRect().top ?? 0));
-        send({ om: 1, type: "where", seq, inset });
+        send({ om: 1, type: "where", seq });
       }),
       go: ({ words, before, after }, done) => {
         bookmarkSearch.current = true;
         setUnseen(false);
         search.current = { seq: search.current.seq + 1, left: [], done };
         send({ om: 1, type: "find", seq: search.current.seq, quote: words, top: { before, after } });
-      },
-      top: () => {
-        setUnseen(false);
-        send({ om: 1, type: "top" });
       },
     });
     return () => {
@@ -160,9 +162,9 @@ export function OriginalPage({
 
   function clickMark(id: number, place: WindowPlace) {
     const clicked = notes.find((n) => n.id === id);
-    if (!clicked) return;
+    if (!clicked || clicked.bookmark) return;
     // As in the reader: one note with the learner's own words is opened; of several on the same words, one is picked.
-    const same = notes.filter((n) => bare(n.quote) === bare(clicked.quote));
+    const same = notes.filter((n) => !n.bookmark && bare(n.quote) === bare(clicked.quote));
     const own = same.filter((n) => n.words);
     if (own.length === 1 || same.length === 1) return onOpenNote((own[0] ?? clicked).id);
     setTip(null);
@@ -250,7 +252,7 @@ export function OriginalPage({
 
   useEffect(() => {
     if (status !== "ready") return;
-    send({ om: 1, type: "marks", marks: notes.map((n) => ({ id: n.id, quote: n.quote, note: n.words !== "" })) });
+    send({ om: 1, type: "marks", marks: notes.map((n) => ({ id: n.id, quote: n.quote, note: n.words !== "", ...(n.bookmark ? { bookmark: true, context: n.bookmark } : {}) })) });
   }, [status, notes]);
 
   useEffect(() => {

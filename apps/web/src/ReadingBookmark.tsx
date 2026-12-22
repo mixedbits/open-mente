@@ -1,91 +1,90 @@
 import { useEffect, useState, type RefObject } from "react";
-import { LuBookmark, LuBookmarkCheck, LuBookmarkX } from "react-icons/lu";
-import { clearBookmark, putBookmark, type Bookmark } from "./api.ts";
-import { fromOriginal, inReader, restoreReader } from "./bookmark.ts";
-import type { CopyLetters } from "./originalPage.ts";
+import { LuBookmark, LuX } from "react-icons/lu";
+import { clearBookmark, type Bookmark } from "./api.ts";
+import { locate, textIndex, toRange } from "./marks.ts";
 import type { OriginalControls } from "./OriginalPage.tsx";
 
 interface Props {
-  source: { id: number; url: string | null };
+  source: { id: number };
   mark: Bookmark | null;
-  onChange: (mark: Bookmark | null) => void;
-  copy: CopyLetters;
+  onClear: () => void;
   article: RefObject<HTMLElement | null>;
   original: boolean;
   frame: OriginalControls | null;
+  /** The page was opened to go somewhere else (a note's passage, a tutor's quote): that wins. */
   requested: boolean;
-  requestId: number;
+  /** Changes when the text does. */
+  version: string;
+  /** Changes when the reader's own marks do: they rewrite the text nodes a highlight stands on. */
+  marked: unknown;
 }
 
-export function ReadingBookmark({ source, mark, onChange, copy, article, original, frame, requested, requestId }: Props) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [returned, setReturned] = useState(false);
+/** The bookmarked words as they stand in the reader's text, found as a note's passage is. */
+function passageIn(article: HTMLElement, mark: Bookmark): Range | null {
+  const index = textIndex(article);
+  const span = locate(index, mark.words, { before: mark.before, after: mark.after });
+  return span ? withEnds(toRange(index, span), mark.words) : null;
+}
+
+/** Words are found by their letters: the brackets or full stop selected with them are taken in again. */
+function withEnds(range: Range, words: string): Range {
+  const opening = /^[^\p{L}\p{N}\s]*/u.exec(words)![0];
+  const closing = /[^\p{L}\p{N}\s]*$/u.exec(words)![0];
+  const { startContainer: start, startOffset: from, endContainer: end, endOffset: to } = range;
+  if (opening && (start as Text).data?.slice(0, from).endsWith(opening)) range.setStart(start, from - opening.length);
+  if (closing && (end as Text).data?.startsWith(closing, to)) range.setEnd(end, to + closing.length);
+  return range;
+}
+
+type Painted = { set(name: string, value: unknown): void; delete(name: string): void };
+declare const Highlight: undefined | (new (...ranges: Range[]) => unknown);
+const painted = (): Painted | null => (typeof CSS !== "undefined" && "highlights" in CSS ? (CSS as unknown as { highlights: Painted }).highlights : null);
+
+/**
+ * The bookmark of a saved link: its words stay highlighted, the page goes to them when opened, and a small button
+ * goes back to them or removes it. It is made from a selection, as a note is.
+ */
+export function ReadingBookmark({ source, mark, onClear, article, original, frame, requested, version, marked }: Props) {
+  const [problem, setProblem] = useState("");
   const ready = !original || !!frame;
 
   function go() {
     if (!mark || !article.current) return;
-    if (original) {
-      if (!frame) return;
-      if (!mark.words) return setMessage("Open Reader to see this bookmark.");
-      setMessage("Finding bookmark…");
-      frame.go(mark, (seen) => setMessage(seen ? "At your bookmark." : "Bookmark not found on Original."));
-    } else {
-      setMessage(restoreReader(article.current, copy, mark));
-    }
-    setReturned(true);
+    setProblem("");
+    if (original) return frame?.go(mark, (seen) => setProblem(seen ? "" : "The bookmarked text isn't on this page."));
+    const range = passageIn(article.current, mark);
+    if (!range) return setProblem("The bookmarked text isn't on this page.");
+    window.scrollBy(0, range.getBoundingClientRect().top - 96);
   }
 
-  // Only opening a view restores a position. Saving or moving the mark never scrolls.
+  // Only opening a view goes to it: saving one never moves the page.
   useEffect(() => {
-    if (ready && !requested && mark) go();
+    if (ready && !requested && mark?.words) go();
   }, [original, ready]);
-
+  useEffect(() => setProblem(""), [mark]);
+  // (The original paints its own, with the notes' marks.)
   useEffect(() => {
-    if (requested) {
-      setMessage("");
-      setReturned(false);
-    }
-  }, [requestId, requested]);
+    const paint = painted();
+    if (original || !mark || !article.current || !paint || !Highlight) return;
+    const range = passageIn(article.current, mark);
+    if (range) paint.set("bookmark", new Highlight(range));
+    return () => paint.delete("bookmark");
+  }, [mark, original, version, marked]);
 
-  async function save(clear: boolean) {
-    if (busy || !article.current) return;
-    setBusy(true);
+  if (!mark?.words) return null;
+  async function remove() {
     try {
-      if (clear) {
-        await clearBookmark(source.id);
-        onChange(null);
-        setMessage("Bookmark cleared.");
-      } else {
-        const place = original ? await frame?.where() : null;
-        const next = original ? place && fromOriginal(copy, place) : inReader(article.current, copy);
-        if (!next) return setMessage("Couldn’t find words here. Try another line or open Reader.");
-        const result = await putBookmark(source.id, source.url, next);
-        onChange(result.bookmark);
-        setMessage(mark ? "Bookmark moved." : "Bookmark saved.");
-      }
-      setReturned(false);
+      await clearBookmark(source.id);
+      onClear();
     } catch (error) {
-      setMessage((error as Error).message);
-    } finally {
-      setBusy(false);
+      setProblem((error as Error).message);
     }
   }
-
-  function top() {
-    if (original) frame?.top();
-    article.current?.closest(".reader")?.scrollIntoView({ block: "start" });
-    setReturned(false);
-    setMessage("");
-  }
-
   return (
-    <div className="reading-bookmark" role="group" aria-label="Reading bookmark">
-      {message && <span role="status">{message}</span>}
-      {returned && <button type="button" className="btn ghost small" onClick={top}>Go to the top</button>}
-      {mark && <button type="button" className="btn ghost small" disabled={busy || !ready} onClick={go}><LuBookmarkCheck aria-hidden="true" />Go to bookmark</button>}
-      <button type="button" className="btn secondary small" disabled={busy || !ready} onClick={() => void save(false)}><LuBookmark aria-hidden="true" />{mark ? "Move here" : "Bookmark"}</button>
-      {mark && <button type="button" className="btn ghost small" aria-label="Clear bookmark" disabled={busy} onClick={() => void save(true)}><LuBookmarkX aria-hidden="true" />Clear</button>}
+    <div className="reading-bookmark" role="group" aria-label="Bookmark">
+      {problem && <span role="status">{problem}</span>}
+      <button type="button" className="icon-btn" aria-label="Go to bookmark" title="Go to bookmark" disabled={!ready} onClick={go}><LuBookmark aria-hidden="true" /></button>
+      <button type="button" className="icon-btn" aria-label="Remove bookmark" title="Remove bookmark" onClick={() => void remove()}><LuX aria-hidden="true" /></button>
     </div>
   );
 }
