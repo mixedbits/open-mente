@@ -36,11 +36,13 @@ export function useOpenPageState() {
   const [studyConcept, setStudyConcept] = useState<{ id: string; title: string } | null>(null);
   // What the learner asked the next session to focus on (typed on the goal page).
   const [sessionContext, setSessionContext] = useState<string | null>(null);
+  // Bumped to have the lesson page read its lesson again, when it was changed from elsewhere (FX6).
+  const [reopened, setReopened] = useState(0);
   /** A finished lesson being read again (LS1), and the page to go back to. */
   const [pastLesson, setPastLesson] = useState<{ id: string; back: "goal" | "notebooks" } | null>(null);
   /** A note to show in the lesson it was made in, once that lesson is open (NB6b). */
   const [showNote, setShowNote] = useState<{ noteId: number; sessionId: string; seq: number } | null>(null);
-  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, pastLesson, setPastLesson, showNote, setShowNote };
+  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, reopened, setReopened, pastLesson, setPastLesson, showNote, setShowNote };
 }
 
 /** Pages with their own state in the app: the budget, the assessment or standing exam being taken, and why a lesson couldn't be queued. */

@@ -322,6 +322,155 @@ def _close(a, b, rel, abs_):
     a, b = complex(sp.N(a, 30)), complex(sp.N(b, 30))
     return abs(a - b) <= max(abs_, rel * max(abs(a), abs(b)))
 
+# --- Answers that are true or false, logic (A & ~B) and inequalities (x > 2) (FX5) ---
+# None of these are numbers: subtracting one from another, or putting numbers in for A and B, says nothing.
+_TRUTH_WORDS = {"true": sp.true, "t": sp.true, "false": sp.false, "f": sp.false}
+
+def _is_truth(value):
+    return isinstance(value, (bool, sp.logic.boolalg.BooleanAtom))
+
+def _is_logic(value):
+    """True or false, a formula of logic or a comparison. (A letter alone may be either a number or a proposition.)"""
+    return isinstance(value, (bool, sp.logic.boolalg.BooleanAtom, sp.logic.boolalg.BooleanFunction, sp.core.relational.Relational))
+
+def _truth_of(text, other):
+    """The truth value written, where what it is held against is one or a formula of logic ("True" of one that always
+    holds); else None. (Of a formula, "T" and "F" may be its letters.)"""
+    word = text.strip().lower() if isinstance(text, str) else ""
+    return _TRUTH_WORDS.get(word) if _is_truth(other) or (len(word) > 1 and _is_logic(other)) else None
+
+def _one_sided(relation):
+    """A comparison as (what is compared with 0, how): x < 2 is 2 - x > 0."""
+    gap = relation.lhs - relation.rhs
+    turned = {"<": ">", "<=": ">="}.get(relation.rel_op)
+    return (-gap, turned) if turned else (gap, relation.rel_op)
+
+class _CantTell(Exception):
+    """Whether two comparisons say the same couldn't be worked out: neither right nor wrong."""
+
+def _constant_ratio(a, b):
+    """a / b when it is one number whatever the letters stand for, and not 0; else None."""
+    if a == 0 or b == 0:
+        return None
+    ratio = sp.simplify(a / b)
+    return ratio if ratio.is_number and ratio.is_finite and ratio != 0 else None
+
+def _same_comparison(a, b):
+    """Is one comparison the other turned around or multiplied through (1/2 <= y is 2*y >= 1)?"""
+    (gap_a, how_a), (gap_b, how_b) = _one_sided(a), _one_sided(b)
+    if how_a != how_b:
+        return False
+    ratio = _constant_ratio(gap_a, gap_b)
+    if how_a not in ("==", "!="):
+        return ratio is not None and bool(ratio.is_positive)
+    if ratio is None and len(a.free_symbols | b.free_symbols) > 1:
+        # An equation in several letters may be written with a fraction or without: x*y = 1, y = 1/x.
+        tops = [sp.fraction(sp.together(gap))[0] for gap in (gap_a, gap_b)]
+        ratio = _constant_ratio(*tops) if all(top.free_symbols for top in tops) else None
+    return ratio is not None
+
+def _same_set(a, b, rel, abs_):
+    """The same numbers, their ends compared as numbers are (1.41421356237 is sqrt(2))."""
+    if a == b:
+        return True
+    if isinstance(a, sp.Interval) and isinstance(b, sp.Interval):
+        ends = ((a.start, b.start), (a.end, b.end))
+        return a.left_open == b.left_open and a.right_open == b.right_open and all(
+            x == y or (x.is_finite and y.is_finite and _close(x, y, rel, abs_)) for x, y in ends)
+    if isinstance(a, sp.FiniteSet) and isinstance(b, sp.FiniteSet):
+        return _equal(list(a), list(b), rel, abs_)
+    if isinstance(a, sp.Union) and isinstance(b, sp.Union) and len(a.args) == len(b.args):
+        by_start = lambda part: float(sp.N(part.inf))
+        return all(_same_set(x, y, rel, abs_) for x, y in zip(sorted(a.args, key=by_start), sorted(b.args, key=by_start)))
+    return False
+
+def _plain_set(where):
+    """Made of intervals and single numbers, so that it can be compared with another by its ends."""
+    parts = where.args if isinstance(where, sp.Union) else (where,)
+    return all(isinstance(part, (sp.Interval, sp.FiniteSet)) or part in (sp.S.EmptySet, sp.S.Reals) for part in parts)
+
+def _slow_to_solve(value):
+    """High powers, a letter in a power of a letter, several different waves: solving these can take minutes."""
+    for power in value.atoms(sp.Pow):
+        if power.exp.is_number and abs(power.exp) > 8 or power.exp.free_symbols and power.base.free_symbols:
+            return True
+    return len(value.atoms(sp.functions.elementary.trigonometric.TrigonometricFunction)) > 1
+
+def _on_one_only(a, b, letters):
+    """Is there a point on one equation that isn't on the other? Points are found where a letter is in it to the first
+    or second power, the others given numbers."""
+    rng = random.Random(5)
+    for on, off in ((a, b), (b, a)):
+        gap, other = on.lhs - on.rhs, off.lhs - off.rhs
+        for letter in sorted(letters, key=str):
+            if not gap.is_polynomial(letter) or not 1 <= sp.degree(gap, letter) <= 2:
+                continue
+            for _ in range(6):
+                point = {s: sp.Rational(rng.randint(1, 40), rng.randint(1, 8)) for s in letters if s != letter}
+                try:
+                    for value in sp.roots(sp.Poly(gap.subs(point), letter)):
+                        left = complex(sp.N(other.subs({**point, letter: value}), 20))
+                        # (A number that isn't one, from dividing by 0, says nothing.)
+                        if sp.N(value).is_real and left == left and abs(left) > 1e-4:
+                            return True
+                except (TypeError, ZeroDivisionError, ValueError, sp.PolynomialError):
+                    continue
+    return False
+
+def _differ_somewhere(a, b, letters):
+    """Is there a point, of some tried, where one holds and the other doesn't?"""
+    rng = random.Random(11)
+    for _ in range(24):
+        point = {s: sp.Rational(rng.randint(-60, 60), rng.randint(1, 8)) for s in letters}
+        try:
+            at_a, at_b = sp.sympify(a).subs(point), sp.sympify(b).subs(point)
+        except (TypeError, ZeroDivisionError, ValueError):
+            continue
+        if _is_truth(at_a) and _is_truth(at_b) and bool(at_a) != bool(at_b):
+            return True
+    return False
+
+def _same_logic(a, b, rel, abs_):
+    """Do they say the same, whatever their letters stand for? Raises _CantTell when that can't be worked out."""
+    Relational = sp.core.relational.Relational
+    # Decimals as the fractions they are: 0.1*x < 0.3 is x < 3.
+    a, b = (sp.nsimplify(x, rational=True) if x.atoms(sp.Float) else x for x in (a, b))
+    if a == b:
+        return True
+    if not all(_is_logic(x) or isinstance(x, sp.Symbol) for x in (a, b)):
+        return False
+    if not (a.atoms(Relational) or b.atoms(Relational)):
+        return sp.logic.inference.satisfiable(sp.Xor(a, b)) is False
+    letters = a.free_symbols | b.free_symbols
+    both = isinstance(a, Relational) and isinstance(b, Relational)
+    if any(_slow_to_solve(x) for x in (a, b)):
+        # Only the same one written the other way around; or a point where they differ, when their powers are small.
+        if both and (_one_sided(a) == _one_sided(b) or a.rel_op in ("==", "!=") and a.reversed == b):
+            return True
+        if not any(x.atoms(sp.Pow) for x in (a, b)) and _differ_somewhere(a, b, letters):
+            return False
+        raise _CantTell()
+    if both and _same_comparison(a, b):
+        return True
+    if len(letters) == 1:
+        try:
+            where = [(sp.S.Reals if x else sp.S.EmptySet) if _is_truth(x) else x.as_set() for x in (a, b)]
+            if both and a.rel_op == b.rel_op == "==" and where == [sp.S.EmptySet] * 2:
+                # No real solutions, either of them: x^2 = -1 and x^2 = -4 still aren't one equation.
+                letter = next(iter(letters))
+                where = [sp.solveset(x.lhs - x.rhs, letter, sp.S.Complexes) if sp.degree(x.lhs - x.rhs, letter) <= 4 else None for x in (a, b)]
+        except Exception:
+            where = None
+        if where and all(_plain_set(x) for x in where):
+            return _same_set(*where, rel, abs_)
+    elif sp.simplify(a) == sp.simplify(b):
+        return True
+    if _differ_somewhere(a, b, letters):
+        return False
+    if both and a.rel_op == b.rel_op and a.rel_op in ("==", "!=") and _on_one_only(a, b, letters):
+        return False
+    raise _CantTell()
+
 def _equal(a, b, rel=1e-9, abs_=1e-9):
     """Symbolic equality, with a numeric fallback at random points for expressions."""
     if isinstance(a, sp.MatrixBase) or isinstance(b, sp.MatrixBase):
@@ -341,6 +490,10 @@ def _equal(a, b, rel=1e-9, abs_=1e-9):
             sb.remove(match)
         return True
     a, b = sp.sympify(a), sp.sympify(b)
+    if _is_logic(a) or _is_logic(b):
+        return _same_logic(a, b, rel, abs_)
+    if a == b:
+        return True
     free = sorted(a.free_symbols | b.free_symbols, key=str)
     if not free:
         return _close(a, b, rel, abs_)
@@ -350,14 +503,17 @@ def _equal(a, b, rel=1e-9, abs_=1e-9):
     except Exception:
         pass
     rng = random.Random(7)
+    compared = False
     for _ in range(8):
         point = {s: sp.Rational(rng.randint(-9, 9) or 1, rng.randint(1, 5)) for s in free}
         try:
             if not _close(a.subs(point), b.subs(point), 1e-7, 1e-7):
                 return False
+            compared = True
         except (TypeError, ZeroDivisionError, ValueError):
             continue
-    return True
+    # (At no point could they be compared: that isn't being equal.)
+    return compared
 
 def _symbols(names):
     return {n: sp.Symbol(n) for n in (names or [])}
@@ -798,6 +954,9 @@ def _in_form(form, text, value, want_text, variables):
 def _stated_answer(stated, computed, variables):
     """A stated answer as (value, unit, the text it was read from). "x = 5" is the answer 5, and "x = 2, x = 3" the
     answers 2 and 3, as when grading; not when the check itself computes an equation."""
+    truth = _truth_of(stated, computed)
+    if truth is not None:
+        return truth, None, stated
     listed = None if "=" in sp.sstr(computed) else _solutions_listed(stated, variables)
     if listed is not None:
         return _as_solutions(_parse(listed, _symbols(variables))), None, listed
@@ -842,6 +1001,8 @@ def om_check(kind, check, stated, variables, rel, abs_, form=None):
             return {"ok": False, "reason": "numeric answer contains variables"}
         else:
             ok = _equal(computed, expected, rel, abs_)
+    except _CantTell:
+        return {"ok": False, "reason": "couldn't compare the two"}
     except Exception as err:
         return {"ok": False, "reason": f"couldn't compare: {err}"}
     if not ok:
@@ -926,6 +1087,13 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None, form=No
     with a unit: it says whether the unit was proved, and what a percentage or an angle stands for. With a form
     (expanded, factored, common_factor, simplified), an equal answer must also be in it."""
     form = _known_form(form)
+    word = str(expected).strip()
+    if word.lower() in _TRUTH_WORDS and word not in (variables or []):
+        right = _TRUTH_WORDS[word.lower()]
+        got = _truth_of(response, right)
+        if got is None:
+            return _unread(". Write true or false.")
+        return {"correct": bool(got == right), "parsed": sp.sstr(got), "feedback": None}
     # The expected answer is read as a stated one was when it was proved: "x = 2, x = 3" is its values, "x = 5" is 5.
     expected_listed = _solutions_listed(expected, variables)
     if expected_listed is not None:
@@ -980,6 +1148,8 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None, form=No
             ok = _graded_with_unit(got, got_unit, want, want_unit, computed, variables, rel, abs_)
         else:
             ok = _equal(got, want, rel, abs_)
+    except _CantTell:
+        return _unread(" well enough to compare it. Write it more simply, with the letter alone on one side.")
     except Exception:
         ok = False
     if ok and form is not None and want_unit is None and listed is None:

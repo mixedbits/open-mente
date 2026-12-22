@@ -4,7 +4,7 @@ import { LEVELS } from "../store-types.ts";
 
 export type QueueDbRow = {
   id: string;
-  kind: "lesson" | "practice" | "plan" | "checkpoint" | "worksheet";
+  kind: "lesson" | "practice" | "plan" | "checkpoint" | "worksheet" | "rewrite";
   goal_id: string;
   concept_id: string | null;
   context: string | null;

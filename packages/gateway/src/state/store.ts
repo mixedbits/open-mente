@@ -706,6 +706,11 @@ export class Store {
     return queue.enqueuePractice(this.#ctx, goalId, conceptId, sessionId);
   }
 
+  /** Add the writing of a lesson the other way (FX6: guided or written) to the queue, ahead of the lessons that are waiting. */
+  enqueueRewrite(goalId: string, conceptId: string, sessionId: string, mode: string): QueueRow {
+    return queue.enqueueRewrite(this.#ctx, goalId, conceptId, sessionId, mode);
+  }
+
   /** Add the making of a milestone's checkpoint (CQ1), or of the starting-point check (no milestone, PQ2), to the queue, ahead of the lessons that are waiting. */
   enqueueCheckpoint(goalId: string, milestoneId: string | null): QueueRow {
     return queue.enqueueCheckpoint(this.#ctx, goalId, milestoneId);

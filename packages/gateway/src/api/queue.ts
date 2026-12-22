@@ -13,6 +13,8 @@ import { tutorTurnsFor } from "./tutor-turns.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import { checkCanBuild } from "./plan-build.ts";
 import type { LessonQueue } from "../session/queue.ts";
+import type { Blueprint } from "../session/blueprint.ts";
+import { lessonModeFor } from "../session/guided.ts";
 import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 
 const AddSchema = z.strictObject({
@@ -28,6 +30,7 @@ const AddSchema = z.strictObject({
   prompt: PromptChoiceSchema.optional(),
 });
 const PracticeSchema = z.strictObject({ sessionId: z.string().min(1).max(64) });
+const RewriteSchema = z.strictObject({ sessionId: z.string().min(1).max(64), mode: z.enum(["guided", "written"]) });
 const PlanSchema = z.strictObject({
   goal: z.string().min(1).max(100),
   /** What the learner asked to change in the draft there is. */
@@ -59,6 +62,7 @@ const HoldSchema = z.strictObject({ held: z.boolean() });
  *                                         a lesson on the concept is there already, in its place, with the writer's
  *                                         prompt chosen (`prompt`, PX3)
  * POST   /api/lesson-queue/practice     — { sessionId } have the practice problems of a lesson under way made (PQ1)
+ * POST   /api/lesson-queue/rewrite      — { sessionId, mode } have a lesson written the other way, kept beside it (FX6)
  * POST   /api/lesson-queue/plan         — { goal, feedback?, prompt? } have the goal's roadmap built (QP1), with the
  *                                         planner's prompt chosen (PX3)
  * POST   /api/lesson-queue/checkpoint   — { goal, milestoneId?, pledge? } have a milestone's checkpoint made (CQ1), or with no
@@ -117,6 +121,15 @@ export async function handleQueue(deps: SessionDeps & AssessmentDeps, req: Incom
     if (path === "/api/lesson-queue/practice" && method === "POST") {
       const { sessionId } = PracticeSchema.parse(await readJsonBody(req));
       const item = queue.addPractice(sessionId);
+      return void sendJson(res, 200, { item, ...queue.view() }), true;
+    }
+    if (path === "/api/lesson-queue/rewrite" && method === "POST") {
+      const { sessionId, mode } = RewriteSchema.parse(await readJsonBody(req));
+      const s = store.session(sessionId);
+      const focus = (s.blueprint as Blueprint).focus;
+      if (!focus) throw new HttpError(409, "conflict", "This lesson has nothing to teach another way.");
+      if (mode === "guided" && !lessonModeFor(store, s.goalId, focus.conceptId).guidable) throw new HttpError(409, "conflict", "This lesson has no reading kept to be guided by.");
+      const item = queue.addRewrite(sessionId, mode);
       return void sendJson(res, 200, { item, ...queue.view() }), true;
     }
     if (path === "/api/lesson-queue/plan" && method === "POST") {

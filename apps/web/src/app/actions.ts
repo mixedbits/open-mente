@@ -55,6 +55,22 @@ function startQueued(app: AppState, actions: AppActions, item: api.QueueItem): v
       .finally(() => void app.readQueue());
     return;
   }
+  // A lesson written the other way (FX6): its lesson, at its first step, taught so from now. (Refused once its check is begun: said.)
+  if (item.kind === "rewrite" && item.sessionId) {
+    const { sessionId, context, conceptId, conceptTitle } = item;
+    void api
+      .getLessonMode(sessionId)
+      .then((mode) => {
+        if (!mode.canSwitch) throw new Error("This lesson's check is begun, so it is taught as it was.");
+        return api.setStep(sessionId, "learn").catch(() => {});
+      })
+      .then(() => api.setLessonMode(sessionId, context as "guided" | "written"))
+      .then(() => actions.openSession(item.goalSlug, { id: conceptId!, title: conceptTitle! }, null))
+      .then(() => app.setReopened((n) => n + 1))
+      .catch((e: Error) => app.setStudyError(e.message))
+      .finally(() => void app.readQueue());
+    return;
+  }
   if (item.conceptId === null || item.conceptTitle === null) return void actions.openGoal(item.goalSlug).catch(() => actions.load());
   void actions.openSession(item.goalSlug, { id: item.conceptId, title: item.conceptTitle }, item.context).finally(() => void app.readQueue());
 }

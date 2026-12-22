@@ -70,6 +70,11 @@ export function isPractice(item: QueueItem): boolean {
   return item.kind === "practice";
 }
 
+/** Is this queue item a lesson under way being written the other way (FX6)? */
+export function isRewrite(item: QueueItem): boolean {
+  return item.kind === "rewrite";
+}
+
 /** A number in two digits: 5 is "05". */
 function twoDigits(n: number): string {
   return String(n).padStart(2, "0");
@@ -282,6 +287,13 @@ export function queueTitle(item: QueueItem): string {
     if (item.state === "ready") return "Your practice problems are ready";
     if (item.state === "failed") return "Your practice problems couldn't be made";
     return "Practice problems queued";
+  }
+  if (isRewrite(item)) {
+    const guided = item.context === "guided";
+    if (item.state === "building") return guided ? "Setting up your lesson around its reading" : "Writing your lesson";
+    if (item.state === "ready") return guided ? "Your lesson around its reading is ready" : "Your written lesson is ready";
+    if (item.state === "failed") return "Your lesson couldn't be written";
+    return "Lesson to write queued";
   }
   if (item.state === "building") return "Building your lesson";
   if (item.state === "ready") return "Your lesson is ready";

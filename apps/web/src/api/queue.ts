@@ -9,9 +9,10 @@ export interface QueueItem {
    * A lesson to build (also when left out), the practice problems of the lesson under way in `sessionId` (PQ1), or
    * the goal's roadmap (QP1: it is about no concept, and `context` is what the learner asked to change), or a
    * check: a milestone's checkpoint (CQ1: about no concept either; `context` is the milestone's id) or the
-   * starting-point check (PQ2: `context` is null), or a worksheet (WQ1: `context` is what was asked for, as JSON).
+   * starting-point check (PQ2: `context` is null), or a worksheet (WQ1: `context` is what was asked for, as JSON),
+   * or the lesson in `sessionId` written the other way (FX6: `context` is the way).
    */
-  kind?: "lesson" | "practice" | "plan" | "checkpoint" | "worksheet";
+  kind?: "lesson" | "practice" | "plan" | "checkpoint" | "worksheet" | "rewrite";
   sessionId?: string | null;
   goalSlug: string;
   goalStatement: string;
@@ -76,6 +77,8 @@ export const rebuildLesson = (goal: string, conceptId: string, context: string |
   sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true, rebuild: true, ...(prompt ? { prompt } : {}) });
 /** Have the practice problems of a lesson under way made, through the queue (PQ1). */
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
+/** Have a lesson written the other way (guided by its reading, or for the learner), through the queue (FX6). */
+export const queueRewrite = (sessionId: string, mode: "guided" | "written") => sendAs<LessonQueueView>("POST", "/api/lesson-queue/rewrite", { sessionId, mode });
 /**
  * Have a goal's roadmap built through the queue (QP1). `feedback`: what to change in the draft there is. `prompt`
  * (PX3): the planner's prompt chosen; left out, a fresh one.

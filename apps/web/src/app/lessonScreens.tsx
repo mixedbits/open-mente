@@ -10,10 +10,10 @@ import type { AppActions } from "./actions.ts";
 import type { AppState } from "./state.ts";
 
 export function sessionScreen(app: AppState, actions: AppActions) {
-  const { goal, studyConcept, sessionContext, showNote, setGoals, readQueue, setWorksheetId, setView } = app;
+  const { goal, studyConcept, sessionContext, reopened, showNote, setGoals, readQueue, setWorksheetId, setView } = app;
   return goal ? (
     <Session
-      key={`${goal.goal.id}-${studyConcept?.id ?? "next"}-${sessionContext ?? ""}`}
+      key={`${goal.goal.id}-${studyConcept?.id ?? "next"}-${sessionContext ?? ""}-${reopened}`}
       slug={goal.goal.slug}
       goalStatement={goal.goal.statement}
       conceptId={studyConcept?.id ?? null}
