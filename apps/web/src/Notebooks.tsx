@@ -371,7 +371,7 @@ export function NotebookPane({
               <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => { setTyped({ key: `${note.id}:${note.updatedAt}`, doc }); edit(note.id, { doc }); }} />
             </Suspense>
           </div>
-          <ReadPhotos doc={typed?.key === `${note.id}:${note.updatedAt}` ? typed.doc : note.doc} reading={reading === note.id} onRead={() => void readPhotos(note.id)} />
+          <ReadPhotos doc={typed?.key === `${note.id}:${note.updatedAt}` ? typed.doc : note.doc} reading={reading === note.id} busy={reading !== null} onRead={() => void readPhotos(note.id)} />
           {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a lesson on ${note.origin.label}` : ""}.</p>}
           {!footer && noteFoot(note)}
         </div>
@@ -426,13 +426,13 @@ export function unreadPictures(doc: unknown): number {
 }
 
 /** Read the photos (PT2b): under a note with pictures the tutor can't read yet, with what one photo costs. */
-export function ReadPhotos({ doc, reading, onRead }: { doc: unknown; reading: boolean; onRead: () => void }) {
+export function ReadPhotos({ doc, reading, busy = false, onRead }: { doc: unknown; reading: boolean; /** Another note's are being read: one at a time. */ busy?: boolean; onRead: () => void }) {
   const costs = useActionEstimates();
   const unread = unreadPictures(doc);
   if (!unread) return null;
   return (
     <div className="actions">
-      <button type="button" className="btn secondary small" disabled={reading} onClick={onRead}>
+      <button type="button" className="btn secondary small" disabled={reading || busy} onClick={onRead}>
         {reading ? "Reading…" : unread === 1 ? "Read the photo" : `Read the ${unread} photos`}
       </button>
       {costs?.handwriting && <span className="hint">{costText(costs.handwriting, "a photo")}</span>}

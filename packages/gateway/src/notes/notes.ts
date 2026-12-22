@@ -266,7 +266,8 @@ const isPhotoText = (n: Node | undefined) => n?.type === "blockquote" && n.conte
 function withReadsOf(doc: Record<string, unknown>, was: unknown): Record<string, unknown> {
   const reads = new Map<string, Node | null>();
   const gather = (n: Node) => n.content?.forEach((c, i) => {
-    if (c.type === "image" && c.attrs?.read) reads.set(String(c.attrs.src ?? ""), isPhotoText(n.content![i + 1]) ? n.content![i + 1]! : null);
+    // (A picture placed twice has its text under one: the other doesn't take it away.)
+    if (c.type === "image" && c.attrs?.read && !reads.get(String(c.attrs.src ?? ""))) reads.set(String(c.attrs.src ?? ""), isPhotoText(n.content![i + 1]) ? n.content![i + 1]! : null);
     gather(c);
   });
   gather(was as Node);

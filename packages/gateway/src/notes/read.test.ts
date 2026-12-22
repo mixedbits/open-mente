@@ -107,6 +107,14 @@ describe("a note's photos read for the tutor (PT2b)", () => {
     expect(unreadPhotos(saved.doc)).toEqual([]);
   });
 
+  it("keeps the text of a photo placed twice when a copy from before is saved", async () => {
+    const { note } = noteWith([photo("f"), photo("f")]);
+    replies = ["page f"];
+    await read(note.id);
+    const saved = updateNote(store, note.id, { doc: { type: "doc", content: [photo("f"), photo("f")] }, base: note.updatedAt });
+    expect(saved.text.match(/page f/g)).toHaveLength(1);
+  });
+
   it("is refused where no model sees pictures", async () => {
     const { note } = noteWith([photo("c")]);
     vision = false;
