@@ -37,14 +37,14 @@ export const MODEL_PLACES: Readonly<Record<Purpose, ModelPlace>> = {
   // Lessons
   lesson: { place: "lesson", may: ALL },
   lesson_guided: { place: "lesson", may: ALL },
-  figures: { place: "lesson", may: ["guidance", "facts", "kinds", "checks"] },
+  figures: { place: "lesson", may: ["guidance", "facts", "checks"], why: "The reply is the app's own figures put right, and nothing else." },
   // Practice, checks and exams
   practice: { place: "practice", may: WRITTEN },
   checks: { place: "practice", may: WRITTEN },
   standing: { place: "standing", may: WRITTEN },
   // Tutors
   tutor: { place: "tutor", may: ALL, why: "While a graded question is open, nothing that could answer it." },
-  figure_retry: { place: "tutor", may: ["guidance", "facts", "kinds", "checks"] },
+  figure_retry: { place: "tutor", may: ["guidance", "facts", "checks"], why: "The reply is the app's own figures put right, and nothing else." },
   figure_look: { place: "tutor", may: ["facts", "checks"] },
   tutor_sources: { place: "tutor", may: ["guidance", "facts"] },
   // Grading

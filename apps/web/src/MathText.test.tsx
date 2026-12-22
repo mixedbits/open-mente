@@ -263,6 +263,7 @@ describe("holdsBlocks", () => {
     expect(holdsBlocks("a | b\n--|--\n1 | 2")).toBe(true);
     expect(holdsBlocks("Two kinds:\n- one\n- two")).toBe(true);
     expect(holdsBlocks("## Replication")).toBe(true);
+    expect(holdsBlocks("Look:\n\n```interactive\nkind: chess.board\n```")).toBe(true);
   });
   it("leaves prose that only looks like one", () => {
     expect(holdsBlocks("|x| < 1 means the series converges.")).toBe(false);

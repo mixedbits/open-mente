@@ -231,9 +231,9 @@ function segments(lines: string[]): Segment[] {
   return out;
 }
 
-/** Does the text hold a table, a list, a heading or a rule, as MathText reads them (not just something that looks like one)? */
+/** Does the text hold a table, a list, a heading, a rule or an interactive figure, as MathText reads them (not just something that looks like one)? */
 export function holdsBlocks(text: string): boolean {
-  return segments(text.split("\n")).some((s) => !("lines" in s));
+  return /^```interactive[ \t]*$/m.test(text) || segments(text.split("\n")).some((s) => !("lines" in s));
 }
 
 /**
