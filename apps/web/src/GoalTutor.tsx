@@ -179,23 +179,25 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
           void ask();
         }}
       >
-        <textarea
-          rows={1}
-          value={question}
-          maxLength={2000}
-          placeholder="Ask about your plan, or say what to change"
-          aria-label="Your question or request for the tutor"
-          onChange={(e) => setQuestion(e.target.value)}
-          ref={box}
-          onKeyDown={(e) => {
-            if (stopOnEscape(e, !!waiting, () => replyStop.stop())) return;
-            if (sendsOnEnter(e)) submitLikeItsButton(e.currentTarget.form);
-          }}
-        />
-        {/* While the tutor answers, Stop takes Ask's place. */}
-        <SendOrStop busy={!!waiting} onStop={() => replyStop.stop()}>
-          <button type="submit" className="btn" disabled={question.trim().length < 2 || !view?.ask}>Ask</button>
-        </SendOrStop>
+        <div className="chat-box">
+          <textarea
+            rows={1}
+            value={question}
+            maxLength={2000}
+            placeholder="Ask about your plan, or say what to change"
+            aria-label="Your question or request for the tutor"
+            onChange={(e) => setQuestion(e.target.value)}
+            ref={box}
+            onKeyDown={(e) => {
+              if (stopOnEscape(e, !!waiting, () => replyStop.stop())) return;
+              if (sendsOnEnter(e)) submitLikeItsButton(e.currentTarget.form);
+            }}
+          />
+          {/* While the tutor answers, Stop takes Ask's place. */}
+          <SendOrStop busy={!!waiting} onStop={() => replyStop.stop()}>
+            <button type="submit" className="btn" disabled={question.trim().length < 2 || !view?.ask}>Ask</button>
+          </SendOrStop>
+        </div>
       </form>
       <div className="tutor-ask-row tutor-foot">
         {/* What a question costs, always in sight. */}

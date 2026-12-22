@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ChangeOffer } from "./api.ts";
-import { cachedText, CopyReads, offerRead, offerWhileTyping } from "./SpaceTutor.tsx";
+import { cachedText, CopyReads, offerRead, offerWhileTyping, upTo } from "./SpaceTutor.tsx";
 
 // What the research tutor reads of the document open, said in its panel (RT1).
 
@@ -60,5 +60,13 @@ describe("the change offer read for the words written", () => {
 
   it("keeps the last row on screen meanwhile, so the box stays put", () => {
     expect(offerWhileTyping(section, "clean up this copy")).toBe(section);
+  });
+});
+
+describe("the most a drawing costs (FX2)", () => {
+  const estimate = { tokens: [83_000, 105_000] as [number, number], unpriced: [], free: [], calibrated: true, models: {} };
+  it("is said in dollars, or in tokens without a price", () => {
+    expect(upTo({ ...estimate, costUsd: [0.015, 0.23] })).toBe("up to $0.23");
+    expect(upTo({ ...estimate, costUsd: null })).toBe("up to 105k tokens");
   });
 });

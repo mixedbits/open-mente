@@ -705,12 +705,12 @@ export function SpaceTutor({
         {/* Rows that come and go while you type sit above the box: in the side panel the box is held at the bottom,
             so they push the conversation up instead of moving the box (TI1). */}
         {offer && <ChangeCostRow question={estimate} offer={offer} read={read.now} />}
-        <div className="tutor-ask-row">
+        <div className="chat-box">
           <textarea
             ref={input}
             rows={1}
             value={question}
-            maxLength={500}
+            maxLength={2000}
             placeholder={about ? "Your question about this passage" : "Ask about this document"}
             aria-label="Your question for the tutor"
             onChange={(e) => setQuestion(e.target.value)}
@@ -730,6 +730,7 @@ export function SpaceTutor({
             <span className="hint">
               {/* With a change the words may ask for, the same range as the row above: never the question's alone. */}
               {estimate && <CostHint estimate={footEstimate(estimate, offer, read.now)} per={offer ? "question with its change" : "question"} />}
+              {!offer && ask?.drawing && <span title={`A question that asks for a drawing costs ${upTo(ask.drawing)}`}>, more with a drawing</span>}
               {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
             <ModelChoice role="tutor" compact />
@@ -741,6 +742,12 @@ export function SpaceTutor({
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
   );
+}
+
+/** The most something costs, in a few words: "up to $0.12", or in tokens without a price. */
+export function upTo(e: Estimate): string {
+  if (e.costUsd && e.costUsd[1] > 0) return `up to ${api.formatUsd(e.costUsd[1])}`;
+  return `up to ${api.formatTokens(e.tokens[1])} tokens`;
 }
 
 /** The cost under the box: the question's, or, while its words may change the copy and the change is priced for them, the question's and the change's. */
