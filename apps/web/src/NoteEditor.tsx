@@ -359,13 +359,13 @@ export default function NoteEditor({ doc, links, onChange, autoFocus = false }: 
       Placeholder.configure({ placeholder: "Write a note… Type @ to link a concept or resource." }),
       KeptImage.configure({ allowBase64: true, inline: false }),
       MathNode,
-      NoteBlocks,
       Mention.configure({
         HTMLAttributes: { class: "note-chip" },
         renderText: ({ node }) => String(node.attrs.label ?? ""),
         renderHTML: ({ options, node }) => ["span", mergeAttributes({ "data-type": "mention", "data-kind": String(node.attrs.id ?? "").split(":")[0] }, options.HTMLAttributes), String(node.attrs.label ?? "")],
         suggestion: linkSuggestion(() => linksRef.current),
       }),
+      NoteBlocks,
     ],
     // Formulas left as "$…$" in the note's text (typed before they were turned into formulas) are shown typeset.
     content: withFormulas(doc),

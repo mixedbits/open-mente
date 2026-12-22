@@ -21,14 +21,19 @@ const brief = (n: J): string => {
   return n.type === "doc" ? inside : `${name}(${inside})`;
 };
 
-/** Presses a button with the caret after `at` (or `at` selected), and gives the document. (The empty last line the editor keeps is left out.) */
-function press(content: J[], at: string, block: Block, select = false): { doc: string; caretIn: string } {
+/** Presses a button with the caret after `at` (or `at` selected, or from it to the end of `select`), and gives the document. (The empty last line the editor keeps is left out.) */
+function press(content: J[], at: string, block: Block, select: boolean | string = false): { doc: string; caretIn: string } {
   const editor = new Editor({ element: null, extensions: [StarterKit.configure({ trailingNode: false }), NoteBlocks], content: { type: "doc", content } });
-  let from = -1;
-  editor.state.doc.descendants((node, pos) => {
-    if (node.isText && node.text!.includes(at)) from = pos + node.text!.indexOf(at);
-  });
-  editor.commands.setTextSelection(select ? { from, to: from + at.length } : from + at.length);
+  const find = (words: string) => {
+    let from = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text!.includes(words)) from = pos + node.text!.indexOf(words);
+    });
+    return from;
+  };
+  const from = find(at);
+  const last = typeof select === "string" ? select : at;
+  editor.commands.setTextSelection(select ? { from, to: find(last) + last.length } : from + at.length);
   toggleBlock(editor, block);
   const { $from } = editor.state.selection;
   return { doc: brief(editor.getJSON() as J), caretIn: $from.parent.textContent };
@@ -62,5 +67,29 @@ describe("the note editor's block buttons (FX4)", () => {
     expect(press([h("Title")], "Title", "h2").doc).toBe("p(Title)");
     expect(press([h("Title")], "Title", "h3").doc).toBe("h3(Title)");
     expect(press([p("Title")], "Title", "h2").doc).toBe("h2(Title)");
+  });
+
+  it("turn a quote or list off from a heading in it", () => {
+    const quote = (...content: J[]): J => ({ type: "blockquote", content });
+    expect(press([quote(h("T"))], "T", "quote").doc).toBe("h2(T)");
+    expect(press([quote(h("T"), p("c"))], "T", "quote").doc).toBe("h2(T) quote(p(c))");
+    expect(press([{ type: "bulletList", content: [{ type: "listItem", content: [p("a"), h("T")] }] }], "T", "bullets").doc).toBe("p(a) h2(T)");
+  });
+
+  it("change nothing where they can't be used", () => {
+    expect(press([ul(p("one", br, "two"))], "two", "quote").doc).toBe("ul(li(p(one/two)))");
+  });
+
+  it("change every selected line, across a nested list too, and no other", () => {
+    expect(press([p("one", br, "two", br, "three")], "two", "bullets", "three").doc).toBe("p(one) ul(li(p(two)) li(p(three)))");
+    expect(press([p("one", br, "two")], "one", "h2", "two").doc).toBe("h2(one) h2(two)");
+    // One quote or code block, its lines kept in it.
+    expect(press([p("one", br, "two", br, "three")], "one", "quote", "two").doc).toBe("quote(p(one/two)) p(three)");
+    const nested: J = { type: "bulletList", content: [{ type: "listItem", content: [p("a"), ul(p("b"))] }, { type: "listItem", content: [p("e")] }] };
+    expect(press([nested], "b", "h2", "e").doc).toBe("ul(li(p(a))) h2(b) h2(e)");
+  });
+
+  it("quote a line cut from under a heading as text", () => {
+    expect(press([h("T", br, "b")], "b", "quote").doc).toBe("h2(T) quote(p(b))");
   });
 });
