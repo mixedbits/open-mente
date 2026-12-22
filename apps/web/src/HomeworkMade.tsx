@@ -25,7 +25,11 @@ export function MakeAssignment({ slug, conceptId, onMade, onCancel }: { slug: st
   useEffect(() => () => stop.current?.abort(), []);
   useEffect(() => {
     // Those with problems of their own here (one studied on another roadmap has none to give).
-    api.getGoal(slug).then((g) => setConcepts(g.concepts.filter((c) => !c.subgoal && !c.sameAs && !c.big).map((c) => ({ id: c.id, title: c.title })))).catch((e: Error) => setError(e.message));
+    api.getGoal(slug).then((g) => {
+      const own = g.concepts.filter((c) => !c.subgoal && !c.sameAs && !c.big).map((c) => ({ id: c.id, title: c.title }));
+      setConcepts(own);
+      setChosen((was) => was.filter((id) => own.some((c) => c.id === id)));
+    }).catch((e: Error) => setError(e.message));
   }, [slug]);
   useEffect(() => {
     if (!chosen.length) return setEstimate(null);
@@ -92,8 +96,10 @@ export function MakeAssignment({ slug, conceptId, onMade, onCancel }: { slug: st
 }
 
 /** The problems of an assignment the app made (HW3), the tutor beside each, and Hand it in. */
-export function MadeProblems({ assignment: a, tutor, onItem, onHandedIn, onKept, onError }: {
+export function MadeProblems({ assignment: a, remade, tutor, onItem, onHandedIn, onKept, onError }: {
   assignment: api.Assignment;
+  /** Bumped when an answer came from the phone: the cards start over with what is kept. */
+  remade: number;
   tutor: Awaited<ReturnType<typeof api.homeworkTutor>> | null;
   onItem: (item: NonNullable<NonNullable<api.Assignment["items"]>[number]>) => void;
   onHandedIn: (a: api.Assignment) => void;
@@ -101,6 +107,8 @@ export function MadeProblems({ assignment: a, tutor, onItem, onHandedIn, onKept,
   onError: (message: string) => void;
 }) {
   const [handing, setHanding] = useState(false);
+  /** Answers being graded now: handed in meanwhile, one would be lost. */
+  const [grading, setGrading] = useState(0);
   const items = a.items ?? [];
   const blank = items.filter((i) => i && !i.attempts.length).length;
   async function handIn() {
@@ -123,7 +131,7 @@ export function MadeProblems({ assignment: a, tutor, onItem, onHandedIn, onKept,
       <ol className="homework-questions" role="list">
         {a.questionList.map((q, i) => (
           <li key={q.key}>
-            {items[i] ? <ItemCard item={items[i]!} n={i + 1} onUpdate={onItem} band={a.band ?? null} /> : <p className="muted">This problem is gone.</p>}
+            {items[i] ? <ItemCard key={`${items[i]!.id}-${a.handedInAt ?? "open"}-${remade}`} item={items[i]!} n={i + 1} onUpdate={onItem} onGrading={(on) => setGrading((n) => n + (on ? 1 : -1))} band={a.band ?? null} /> : <p className="muted">This problem is gone.</p>}
             {q.key && tutor && !tutor.refused && (
               <div className="actions homework-help">
                 <HomeworkTutor key={q.key} assignment={a.id} k={q.key} label={q.label} working={() => ""} initial={tutor.messages.filter((m) => m.key === q.key)} turn={tutor.turns[q.key] ?? null} onKept={(kept) => onKept(q.key!, kept)} />
@@ -136,13 +144,14 @@ export function MadeProblems({ assignment: a, tutor, onItem, onHandedIn, onKept,
         <div className="actions">
           <ConfirmButton
             className="btn primary small"
-            disabled={handing}
+            disabled={handing || grading > 0}
             ask={blank ? `${blank} ${blank === 1 ? "problem isn't" : "problems aren't"} answered, and will count as not known. Hand it in?` : "Hand it in? Your answers can't be changed after."}
             yes="Hand it in"
             onConfirm={() => void handIn()}
           >
             {handing ? "Handing in…" : "Hand it in"}
           </ConfirmButton>
+          {grading > 0 && <span className="hint" role="status">An answer is being graded.</span>}
         </div>
       )}
     </>

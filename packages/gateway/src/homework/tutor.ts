@@ -162,7 +162,7 @@ export function askable(store: Store, id: number, key: string): { assignment: As
   if (at < 0) throw new StateError("not_found", "That question isn't in the assignment.");
   const goal = store.getGoal(assignment.goalId);
   if (!homeworkTutorAllowed(goal)) throw new StateError("conflict", NO_HOMEWORK_TUTOR);
-  openCheckGuard(store, goal);
+  openCheckGuard(store, goal, false);
   return { assignment, goal, at };
 }
 
@@ -173,7 +173,7 @@ export async function answerHomework(deps: TutorDeps, store: Store, id: number, 
   const about = [tutorBrief(store, goal, a.conceptId), notesPrompt(store, goal, a.conceptId)].filter(Boolean).join("\n\n") || null;
   const homework = assignmentText(a, at);
   const taught = taughtIn(store, a, `${ask.question} ${ask.drill ?? ""} ${a.questionList[at]!.prompt}`);
-  const guard = openCheckGuard(store, goal);
+  const guard = openCheckGuard(store, goal, false);
   const system = [tutorSystemPrompt(goal, concept?.title ?? null, keyIdeasOf(store, a.conceptId), about, { geometry: drawsGeometry(goal, concept) }), guard, HOMEWORK_RULES, homework].filter(Boolean).join("\n\n");
   const asked = ask.drill ? `${ask.question}\n\n${lines(ask.drill)}` : ask.question;
   const before = homeworkMessages(store, id).filter((m) => m.key === key).slice(-10).map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${asWritten(m.text)}`).join("\n\n");

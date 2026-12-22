@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 import { phoneQuestions } from "../api/phone.ts";
+import { openCheckGuard } from "../api/practice-ask.ts";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
@@ -97,6 +98,12 @@ describe("assignments the app makes (HW3)", { timeout: 180_000 }, () => {
     expect((await send("PATCH", `/api/assignments/${id}`, { questions: [{ label: "1", prompt: "x" }] })).status).toBe(409);
   });
 
+  it("is named to the practice tutor, which isn't to solve it, and not to its own tutor as off limits", async () => {
+    const goal = store.getGoal(goalId);
+    expect(openCheckGuard(store, goal)).toContain("Compute");
+    expect(openCheckGuard(store, goal, false)).toBeNull();
+  });
+
   it("keeps its proved answers out of the tutor's replies, by code", async () => {
     const q = (await read()).assignment.questionList[1]!;
     tutorReply = `It comes to $${answerOf(q.itemId)}$.`;
@@ -133,5 +140,8 @@ describe("assignments the app makes (HW3)", { timeout: 180_000 }, () => {
     expect(answerHeld("You wrote 42.", ["42"], "my working: 42")).toBeNull();
     expect(answerHeld("1. Start.", ["1"], "")).toBeNull();
     expect(answerHeld("Paris is the capital.", ["paris"], "Which city?")).toBe("paris");
+    for (const [answer, reply] of [["3*x**2", "$3x^2$"], ["3*x^2 + 1", "$3x^{2}+1$"], ["2*x + 1", "you get 2x+1"], ["2*x + 1", "it is 2x + 1."], ["1/2", "$\\frac{1}{2}$"], ["1250", "1,250"], ["-12", "it is \u221212"], ["14", "**14**"], ["x**2", "x**2"]])
+      expect(answerHeld(reply!, [answer!], ""), `${answer} in ${reply}`).toBe(answer);
+    expect(answerHeld("Out of 10,000 people", ["10"], "")).toBeNull();
   });
 });

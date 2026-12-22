@@ -2308,8 +2308,9 @@ on it (a guided lesson is a lesson whose reading is its whole body).
     check's are: the answer is graded when submitted but nothing of it shows, it can be changed, there
     is no solution, no second opinion and no evidence, and they aren't on the practice page. The tutor
     sees what was submitted, and code also withholds a reply holding a proved answer (as a word of
-    its own, two characters or more, not already in the question or the learner's working; one
-    character is left to the reviewer). **Hand it in** counts each latest answer as practice's and
+    its own, however the maths is written, two characters or more, not already in the question or
+    the learner's working; one character, and which choice is right, are left to the reviewer). The
+    practice tutor and a finished lesson's are told the held problems and don't solve them. **Hand it in** counts each latest answer as practice's and
     shows the solutions; a blank counts as not known, and the learner is told so first. Deleted before
     then, its problems go with it. The phone answers them as a check's questions.
 

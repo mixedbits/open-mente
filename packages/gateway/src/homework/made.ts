@@ -74,19 +74,35 @@ export function provedAnswers(store: Store, a: Assignment): string[] {
   if (!a.made || a.handedInAt) return [];
   return a.questionList.flatMap((q) => {
     if (!q.itemId) return [];
-    const body = store.item(q.itemId).body as { answer?: unknown; options?: string[]; correctIndex?: number };
-    const answers = [body.answer, body.options?.[body.correctIndex ?? -1]];
-    return answers.flatMap((x) => (typeof x === "string" || typeof x === "number" ? [String(x).trim()] : []));
+    // (A choice's options are in the question the tutor is told: which of them is right is the reviewer's to guard.)
+    const { answer } = store.item(q.itemId).body as { answer?: unknown };
+    return typeof answer === "string" || typeof answer === "number" ? [String(answer).trim()] : [];
   });
 }
 
-const flat = (s: string) => s.toLowerCase().replace(/\$|\\[()[\]]|\*\*/g, " ").replace(/\s+/g, " ");
+/** Maths as it is written, one way: `3*x**2`, `$3x^{2}$` and `3x^2` alike; `1,250` as `1250`; `\\frac{1}{2}` as `1/2`. */
+const flat = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\u2212/g, "-")
+    .replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "$1/$2")
+    .replace(/\\(cdot|times)/g, "*")
+    .replace(/\$|\\[()[\]]|[{}]/g, "")
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, "")
+    .replace(/(?<=\S) ?\* ?(?=\S)/g, "")
+    .replace(/(?<=\S) ([+\-/^=]) (?=\S)/g, "$1")
+    .replace(/\s+/g, " ");
 
 /**
  * A proved answer the reply holds, or null: as a word of its own, and not one the questions or the learner's working
  * already hold. (A single character is left to the reviewer: every numbered list has a 1.)
  */
 export function answerHeld(reply: string, answers: readonly string[], known: string): string | null {
-  const has = (text: string, answer: string) => new RegExp(`(?<![\\p{L}\\p{N}.])${flat(answer).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}]|\\.\\p{N})`, "u").test(flat(text));
+  // A power written `**` in an answer; in a reply `**` may be bold too, so it is read both ways.
+  const has = (text: string, answer: string) => {
+    const want = flat(answer.replace(/\*\*/g, "^")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const word = new RegExp(`(?<![\\p{L}\\p{N}.])${want}(?![\\p{L}\\p{N}]|\\.\\p{N})`, "u");
+    return [text.replace(/\*\*/g, ""), text.replace(/\*\*/g, "^")].some((t) => word.test(flat(t)));
+  };
   return answers.find((a) => a.length > 1 && has(reply, a) && !has(known, a)) ?? null;
 }

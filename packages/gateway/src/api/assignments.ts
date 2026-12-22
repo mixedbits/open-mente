@@ -12,7 +12,6 @@ import { putPage, getPage, PAGE_BYTES, pageJpeg, addAssignment, AssignmentPatchS
 import { answerHomework, askable, homeworkConversation, HomeworkAskSchema, homeworkMessages, homeworkTutorAllowed, NO_HOMEWORK_TUTOR } from "../homework/tutor.ts";
 import { sendTurnEvents, StopSchema, tutorTurnsFor } from "./tutor-turns.ts";
 import { addMadeAssignment, handIn, madeView } from "../homework/made.ts";
-import { withBuildRecord } from "../models/build-record.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -177,13 +176,13 @@ async function makeAssignment(deps: AssignmentDeps, store: Store, home: string, 
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
   const { send, abort } = openEventStream(res);
   try {
-    const built = await withBuildRecord(() => writeProblems(worksheetDeps, { goal, config, body, onProgress: (p) => send("progress", p), signal: abort.signal }, concepts));
+    const built = await writeProblems(worksheetDeps, { goal, config, body, onProgress: (p) => send("progress", p), signal: abort.signal }, concepts);
     if (!abort.signal.aborted) {
-      if (!built.value.made.length) throw new NothingMadeError();
+      if (!built.made.length) throw new NothingMadeError();
       const title = body.title?.trim() || (concepts.length === 1 ? concepts[0]!.title : `${concepts[0]!.title} and ${concepts.length - 1} more`);
-      const a = addMadeAssignment(store, goal.id, { title, due: due ?? null, conceptId: conceptId ?? null }, built.value.made);
+      const a = addMadeAssignment(store, goal.id, { title, due: due ?? null, conceptId: conceptId ?? null }, built.made);
       await writeGoalWorkspace(store, home, goal.id);
-      send("done", { assignment: a, asked: body.count, rejected: built.value.rejected });
+      send("done", { assignment: a, asked: body.count, rejected: built.rejected });
     }
   } catch (err) {
     if (!abort.signal.aborted) send("error", { message: err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : err instanceof NothingMadeError ? "No problems could be made just now. Try again." : "Couldn't make the assignment." });
