@@ -12,7 +12,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import { mainPromptOf, recordOfSession } from "../state/build-records.ts";
-import { keepVersion } from "./lesson-versions.ts";
+import { keepVersion, lessonVersions } from "./lesson-versions.ts";
 import { lessonModeFor, setLessonMode } from "./guided.ts";
 import { SessionScheduler } from "./scheduler.ts";
 import { SessionPreparer, type SessionAssets } from "./prepare.ts";
@@ -139,6 +139,12 @@ describe("a guided lesson (GU1b)", () => {
     const restore = await fetch(`${base}/api/sessions/${ready.id}/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: 1, latest: 2 }) });
     expect(restore.status).toBe(409);
     expect((store.session(ready.id).assets as unknown as SessionAssets).lesson).toMatchObject({ guided: true, intro: GUIDED.read });
+    // A worked example corrected after a report: the reading's lesson, and no version of the written one.
+    streamer.replies.push(JSON.stringify({ verdict: "right", reason: "You're right.", edits: [{ part: "e1.steps", find: "Show it for n = 1", replace: "Check it for n = 1" }] }));
+    const report = await fetch(`${base}/api/sessions/${ready.id}/report`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quote: "Show it for n = 1", problem: "It should say check." }) });
+    expect(report.status).toBe(200);
+    expect((store.session(ready.id).assets as unknown as SessionAssets).lesson!.workedExamples[0]!.steps).toContain("Check it for n = 1");
+    expect(lessonVersions(store.db, ready.id)).toHaveLength(2);
     // Its check open on another page: its questions aren't changed under an answer.
     store.updateSession(ready.id, { progress: { step: "check" } });
     expect((await post("written")).status).toBe(409);

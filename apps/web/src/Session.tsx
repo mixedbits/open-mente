@@ -600,7 +600,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   function stepBody(phoneButton: ReactNode) {
     if (summary) return summaryPanel({ summary, usage, refresh: bp?.refresh, session: session ?? null, onExit });
     if (step === "warmup" && dueCards.length > 0) {
-      return warmupStep({ slug, cards: dueCards, preparing, prep, cancelling, inQueue: onItsWay, onDone: warmupDone, onCancel: () => void cancel() });
+      return warmupStep({ slug, cards: dueCards, preparing, prep, cancelling, inQueue: onItsWay, fetching, onDone: warmupDone, onCancel: () => void cancel() });
     }
     if (!loaded) return <p className="muted thinking">Loading your lesson</p>;
     if (!usable(session) && fetching) return <BeingMadePanel title="Getting your lesson's reading" now={<span className="thinking">{fetching.replace(/…$/, "")}</span>} hint="Your lesson is set up around it once it is here." item={null} />;
