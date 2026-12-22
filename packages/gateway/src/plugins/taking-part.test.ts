@@ -98,7 +98,7 @@ describe("a call with a plugin on", () => {
     const { contexts, text } = await ask(["Good."], "lesson");
     const [first] = contexts;
     expect(first!.systemPrompt!.startsWith("Teach.\n\n")).toBe(true);
-    for (const part of ["One idea a lesson.", "though no images", "kind: chess.board", "chess.best"]) expect(first!.systemPrompt).toContain(part);
+    for (const part of ["One idea a lesson.", "though no images", 'a section\'s "body"', "kind: chess.board", "chess.best"]) expect(first!.systemPrompt).toContain(part);
     expect(first!.systemPrompt).not.toContain("knight");
     const asked = first!.messages.at(-1)!.content as string;
     expect(asked.startsWith("What of the knight?\n\nFacts for this request.")).toBe(true);

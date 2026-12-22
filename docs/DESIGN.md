@@ -1579,10 +1579,10 @@ takes part through two points, and no page or feature is written with a plugin i
 | Planning | `plan`, `course_fill` | guidance, tools, checks |
 | | `goals`, `goal_fields` | guidance |
 | Lessons | `lesson`, `lesson_guided` | guidance, facts, tools, kinds, checks |
-| | `figures` | guidance, facts, kinds, checks |
+| | `figures` | guidance, facts, checks |
 | Practice, checks, exams | `practice`, `checks`, `standing` | guidance, tools, kinds, checks |
 | Tutors | `tutor` | guidance, facts, tools, kinds, checks |
-| | `figure_retry` | guidance, facts, kinds, checks |
+| | `figure_retry` | guidance, facts, checks |
 | | `figure_look` | facts, checks |
 | | `tutor_sources` | guidance, facts |
 | Grading | `grade`, `answer_check` | facts, tools, checks |
