@@ -365,7 +365,8 @@ def _same_comparison(a, b):
         return ratio is not None and bool(ratio.is_positive)
     if ratio is None and len(a.free_symbols | b.free_symbols) > 1:
         # An equation in several letters may be written with a fraction or without: x*y = 1, y = 1/x.
-        ratio = _constant_ratio(*(sp.expand(sp.fraction(sp.together(gap))[0]) for gap in (gap_a, gap_b)))
+        tops = [sp.fraction(sp.together(gap))[0] for gap in (gap_a, gap_b)]
+        ratio = _constant_ratio(*tops) if all(top.free_symbols for top in tops) else None
     return ratio is not None
 
 def _same_set(a, b, rel, abs_):
@@ -381,6 +382,39 @@ def _same_set(a, b, rel, abs_):
     if isinstance(a, sp.Union) and isinstance(b, sp.Union) and len(a.args) == len(b.args):
         by_start = lambda part: float(sp.N(part.inf))
         return all(_same_set(x, y, rel, abs_) for x, y in zip(sorted(a.args, key=by_start), sorted(b.args, key=by_start)))
+    return False
+
+def _plain_set(where):
+    """Made of intervals and single numbers, so that it can be compared with another by its ends."""
+    parts = where.args if isinstance(where, sp.Union) else (where,)
+    return all(isinstance(part, (sp.Interval, sp.FiniteSet)) or part in (sp.S.EmptySet, sp.S.Reals) for part in parts)
+
+def _slow_to_solve(value):
+    """High powers, a letter in a power of a letter, several different waves: solving these can take minutes."""
+    for power in value.atoms(sp.Pow):
+        if power.exp.is_number and abs(power.exp) > 8 or power.exp.free_symbols and power.base.free_symbols:
+            return True
+    return len(value.atoms(sp.functions.elementary.trigonometric.TrigonometricFunction)) > 1
+
+def _on_one_only(a, b, letters):
+    """Is there a point on one equation that isn't on the other? Points are found where a letter is in it to the first
+    or second power, the others given numbers."""
+    rng = random.Random(5)
+    for on, off in ((a, b), (b, a)):
+        gap, other = on.lhs - on.rhs, off.lhs - off.rhs
+        for letter in sorted(letters, key=str):
+            if not gap.is_polynomial(letter) or not 1 <= sp.degree(gap, letter) <= 2:
+                continue
+            for _ in range(6):
+                point = {s: sp.Rational(rng.randint(1, 40), rng.randint(1, 8)) for s in letters if s != letter}
+                try:
+                    for value in sp.roots(sp.Poly(gap.subs(point), letter)):
+                        left = complex(sp.N(other.subs({**point, letter: value}), 20))
+                        # (A number that isn't one, from dividing by 0, says nothing.)
+                        if sp.N(value).is_real and left == left and abs(left) > 1e-4:
+                            return True
+                except (TypeError, ZeroDivisionError, ValueError, sp.PolynomialError):
+                    continue
     return False
 
 def _differ_somewhere(a, b, letters):
@@ -409,6 +443,13 @@ def _same_logic(a, b, rel, abs_):
         return sp.logic.inference.satisfiable(sp.Xor(a, b)) is False
     letters = a.free_symbols | b.free_symbols
     both = isinstance(a, Relational) and isinstance(b, Relational)
+    if any(_slow_to_solve(x) for x in (a, b)):
+        # Only the same one written the other way around; or a point where they differ, when their powers are small.
+        if both and (_one_sided(a) == _one_sided(b) or a.rel_op in ("==", "!=") and a.reversed == b):
+            return True
+        if not any(x.atoms(sp.Pow) for x in (a, b)) and _differ_somewhere(a, b, letters):
+            return False
+        raise _CantTell()
     if both and _same_comparison(a, b):
         return True
     if len(letters) == 1:
@@ -417,14 +458,16 @@ def _same_logic(a, b, rel, abs_):
             if both and a.rel_op == b.rel_op == "==" and where == [sp.S.EmptySet] * 2:
                 # No real solutions, either of them: x^2 = -1 and x^2 = -4 still aren't one equation.
                 letter = next(iter(letters))
-                where = [sp.solveset(x.lhs - x.rhs, letter, sp.S.Complexes) for x in (a, b)]
+                where = [sp.solveset(x.lhs - x.rhs, letter, sp.S.Complexes) if sp.degree(x.lhs - x.rhs, letter) <= 4 else None for x in (a, b)]
         except Exception:
             where = None
-        if where and all(isinstance(x, (sp.Interval, sp.FiniteSet, sp.Union)) or x in (sp.S.EmptySet, sp.S.Reals) for x in where):
+        if where and all(_plain_set(x) for x in where):
             return _same_set(*where, rel, abs_)
     elif sp.simplify(a) == sp.simplify(b):
         return True
-    if _differ_somewhere(a, b, letters) or (both and {a.rel_op, b.rel_op} <= {"==", "!="} and len(letters) > 1):
+    if _differ_somewhere(a, b, letters):
+        return False
+    if both and a.rel_op == b.rel_op and a.rel_op in ("==", "!=") and _on_one_only(a, b, letters):
         return False
     raise _CantTell()
 

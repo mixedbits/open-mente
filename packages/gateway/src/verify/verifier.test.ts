@@ -39,6 +39,14 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     // Stated by its letter, unless that is one of the problem's.
     for (const yes of ["T", "True", "true"]) expect(await grade(yes, "T")).toMatchObject({ correct: true });
     expect(await grade("2*T", "T", ["T"])).toMatchObject({ correct: false, parsed: "2*T" });
+    // Not told apart, nor told to be the same: neither right nor wrong.
+    for (const [answer, right, letters] of [
+      ["Eq(log(y), x)", "Eq(y, exp(x))", ["x", "y"]], ["Eq((x-y)^2, 0)", "Eq(x, y)", ["x", "y"]], ["Eq(2^x, 2^y)", "Eq(x, y)", ["x", "y"]], ["Eq(abs(x), abs(y))", "Eq(x^2, y^2)", ["x", "y"]],
+      ["Eq(1.41421356237x, y)", "Eq(sqrt(2)x, y)", ["x", "y"]], ["x^30 - 3x^7 + 1 > 0", "x^30 - 3x^7 + 2 > 0", ["x"]], ["Eq(x^8+x^3+1, 0)", "Eq(x^8+x^3+5, 0)", ["x"]], ["x^(x^x) > 5", "x^(x^x) > 6", ["x"]],
+    ] as [string, string, string[]][]) expect([answer, await grade(answer, right, letters)]).toMatchObject([answer, { unreadable: true }]);
+    for (const [answer, right] of [["Eq(y, 3x - 5)", "Eq(y, 3x + 5)"], ["Eq(x^2 + y^2, 4)", "Eq(x^2 + y^2, 9)"], ["Eq(1/(x*y), 0)", "Eq(y, x)"], ["Eq(y, x^2)", "Eq(x, y^2)"]] as [string, string][]) {
+      expect([answer, await grade(answer, right, ["x", "y"])]).toMatchObject([answer, { correct: false, parsed: expect.any(String) }]);
+    }
     // The same comparison turned around, multiplied through, or with decimals; an equation with a fraction or without.
     for (const [answer, right, letters] of [
       ["0 < sin(x)", "sin(x) > 0", ["x"]], ["1/2 <= sin(x)", "sin(x) >= 1/2", ["x"]], ["Eq(2*cos(x), 1)", "Eq(cos(x), 1/2)", ["x"]], ["0 < x*exp(x) - 1", "x*exp(x) > 1", ["x"]], ["n^2 > 2^n", "2^n < n^2", ["n"]],
