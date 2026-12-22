@@ -2348,26 +2348,37 @@ a small button at the reading's edge, **Bookmark**; with one kept, **Go to bookm
 and **Clear**.
 
 **Coming back.** Opened plainly, the page goes to the bookmark and says so, with **Go to the top**.
-Opened for something else (a note's passage, a tutor's quote, a lesson's heading), that wins and
-**Go to bookmark** is offered.
+A lesson's "where to look" (its heading, or a PDF's page) is only where a reading starts, so **the
+bookmark beats it**. Something asked for just now (a note's passage, a tutor's quote, a section
+picked) wins, and **Go to bookmark** is offered.
 
-**What is kept** (`source_bookmarks`, keyed by the source, so one each): the first words at the top
-of the view (up to 200 characters), the block of the copy, the page of a PDF, and when. Going back
-looks for the words first; if the copy was saved or changed again and they are gone, it goes to the
-block and says the page has changed. A source belongs to a goal, so the same address saved in two
-goals has a bookmark in each.
+**What is kept** (`source_bookmarks`: `source_id` its key, so one each, `REFERENCES
+library_sources(id) ON DELETE CASCADE`): the block of the copy, how far down that block the view was
+(a long paragraph or table is taller than the window), the words at that spot (up to 200 characters),
+a PDF's page, and when. A link's address changed (`updateSource` drops the copy) drops the bookmark
+too. A source belongs to a goal, so the same address saved in two goals has a bookmark in each.
+
+**Going back** finds the words by their letters and digits (as quotes are matched: `lettersOfCopy`,
+`wordsInCopy`), choosing the occurrence nearest the kept block; the words gone (a copy saved or
+changed again), it goes to the block and says the page has changed.
 
 **The views.**
-- *Reader and a PDF's Text:* the block at the top of the view is already known (`blockInView`, told
-  to the tutor today).
-- *Original* (the default): the page is in a sealed frame that can't say where it is. It gets one
-  message each way, `where` and `place`: asked, its script returns the first words in view. Going
-  back uses `find`, which it has. What the frame says stays a claim: it is only kept as words to
-  look for, never shown as the app's or given to a model.
-- *A PDF's Pages:* the page in view (already reported).
+- *Reader and a PDF's Text:* the block crossing the top of the view and how far into it, measured
+  for this (`blockInView`, which the tutor is told, takes the first block below a quarter of the
+  window, so it would drift on **Move here**).
+- *Original* (the default): the page is in a sealed frame that scrolls inside itself and can't say
+  where it is. New messages: `where`, answered by `place` with the first words at the top of the
+  view, **skipping fixed and sticky elements** (a site's header); and a `find` that puts them **at
+  the top** (today's centres them) and takes words before and after, so a phrase in a menu or
+  contents list isn't taken for the passage. The app keeps the block too, worked out from the words
+  in its copy. What the frame says stays a claim: kept only as words to look for, never shown as the
+  app's or given to a model. Words not found in the page (very long pages pass the script's read
+  limit): it says so and offers the Reader at the block.
+- *A PDF's Pages* (BM2): the page in view. It has no words, so switching to Text goes to the first
+  block of that page, and a bookmark made in Text goes in Pages to the page that holds its words.
 
-A bookmark made in one view works in the others, by its words; where the original leaves words out
-of the copy, it works in the original only, and says so elsewhere.
+A bookmark made in Reader or Original works in the other where the copy has its words; words the
+copy leaves out work on the Original only, and the Reader says so.
 
 **Not in this:** remembering the last place by itself, several bookmarks in one link, the phone.
 
