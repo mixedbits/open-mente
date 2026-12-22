@@ -125,5 +125,6 @@ export function deleteWorksheet(ctx: StoreContext, id: string): void {
 }
 
 export function worksheetItemIds(ctx: StoreContext, conceptId: string): Set<string> {
-  return new Set(ctx.db.all<{ id: string }>("SELECT i.id FROM items i JOIN worksheet_items w ON w.item_id = i.id WHERE i.concept_id = ?", conceptId).map((r) => r.id));
+  // (A homework's problems too (HW3): they are answered there.)
+  return new Set(ctx.db.all<{ id: string }>("SELECT i.id FROM items i JOIN worksheet_items w ON w.item_id = i.id WHERE i.concept_id = ? UNION SELECT i.id FROM items i JOIN assignment_questions q ON q.item_id = i.id WHERE i.concept_id = ?", conceptId, conceptId).map((r) => r.id));
 }

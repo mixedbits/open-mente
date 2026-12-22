@@ -555,6 +555,11 @@ export class Store {
   }
 
   /** The ids of a concept's items that belong to a worksheet: they are answered there, not on the practice page. */
+  /** The evidence of an answer that was held back until now (a homework handed in, HW3). */
+  countAnswer(item: ItemRow, a: { kind: "answer" | "reveal"; score: number; grader?: "deterministic" | "llm" }): void {
+    items.countAnswer(this.#ctx, item, a);
+  }
+
   worksheetItemIds(conceptId: string): Set<string> {
     return worksheets.worksheetItemIds(this.#ctx, conceptId);
   }

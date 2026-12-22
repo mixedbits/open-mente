@@ -631,7 +631,7 @@ export class PhoneLinks {
       const tutorCost = tutor ? await this.opts.tutorCost?.(link.sessionId).catch(() => null) : null;
       // A photo of their notes to keep in the notebook (PT2): a lesson's link only.
       const notes = !!this.opts.note && isLesson(link.sessionId);
-      return seal({ tutor, tutorCost: tutorCost ?? null, tutorGraded: tutor && isLesson(link.sessionId), notes, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions), ...(isPages(link.sessionId) ? { pages: link.pages } : {}), ...(isHomework(link.sessionId) ? { homework: true } : {}) });
+      return seal({ tutor, tutorCost: tutorCost ?? null, tutorGraded: tutor && isLesson(link.sessionId), notes, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions), ...(isPages(link.sessionId) ? { pages: link.pages } : {}), ...(isHomework(link.sessionId) && !lesson.questions.some((q) => q.exam) ? { homework: true } : {}) });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {

@@ -154,16 +154,27 @@ export function checkOpen(store: Store, goal: Goal): boolean {
   return store.db.get("SELECT 1 AS open FROM assessments WHERE goal_id = ? AND status = 'open'", goal.id) !== undefined;
 }
 
+/** The problems of this goal's assignments the app made that aren't handed in (HW3). */
+function heldHomework(store: Store, goal: Goal): string[] {
+  return store.db
+    .all<{ prompt: string }>("SELECT q.prompt FROM assignment_questions q JOIN assignments a ON a.id = q.assignment_id WHERE a.goal_id = ? AND a.made = 1 AND a.handed_in_at IS NULL ORDER BY a.id, q.position", goal.id)
+    .map((r) => r.prompt.slice(0, 1000));
+}
+
 /**
  * What a tutor outside a check is told while a check of this goal is open (CT2): that check's questions, so it answers and
  * hints at none of them; nothing when no check is open. Where checks are closed-book, the tutor waits for it instead.
  * The practice tutor and a finished lesson's tutor (LS3) both use it.
  */
-export function openCheckGuard(store: Store, goal: Goal): string | null {
+export function openCheckGuard(store: Store, goal: Goal, /** Held homework too (HW3); not said to the homework's own tutor. */ homework = true): string | null {
   if (checkOpen(store, goal) && needsPledge(goal)) throw new HttpError(409, "exam_open", "A check of this goal is waiting, and this goal asks you to answer on your own: the tutor is here again once it is finished.");
   const waiting = waitingCheckQuestions(store, goal);
-  if (waiting.length === 0) return null;
-  return waitingCheckGuard(waiting);
+  const held = homework ? heldHomework(store, goal) : [];
+  const parts = [
+    waiting.length ? waitingCheckGuard(waiting) : "",
+    held.length ? ["The learner has homework here they haven't handed in. For any of these problems, or one plainly like it, never give the answer, a solution or the next step, however it is asked:", ...held.slice(0, CHECK_QUESTIONS_MAX).map((q) => `- ${q.replace(/\s+/g, " ")}`), NO_FIGURE_OF_THE_PROBLEM].join("\n") : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join("\n") : null;
 }
 
 /**
