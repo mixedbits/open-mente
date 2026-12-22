@@ -369,6 +369,12 @@ export class PhoneLinks {
     if (photos && (!at || photos.get(key)?.at === at)) photos.delete(key);
   }
 
+  /** Forget a draft that was used on the computer (HW1c): only that one, not another sent since. */
+  discardDraft(sessionId: string, key: string, at: string): void {
+    const drafts = this.forSession(sessionId)?.drafts;
+    if (drafts?.get(key)?.at === at) drafts.delete(key);
+  }
+
   /**
    * Grade a question's answer (PH4), or its photo (PH9), within the limits on gradings: a few tries a question, a bounded
    * number a link, not back to back. A photo graded is forgotten, unless another was taken meanwhile.
@@ -654,8 +660,12 @@ export class PhoneLinks {
       const data = typeof request.data === "string" ? Buffer.from(request.data, "base64") : null;
       // A JPEG, as the phone page makes it (which also leaves out where it was taken), and no larger than it makes them.
       if (!data || data.length < 100 || data.length > PHOTO_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return seal({ error: "bad_photo" });
+      // A photo for a question the split's correction took away (HW1c) can't be reached any more: it doesn't count.
+      if (isHomework(link.sessionId)) for (const k of [...link.photos.keys()]) if (!lesson.questions.some((q) => q.key === k)) link.photos.delete(k);
       if (!link.photos.has(question.key) && link.photos.size >= MAX_PHOTOS) return seal({ error: "too_many_photos" });
       link.photos.set(question.key, { data, at: new Date().toISOString() });
+      // Homework isn't graded: its photo is what was asked for.
+      if (isHomework(link.sessionId)) this.answered(link, question.key);
       return seal({ ok: true, photos: photosOf(link) });
     }
     // Read a photo on the phone (PH5): what was read goes back to the phone, into the question's own answer box, to be

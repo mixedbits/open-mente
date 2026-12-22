@@ -413,6 +413,18 @@ describe("homework from the phone (HW1c)", () => {
     expect(await phoneCall({ op: "submit", key: first, text: "x" })).toMatchObject({ error: "unknown_question" });
     expect(await phoneCall({ op: "tutor", data: photo.toString("base64"), text: "?" })).toMatchObject({ error: "unknown" });
     expect(await phoneCall({ op: "page", data: photo.toString("base64") })).toMatchObject({ error: "unknown" });
+    // Used on the computer: forgotten there, and only the one that was used.
+    const draftUrl = `${base}/api/assignments/${a.id}/phone/draft/${encodeURIComponent(first!)}`;
+    const forget = (at: string) => fetch(draftUrl, { method: "DELETE", headers: json, body: JSON.stringify({ at }) }).then((r) => r.json() as Promise<{ drafts: { at: string }[] }>);
+    const kept = (await forget("another")).drafts;
+    expect(kept).toHaveLength(1);
+    expect((await forget(kept[0]!.at)).drafts).toEqual([]);
+    expect(await phoneCall({ op: "answer", key: first, text: "base case" })).toMatchObject({ ok: true });
+    // Asked for from the computer: a photo is what was asked for.
+    await fetch(`${base}/api/assignments/${a.id}/phone/ask/${encodeURIComponent(second!)}`, { method: "POST", headers: json, body: "{}" });
+    expect(phone.status(`assignment:${a.id}`)).toMatchObject({ asked: second });
+    await phoneCall({ op: "photo", key: second, data: photo.toString("base64") });
+    expect(phone.status(`assignment:${a.id}`)).toMatchObject({ asked: null });
     // The first question removed: the second, now first, is still named as it was.
     const fixed = updateAssignment(store, a.id, { questions: [{ label: "2", prompt: "Count them.", working: "" }] });
     expect(fixed.questionList[0]!.key).toBe(second);

@@ -210,6 +210,26 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
     reading.current?.abort();
     setProgress(null);
   }
+  /** Pages the phone sent while the assignment was being added are kept with it too; then their link has no more to do. */
+  async function takeLastPages(id: number) {
+    for (let n = pages.length; ; ) {
+      const phone = await api.phoneStatus(phoneTarget);
+      if (!phone.open) return;
+      const next = phone.photos?.[0];
+      if (!next || n >= api.MAX_ASSIGNMENT_PAGES) break;
+      const data = base64(await api.phonePhotoBytes(phoneTarget, next.key, next.at));
+      await api.discardPhonePhoto(phoneTarget, next.key, next.at);
+      // Among the form's own from here, so it is sent again with them if this fails.
+      setPages((p) => [...p, { data, read: false }]);
+      await api.addAssignmentPage(id, n++, data);
+    }
+    await api.closePhoneLink(phoneTarget).catch(() => {});
+  }
+  /** "Open it without them": what is left on the phone's link goes with it, not to the next assignment. */
+  async function openWithout(a: api.Assignment) {
+    await api.closePhoneLink(phoneTarget).catch(() => {});
+    onAdded(a);
+  }
   async function add() {
     setBusy(true);
     setError(null);
@@ -226,8 +246,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
       setMade(a);
       // (A page already there is put in its own place again.)
       for (const [i, p] of pages.entries()) await api.addAssignmentPage(a.id, i, p.data);
-      // Its pages are here: the phone's link for them has no more to do.
-      if (phone?.open) await api.closePhoneLink(phoneTarget).catch(() => {});
+      await takeLastPages(a.id);
       onAdded(a);
     } catch (e) {
       setError(a ? `The assignment was added, but not all its pages: ${(e as Error).message}` : (e as Error).message);
@@ -290,7 +309,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
             {(button) => (
               <>
                 {button}
-                <PhonePages room={busy || made ? 0 : api.MAX_ASSIGNMENT_PAGES - pages.length} onPage={(data) => setPages((p) => [...p, { data, read: false }])} />
+                <PhonePages room={busy || made || progress?.startsWith("Preparing") ? 0 : api.MAX_ASSIGNMENT_PAGES - pages.length} full={pages.length >= api.MAX_ASSIGNMENT_PAGES} onPage={(data) => setPages((p) => [...p, { data, read: false }])} />
               </>
             )}
           </PhoneAnswers>
@@ -329,7 +348,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
         <button type="submit" className="btn primary small" disabled={!ready || working}>{busy ? "Adding…" : made ? "Send the pages again" : "Add it"}</button>
-        <button type="button" className="btn ghost small" disabled={busy} onClick={() => (made ? onAdded(made) : onCancel())}>{made ? "Open it without them" : "Cancel"}</button>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => (made ? void openWithout(made) : onCancel())}>{made ? "Open it without them" : "Cancel"}</button>
       </div>
     </form>
   );
@@ -474,7 +493,11 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
                   label={`Your working for question ${q.label}`}
                   placeholder="Your working"
                   onChange={(text) => work(i, text)}
-                  above={q.key && <PhoneDraft k={q.key} current={q.working} submits={false} onUse={(text) => work(i, text)} onPhoto={(text) => work(i, [q.working.trimEnd(), text].filter(Boolean).join("\n\n"))} />}
+                  above={q.key && <PhoneDraft k={q.key} current={q.working} submits={false} onUse={(text) => work(i, text)} onPhoto={(text) => {
+                    const all = [q.working.trimEnd(), text].filter(Boolean).join("\n\n");
+                    if (all.length > api.MAX_ASSIGNMENT_WORKING) return false;
+                    work(i, all);
+                  }} />}
                 />
                 {q.key && <div className="actions"><AskOnPhone k={q.key} /></div>}
               </li>

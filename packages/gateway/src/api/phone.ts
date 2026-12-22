@@ -334,7 +334,7 @@ interface PhoneContext {
  */
 export async function handlePhone(deps: PhoneDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   // …/phone/photo/<question> is the photo sent for a question (GET shows it, DELETE forgets it); …/phone/read/<question> has it read.
-  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+)|assessments\/([A-Za-z0-9-]+)|assignments\/(\d+)|goals\/([A-Za-z0-9-]+)\/assignments)\/phone(?:\/(photo|read|submit|ask)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
+  const match = /^\/api\/(?:sessions\/([A-Za-z0-9-]+)|concepts\/([A-Za-z0-9-]+)\/practice|worksheets\/([A-Za-z0-9-]+)|assessments\/([A-Za-z0-9-]+)|assignments\/(\d+)|goals\/([A-Za-z0-9-]+)\/assignments)\/phone(?:\/(photo|read|submit|ask|draft)\/([A-Za-z0-9:_%-]{1,160}))?$/.exec(path);
   if (!match) return false;
   const { store, phone } = deps;
   if (!store || !phone) throw new HttpError(503, "unavailable", "Answering from a phone isn't available.");
@@ -402,6 +402,7 @@ async function handleQuestionPhoto(ctx: PhoneContext, action: string, question: 
   }
   if (action === "submit") return submitPhoto(ctx, key);
   if (action === "ask") return askQuestion(ctx, key);
+  if (action === "draft") return discardDraft(ctx, key);
   const photo = phone.photo(sessionId, key);
   // Which photo these bytes are: taken with them, so a photo taken again meanwhile isn't credited with this reading.
   const at = phone.photoAt(sessionId, key);
@@ -450,6 +451,14 @@ async function discardPhoto({ phone, req, res, sessionId }: PhoneContext, key: s
   // Which photo the learner was looking at: one taken again since then isn't thrown away unseen.
   const body = (await readJsonBody(req)) as { at?: unknown } | null;
   phone.discardPhoto(sessionId, key, typeof body?.at === "string" ? body.at : null);
+  sendJson(res, 200, phone.status(sessionId));
+}
+
+/** DELETE …/draft/<question> — forget what was typed for the question: it was used here (HW1c). */
+async function discardDraft({ phone, req, res, sessionId }: PhoneContext, key: string): Promise<void> {
+  if (req.method !== "DELETE") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  const body = (await readJsonBody(req)) as { at?: unknown } | null;
+  if (typeof body?.at === "string") phone.discardDraft(sessionId, key, body.at);
   sendJson(res, 200, phone.status(sessionId));
 }
 
