@@ -1,6 +1,7 @@
 import { normalise, renderFigure, type RenderResult } from "figurefactory";
 import { mount, type Player } from "figurefactory/mount";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { LuMaximize2 } from "react-icons/lu";
 import { figureId, figureName, tooLong } from "./figureBlock.ts";
 import { FigureFailed } from "./FigureFailed.tsx";
@@ -49,7 +50,8 @@ export default function FigureView({ block }: { block: string }) {
   return (
     <>
       <PlayingFigure block={block} onExpand={(opener, name) => setOpen({ opener, name })} />
-      {open && <FigureDialog block={block} name={open.name} opener={open.opener} onClose={() => setOpen(null)} />}
+      {/* On the page itself, as a sketch's is. */}
+      {open && createPortal(<FigureDialog block={block} name={open.name} opener={open.opener} onClose={() => setOpen(null)} />, document.body)}
     </>
   );
 }

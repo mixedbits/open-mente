@@ -1461,6 +1461,14 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
    pictures shrink to fit. Only a formula too wide to break scrolls, inside itself. */
 .tutor-log, .workspace .space-tutor .tutor-log { overflow-x: hidden; }
 .tutor-log > * { min-width: 0; }
+/* Hidden overflow can still be scrolled to (by a focus, a find): cut at each message, there is nothing to the side to scroll to. */
+.tutor-log > :not(.to-latest) { overflow-x: clip; }
+.tutor-log .sketch-expand:focus-visible { outline-offset: -2px; }
+/* Words in a formula (\text{…}) wrap as words do; the rest of a formula stays on its line. */
+.tutor-log .math-inline .katex-base { width: fit-content; max-width: 100%; }
+.math-inline .katex-base wbr { display: none; }
+.tutor-log .math-inline .katex-base > .text { white-space: normal; overflow-wrap: break-word; }
+.tutor-log .math-inline .katex-base > .text wbr { display: inline; }
 .tutor-reply > *, .tutor-after > * { min-width: 0; max-width: 100%; }
 .tutor-log .tutor-prose, .tutor-log .bubble, .tutor-log .term-card { overflow-wrap: anywhere; }
 .tutor-log img, .tutor-log video, .tutor-log canvas { max-width: 100%; height: auto; }

@@ -66,6 +66,8 @@ describe("Expand on a sketch (SK8)", () => {
     close();
     expect(dialog.close).toHaveBeenCalledTimes(1);
     expect(opener.focus).toHaveBeenCalledTimes(1);
+    // Without scrolling: the conversation it was opened from stays where it was.
+    expect(opener.focus).toHaveBeenCalledWith({ preventScroll: true });
     // Closed already (Esc closed it): not closed again; focus still goes back.
     showModalFrom(dialog, opener);
     dialog.open = false;
