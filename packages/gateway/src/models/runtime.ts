@@ -1,3 +1,4 @@
+import { pluginToolScope, runToolRounds } from "../plugins/model-tools.ts";
 import { createApiRegistry, createLlmRuntime, type Context, type Model, type SimpleStreamOptions } from "@openclaw/ai";
 import { registerBuiltInApiProviders } from "@openclaw/ai/providers";
 import type { Config } from "../config.ts";
@@ -109,6 +110,8 @@ export interface StreamResult {
 
 export interface StreamOptions {
   maxTokens?: number;
+  /** Keep intermediate tool requests and model drafts out of the live queue preview. */
+  privateOutput?: boolean;
   signal?: AbortSignal;
   onThinking?: () => void;
   /** The learner reads the text as it arrives: it must not be held until the reply is finished. */
@@ -170,7 +173,7 @@ export async function streamText(
   let failure: string | null = null;
   const started = performance.now();
   // Inside a queue item's build, what the model writes is kept for the Queue page to show (QO1).
-  const output = outputFor(ref, context);
+  const output = options.privateOutput ? null : outputFor(ref, context);
   try {
     const model = buildModel(target, options.images ?? false, options.maxTokens);
     const onPayload = payloadChange(target.provider, options.pdf);
@@ -266,6 +269,41 @@ export async function streamWithFallback(
   resolve: (ref: string, config: Config) => Promise<ModelTarget> = resolveTarget,
   options: Omit<StreamOptions, "fallback"> = {},
 ): Promise<StreamResult & { failures: ModelCallError[]; sentPdf: boolean }> {
+  const tools = pluginToolScope();
+  if (!tools || options.pdf) return streamOnce(streamer, chain, config, context, onDelta, resolve, options);
+  // A terminal tool request is part of the transport, never learner-facing output.
+  const deadline = AbortSignal.timeout(120_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  try {
+    const result = await runToolRounds(
+      tools, context,
+      (input) => streamOnce(streamer, chain, config, input, () => {}, resolve, { ...options, signal, privateOutput: true }),
+      signal,
+    );
+    const output = outputFor(result.ref, context);
+    if (result.text) {
+      output?.text(result.text);
+      onDelta(result.text);
+    }
+    output?.end("ok", null);
+    return result;
+  } catch (error) {
+    if (options.signal?.aborted) throw new CancelledError();
+    if (deadline.aborted) throw new ModelCallError(chain[0] ?? "", "Plugin tool turn timed out.");
+    if (error instanceof ModelCallError) throw error;
+    throw new ModelCallError(chain[0] ?? "", (error as Error).message);
+  }
+}
+
+async function streamOnce(
+  streamer: Streamer,
+  chain: readonly string[],
+  config: Config,
+  context: Context,
+  onDelta: (text: string) => void,
+  resolve: (ref: string, config: Config) => Promise<ModelTarget>,
+  options: Omit<StreamOptions, "fallback">,
+): Promise<StreamResult & { failures: ModelCallError[]; sentPdf: boolean }> {
   if (chain.length === 0) throw new ModelCallError("", "No model is configured yet.");
   const failures: ModelCallError[] = [];
   const { pdf: givenPdf, ...plainOptions } = options;
@@ -281,7 +319,7 @@ export async function streamWithFallback(
           target,
           attached?.context ?? context,
           (d) => {
-            emitted = true;
+            if (!plainOptions.privateOutput) emitted = true;
             onDelta(d);
           },
           { ...plainOptions, fallback: failures.length > 0, ...(attached ? { pdf: attached } : {}) },

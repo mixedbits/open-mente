@@ -6,6 +6,9 @@ switch (request.method) {
   case "facts":
     result = { facts: "A point has two coordinates.", process: process.pid, environment: Object.keys(process.env) };
     break;
+  case "tool":
+    result = { count: request.args.x };
+    break;
   case "read":
     result = { title: "Fixture plane", point: { x: 2, y: 3 } };
     break;
