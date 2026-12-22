@@ -3,7 +3,7 @@
  * (the web app's `MathText`) and the gateway (the worksheet, the phone, the Sketchbook, a lesson change's checks), so
  * a block is a picture in all of them or in none.
  *
- * - A fence opens with "```" and closes at the next "```". A `figure` fence, whose JSON can't hold a raw line break
+ * - A fence opens with "```" and closes at the next "```". A `figure` fence, whose quoted values can't hold a raw line break
  *   inside a string, closes first at a fence on a line of its own, so a "```" in a label doesn't cut it; when the
  *   first line starting with "```" after it isn't a closing fence, it closes at the next "```" like any other.
  * - A fence that never closes isn't a block: its text is prose.

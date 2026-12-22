@@ -2,7 +2,7 @@ import { fencedBlocks } from "@openmente/sketch/fences";
 import type { renderFigure } from "figurefactory";
 
 /**
- * Figure blocks (FE4, D161, D162) in a text: a fenced `figure` block holds a JSON spec, which FigureFactory draws.
+ * Figure blocks (FE4, D161, D162) in a text: a fenced `figure` block holds FigureScript or legacy JSON, which FigureFactory draws.
  * These are the plain helpers; the engine itself is loaded with the first figure shown (`FigureView.tsx`).
  */
 

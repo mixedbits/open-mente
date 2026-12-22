@@ -4,7 +4,7 @@ OpenMente includes the following software from other projects. Each is distribut
 
 ## FigureFactory
 
-- Source: https://github.com/mixedbits/figurefactory (tag `v0.1.2`)
+- Source: https://github.com/mixedbits/figure-factory (tag `v0.2.0`)
 - Licence: Apache License 2.0
 - Used for: drawing the `figure` blocks the tutors write (FE4, D163)
 

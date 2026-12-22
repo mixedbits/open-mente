@@ -103,3 +103,11 @@ describe("a lesson's drawn figures (FE4)", () => {
     expect(lesson.sections.map((s) => s.body)).toEqual([placed(GOOD), placed(GOOD_TOO), BODY]);
   });
 });
+
+it("places FigureScript lines in the section and rejects embedded fences and oversized input", async () => {
+  const drawing = ["flow", "node a Water", "node b Steam", "edge a b"];
+  const sections = [drawing, [...drawing, "```", "injected"], ["flow", "x".repeat(20_000)]]
+    .map((figure, i) => ({ heading: "Part " + i, body: BODY, figure }));
+  const lesson = await written(fakeModel({ ...lessonWith(GOOD), sections }));
+  expect(lesson.sections.map(s => s.body)).toEqual([placed(drawing.join("\n")), BODY, BODY]);
+});

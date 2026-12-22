@@ -402,3 +402,10 @@ describe("the card where a tutor's figure will be (D166)", () => {
     }
   });
 });
+
+it("draws native FigureScript motion in a figure fence", () => {
+  const script = 'illustration "Beam"\nrect wood [20,47,60,6] id=beam\nmotion 2\ndrive beam turn="20*sin(2*pi*t)"';
+  const [source] = figureBlocks(fenced(script));
+  const still = figureStill(renderFigure, source!, { theme: "light" });
+  expect(still.ok && still.svg).toContain("<svg");
+});

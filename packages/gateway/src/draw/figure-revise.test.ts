@@ -331,3 +331,10 @@ describe("the work a reply costs the gateway", () => {
     expect(again).toBeLessThan(Math.max(5, streaming / 4));
   });
 });
+
+it("keeps just the repaired FigureScript inside the original fence", async () => {
+  const script = "flow\nnode a Water\nnode b Steam\nedge a b";
+  const result = await reviseFigures(fenced(BROKEN), fakeCall("Ignore me\n" + fenced(script)));
+  expect(result).toEqual({ text: fenced(script), retried: true });
+  expect(figureFlagged(script)).toBe(false);
+});

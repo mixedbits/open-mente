@@ -2,7 +2,7 @@ import { z } from "zod";
 import { namedWorksIn } from "./suggested.ts";
 import type { SchoolGrade } from "../state/store.ts";
 import { choiceFields } from "../packs/choice.ts";
-import { FIGURE_CHARS } from "../draw/figure.ts";
+import { FIGURE_CHARS, safeScript } from "../draw/figure.ts";
 import { atMost, optionalText, text, validItems } from "../lenient.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
@@ -52,9 +52,18 @@ const figureCodes = (value: unknown): LessonFigure[] =>
 /** A section's text: its explanation, with room for the one figure it may hold (FE4), whose spec can be long. Edits and changes keep the same limit. */
 export const SECTION_BODY_CHARS = 6000 + FIGURE_CHARS;
 
-/** A figure the writer drew for a section (FE4): its spec as one JSON object, written again by code; anything else, or one over the limit, is none. */
+/** A figure the writer drew for a section (FE4): FigureScript lines or a legacy JSON object. */
 const drawnSpec = (value: unknown): string | undefined => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  if (Array.isArray(value)) {
+    let size = 0;
+    for (const line of value) {
+      if (typeof line !== "string" || /[\r\n]/.test(line)) return undefined;
+      size += line.length + 1;
+      if (size > FIGURE_CHARS + 1) return undefined;
+    }
+    return safeScript(value.join("\n")) ?? undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
   const spec = JSON.stringify(value);
   return spec.length <= FIGURE_CHARS ? spec : undefined;
 };
