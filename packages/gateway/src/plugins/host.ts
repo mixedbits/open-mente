@@ -26,7 +26,7 @@ export const manifestSchema = z.strictObject({
   !entries || new Set(entries.map((entry) => entry.name)).size === entries.length,
 ));
 
-type ReviewedPlugin = {
+export type ReviewedPlugin = {
   manifest: PluginManifest;
   /** Absolute path selected by the host. Requests never provide paths or programs. */
   worker: string;
