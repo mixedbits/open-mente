@@ -36,7 +36,7 @@ export function reportedProblems(reports: Reports) {
 }
 
 /** The explanation, and the way on to its questions. */
-export function learnStep({ session, lesson, lessonText, missing, practiceNext, practiceCost, onNext, onRead, phoneButton = null }: {
+export function learnStep({ session, lesson, lessonText, missing, practiceNext, practiceCost, onNext, onRead, phoneButton = null, otherWay = null }: {
   session: SessionView;
   lesson: NonNullable<SessionView["lesson"]>;
   /** The explanation's own text: where notes are marked. */
@@ -51,9 +51,12 @@ export function learnStep({ session, lesson, lessonText, missing, practiceNext, 
   onRead: (source: NonNullable<SessionView["sources"]>[number]) => void;
   /** Answer on my phone, where the tutor can be shown a photo of work on paper (PT1). */
   phoneButton?: ReactNode;
+  /** Back to the reading (GU4), when this was written in its place. */
+  otherWay?: ReactNode;
 }) {
   return (
     <>
+      {otherWay}
       <div ref={lessonText}>
         <LessonView lesson={lesson} sources={session.sources ?? []} reading={session.reading ?? null} band={session.band ?? null} onRead={onRead} />
       </div>

@@ -23,6 +23,14 @@ export async function proveWorkedExamples(verifier: Verifier | undefined, concep
   return proved;
 }
 
+/** What proving the worked examples found, as the record of the build says it (PX1). */
+export function examplesFound(written: number, kept: readonly { verified: boolean }[]): string {
+  const proved = kept.filter((e) => e.verified).length;
+  const dropped = written - kept.length;
+  const droppedText = dropped ? `; ${dropped} dropped, their answer wrong` : "";
+  return `${proved} of ${written} proved right by code${droppedText}.`;
+}
+
 /** One worked example, marked as verified when it was, or null when it is dropped. */
 async function provedExample(verifier: Verifier | undefined, concept: ConceptView, ex: WrittenExample): Promise<WorkedExample | null> {
   if (concept.pack === "programming" && (ex.code || ex.tests)) return ranProgram(verifier, ex);

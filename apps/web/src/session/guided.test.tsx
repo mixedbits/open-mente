@@ -30,6 +30,15 @@ describe("a guided lesson (GU1b)", () => {
     expect(html).not.toContain("guided-readings");
   });
 
+  it("shows the worked examples after the reading, and holds the check while a lesson is written in its place (GU4)", () => {
+    const examples = [{ problem: "Add the first ten numbers.", steps: "Use the formula.", answer: "55", verified: true }];
+    const html = renderToStaticMarkup(guidedStep({ lesson: { ...lesson, workedExamples: examples } as never, readings: [src(1)], open: 1, reading: <div id="the-reading" />, otherWay: <button>Write me a lesson</button>, held: true, practiceNext: false, practiceCost: undefined, onPick: () => {}, onNext: () => {} }));
+    expect(html.indexOf("Add the first ten numbers.")).toBeGreaterThan(html.indexOf("the-reading"));
+    expect(html.indexOf("check me")).toBeGreaterThan(html.indexOf("Add the first ten numbers."));
+    expect(html).toContain("Write me a lesson");
+    expect(html).toMatch(/disabled=""[^>]*>I&#x27;ve read it/);
+  });
+
   it("calls its learn step Reading", () => {
     expect(stepLabel("learn", session())).toBe("Reading");
     expect(stepLabel("learn", session({ lesson: { ...lesson, guided: undefined } } as never))).toBe("Explanation");

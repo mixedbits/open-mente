@@ -9,7 +9,7 @@ function lessonContents({ session, dueCards, items, reviewItems }: { session: Se
   return (
     <ul className="rubric">
       {dueCards.length > 0 && <li>Warm-up: {dueCards.length} flashcard{dueCards.length === 1 ? "" : "s"} from what you've studied</li>}
-      {session.lesson?.guided && <li>Reading: {session.lesson.title}, the course's own pages with your tutor beside them</li>}
+      {session.lesson?.guided && <li>Reading: {session.lesson.title}, the course's own pages with your tutor beside them{session.lesson.workedExamples.length ? `, then ${session.lesson.workedExamples.length} worked example${session.lesson.workedExamples.length === 1 ? "" : "s"}` : ""}</li>}
       {session.lesson && !session.lesson.guided && <li>Explanation: {session.lesson.title}{session.lesson.workedExamples.length ? ` (${session.lesson.workedExamples.length} worked examples)` : ""}</li>}
       {session.lesson?.checkQuestions.length ? <li>Check: {session.lesson.checkQuestions.length} question{session.lesson.checkQuestions.length === 1 ? "" : "s"}{session.lesson.checkQuestions.some((q) => q.kind === "problem") ? ", mostly problems to work out" : " in your own words"}</li> : null}
       {items.length > 0 && <li>Practice: {items.length} checked problems</li>}

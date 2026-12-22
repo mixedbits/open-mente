@@ -48,6 +48,8 @@ export async function answerCheck(ctx: LessonContext): Promise<void> {
   const photo = "photo" in body ? await photoToGrade(body.photo, ctx.config, ctx.deps.openrouterPrices) : undefined;
   if (choice && !(/^\d+$/.test(body.answer ?? "") && Number(body.answer) < choice.options.length)) throw new HttpError(422, "not_an_answer", "Choose one of the options.");
   const grade = await gradeCheck(ctx, q, choice, body.answer ?? "", photo);
+  // Taught the other way while it was graded (GU4): that question isn't the lesson's any more.
+  if (assetsOf(store.session(ctx.session.id)).lesson?.checkQuestions[body.index]?.question !== q.question) throw new HttpError(409, "conflict", "This lesson's questions changed while this was being graded. Answer the one there is now.");
   // The answer kept: what was typed, or what the grader read in the photo (PH9). A photo with no answer in it isn't counted.
   if (photo && unanswered((grade as { transcript?: string }).transcript)) throw new HttpError(422, "unreadable", UNANSWERED);
   const answer = photo ? ((grade as { transcript?: string }).transcript ?? "") : (body.answer ?? "");

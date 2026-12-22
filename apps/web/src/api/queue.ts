@@ -26,6 +26,8 @@ export interface QueueItem {
   stage: string | null;
   /** Why it failed. */
   message: string | null;
+  /** The page's own: its readings are being downloaded before it is queued (GU4), and what is being done. */
+  fetching?: string;
   /** When it was put in the queue. */
   createdAt?: string;
   /** When the build under way, or the last one, started (QD1); none while it waits its turn. */

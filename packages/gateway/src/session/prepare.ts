@@ -1,6 +1,7 @@
 import { sourcesFor, sourcesPrompt, sourceTextsFor, type LessonSource } from "../library/library.ts";
 import { documentForConcept } from "../goal/document.ts";
 import { courseDocumentsForConcept, isScanSource, scanPagesForConcept } from "../course/documents.ts";
+import { readingsWaiting } from "../course/resources.ts";
 import { visionChain } from "../models/vision.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { hasOutline } from "../goal/pdf.ts";
@@ -143,6 +144,13 @@ function difficultyFor(estimate: number | null): number {
   return estimate < 0.8 ? 2 : 3;
 }
 
+/** Can the lesson still be taught the other way (GU2)? Until something of its check is answered or explained back (GU4: started or not). */
+export function canSwitchLesson(s: SessionRow): boolean {
+  if (s.status === "ready") return true;
+  const some = (list: unknown) => Array.isArray(list) && list.length > 0;
+  return s.status === "active" && !some(s.progress.checks) && !some(s.progress.teach);
+}
+
 /**
  * Builds study sessions ahead of time (DESIGN §8.4). One preparation per goal at a time: a
  * background tick and a learner clicking "Start session" share the same in-flight work.
@@ -276,7 +284,7 @@ export class SessionPreparer {
   }
 
   /**
-   * A ready lesson written the other way (GU2): guided by its readings, or written for the learner. The lesson it had is
+   * A lesson whose check isn't begun, written the other way (GU2): guided by its readings, or written for the learner. The lesson it had is
    * kept as the other, so switching back costs nothing; one already kept that way is brought back with no model call.
    */
   async switchMode(session: SessionRow, mode: LessonMode): Promise<SessionRow> {
@@ -314,15 +322,16 @@ export class SessionPreparer {
       const llm = { streamer: this.#deps.streamer, config, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
       const read = mode === "guided" ? await guidedScans(store, home, session.goalId, concept.id, config, this.#deps.openrouter) : null;
       if (read && !read.readable) throw new StateError("invalid", "This lesson's reading is a scan, and none of your tutor's models can see pictures: it can't be guided by it.");
+      const proving = { ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) };
       const built = await withUsage({ goalId: session.goalId, sessionId: session.id }, () =>
-        withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(llm, goal, concept, opts, read!.scans) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts))),
+        withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts))),
       );
       if (concept.oneConcept) built.value.lesson.tooBig = null;
       next = { ...built.value, steps: built.steps };
     }
     // (Read again: the lesson may have been started meanwhile, while the other was written.)
     const fresh = store.session(session.id);
-    if (fresh.status !== "ready") throw new StateError("conflict", "This lesson was started meanwhile: it is taught as it was.");
+    if (!canSwitchLesson(fresh)) throw new StateError("conflict", "This lesson's check was started meanwhile: it is taught as it was.");
     const had = fresh.assets as unknown as SessionAssets;
     if (!had.lesson) throw new StateError("conflict", "This lesson has nothing to teach another way.");
     const was: LessonMode = had.lesson.guided ? "guided" : "written";
@@ -407,6 +416,12 @@ export class SessionPreparer {
     const bp = session.blueprint as Blueprint;
     const now = buildBlueprint(this.#deps.store, session.goalId, this.#now(), bp.chosen ? bp.focus?.conceptId : null, bp.context ?? null);
     return this.#deps.store.unshelveSession(session.id, inputsHash(this.#deps.store, now));
+  }
+
+  /** The next lesson's course readings are still to be downloaded (GU4): made now, it would be written without them. */
+  awaitsReadings(goalId: string): boolean {
+    const next = this.nextConcept(goalId);
+    return !!next && readingsWaiting(this.#deps.store, goalId, next.id);
   }
 
   /** The concept the goal's next lesson is on, when none is chosen: the one the roadmap would teach next, if any. */
@@ -630,8 +645,9 @@ export class SessionPreparer {
         const read = !prompt && lessonModeFor(store, goalId, concept.id).mode === "guided" ? await guidedScans(store, this.#deps.home, goalId, concept.id, llm.config, this.#deps.openrouter) : null;
         const guided = !!read?.readable;
         const opts = lessonOptions(store, goal, concept, concepts, blueprint, own, guided);
+        const proving = { ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) };
         // Every step of writing it is recorded (PX1), and kept with it once it is saved.
-        const built = await withBuildRecord(() => (guided ? writeGuidedLesson(llm, goal, concept, opts, read!.scans) : generateLesson({ ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) }, goal, concept, opts, prompt)));
+        const built = await withBuildRecord(() => (guided ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts, prompt)));
         const { lesson, model } = built.value;
         steps = built.steps;
         stopIfCancelled();

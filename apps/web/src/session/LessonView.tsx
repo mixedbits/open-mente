@@ -187,6 +187,15 @@ function WorkedExamples({ examples, name }: { examples: Example[]; name: string 
   );
 }
 
+/** The worked examples after a guided lesson's reading (GU4), as a written lesson shows them. */
+export function ExamplesAfterReading({ examples, band }: { examples: Example[]; band: api.Band | null }) {
+  return (
+    <div className="page lesson guided-examples" {...(band ? { "data-band": band } : {})}>
+      <WorkedExamples examples={examples} name={BLOCK_NAMES[band ?? "none"].examples} />
+    </div>
+  );
+}
+
 /** How the lesson ends: its key ideas, and the mistakes to watch for beside them. */
 function RoundUp({ lesson, names }: { lesson: Lesson; names: { roundup: string; mistakes: string } }) {
   return (

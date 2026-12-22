@@ -16,7 +16,7 @@ import { STATS_CHECK_RULE, subjectFit, type SubjectFit } from "./subject-fit.ts"
 import { renderTemplate, type SlotValues, type TemplatePiece } from "../prompts/template.ts";
 
 /** The concept's worked examples, as the JSON shows them: with an answer to compute, with a program to run, or neither. */
-function workedExampleShape(concept: ConceptView): string {
+export function workedExampleShape(concept: ConceptView): string {
   if (concept.pack === "math") return '{ "objective": "O1", "problem": "...", "steps": "Markdown, step by step", "answer": "plain math like 2*x*cos(x^2) or 3/4", "check": "SymPy expression that computes the answer, e.g. diff(sin(x**2), x)", "variables": ["x"] }';
   if (concept.pack === "programming") return '{ "objective": "O1", "problem": "...", "steps": "Markdown, step by step", "code": "the complete program", "tests": "assert statements, one per line" }';
   return '{ "objective": "O1", "problem": "...", "steps": "Markdown, step by step" }';
@@ -32,7 +32,7 @@ function checkShapes(fit: SubjectFit): string {
 }
 
 /** How the subject's worked examples are proved: computed for math, run for programming. */
-function workedExampleRule(concept: ConceptView, fit: SubjectFit): string | null {
+export function workedExampleRule(concept: ConceptView, fit: SubjectFit): string | null {
   const matrices = fit.vectors ? ", Matrix(...).det(), .eigenvals()" : "";
   if (concept.pack === "math") return `- Every worked example has an "answer" and a "check" that computes it independently with SymPy (diff, integrate, solve, Rational${matrices}, ...); never restate the number.`;
   if (concept.pack === "programming") return `- Every worked example has "code": the complete example program in Python (standard library only, no input() or files), and "tests": 2–4 assert statements, one per line, that the code passes. The code is run before the learner sees it. Explain it in "steps"; don't repeat it there in full.`;

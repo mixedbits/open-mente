@@ -353,7 +353,7 @@ export interface LessonMode {
   mode: "guided" | "written";
   /** It has a reading kept to be guided by. */
   guidable: boolean;
-  /** Not started yet: the other way can be chosen. */
+  /** Its check isn't begun (GU4): the other way can be chosen. */
   canSwitch: boolean;
   other: { mode: "guided" | "written"; kept: boolean; estimate: Estimate | null };
 }
