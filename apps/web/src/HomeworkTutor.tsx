@@ -81,7 +81,6 @@ export function HomeworkTutor({ assignment, k, label, working, initial, turn, on
     setAsked(shown);
     setError(null);
     try {
-      // (It may have ended just before: then the conversation as kept says so.)
       // (It may have ended just before, or before Stop reached it: the conversation as kept says.)
       const read = async () => (await api.homeworkTutor(assignment)).messages.filter((m) => m.key === k);
       const kept = (await run(signal).catch((e) => (signal.aborted ? null : Promise.reject(e)))) ?? (await read());
