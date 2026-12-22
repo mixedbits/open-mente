@@ -2253,8 +2253,8 @@ on it (a guided lesson is a lesson whose reading is its whole body).
     is shown above them as its instructions; with no numbering it is one question. Nothing is cut
     (past 60 questions, the rest stays in the last). **Correct the split** edits a question and its number, joins it to the next (their
     working together), removes it or adds one. Each question's working is saved as it is written
-    (WorkedAnswer, without the phone photo yet). The
-    phone's pages are HW1c; `assignment_messages` comes with HW2. The
+    (WorkedAnswer, from the phone too, HW1c).
+    `assignment_messages` comes with HW2. The
     Homework tab has no count on it yet, and while it is open the lesson's steps are hidden.
   - *As built (HW1b):* photos, or a PDF's pages, become JPEGs in the browser (at most 20 pages of
     1.2 MB) and are read one page a request by the tutor's models that see pictures (D111's
@@ -2263,6 +2263,12 @@ on it (a guided lesson is a lesson whose reading is its whole body).
     as any other. The pages are kept in the database (`assignment_files`), so they go with their
     assignment, and are shown beside its questions; a page with no text on it is kept and passed
     over, Stop or leaving the form stops the model, and pages with no model to read them are kept too.
+  - *As built (HW1c):* two more kinds of phone link (D78). `pages:<goal>`, opened from the add form:
+    each photo waits on the link until the form takes it, in order (at most 12 waiting, 40 a link),
+    so a form closed and opened again still gets them. `assignment:<id>`: its questions, each a draft
+    or a photo for the computer, never graded, with no tutor until HW2. A question's name on the link
+    is a hash of its number and text, not its place, so once the split is corrected what was sent
+    stays with its question, or with none.
 - **The homework tutor (HW2)** follows §11 for graded work, at its strictest, whether the assignment
   is graded or not:
   - **Never:** the answer, a final result, a full solution, the next step written for the learner, or

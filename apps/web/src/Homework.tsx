@@ -4,6 +4,7 @@ import { ConfirmButton } from "./Confirm.tsx";
 import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { MathText } from "./MathText.tsx";
+import { AskOnPhone, PhoneAnswers, PhoneDraft, PhonePages } from "./PhoneLink.tsx";
 import { base64 } from "./phone/encoding.ts";
 import { shrink } from "./phone/shrink.ts";
 import { WorkedAnswer } from "./WorkedAnswer.tsx";
@@ -164,6 +165,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
   /** Made, but not all its pages sent: they can be sent again, and nothing else changed here. */
   const [made, setMade] = useState<api.Assignment | null>(null);
   const costs = useActionEstimates();
+  const phoneTarget = `/api/goals/${encodeURIComponent(slug)}/assignments`;
   const ready = title.trim() && text.trim();
   const working = busy || progress !== null;
 
@@ -172,7 +174,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
     setError(null);
     setProgress("Preparing the pages…");
     const got = await pagesOf(files, api.MAX_ASSIGNMENT_PAGES - pages.length, setProgress);
-    setPages((p) => [...p, ...got.pages.map((data) => ({ data, read: false }))]);
+    setPages((p) => [...p, ...got.pages.map((data) => ({ data, read: false }))].slice(0, api.MAX_ASSIGNMENT_PAGES));
     setError(got.problem);
     setProgress(null);
   }
@@ -208,15 +210,43 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
     reading.current?.abort();
     setProgress(null);
   }
+  /** Pages the phone sent while the assignment was being added are kept with it too; then their link has no more to do. */
+  async function takeLastPages(id: number) {
+    for (let n = pages.length; ; ) {
+      const phone = await api.phoneStatus(phoneTarget);
+      if (!phone.open) return;
+      const next = phone.photos?.[0];
+      if (!next || n >= api.MAX_ASSIGNMENT_PAGES) break;
+      const data = base64(await api.phonePhotoBytes(phoneTarget, next.key, next.at));
+      await api.discardPhonePhoto(phoneTarget, next.key, next.at);
+      // Among the form's own from here, so it is sent again with them if this fails.
+      setPages((p) => [...p, { data, read: false }]);
+      await api.addAssignmentPage(id, n++, data);
+    }
+    await api.closePhoneLink(phoneTarget).catch(() => {});
+  }
+  /** "Open it without them": what is left on the phone's link goes with it, not to the next assignment. */
+  async function openWithout(a: api.Assignment) {
+    await api.closePhoneLink(phoneTarget).catch(() => {});
+    onAdded(a);
+  }
   async function add() {
     setBusy(true);
     setError(null);
     let a = made;
     try {
+      // A page the phone just sent isn't here yet: not left behind.
+      const phone = made ? null : await api.phoneStatus(phoneTarget).catch(() => null);
+      if (phone?.open && phone.photos?.length && pages.length < api.MAX_ASSIGNMENT_PAGES) {
+        setError("Another page is coming from your phone. Check it, then add the assignment.");
+        setBusy(false);
+        return;
+      }
       a ??= await api.addAssignment(slug, { title: title.trim(), due: due || null, conceptId: lesson || null, material: text });
       setMade(a);
       // (A page already there is put in its own place again.)
       for (const [i, p] of pages.entries()) await api.addAssignmentPage(a.id, i, p.data);
+      await takeLastPages(a.id);
       onAdded(a);
     } catch (e) {
       setError(a ? `The assignment was added, but not all its pages: ${(e as Error).message}` : (e as Error).message);
@@ -275,6 +305,14 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
             />
             {pages.length ? "Add more pages" : "Add photos or a scanned PDF"}
           </label>
+          <PhoneAnswers target={phoneTarget} label="Take photos with my phone" what="It opens a page in your phone's browser, to photograph the assignment's pages in order: each shows here.">
+            {(button) => (
+              <>
+                {button}
+                <PhonePages room={busy || made || progress?.startsWith("Preparing") ? 0 : api.MAX_ASSIGNMENT_PAGES - pages.length} full={pages.length >= api.MAX_ASSIGNMENT_PAGES} onPage={(data) => setPages((p) => [...p, { data, read: false }])} />
+              </>
+            )}
+          </PhoneAnswers>
           {unread > 0 && readable && (
             <>
               <button type="button" className="btn secondary small" disabled={working} onClick={() => void readPages()}>
@@ -310,7 +348,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
         <button type="submit" className="btn primary small" disabled={!ready || working}>{busy ? "Adding…" : made ? "Send the pages again" : "Add it"}</button>
-        <button type="button" className="btn ghost small" disabled={busy} onClick={() => (made ? onAdded(made) : onCancel())}>{made ? "Open it without them" : "Cancel"}</button>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => (made ? void openWithout(made) : onCancel())}>{made ? "Open it without them" : "Cancel"}</button>
       </div>
     </form>
   );
@@ -363,7 +401,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   async function saveSplit(questions: Question[]) {
     setBusy(true);
     try {
-      setA(await api.updateAssignment(id, { questions: questions.map((q) => ({ ...q, label: q.label.trim() || "?", prompt: q.prompt.trim() })) }));
+      setA(await api.updateAssignment(id, { questions: questions.map((q) => ({ working: q.working, label: q.label.trim() || "?", prompt: q.prompt.trim() })) }));
       setEditing(null);
       setError(null);
     } catch (e) {
@@ -382,10 +420,17 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
     );
   }
   const put = (i: number, q: Partial<Question>) => setEditing((qs) => qs && qs.map((x, j) => (j === i ? { ...x, ...q } : x)));
+  const work = (i: number, text: string) => {
+    setA((now) => now && { ...now, questionList: now.questionList.map((x, j) => (j === i ? { ...x, working: text } : x)) });
+    saver.later(i, text);
+  };
   return (
+    <PhoneAnswers target={`/api/assignments/${id}`} label="Work on my phone" what="It opens these questions in your phone's browser. Working you write there, or a photo of it, shows beside its question here.">
+    {(phoneButton) => (
     <div className="panel homework assignment">
       <div className="head-row">
         <button type="button" className="btn ghost small" onClick={onBack}>← Homework</button>
+        {!editing && phoneButton}
       </div>
       <h2>{a.title}</h2>
       <p className="hint">{[dueLine(a.due), a.lesson, a.graded && "To hand in"].filter(Boolean).join(" · ")}</p>
@@ -447,11 +492,14 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
                   max={api.MAX_ASSIGNMENT_WORKING}
                   label={`Your working for question ${q.label}`}
                   placeholder="Your working"
-                  onChange={(text) => {
-                    setA((now) => now && { ...now, questionList: now.questionList.map((x, j) => (j === i ? { ...x, working: text } : x)) });
-                    saver.later(i, text);
-                  }}
+                  onChange={(text) => work(i, text)}
+                  above={q.key && <PhoneDraft k={q.key} current={q.working} submits={false} onUse={(text) => work(i, text)} onPhoto={(text) => {
+                    const all = [q.working.trimEnd(), text].filter(Boolean).join("\n\n");
+                    if (all.length > api.MAX_ASSIGNMENT_WORKING) return false;
+                    work(i, all);
+                  }} />}
                 />
+                {q.key && <div className="actions"><AskOnPhone k={q.key} /></div>}
               </li>
             ))}
           </ol>
@@ -473,5 +521,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
         </>
       )}
     </div>
+    )}
+    </PhoneAnswers>
   );
 }

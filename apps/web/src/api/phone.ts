@@ -1,4 +1,4 @@
-import { call, send, sendAs } from "./http.ts";
+import { ApiError, call, send, sendAs } from "./http.ts";
 import { withToken } from "./token.ts";
 
 /** An answer typed on the phone for one of a lesson's questions: a draft until it is submitted on the computer. */
@@ -43,6 +43,14 @@ export const readPhonePhoto = (target: string, key: string) => send<{ text: stri
 /** Forget the photo the learner was shown (`at`); the reply is what the phone has sent, as it is now. */
 export const discardPhonePhoto = (target: string, key: string, at: string) =>
   sendAs<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[] } | { open: false }>("DELETE", `${phonePath(target)}/photo/${encodeURIComponent(key)}`, { at });
+/** Forget a draft that was used here (HW1c), if it is still that one (`at`). */
+export const discardPhoneDraft = (target: string, key: string, at: string) => sendAs<Awaited<ReturnType<typeof discardPhonePhoto>>>("DELETE", `${phonePath(target)}/draft/${encodeURIComponent(key)}`, { at });
+/** A photo the phone sent, as its bytes. */
+export async function phonePhotoBytes(target: string, key: string, at: string): Promise<Uint8Array> {
+  const res = await fetch(phonePhotoUrl(target, key, at));
+  if (!res.ok) throw new ApiError(`That photo couldn't be fetched (${res.status}).`);
+  return new Uint8Array(await res.arrayBuffer());
+}
 /** Ask for one question to be answered on the phone (PH12): the phone scrolls to it. The reply is the link's status. */
 export const askPhoneQuestion = (target: string, key: string) =>
   sendAs<{ open: true; connected: boolean; expiresAt: string; drafts: PhoneDraft[]; photos?: PhonePhoto[]; asked?: string | null } | { open: false }>("POST", `${phonePath(target)}/ask/${encodeURIComponent(key)}`, {});

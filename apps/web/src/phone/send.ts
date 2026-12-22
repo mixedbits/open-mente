@@ -23,6 +23,8 @@ function refused(value: { error?: string }) {
   if (value.error === "no_photo") throw new Error("That photo isn't on your computer any more. Take it again.");
   if (value.error === "tutor_limit") throw new Error("That's as many photos as this link asks your tutor about. Ask the rest on your computer.");
   if (value.error === "note_limit") throw new Error("That's as many photos as this link keeps. Add the rest on your computer.");
+  if (value.error === "page_limit") throw new Error("That's as many pages as this link sends. Add the rest on your computer.");
+  if (value.error === "pages_waiting") throw new Error("Your computer hasn't taken the last pages yet. Open the assignment you are adding there.");
   if (value.error === "note") throw new Error((value as { message?: string }).message || "It couldn't be kept. Try again.");
   if (value.error === "tutor") throw new Error((value as { message?: string }).message || "Your tutor couldn't answer. Try again.");
   if (value.error === "read_limit") throw new Error("That's as many photos as this link reads. Read the rest on your computer.");

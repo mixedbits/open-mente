@@ -137,6 +137,8 @@ interface Link {
   noted: number;
   /** The note the last photo went to, for the computer to open. */
   lastNote: number | null;
+  /** How many pages of an assignment the phone has sent (HW1c): each waits among the photos until the computer takes it. */
+  pages: number;
 }
 
 /** How long a link lives, and how much one answer (what a written answer may hold on the computer) and one request may hold. */
@@ -161,6 +163,8 @@ const SUBMITS = { perQuestion: 5, perLink: 40, gapMs: 3000 };
 const TUTOR_ASKS = 30;
 /** Photos a link may keep in the notebook (PT2), and a photo's largest size there: what a note keeps of a pasted picture. */
 const NOTE_PHOTOS = 40;
+/** Pages of an assignment a link may send (HW1c): twice what one keeps, for pages taken again. */
+const PAGES = 40;
 export const NOTE_PHOTO_BYTES = 375_000;
 /** What a question to the tutor from the phone may hold, as one typed on the computer may. */
 const TUTOR_QUESTION_CHARS = 4000;
@@ -243,7 +247,11 @@ function askedOf(link: Link, questions: PhoneQuestion[] | undefined): { key: str
 /** A lesson's link, not a practice page's, a worksheet's or a check's: those are named `<kind>:<id>`. */
 const isLesson = (sessionId: string) => !sessionId.includes(":");
 /** A link with a tutor to ask about a photo (PT1, PT1b): a lesson's, a practice page's or a worksheet's; not a check's. */
-const hasTutor = (sessionId: string) => !sessionId.startsWith("assessment:");
+const hasTutor = (sessionId: string) => !/^(assessment|assignment|pages):/.test(sessionId);
+/** A link for photographing an assignment's pages, before it is added (HW1c): it has no questions. */
+const isPages = (sessionId: string) => sessionId.startsWith("pages:");
+/** A link for an assignment's questions (HW1c): what is sent goes beside their working on the computer; nothing is graded. */
+const isHomework = (sessionId: string) => sessionId.startsWith("assignment:");
 
 const photosOf = (link: Link): PhonePhoto[] => [...link.photos].map(([key, p]) => ({ key, at: p.at, bytes: p.data.length }));
 
@@ -309,7 +317,7 @@ export class PhoneLinks {
     const at = await this.listen();
     // Looked up once listening: two opens for one lesson at the same moment leave one link, not two.
     const earlier = this.forSession(sessionId);
-    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null, asked: null, tutorAsks: 0, tutoring: false, tutorTurns: [], notes: new Set(), noted: 0, lastNote: null };
+    const link: Link = { id: b64(randomBytes(16)), key: new Uint8Array(randomBytes(nacl.secretbox.keyLength)), sessionId, title: lesson.title, expiresAt: Date.now() + LINK_MS, device: null, seq: 0, recent: [], drafts: new Map(), photos: new Map(), graded: 0, grading: new Set(), submits: new Map(), lastSubmit: 0, read: new Map(), reads: 0, reading: false, lastSeen: null, asked: null, tutorAsks: 0, tutoring: false, tutorTurns: [], notes: new Set(), noted: 0, lastNote: null, pages: 0 };
     const first = ask ? lesson.questions.find((q) => q.key === ask && q.typed) : undefined;
     if (first) link.asked = { key: first.key, n: 1, was: standing(first) };
     this.links.set(link.id, link);
@@ -359,6 +367,12 @@ export class PhoneLinks {
   discardPhoto(sessionId: string, key: string, at?: string | null): void {
     const photos = this.forSession(sessionId)?.photos;
     if (photos && (!at || photos.get(key)?.at === at)) photos.delete(key);
+  }
+
+  /** Forget a draft that was used on the computer (HW1c): only that one, not another sent since. */
+  discardDraft(sessionId: string, key: string, at: string): void {
+    const drafts = this.forSession(sessionId)?.drafts;
+    if (drafts?.get(key)?.at === at) drafts.delete(key);
   }
 
   /**
@@ -572,7 +586,7 @@ export class PhoneLinks {
       if (!parsed || typeof parsed !== "object" || (parsed as { dir?: unknown }).dir !== "c") return null;
       request = parsed;
       // Only a photo may be large.
-      if (request.op !== "photo" && request.op !== "tutor" && request.op !== "note" && body.length > REQUEST_BYTES) return null;
+      if (request.op !== "photo" && request.op !== "tutor" && request.op !== "note" && request.op !== "page" && body.length > REQUEST_BYTES) return null;
     } catch {
       return null;
     }
@@ -617,7 +631,7 @@ export class PhoneLinks {
       const tutorCost = tutor ? await this.opts.tutorCost?.(link.sessionId).catch(() => null) : null;
       // A photo of their notes to keep in the notebook (PT2): a lesson's link only.
       const notes = !!this.opts.note && isLesson(link.sessionId);
-      return seal({ tutor, tutorCost: tutorCost ?? null, tutorGraded: tutor && isLesson(link.sessionId), notes, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions) });
+      return seal({ tutor, tutorCost: tutorCost ?? null, tutorGraded: tutor && isLesson(link.sessionId), notes, title: lesson.title, questions: lesson.questions.map(({ photo, ...q }) => ({ ...q, ...withFigures(q.prompt, has), gradable: submit && !!q.gradable, ...(photoGraded && photo && q.gradable ? { photo: true } : {}) })), drafts: [...link.drafts.values()], photos: photosOf(link), cost: cost ?? null, read: readable, readCost: readCost ?? null, photoCost: photoCost ?? null, asked: askedOf(link, lesson.questions), ...(isPages(link.sessionId) ? { pages: link.pages } : {}), ...(isHomework(link.sessionId) ? { homework: true } : {}) });
     }
     // Submit (PH4): graded at once, as on the computer; the phone is told how it went.
     if (request.op === "submit") {
@@ -646,8 +660,12 @@ export class PhoneLinks {
       const data = typeof request.data === "string" ? Buffer.from(request.data, "base64") : null;
       // A JPEG, as the phone page makes it (which also leaves out where it was taken), and no larger than it makes them.
       if (!data || data.length < 100 || data.length > PHOTO_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return seal({ error: "bad_photo" });
+      // A photo for a question the split's correction took away (HW1c) can't be reached any more: it doesn't count.
+      if (isHomework(link.sessionId)) for (const k of [...link.photos.keys()]) if (!lesson.questions.some((q) => q.key === k)) link.photos.delete(k);
       if (!link.photos.has(question.key) && link.photos.size >= MAX_PHOTOS) return seal({ error: "too_many_photos" });
       link.photos.set(question.key, { data, at: new Date().toISOString() });
+      // Homework isn't graded: its photo is what was asked for.
+      if (isHomework(link.sessionId)) this.answered(link, question.key);
       return seal({ ok: true, photos: photosOf(link) });
     }
     // Read a photo on the phone (PH5): what was read goes back to the phone, into the question's own answer box, to be
@@ -697,6 +715,17 @@ export class PhoneLinks {
         // Counted again once it has ended: a computer that looked before the turn had started looks once more.
         link.tutorAsks++;
       }
+    }
+    // The next page of an assignment being added (HW1c): it waits with the photos until the computer's form takes it.
+    if (request.op === "page") {
+      if (!isPages(link.sessionId)) return seal({ error: "unknown" });
+      const data = typeof request.data === "string" ? Buffer.from(request.data, "base64") : null;
+      if (!data || data.length < 100 || data.length > PHOTO_BYTES || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) return seal({ error: "bad_photo" });
+      if (link.pages >= PAGES) return seal({ error: "page_limit" });
+      if (link.photos.size >= MAX_PHOTOS) return seal({ error: "pages_waiting" });
+      link.photos.set(`page:${link.pages}`, { data, at: new Date().toISOString() });
+      link.pages++;
+      return seal({ ok: true, pages: link.pages });
     }
     // A photo of their notes, kept in the goal's notebook (PT2): a new note, or one more page of one this link made.
     if (request.op === "note") {

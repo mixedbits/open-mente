@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { StateError, type Store } from "../state/store.ts";
 
@@ -39,7 +40,22 @@ export interface Assignment extends AssignmentSummary {
   goalId: string;
   /** What comes before its first question (its instructions). */
   intro: string;
-  questionList: AssignmentQuestion[];
+  /** `key`: the question's name on a phone's link (HW1c). */
+  questionList: (AssignmentQuestion & { key: string })[];
+}
+
+/**
+ * Each question's name on a phone's link (HW1c), from what it asks and not its place: once the split is corrected, a
+ * photo sent for a question is still that question's, or no one's.
+ */
+function withKeys(questions: AssignmentQuestion[]): (AssignmentQuestion & { key: string })[] {
+  const seen = new Map<string, number>();
+  return questions.map((q) => {
+    const name = createHash("sha256").update(JSON.stringify([q.label, q.prompt])).digest("hex").slice(0, 16);
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    return { ...q, key: `hw:${name}${n ? `:${n}` : ""}` };
+  });
 }
 
 /** A real day, YYYY-MM-DD. */
@@ -142,7 +158,7 @@ export function listAssignments(store: Store, goalId: string, conceptId: string 
 export function getAssignment(store: Store, id: number): Assignment {
   const r = store.db.get<Row>(`${SELECT} WHERE a.id = ?`, id);
   if (!r) throw new StateError("not_found", "That assignment doesn't exist.");
-  const questionList = store.db.all<AssignmentQuestion>("SELECT label, prompt, working FROM assignment_questions WHERE assignment_id = ? ORDER BY position", id);
+  const questionList = withKeys(store.db.all<AssignmentQuestion>("SELECT label, prompt, working FROM assignment_questions WHERE assignment_id = ? ORDER BY position", id));
   return { ...summary(r), goalId: r.goal_id, intro: r.intro, questionList };
 }
 

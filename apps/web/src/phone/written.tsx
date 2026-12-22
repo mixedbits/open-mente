@@ -34,6 +34,7 @@ export function writtenAnswer(q: Question, phone: PhoneState) {
   const { busy, readFrom, setTexts, answer } = phone;
   const { draft, value, same } = answering(q, phone);
   let label = "Your answer";
+  if (phone.homework) label = "Your working";
   if (q.worked) label = "Your working and answer";
   return (
     <>

@@ -68,6 +68,10 @@ export interface Opened {
   tutorGraded?: boolean;
   /** A photo of their notes can be kept in the goal's notebook (PT2). */
   notes?: boolean;
+  /** The link is for an assignment's pages (HW1c): how many it has sent. */
+  pages?: number;
+  /** The link is for an assignment's questions (HW1c): what is sent goes beside their working, and nothing is graded. */
+  homework?: boolean;
 }
 
 export interface Asked {

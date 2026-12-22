@@ -86,7 +86,7 @@ export function readFromPhoto(q: Question, phone: PhoneState) {
   return (
     <div className="phone-read" role="status">
       {shots[q.key] && <img src={shots[q.key]} alt="Your handwritten work" />}
-      <p className="hint">Read from your photo. Correct anything it got wrong, then submit.</p>
+      <p className="hint">Read from your photo. Correct anything it got wrong, then {q.gradable ? "submit" : "send it to your computer"}.</p>
     </div>
   );
 }
