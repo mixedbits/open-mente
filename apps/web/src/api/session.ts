@@ -108,6 +108,8 @@ export interface SessionView {
   lesson: Lesson | null;
   /** The lesson has practice still to be made, when the learner gets to it (PD1). */
   practicePending?: boolean;
+  /** It has been taught the other way too (GU2), so a passage highlighted may be in that one. */
+  switched?: boolean;
   items: PracticeItem[];
   /** Interleaved problems from an earlier concept. */
   reviewItems?: PracticeItem[];

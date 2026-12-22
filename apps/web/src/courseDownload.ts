@@ -42,8 +42,19 @@ export async function keepPdf(r: CourseResource, pdf: File, url: string | null, 
   return lost ? `${r.lesson}: ${lost} of the ${doc.figures.length} figures of ${pdf.name} couldn't be kept.` : null;
 }
 
+const rowsUnderWay = new Map<number, Promise<string | null>>();
+
 /** One waiting row fetched and kept: a page by the gateway, a PDF read here. Returns what couldn't be kept of it, or null. */
-export async function downloadResource(r: CourseResource, told: ResourceTold): Promise<string | null> {
+export function downloadResource(r: CourseResource, told: ResourceTold): Promise<string | null> {
+  // One download of a row at a time: Download all, and its lesson being built (GU4).
+  const running = rowsUnderWay.get(r.id);
+  if (running) return running;
+  const run = fetchRow(r, told).finally(() => rowsUnderWay.delete(r.id));
+  rowsUnderWay.set(r.id, run);
+  return run;
+}
+
+async function fetchRow(r: CourseResource, told: ResourceTold): Promise<string | null> {
   const got = await api.downloadCourseResource(r.id);
   if ("resource" in got) {
     told.row?.(got.resource);
@@ -111,11 +122,13 @@ const subscribe = (l: () => void) => {
 export const useFetchingReadings = () => useSyncExternalStore(subscribe, () => fetching, () => fetching);
 
 const underWay = new Map<string, Promise<void>>();
+/** Rows whose download broke here (the gateway out of reach): still waiting, and passed over when the lesson is asked for again. */
+const broke = new Set<number>();
 
 /**
  * The lesson's readings downloaded before it is built (GU4), so it is made from them and shows them: those its CSV row
  * names that weren't yet. Nothing to download: returns at once. When none of its readings could be kept, it throws,
- * saying so, before anything is spent; asked again, the lesson is built without them (they are marked failed by then).
+ * saying so, before anything is spent; asked again, the lesson is built without them.
  */
 export function keepReadings(slug: string, conceptId: string): Promise<void> {
   // Asked twice (a second click, the lesson's page): the same download.
@@ -133,21 +146,25 @@ const ofLesson = async (slug: string, conceptId: string) => (await api.listCours
 
 async function download(slug: string, conceptId: string): Promise<void> {
   // (A list that can't be read doesn't hold the lesson: building it says what is wrong with the gateway, if anything.)
-  const waiting = (await ofLesson(slug, conceptId).catch(() => [])).filter(toDownload);
-  if (!waiting.length) return;
+  const rows = await ofLesson(slug, conceptId).catch(() => []);
+  const waiting = rows.filter((r) => toDownload(r) && !broke.has(r.id));
+  // (A scan kept with another lesson still needs this one's pages drawn.)
+  if (!waiting.length && !rows.some((r) => r.pictures?.length)) return;
+  let problem: string | null = null;
   const told: ResourceTold = { progress: (line) => setFetching(conceptId, line) };
   for (const [i, r] of waiting.entries()) {
     setFetching(conceptId, waiting.length > 1 ? `Downloading its readings: ${i + 1} of ${waiting.length}…` : "Downloading its reading…");
     try {
       await downloadResource(r, told);
     } catch (err) {
-      await api.failCourseResource(r.id, ((err as Error).message || "It couldn't be downloaded.").slice(0, 300)).catch(() => {});
+      broke.add(r.id);
+      problem = (err as Error).message;
     }
   }
   const now = await ofLesson(slug, conceptId).catch(() => []);
   await drawScans(now, told);
-  const failed = now.find((r) => r.status === "failed");
-  if (failed && !now.some((r) => r.status === "kept")) {
-    throw new Error(`This lesson's reading wasn't kept. ${failed.problem ?? "It couldn't be downloaded: add the file."} (Files are added under "Your course's resources" on the goal's page.) Ask for the lesson again to have it written without the reading.`);
+  problem ??= now.find((r) => r.status === "failed")?.problem ?? null;
+  if (waiting.length && !now.some((r) => r.status === "kept")) {
+    throw new Error(`This lesson's reading wasn't kept. ${problem ?? "It couldn't be downloaded: add the file."} (Files are added under "Your course's resources" on the goal's page.) Ask for the lesson again to have it written without the reading.`);
   }
 }

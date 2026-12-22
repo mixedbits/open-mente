@@ -292,12 +292,12 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setFetchingFor(concept);
     try {
       await keepReadings(slug, concept);
+      const { item, ...view } = await api.queueLessonFirst(slug, concept, focus);
+      queueChanged(view);
+      setFollowed(item.id);
     } finally {
       setFetchingFor(null);
     }
-    const { item, ...view } = await api.queueLessonFirst(slug, concept, focus);
-    queueChanged(view);
-    setFollowed(item.id);
   }
 
   /**
@@ -317,7 +317,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         adopt(opening.session);
       } else if (opening.kind === "gone") setShowGone(true);
       else if (opening.kind === "take") void take(opening.conceptId, opening.context, again);
-      else await build(opening.conceptId, opening.context);
+      // (Not waited for: its readings can take a while, and the page says so meanwhile, with the warm-up.)
+      else void build(opening.conceptId, opening.context).catch((e: Error) => setError(e.message));
       return state;
     } catch (e) {
       setError((e as Error).message);
@@ -492,7 +493,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     lessonText,
     // Only a passage highlighted in this explanation's own text is reported when it can't be found: one from a
     // question, or from an earlier lesson on the concept, was never in it.
-    here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id })),
+    here.map((n) => ({ id: n.id, quote: n.quote, text: n.origin?.by === "tutor" ? "" : n.text, anchor: n.origin?.anchor ?? null, expected: !!n.origin?.anchor && n.origin.sessionId === session?.id && !session?.switched })),
     { onOpen: openNote, version: `${session?.id}:${step}:${fingerprint(JSON.stringify(session?.lesson ?? null))}:${rereading}:${readingOpen?.id ?? ""}` },
   );
 
@@ -603,6 +604,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     }
     if (!loaded) return <p className="muted thinking">Loading your lesson</p>;
     if (!usable(session) && fetching) return <BeingMadePanel title="Getting your lesson's reading" now={<span className="thinking">{fetching.replace(/…$/, "")}</span>} hint="Your lesson is set up around it once it is here." item={null} />;
+    if (!usable(session) && fetchingFor) return <p className="muted thinking">Loading your lesson</p>;
     // Its lesson is in the queue (QL1): the page follows the item, and opens the lesson once it is built.
     if (!usable(session) && building) return <LessonBeingBuilt status={building} progress={followedProgress} taking={preparing} cost={costs?.session} onRetry={() => void open()} />;
     if (!usable(session)) {
@@ -716,7 +718,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <h1>{lessonHeading(bp, summary)}</h1>
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
-        {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
+        {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active && !switching} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
         {!summary && session?.lesson && <MadeLine target={{ kind: "lesson", id: session.id, what: "lesson" }} extra={versions.control} />}
       </div>
 

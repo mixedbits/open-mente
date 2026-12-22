@@ -331,7 +331,9 @@ export class SessionPreparer {
     }
     // (Read again: the lesson may have been started meanwhile, while the other was written.)
     const fresh = store.session(session.id);
-    if (!canSwitchLesson(fresh)) throw new StateError("conflict", "This lesson's check was started meanwhile: it is taught as it was.");
+    // (Or its check was opened meanwhile, from another page: its questions aren't changed under an answer.)
+    const atCheck = fresh.status === "active" && !["warmup", "learn"].includes((fresh.progress.step as string | undefined) ?? "learn");
+    if (!canSwitchLesson(fresh) || atCheck) throw new StateError("conflict", "This lesson's check was started meanwhile: it is taught as it was.");
     const had = fresh.assets as unknown as SessionAssets;
     if (!had.lesson) throw new StateError("conflict", "This lesson has nothing to teach another way.");
     const was: LessonMode = had.lesson.guided ? "guided" : "written";
@@ -418,7 +420,7 @@ export class SessionPreparer {
     return this.#deps.store.unshelveSession(session.id, inputsHash(this.#deps.store, now));
   }
 
-  /** The next lesson's course readings are still to be downloaded (GU4): made now, it would be written without them. */
+  /** The next lesson's course readings wait for the learner (GU4): made now, it would be written without them. */
   awaitsReadings(goalId: string): boolean {
     const next = this.nextConcept(goalId);
     return !!next && readingsWaiting(this.#deps.store, goalId, next.id);

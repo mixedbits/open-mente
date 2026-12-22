@@ -12,6 +12,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
 import { mainPromptOf, recordOfSession } from "../state/build-records.ts";
+import { keepVersion } from "./lesson-versions.ts";
 import { lessonModeFor, setLessonMode } from "./guided.ts";
 import { SessionScheduler } from "./scheduler.ts";
 import { SessionPreparer, type SessionAssets } from "./prepare.ts";
@@ -132,6 +133,15 @@ describe("a guided lesson (GU1b)", () => {
     await fetch(`${base}/api/sessions/${ready.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect((await (await post("written")).json()).session).toMatchObject({ status: "active", lesson: { intro: "A lesson written for you about induction." } });
     expect((await (await post("guided")).json()).session.lesson.guided).toBe(true);
+    // The written one's versions aren't the reading's: none are shown, and none brought back over it.
+    const written1 = (store.session(ready.id).assets as unknown as SessionAssets).otherLesson!.lesson;
+    keepVersion(store.db, ready.id, written1, { ...written1, intro: "Changed by the tutor." }, { kind: "change", summary: "Shorter" }, new Date().toISOString());
+    const restore = await fetch(`${base}/api/sessions/${ready.id}/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: 1, latest: 2 }) });
+    expect(restore.status).toBe(409);
+    expect((store.session(ready.id).assets as unknown as SessionAssets).lesson).toMatchObject({ guided: true, intro: GUIDED.read });
+    // Its check open on another page: its questions aren't changed under an answer.
+    store.updateSession(ready.id, { progress: { step: "check" } });
+    expect((await post("written")).status).toBe(409);
     // …until its check is begun: then it is taught as it is.
     store.updateSession(ready.id, { progress: { checks: [{ index: 0, answer: "It starts the chain.", score: 1, feedback: "", misconception: null, model: null }] } });
     expect((await post("written")).status).toBe(409);
@@ -188,12 +198,14 @@ describe("a lesson whose readings aren't downloaded yet (GU4)", () => {
     store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "10:00", minutes: 60 })) });
     const scheduler = new SessionScheduler(store, preparer);
     const add = (status: string, address: string) => store.db.run("INSERT INTO course_resources (goal_id, concept_id, position, address, status) VALUES (?, ?, 0, ?, ?)", goal.id, conceptId, address, status);
-    // (A file named without one chosen waits for the learner, not for a download.)
-    add("waiting", "chapter.pdf");
     expect(scheduler.due()).toEqual([goal.id]);
+    add("waiting", "chapter.pdf");
     add("waiting", "https://example.edu/chapter.pdf");
     expect(scheduler.due()).toEqual([]);
+    // None could be kept: the learner adds the file, or asks for the lesson without it.
     store.db.run("UPDATE course_resources SET status = 'failed'");
+    expect(scheduler.due()).toEqual([]);
+    store.db.run("UPDATE course_resources SET status = 'kept' WHERE address LIKE 'https%'");
     expect(scheduler.due()).toEqual([goal.id]);
   });
 });

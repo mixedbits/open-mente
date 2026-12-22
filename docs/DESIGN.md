@@ -2249,8 +2249,8 @@ built:** **Build lesson**, **Start lesson**, **Build it again** and the lesson's
 concept's CSV rows name that weren't yet (`courseDownload.ts`, `keepReadings`: in the page, which reads the PDFs),
 said on the lesson's row and the Up next card, then ask the queue for the lesson. When none could be kept it stops
 before anything is spent and says why (**Add the file**, or ask again for a lesson written without it). **Download
-all** stays, for having the whole course at once. A lesson whose readings are still to be downloaded isn't prepared ahead
-in the background (it would be written without them). **Worked examples** (two or three, none where there is nothing to work) are
+all** stays, for having the whole course at once. A lesson whose readings are still to be downloaded or drawn, or none
+of which could be kept, isn't prepared ahead in the background (it would be written without them). **Worked examples** (two or three, none where there is nothing to work) are
 written by the same call as the objectives and the check, from the reading's own methods, proved as a written
 lesson's are, and shown after the reading, before **I've read it, check me**; a link above the reading goes to them.
 **Write me a lesson**, above the reading, has today's lesson written in its place, with its cost shown; the reading is kept

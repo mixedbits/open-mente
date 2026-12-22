@@ -97,9 +97,14 @@ export function listCourseResources(store: Store, goalId: string): CourseResourc
     .map((r) => toResource(store, r, chosenFileNames(store, goalId)));
 }
 
-/** Has the lesson readings from the course's CSV still to be downloaded, or read from a file chosen with it (GU4)? */
+/**
+ * Do the lesson's readings from the course's CSV wait for the learner (GU4)? Some are still to be downloaded, a scan's
+ * pages are still to be drawn, or none could be kept: made now, its lesson would be written without them.
+ */
 export function readingsWaiting(store: Store, goalId: string, conceptId: string): boolean {
-  return listCourseResources(store, goalId).some((r) => r.conceptId === conceptId && r.status === "waiting" && (r.kind === "link" || r.chosen));
+  const rows = listCourseResources(store, goalId).filter((r) => r.conceptId === conceptId);
+  if (!rows.length) return false;
+  return !rows.some((r) => r.status === "kept") || rows.some((r) => r.pictures.length > 0 || (r.status === "waiting" && (r.kind === "link" || r.chosen)));
 }
 
 export function getCourseResource(store: Store, id: number): CourseResource & { goalId: string } {

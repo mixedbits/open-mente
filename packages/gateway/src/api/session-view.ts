@@ -94,7 +94,8 @@ export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
   const assets = assetsOf(s);
   const checks = checksOf(s);
   const lesson = shownLesson(assets.lesson, checks);
-  const versions = lessonVersions(store.db, s.id);
+  // (Those of the lesson written in a guided one's place aren't the reading's, GU4.)
+  const versions = assets.lesson?.guided ? [] : lessonVersions(store.db, s.id);
   return {
     id: s.id,
     status: s.status,
@@ -106,6 +107,8 @@ export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
     // Where the learner stands on the concept this lesson is about: a second lesson on it says why there is one.
     prior: priorOf(store, s),
     lesson,
+    // It has been taught the other way too (GU2): what was highlighted may be in that one.
+    switched: !!assets.otherLesson,
     // The lesson has practice still to be made, when the learner gets to it (PD1).
     practicePending: !!assets.practicePending,
     items: publicItems(store, assets.itemIds),
