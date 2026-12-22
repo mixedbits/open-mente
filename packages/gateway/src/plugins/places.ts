@@ -26,7 +26,6 @@ interface ModelPlace {
 
 const ALL = ["guidance", "facts", "tools", "kinds", "checks"] as const;
 const WRITTEN = ["guidance", "tools", "kinds", "checks"] as const;
-const READ = ["guidance", "facts", "checks"] as const;
 const JUDGED = ["facts", "tools", "checks"] as const;
 
 export const MODEL_PLACES: Readonly<Record<Purpose, ModelPlace>> = {
@@ -54,8 +53,8 @@ export const MODEL_PLACES: Readonly<Record<Purpose, ModelPlace>> = {
   diagnose: { place: "grade", may: ["guidance", ...JUDGED] },
   integrity: { place: "grade", may: ["facts"], why: "Whether help was given on graded work is the app's to judge: a plugin may say what is on the board, not what it thinks." },
   // Reading and research
-  handwriting: { place: "read", may: READ },
-  assignment_page: { place: "read", may: READ },
+  handwriting: { place: "read", may: ["guidance"], why: "What the learner wrote is theirs, mistakes and all: code that knows the subject must not put it right." },
+  assignment_page: { place: "read", may: ["guidance"], why: "The page is read as it stands." },
   sources: { place: "research", may: ["guidance", "checks"] },
   copy_changes: { place: "research", may: ["guidance", "facts", "tools", "checks"] },
   transcript: { place: "standing", may: ["guidance", "facts"], why: "It is the learner's record in words: a plugin says what a result means in its subject, and doesn't change what is said of them." },

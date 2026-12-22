@@ -145,8 +145,8 @@ function goalOf({ store, goalSlug }: UsageContext): Goal {
 }
 
 /** What an estimate is worked out from, with these model settings. */
-function estimateContext({ deps, store }: UsageContext, config: Config, goalId = "any") {
-  return { db: store.db, config, goalId, openrouter: deps.openrouterPrices };
+function estimateContext({ deps, store }: UsageContext, config: Config, goalId?: string) {
+  return { db: store.db, config, ...(goalId ? { goalId } : {}), openrouter: deps.openrouterPrices };
 }
 
 function now(deps: UsageDeps): Date {

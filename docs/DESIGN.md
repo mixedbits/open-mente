@@ -1587,14 +1587,17 @@ takes part through two points, and no page or feature is written with a plugin i
 | Grading | `grade`, `answer_check` | facts, tools, checks |
 | | `diagnose` | guidance, facts, tools, checks |
 | | `integrity` | facts |
-| Reading and research | `handwriting`, `assignment_page` | guidance, facts, checks |
+| Reading and research | `handwriting`, `assignment_page` | guidance |
 | | `sources` | guidance, checks |
 | | `copy_changes` | guidance, facts, tools, checks |
 | | `transcript` | guidance, facts |
 | The settings page's test | `test` | nothing |
 
 - **Tutors** get nothing that answers a graded question still open in any goal their plugin is on for (no facts, no check, no tool that says it may answer; how to teach and how to draw stay), and never in
-  homework. The same is kept out of the record of how a thing was made until then. **Whether help was given** on graded work (`integrity`) is the app's to judge.
+  homework, about a problem put to a tutor, or in a teach-back. A lesson the learner asks for meanwhile gets none of it either (its moves are still checked); one prepared by itself does. What plugins said is kept out of
+  the record of how a thing was made until then.
+- **What the learner wrote** (`handwriting`) is read as it stands: code that knows the subject mustn't put a mistake right on its way in.
+- **The app's own prompt** is what a record keeps and what is used to build again; what plugins added has steps of its own. **Whether help was given** on graded work (`integrity`) is the app's to judge.
 - **Only a call made for a goal** has plugins, since the goal says which. The advisor asks as `tutor` with no goal: it is only told what the plugins that are on can
   teach, as in the table above.
 
@@ -1637,7 +1640,7 @@ Two rules keep this safe:
 | A figure a model wrote in a lesson | Its still picture stands in its place, with a line that names the plugin: "Shown as a picture: the Chess plugin is turned off." With no picture kept, a card with its title says which plugin it needs. Never the block's own text, and never an error. **Add** is offered (PG4) |
 | A question answered on a plugin's figure | Its evidence stays. Unanswered, it can't be: another can be asked for |
 | A job under way | It finishes without the plugin, from the next call |
-| Crashed, slow, or refused as not official | As if off, for that call. Planned (PG4): three times in a row and it is turned off, with a notice that says so and a way to turn it on |
+| Crashed, slow, or refused as not official | As if off, for that call. Three times in a row and it is left alone for five minutes. Planned (PG4): a notice that says so |
 | Updated | A new version reads what older ones wrote, or its still picture is shown. The version before is kept until the new one has run |
 | The app updated | A plugin for another version of the contract waits, off, with **Update**. The contract only grows within a version |
 | The app put back to an older version | As for any change to the database today: the older app says it is from a newer version and asks to be updated. Plugins add no way round that, and none is lost |

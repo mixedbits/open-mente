@@ -1,5 +1,5 @@
 import { runToolRounds } from "../plugins/model-tools.ts";
-import { takePart, type TakingPart } from "../plugins/taking-part.ts";
+import { jsonIn, takePart, type Found, type TakingPart } from "../plugins/taking-part.ts";
 import { createApiRegistry, createLlmRuntime, type Context, type Model, type SimpleStreamOptions } from "@openclaw/ai";
 import { registerBuiltInApiProviders } from "@openclaw/ai/providers";
 import type { Config } from "../config.ts";
@@ -107,6 +107,8 @@ export interface StreamResult {
   /** "stop" | "length" | "toolUse" — "length" means max tokens ran out. */
   stopReason?: string | undefined;
   usage?: { input: number; output: number; cacheRead: number; cacheWrite: number } | undefined;
+  /** What a plugin's code found wrong in a reply that was read as it came and is in a shape of its own (JSON): for the caller to say. */
+  checked?: Found;
 }
 
 export interface StreamOptions {
@@ -132,6 +134,11 @@ export interface StreamOptions {
    * asked directly it gets a cache breakpoint of its own. Other models ignore it.
    */
   stablePrefix?: boolean;
+  /**
+   * What the call's record and the Queue page keep as its prompt, when that isn't all that was sent: without what plugins
+   * added, which has steps of its own. A prompt used again is then the app's, and works with no plugin there.
+   */
+  recordAs?: { context: Context; pdf?: Context };
 }
 
 /** What is changed in the request the library has made, just before it goes out; null: nothing. */
@@ -172,7 +179,8 @@ export async function streamText(
   let failure: string | null = null;
   const started = performance.now();
   // Inside a queue item's build, what the model writes is kept for the Queue page to show (QO1).
-  const output = outputFor(ref, context);
+  const asked = (options.pdf ? options.recordAs?.pdf : undefined) ?? options.recordAs?.context ?? context;
+  const output = outputFor(ref, asked);
   try {
     const model = buildModel(target, options.images ?? false, options.maxTokens);
     const onPayload = payloadChange(target.provider, options.pdf);
@@ -217,7 +225,7 @@ export async function streamText(
     // Inside a lesson's or a roadmap's build, the call is a step of its record (PX1).
     recordModelStep({
       model: ref,
-      context,
+      context: asked,
       reply: text,
       tokens: { input: finite(reported?.input), output: finite(reported?.output), cacheRead: finite(reported?.cacheRead), cacheWrite: finite(reported?.cacheWrite) },
       status,
@@ -280,18 +288,23 @@ export async function streamWithFallback(
   return part ? streamWithPlugins(part, call, context, onDelta, options) : call(context, onDelta);
 }
 
+/** What is said under a reply already read, of what a plugin's code found wrong in it. */
+export function checkedNote({ by, notes }: Found): string {
+  return `*Checked by the ${by} plugin: ${notes}*`;
+}
+
 /** A call plugins take part in. Whatever goes wrong on their side, the learner has the reply the model wrote. */
-async function streamWithPlugins<T extends { text: string }>(
+async function streamWithPlugins<T extends StreamResult>(
   part: TakingPart, call: (input: Context, emit: (text: string) => void, options?: Omit<StreamOptions, "fallback">) => Promise<T>,
   context: Context, onDelta: (text: string) => void, options: Omit<StreamOptions, "fallback">,
 ): Promise<T> {
   const { signal, pdf } = options;
-  const live = options.live === true && !options.stablePrefix;
-  const given = pdf ? { ...options, pdf: { ...pdf, context: part.add(pdf.context) } } : options;
-  // The PDF goes with one request (D133), so what is asked with it has no rounds of tools.
-  const { tools } = part;
+  const live = options.live === true;
+  const given = { ...options, recordAs: { context, ...(pdf ? { pdf: pdf.context } : {}) }, ...(pdf ? { pdf: { ...pdf, context: part.add(pdf.context) } } : {}) };
+  // No rounds of tools with a PDF, which goes with one request (D133), nor for a reply read as JSON while it comes, which has to be one piece.
+  const tools = pdf || options.stablePrefix !== undefined ? null : part.tools;
   const ask = (input: Context, emit: (text: string) => void) =>
-    tools && !pdf ? runToolRounds(tools, input, (round, pass) => call(round, pass, given), emit, live, signal) : call(input, emit, given);
+    tools ? runToolRounds(tools, input, (round, pass) => call(round, pass, given), emit, live, signal) : call(input, emit, given);
   let shown = false;
   const emit = (text: string) => {
     shown = true;
@@ -302,20 +315,33 @@ async function streamWithPlugins<T extends { text: string }>(
     result = await ask(part.add(context), emit);
   } catch (error) {
     if (signal?.aborted) throw new CancelledError();
-    if (error instanceof ModelCallError || error instanceof CancelledError || (live && shown)) throw error;
+    // What plugins add makes a request longer, and may be why it failed: with nothing read yet, it is made without.
+    if (live && shown) throw error;
     result = await call(context, onDelta);
   }
-  const wrong = await reviewed(part, result.text, signal);
+  let wrong: Found | null;
+  try {
+    wrong = await part.review(result.text, signal);
+  } catch (error) {
+    if (signal?.aborted) throw new CancelledError();
+    throw error;
+  }
   if (wrong !== null && live) {
-    // It has been read already: what is wrong in it is said under it.
-    const note = `\n\n*Checked by the ${wrong.by} plugin: ${wrong.notes}*`;
-    onDelta(note);
-    result = { ...result, text: result.text + note };
-  } else if (wrong !== null) {
+    // It has been read already, and can't be taken back.
+    if (options.stablePrefix !== undefined || jsonIn(result.text) !== undefined) result = { ...result, checked: wrong };
+    else {
+      const note = `\n\n${checkedNote(wrong)}`;
+      onDelta(note);
+      result = { ...result, text: result.text + note };
+    }
+  } else if (wrong !== null && !pdf) {
     const again = `Your reply was:\n${result.text}\n\nCode that knows the subject found this wrong in it: ${JSON.stringify(wrong.notes)}\nWrite the whole reply again with that put right, in the same format as before.`;
+    const input = part.add(context);
     try {
-      const second = await ask({ ...part.add(context), messages: [...part.add(context).messages, { role: "user", content: again, timestamp: Date.now() }] }, () => {});
-      if (second.text.trim()) result = second;
+      const second = await ask({ ...input, messages: [...input.messages, { role: "user", content: again, timestamp: Date.now() }] }, () => {});
+      // Only a whole reply takes the first one's place: not one cut off, nor one that lost its shape.
+      const whole = second.text.trim() !== "" && second.stopReason !== "length" && (jsonIn(result.text) === undefined || jsonIn(second.text) !== undefined);
+      if (whole) result = second;
     } catch {
       if (signal?.aborted) throw new CancelledError();
       // The first reply is what there is.
@@ -323,15 +349,6 @@ async function streamWithPlugins<T extends { text: string }>(
   }
   part.keep(result.text);
   return result;
-}
-
-async function reviewed(part: TakingPart, text: string, signal: AbortSignal | undefined): ReturnType<TakingPart["review"]> {
-  try {
-    return await part.review(text, signal);
-  } catch (error) {
-    if (signal?.aborted) throw new CancelledError();
-    throw error;
-  }
 }
 
 async function streamOnce(

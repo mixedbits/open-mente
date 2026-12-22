@@ -39,6 +39,36 @@ describe("the plugin boundary", () => {
   });
 });
 
+describe("a plugin that is slow or broken", () => {
+  const facts = { method: "facts", place: "lesson", subject: "geometry", text: "" } as const;
+  const slow = { method: "check", place: "lesson", text: "slow" } as const;
+
+  it("doesn't keep a learner waiting: a stopped call leaves the queue at once, and theirs goes first", async () => {
+    const host = new PluginHost([{ manifest, worker }]);
+    const order: string[] = [];
+    const busy = Array.from({ length: 4 }, () => host.call("fixture", slow).catch(() => order.push("slow")));
+    const later = Array.from({ length: 12 }, () => host.call("fixture", facts).then(() => order.push("lesson"), () => order.push("lesson refused")));
+    const stop = new AbortController();
+    const stopped = host.call("fixture", facts, stop.signal, true).catch((error: Error) => error.message);
+    const urgent = host.call("fixture", facts, undefined, true).then(() => order.push("tutor"), () => order.push("tutor refused"));
+    const started = performance.now();
+    stop.abort();
+    expect(await stopped).toContain("cancelled");
+    expect(performance.now() - started).toBeLessThan(200);
+    await Promise.all([...busy, ...later, urgent]);
+    // Among the first four to have a worker, though twelve were there before it.
+    const answered = order.filter((each) => each !== "slow");
+    expect(answered.indexOf("tutor")).toBeGreaterThanOrEqual(0);
+    expect(answered.indexOf("tutor")).toBeLessThan(8);
+    // Failing again and again, it is left alone for a while; and every worker's place was given back.
+    await Promise.all(Array.from({ length: 4 }, () => host.call("fixture", slow).catch(() => undefined)));
+    expect(host.resting("fixture")).toBe(true);
+    await expect(host.call("fixture", facts)).rejects.toThrow("too often");
+    host.install({ manifest, worker });
+    expect(await Promise.all(Array.from({ length: 6 }, () => host.call("fixture", facts)))).toHaveLength(6);
+  });
+});
+
 describe("the built-in plane", () => {
   it("reads a bounded diagram and checks points with a tolerance", () => {
     const plane = readPlane("kind: plane\ntitle: A line\npoint: 1, -2\npoint2: 3, 4");

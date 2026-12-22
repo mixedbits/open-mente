@@ -341,7 +341,7 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   const picture = sees.length && shown ? { data: Buffer.from(shown, "base64"), chain: sees } : undefined;
   const readingText = reading ? readingNote(store, ctx.goal.id, reading, `${asked}\n${quote ?? ""}`, lessonSources, !!picture && !photo) : "";
   const turn: TutorTurn = { ctx, question, asked, quoteNote: quoteNoteFor(quote, about) + (photo ? PHOTO_NOTE : ""), readingNote: readingText, figureHelp: figureHelpFor(asked, "", lessonFigureSubjects(ctx)), transcript, system, changes, send: run.emit, signal: run.signal, ...(picture ? { picture } : {}) };
-  const written = await aboutGradedWork(graded === true || ctx.session.progress.step === "check", () => tutorReply(turn, graded));
+  const written = await aboutGradedWork(graded === true || about === "problem" || ctx.session.progress.step === "check", () => tutorReply(turn, graded));
   // The quotes it marked from the reading, checked against the copy, and the page shown the reply as kept (RL1b).
   // (A quotes fence is code's: one in the model's words is dropped, with a reading open or not.)
   const reply = readingText && reading ? citedReading(written, readable(store, ctx.goal.id, reading.sourceId, lessonSources), reading.sourceId) : withoutQuotes(written);

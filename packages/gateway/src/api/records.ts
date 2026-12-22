@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { CodeStep, ModelStep, StepTokens } from "../models/build-record.ts";
+import { PLUGIN_STEPS } from "../plugins/model-tools.ts";
 import { gradedWorkOpen } from "../plugins/taking-part.ts";
 import { parseModelRef } from "../models/refs.ts";
 import { RECORD_KINDS, recordOf, versionOf, versionsOf, type BuildRecord, type RecordKind, type RecordVersion } from "../state/build-records.ts";
@@ -62,7 +63,7 @@ async function recordView(record: BuildRecord, config: Config, openrouter: OpenR
 }
 
 /** A step in which a plugin's code said something. */
-const byPlugin = (step: BuildRecord["steps"][number]): boolean => step.kind === "code" && (step.label === "Plugin tool" || step.label === "Plugin check");
+const byPlugin = (step: BuildRecord["steps"][number]): boolean => step.kind === "code" && (Object.values(PLUGIN_STEPS) as string[]).includes(step.label);
 
 /** Kinds whose records are asked for by their goal (its id or its name in the address): the latest one is shown. */
 const BY_GOAL = new Set<RecordKind>(["space_goals"]);

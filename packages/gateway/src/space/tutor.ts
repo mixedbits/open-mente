@@ -12,7 +12,7 @@ import { openingPassages, passagesFor, type Passage } from "./passages.ts";
 import { copyTokenLimit, isCopyOf, namedSections, noteCached, sectionAt, sectionPart, tokensOf, tutorCopy, withoutMarks, writesCache, type TutorCopy } from "./copy.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
-import { CancelledError, chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { checkedNote, CancelledError, chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
 import { withUsage } from "../usage/scope.ts";
 import { SentenceScanner } from "./scanner.ts";
@@ -497,6 +497,8 @@ export async function askTutor(
   }
   // The copies are now in the model's cache, if it reported so: the next question's estimate says it.
   if (prompt.copy.reads === "whole") noteCached(stream.ref, prompt.copy.prefix, stream.usage, writesCache(stream.ref, deps.config));
+  // What a plugin's code found wrong in what was just read, said after it.
+  if (stream.checked && taken > 0) take({ text: checkedNote(stream.checked), quote: null, passage: null } as z.infer<typeof SentenceSchema>);
   let replyText = stream.text;
   let stopReason = stream.stopReason;
   if (taken === 0) {

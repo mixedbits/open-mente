@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Context } from "@openclaw/ai";
-import { fencedBlocks } from "@openmente/sketch/fences";
+import { fencedBlocks, textParts } from "@openmente/sketch/fences";
 import { PLANE_HELP, readPlane, readWidget, type PluginManifest } from "@openmente/plugin-sdk";
 import { recordCodeStep } from "../models/build-record.ts";
 import type { Store } from "../state/store.ts";
 import { currentUsageScope, type Purpose } from "../usage/scope.ts";
-import { pluginsForGoal, type PluginHost } from "./host.ts";
-import { PLUGIN_TOOL_INPUT_CHARS, PLUGIN_TOOL_ROUNDS, toolScope, type ToolScope } from "./model-tools.ts";
+import { matches, pluginsForGoal, type PluginHost } from "./host.ts";
+import { PLUGIN_RESULT_CHARS, PLUGIN_STEPS, toolScope, type ToolScope } from "./model-tools.ts";
 import { MODEL_PLACES, type PluginPart } from "./places.ts";
 import { pluginIsOff, widgetView } from "./widgets.ts";
 
@@ -41,39 +41,51 @@ export function aboutGradedWork<T>(isGraded: boolean, task: () => T): T {
 
 /** What the learner reads as it comes: with a graded question open anywhere, no plugin may help to answer it. */
 const READ_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["tutor", "figure_retry", "figure_look", "tutor_sources", "copy_changes"]);
-
 /**
- * The goals in which the learner has a graded question open: a check, homework not handed in, a lesson's check under
- * way; null among them for a standing exam, which has no goal.
+ * A lesson the learner asked for can hold what they said they want in it, so an open question could be put to a plugin
+ * that way: it gets no facts and no answers then, and its moves are still checked. One prepared by itself gets all.
  */
-function openGradedGoals(store: Store, learnerId: string): (string | null)[] {
-  return store.db.all<{ goal_id: string | null }>(
+const ASKED_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["lesson", "lesson_guided", "figures"]);
+/** A lesson left at its check for longer than this isn't being taken. */
+const CHECK_LEFT_AFTER = 2 * 24 * 60 * 60_000;
+
+/** The goals in which the learner has a graded question open: a check, homework not handed in, a lesson's check under way. */
+function openGradedGoals(store: Store, learnerId: string): string[] {
+  return store.db.all<{ goal_id: string }>(
     `SELECT DISTINCT goal_id FROM (
        SELECT a.goal_id, g.learner_id FROM assessments a JOIN goals g ON g.id = a.goal_id WHERE a.status = 'open'
-       UNION ALL
-       SELECT NULL AS goal_id, learner_id FROM standing_exams WHERE status IN ('open', 'grading')
        UNION ALL
        SELECT a.goal_id, g.learner_id FROM assignments a JOIN goals g ON g.id = a.goal_id WHERE a.made = 1 AND a.handed_in_at IS NULL
        UNION ALL
        SELECT s.goal_id, g.learner_id FROM sessions s JOIN goals g ON g.id = s.goal_id
-       WHERE s.status = 'active' AND
+       WHERE s.status = 'active' AND coalesce(s.started_at, s.created_at) > ? AND
          (json_extract(s.progress, '$.step') = 'check' OR
           (coalesce(json_array_length(s.progress, '$.checks'), 0) > 0 AND
            json_array_length(s.progress, '$.checks') < coalesce(json_array_length(s.assets, '$.lesson.checkQuestions'), 0)))
      ) WHERE learner_id = ?`,
-    learnerId,
+    new Date(Date.now() - CHECK_LEFT_AFTER).toISOString(), learnerId,
   ).map((row) => row.goal_id);
+}
+
+/** The subjects of the learner's standing exams still open, and not past their time. */
+function openExams(store: Store, learnerId: string): string[] {
+  return store.db.all<{ subject: string }>(
+    `SELECT f.field || ' ' || f.name AS subject FROM standing_exams e JOIN subfields f ON f.id = e.subfield_id
+     WHERE e.learner_id = ? AND e.status IN ('open', 'grading') AND (e.deadline IS NULL OR e.deadline > ?)`,
+    learnerId, new Date().toISOString(),
+  ).map((row) => row.subject);
 }
 
 /** Whether any graded question of the learner's is open. */
 export function gradedWorkOpen(store: Store, learnerId: string): boolean {
-  return openGradedGoals(store, learnerId).length > 0;
+  return openGradedGoals(store, learnerId).length > 0 || openExams(store, learnerId).length > 0;
 }
 
 /** Whether one is open that `manifests` could help to answer: in any goal they are on for, so no other tutor is a way round. */
 function couldAnswerOpenWork(store: Store, learnerId: string, manifests: readonly PluginManifest[]): boolean {
   const ids = new Set(manifests.map(({ id }) => id));
-  return openGradedGoals(store, learnerId).some((goalId) => goalId === null || pluginsOn(goalId).some(({ id }) => ids.has(id)));
+  return openGradedGoals(store, learnerId).some((goalId) => pluginsOn(goalId).some(({ id }) => ids.has(id))) ||
+    openExams(store, learnerId).some((subject) => manifests.some((manifest) => matches(manifest, subject)));
 }
 
 /** The plugins that are on for a goal; none when there is no goal, or anything about them can't be read. */
@@ -105,26 +117,34 @@ function askedText(context: Context): string {
   return (last ?? []).map((part) => (typeof part === "object" && "text" in part ? String(part.text) : "")).join("\n").slice(-MOST_ASKED_CHARS);
 }
 
+/** What is wrong in a reply, and by whose code. */
+export interface Found {
+  by: string;
+  notes: string;
+}
+
 export interface TakingPart {
   /** The call's context with what the plugins add: guidance and figures with the instructions, facts after what is asked. */
   add(context: Context): Context;
   tools: ToolScope | null;
   /** What the plugins' checks found wrong in a reply, in words; null when nothing, or no check could be made. */
-  review(text: string, signal?: AbortSignal): Promise<{ by: string; notes: string } | null>;
+  review(text: string, signal?: AbortSignal): Promise<Found | null>;
   /** Keeps a picture of each of the plugins' figures in a reply, for when the plugin isn't there. Nothing waits for it. */
   keep(text: string): void;
 }
 
 /** What plugins add to the call under way (its purpose and goal are in the usage scope), or null when nothing. */
 export async function takePart(context: Context, signal?: AbortSignal): Promise<TakingPart | null> {
-  const { purpose, goalId } = currentUsageScope();
+  const { purpose, goalId, background } = currentUsageScope();
   if (!here || !purpose) return null;
   const manifests = pluginsOn(goalId);
   if (manifests.length === 0) return null;
   const { store, host } = here;
   const { may, place } = MODEL_PLACES[purpose];
-  const closed = guarded.getStore() === true || (READ_BY_LEARNER.has(purpose) && couldAnswerOpenWork(store, store.getGoal(goalId!).learnerId, manifests));
-  const allowed = (part: PluginPart): boolean => may.includes(part) && !(closed && (part === "facts" || part === "checks"));
+  const writes = ASKED_BY_LEARNER.has(purpose);
+  const closed = guarded.getStore() === true || ((READ_BY_LEARNER.has(purpose) || (writes && !background)) && couldAnswerOpenWork(store, store.getGoal(goalId!).learnerId, manifests));
+  const allowed = (part: PluginPart): boolean => may.includes(part) && !(closed && (part === "facts" || (part === "checks" && !writes)));
+  const urgent = READ_BY_LEARNER.has(purpose);
 
   const standing: string[] = [];
   let room = MOST_STANDING_CHARS;
@@ -141,7 +161,7 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
   }
   const facts = !allowed("facts") ? [] : (await Promise.all(manifests.filter((manifest) => manifest.facts).map(async (manifest) => {
     try {
-      const found = await host.call(manifest.id, { method: "facts", place, subject: manifest.subjects[0]!, text: askedText(context) }, signal);
+      const found = await host.call(manifest.id, { method: "facts", place, subject: manifest.subjects[0]!, text: askedText(context) }, signal, urgent);
       const text = found === null ? "" : JSON.stringify(found);
       return text === "" || text === "{}" || text.length > MOST_FACTS_CHARS ? "" : `Worked out by the ${manifest.title} plugin's code: ${quoted(text)}`;
     } catch {
@@ -152,7 +172,8 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
   const tools = allowed("tools") ? toolScope(host, manifests, closed) : null;
   const checks = allowed("checks") ? manifests.filter((manifest) => manifest.checks) : [];
   if (standing.length + facts.length === 0 && !tools && checks.length === 0) return null;
-  recordCodeStep("Plugins taking part", manifests.map((manifest) => manifest.title).join(", "));
+  recordCodeStep("Plugins taking part", [manifests.map((manifest) => manifest.title).join(", "), ...standing].join("\n"));
+  if (facts.length) recordCodeStep(PLUGIN_STEPS.facts, facts.join("\n"));
 
   return {
     tools,
@@ -166,16 +187,17 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
       return { ...given, ...(systemPrompt === undefined ? {} : { systemPrompt }), messages: [...given.messages.slice(0, -1), { ...last, content }] };
     },
     async review(text, reviewSignal) {
-      if (text.length > MOST_CHECKED_CHARS) return null;
+      const read = asRead(text);
+      if (read.length > MOST_CHECKED_CHARS) return null;
       const found: string[] = [];
       const by: string[] = [];
       for (const manifest of checks) {
         try {
-          const verdict = await host.call(manifest.id, { method: "check", place, text }, reviewSignal);
+          const verdict = await host.call(manifest.id, { method: "check", place, text: read }, reviewSignal, urgent);
           const { ok, notes } = (verdict ?? {}) as { ok?: unknown; notes?: unknown };
           const said = (Array.isArray(notes) ? notes : []).filter((note): note is string => typeof note === "string").map((note) => note.replace(/[\p{Cc}\p{Cf}`*<>\s]+/gu, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 5);
           if (ok !== false || said.length === 0) continue;
-          recordCodeStep("Plugin check", `${manifest.title}\n${said.join("\n")}`);
+          recordCodeStep(PLUGIN_STEPS.check, `${manifest.title}\n${said.join("\n")}`);
           found.push(...said);
           by.push(manifest.title);
         } catch {
@@ -188,6 +210,30 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
       for (const block of widgetsIn(text)) void widgetView(store, host, block).catch(() => undefined);
     },
   };
+}
+
+/** The JSON a reply is, or holds; undefined when there is none. */
+export function jsonIn(text: string): unknown {
+  const [from, to] = [text.search(/[{[]/), Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"))];
+  if (from < 0 || to < from) return undefined;
+  try {
+    return JSON.parse(text.slice(from, to + 1)) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A reply as its reader will see it: its text, or the texts of the JSON it is, with nothing of how JSON writes them. */
+function asRead(text: string): string {
+  const waiting: unknown[] = [jsonIn(text)];
+  if (typeof waiting[0] !== "object") return text;
+  const found: string[] = [];
+  while (waiting.length > 0) {
+    const value = waiting.shift();
+    if (typeof value === "string") found.push(value);
+    else if (typeof value === "object" && value !== null) waiting.unshift(...Object.values(value));
+  }
+  return found.join("\n\n");
 }
 
 /** The plugins' figures in a reply: in its text, or in the texts of the JSON it is. */
@@ -206,25 +252,34 @@ export function widgetsIn(text: string): string[] {
 
 /** A text without the `interactive` blocks that can't be read as a figure: a lesson is never kept with one (§13i). */
 export function withoutUnreadFigures(text: string): string {
-  let kept = text;
-  for (const { body, at } of fencedBlocks(text, "interactive").reverse()) {
-    if (readWidget(body) !== null || readPlane(body) !== null) continue;
-    const end = kept.indexOf("```", at + 3 + "interactive".length + body.length) + 3;
-    kept = kept.slice(0, at).trimEnd() + kept.slice(end);
-  }
-  return kept;
+  if (!fencedBlocks(text, "interactive").some(({ body }) => !isFigure(body))) return text;
+  return textParts(text).filter((part) => !(part.kind === "fence" && part.line && part.lang === "interactive" && !isFigure(part.body)))
+    .map((part) => part.text).join("").replace(/\n{3,}/g, "\n\n").trimEnd();
 }
 
-/** What plugins may add to the calls an estimate is of: how many more calls, and characters each carries. */
-export function pluginEstimate(goalId: string | undefined): { calls: number; chars: number } | null {
+function isFigure(block: string): boolean {
+  return readWidget(block) !== null || readPlane(block) !== null;
+}
+
+/** Rounds of tools an estimate counts at the most: the limit is higher, and a model seldom asks twice. */
+const ESTIMATED_ROUNDS = 1;
+
+/**
+ * What plugins may add to the calls an estimate is of: how many more calls, and characters each carries. `any` is work
+ * whose goal isn't known yet.
+ */
+export function pluginEstimate(goalId: string | undefined, purpose: Purpose): { calls: number; chars: number } | null {
   const manifests = goalId === "any" ? here?.host.list().filter(({ id }) => !pluginIsOff(here!.store, id)).slice(0, MOST_PLUGINS) ?? [] : pluginsOn(goalId);
-  if (manifests.length === 0) return null;
-  const tools = manifests.some((manifest) => manifest.tools?.length);
-  const checks = manifests.some((manifest) => manifest.checks);
+  const { may } = MODEL_PLACES[purpose];
+  if (manifests.length === 0 || may.length === 0) return null;
+  const tools = may.includes("tools") ? toolScope(here!.host, manifests, false) : null;
+  // A tutor's reply is read as it comes, and isn't written again.
+  const rewritten = may.includes("checks") && !READ_BY_LEARNER.has(purpose) && manifests.some((manifest) => manifest.checks);
+  const standing = manifests.reduce((sum, manifest) => sum + (may.includes("guidance") ? (manifest.guidance?.length ?? 0) : 0) + (may.includes("kinds") ? kindsHelp(manifest).join("").length : 0), 0);
+  const facts = may.includes("facts") ? 600 * manifests.filter((manifest) => manifest.facts).length : 0;
   return {
-    // Each request for a tool is another call; and so is a reply written again, which may ask again.
-    calls: (tools ? PLUGIN_TOOL_ROUNDS : 0) * (checks ? 2 : 1) + (checks ? 1 : 0),
-    chars: MOST_STANDING_CHARS + MOST_PLUGINS * MOST_FACTS_CHARS + (tools ? PLUGIN_TOOL_INPUT_CHARS : 0),
+    calls: (tools ? ESTIMATED_ROUNDS : 0) + (rewritten ? 1 : 0),
+    chars: Math.min(standing, MOST_STANDING_CHARS) + facts + (tools ? tools.menu.length + 400 + ESTIMATED_ROUNDS * PLUGIN_RESULT_CHARS : 0),
   };
 }
 

@@ -187,14 +187,14 @@ export async function answerHomework(deps: TutorDeps, store: Store, id: number, 
   const llm = { ...deps, signal: run.signal };
   const proved = provedAnswers(store, a);
   const look = tutorFigureLook(llm, ask.question, { goalId: goal.id });
-  const write = async (extra = "") => {
-    // Homework is the learner's to answer, handed in or not: no plugin helps with it.
-    const r = await aboutGradedWork(true, () => withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
+  // Homework is the learner's to answer, handed in or not: no plugin helps with it, nor with a figure in the reply.
+  const write = (extra = "") => aboutGradedWork(true, async () => {
+    const r = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(deps.streamer, chainFor(deps.config, "tutor"), deps.config, { systemPrompt: system + extra, messages: [{ role: "user", content: message, timestamp: Date.now() }] }, () => {}, deps.resolve ?? resolveTarget, { ...drawingTurn(ask.question, TUTOR_REPLY_TOKENS), signal: run.signal }),
-    ));
+    );
     // Its figure is looked at before it is reviewed, so what is read is what is shown (D26, D166).
     return (await lookAtFigures(r.text, look)).text.trim();
-  };
+  });
   const review = async (reply: string) => {
     if (!reply) throw new Error("The tutor wrote nothing.");
     const found = await withUsage({ goalId: goal.id }, () => reviewHomeworkReply(llm, { homework: [homework, guard].filter(Boolean).join("\n\n"), working, asked, reply }));

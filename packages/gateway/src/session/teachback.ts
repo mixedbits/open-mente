@@ -1,3 +1,4 @@
+import { aboutGradedWork } from "../plugins/taking-part.ts";
 import { z } from "zod";
 import { ladder } from "../standing/ladders.ts";
 import { standingView } from "../standing/view.ts";
@@ -95,7 +96,7 @@ export async function studentQuestions(deps: LlmDeps, goal: Goal, concept: { tit
     `The explanation:\n<<<explanation\n${explanation.replace(/[<>]{3,}/g, " ").slice(0, 6000)}\nexplanation>>>`,
     "Reply with the JSON only.",
   ].join("\n\n");
-  const { value, model } = await jsonCall(deps, "tutor", "tutor", STUDENT_SYSTEM, user, QuestionsSchema, { maxTokens: 1500 });
+  const { value, model } = await aboutGradedWork(true, () => jsonCall(deps, "tutor", "tutor", STUDENT_SYSTEM, user, QuestionsSchema, { maxTokens: 1500 }));
   return { questions: value.questions, model };
 }
 

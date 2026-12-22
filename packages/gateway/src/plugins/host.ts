@@ -38,12 +38,23 @@ const WORKER_TIMEOUT = 2000;
 const MAX_WORKERS = 4;
 /** Calls waiting for a worker: past these a plugin is asked for more than it is ever needed for. */
 const MAX_WAITING = 60;
+/** How long a call waits for its turn: a learner waiting for a reply isn't kept long for what only adds to it. */
+const WAIT = { urgent: 3000, other: 20_000 };
+/** A plugin that failed this often in a row is left alone for a while, so that it doesn't slow every reply. */
+const FAILURES = 3;
+const REST = 5 * 60_000;
+
+interface Waiter {
+  urgent: boolean;
+  start: () => void;
+}
 
 /** A separate, short-lived process for a reviewed worker. A process alone doesn't give filesystem confinement. */
 export class PluginHost {
   #plugins = new Map<string, ReviewedPlugin>();
   #running = 0;
-  #waiting: (() => void)[] = [];
+  #waiting: Waiter[] = [];
+  #failed = new Map<string, { times: number; at: number }>();
   #next = 1;
   constructor(entries: readonly ReviewedPlugin[] = []) {
     for (const entry of entries) this.install(entry);
@@ -53,6 +64,7 @@ export class PluginHost {
     const manifest = manifestSchema.parse(entry.manifest) as PluginManifest;
     if (!isAbsolute(entry.worker)) throw new Error("A reviewed worker needs an absolute path.");
     this.#plugins.set(manifest.id, { ...entry, manifest });
+    this.#failed.delete(manifest.id);
   }
 
   remove(id: string): void {
@@ -67,26 +79,65 @@ export class PluginHost {
     return this.#plugins.get(id)?.version ?? "";
   }
 
-  async call(pluginId: string, operation: PluginOperation, signal?: AbortSignal): Promise<Data> {
+  /** Whether the plugin failed too often just now to be asked again yet. */
+  resting(id: string): boolean {
+    const failed = this.#failed.get(id);
+    return failed !== undefined && failed.times >= FAILURES && Date.now() - failed.at < REST;
+  }
+
+  /** A worker's turn, when there is one: the urgent first, then in the order they came. It rejects when stopped or kept too long. */
+  #turn(urgent: boolean, signal?: AbortSignal): Promise<void> {
+    if (this.#running < MAX_WORKERS) {
+      this.#running++;
+      return Promise.resolve();
+    }
+    if (this.#waiting.length >= MAX_WAITING) return Promise.reject(new Error("Plugin workers are busy."));
+    return new Promise((resolve, reject) => {
+      const leave = (error: Error) => {
+        this.#waiting = this.#waiting.filter((each) => each !== waiter);
+        done();
+        reject(error);
+      };
+      const stopped = () => leave(new Error("Plugin request was cancelled."));
+      const timer = setTimeout(() => leave(new Error("Plugin workers are busy.")), urgent ? WAIT.urgent : WAIT.other);
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", stopped);
+      };
+      const waiter: Waiter = { urgent, start: () => (done(), resolve()) };
+      signal?.addEventListener("abort", stopped, { once: true });
+      const behind = urgent ? this.#waiting.findIndex((each) => !each.urgent) : -1;
+      if (behind < 0) this.#waiting.push(waiter);
+      else this.#waiting.splice(behind, 0, waiter);
+    });
+  }
+
+  /** `urgent`: a learner is waiting for the reply this is for. */
+  async call(pluginId: string, operation: PluginOperation, signal?: AbortSignal, urgent: boolean = false): Promise<Data> {
     const plugin = this.#plugins.get(pluginId);
     if (!plugin) throw new Error("Plugin is unavailable.");
     if (!allows(plugin.manifest, operation)) throw new Error("Plugin does not offer this operation.");
-    if (this.#waiting.length >= MAX_WAITING) throw new Error("Plugin workers are busy.");
+    if (this.resting(pluginId)) throw new Error("Plugin failed too often just now.");
     const id = this.#next++;
     const input = JSON.stringify({ ...operation, id }) + "\n";
     if (Buffer.byteLength(input) > PLUGIN_MESSAGE_BYTES) throw new Error("Plugin request is too large.");
+    signal?.throwIfAborted();
     // Several lessons may be written at once: a call waits its turn rather than go without.
-    if (this.#running >= MAX_WORKERS) await new Promise<void>((resolve) => this.#waiting.push(resolve));
-    else this.#running++;
+    await this.#turn(urgent, signal);
     try {
       signal?.throwIfAborted();
       await plugin.verify?.();
       if (this.#plugins.get(pluginId) !== plugin) throw new Error("Plugin changed before it could run.");
       signal?.throwIfAborted();
-      return await workerReply(plugin.worker, id, input, signal);
+      const reply = await workerReply(plugin.worker, id, input, signal);
+      this.#failed.delete(pluginId);
+      return reply;
+    } catch (error) {
+      if (!signal?.aborted) this.#failed.set(pluginId, { times: (this.#failed.get(pluginId)?.times ?? 0) + 1, at: Date.now() });
+      throw error;
     } finally {
       const next = this.#waiting.shift();
-      if (next) next();
+      if (next) next.start();
       else this.#running--;
     }
   }
@@ -164,7 +215,7 @@ function workerReply(worker: string, id: number, input: string, signal?: AbortSi
   });
 }
 
-function matches(manifest: PluginManifest, subject: string): boolean {
+export function matches(manifest: PluginManifest, subject: string): boolean {
   const normal = (text: string) => " " + text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   return manifest.subjects.some((name) => normal(subject).includes(normal(name)));
 }
