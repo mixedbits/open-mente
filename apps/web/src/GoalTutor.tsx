@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
-import { CostHint, useModelsChanged } from "./CostEstimate.tsx";
+import { CostHint, useModelsChanged, MoreWith } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
@@ -201,7 +201,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
       </form>
       <div className="tutor-ask-row tutor-foot">
         {/* What a question costs, always in sight. */}
-        <span className="hint">{view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}</span>
+        <span className="hint">{view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}{view?.ask?.estimate && <MoreWith most={view.ask.more} />}</span>
         <ModelChoice role="tutor" compact />
         {messages.length > 0 && (
           <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void startOver()}>

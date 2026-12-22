@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "../api.ts";
 import type { LessonMode, SessionView } from "../api.ts";
 import { ActionCost } from "../CostEstimate.tsx";
+import { LengthChoice } from "../LengthChoice.tsx";
 import { useQueue } from "../queueContext.ts";
 import { isRewrite, itemProgress } from "../queueItems.ts";
 import { QueueProgress } from "../QueueProgress.tsx";
@@ -98,6 +99,7 @@ export function LessonOtherWay(props: Switching) {
         <>
           <button type="button" className="btn ghost small" disabled={busy} onClick={() => void pick(other.mode)}>{label}</button>
           {!other.kept && <ActionCost estimate={other.estimate} per="to have it written for you" />}
+          {!other.kept && other.mode === "written" && mode.length && <LengthChoice conceptId={mode.length.conceptId} chosen={mode.length.lessonLength} auto={mode.length.autoLength} disabled={busy} />}
         </>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}

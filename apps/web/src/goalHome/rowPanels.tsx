@@ -1,3 +1,4 @@
+import { LengthChoice } from "../LengthChoice.tsx";
 import type { ConceptView, PromptChoice } from "../api.ts";
 import { ActionCost } from "../CostEstimate.tsx";
 import { PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice } from "../PromptChoice.tsx";
@@ -138,6 +139,8 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
           onChange={(e) => setAgain({ ...again, focus: e.target.value })}
         />
       </label>
+      {/* (The same prompt as last time asks for the length it asked for then.) */}
+      {c.autoLength && prompts.how === "fresh" && <LengthChoice conceptId={c.id} chosen={c.lessonLength ?? null} auto={c.autoLength} disabled={again.busy ?? false} onChanged={rows.onChanged} />}
       <PromptChoiceControl how={prompts.how} onPick={prompts.pick} same={prompts.same} what="lesson" learnerName={prompts.learnerName} />
       {prompts.editing && (
         <PromptEditorDialog

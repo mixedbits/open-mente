@@ -1,5 +1,6 @@
 // Concepts and their prerequisites: a goal's concept graph, read in learning order.
 // Each exported function is the body of the `Store` method of the same name, which is where it is documented.
+import { lengthByHours } from "../../session/lesson-length.ts";
 import { randomUUID } from "node:crypto";
 import { StateError } from "../errors.ts";
 import { packFor } from "../../packs/registry.ts";
@@ -239,6 +240,8 @@ export function concepts(ctx: StoreContext, goalId: string): ConceptView[] {
       pack: r.pack,
       masteryCriteria: r.mastery_criteria,
       estHours: r.est_hours,
+      lessonLength: (r as unknown as { lesson_length: ConceptView["lessonLength"] }).lesson_length ?? null,
+      autoLength: lengthByHours(r.est_hours),
       prereqs,
       mastery: mastery.get(r.id)!,
       lessons: lessonsOf.get(r.id) ?? 0,

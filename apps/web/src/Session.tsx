@@ -804,6 +804,8 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
           reread={() => lessonMessages(slug, session.id)}
           reveal={panels.reveal}
           estimate={costs?.lessonTutor}
+          most={costs?.lessonTutorMore}
+          mostWith="a drawing or a change to the lesson"
           renderChange={versions.changeLine}
           concept={bp?.focus?.title ?? null}
           slug={slug}

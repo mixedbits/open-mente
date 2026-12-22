@@ -4,7 +4,8 @@ import type { Estimate } from "./usage.ts";
 /** The advisor (AD1, AD2): a tutor for planning what to learn. Its conversation, kept per learner, and what a reply costs (null without a model). */
 export interface AdvisorView {
   messages: { role: "user" | "assistant"; text: string; ts: string }[];
-  ask: { estimate: Estimate | null; model: string } | null;
+  /** `more`: at its most, with a drawing in the reply (FX7). */
+  ask: { estimate: Estimate | null; more?: Estimate | null; model: string } | null;
 }
 export const advisor = () => call<AdvisorView>("/api/advisor");
 /** Ask the advisor: streamed as a tutor's reply is; the turn is kept once it has finished. `signal` stops it. */

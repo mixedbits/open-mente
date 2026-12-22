@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { drawingTurn, FIGURE_HELP_TOKENS, figureHelpFor } from "../draw/figure-rule.ts";
+import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
 import { ADVISOR_CHARS, ADVISOR_HISTORY, advisorMessages, advisorSystemPrompt, clearAdvisor, keepAdvisorTurn, startAdvisedGoal } from "../goal/advisor.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
-import { estimateCalls } from "../usage/estimate.ts";
-import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/features.ts";
+import { estimateCalls, type Part } from "../usage/estimate.ts";
+import { quickEstimate, withDrawing } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -63,8 +63,10 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     // What goes with every question: the instructions with the learner's goals, and the recent turns, at about four characters a token.
     const history = learner ? advisorMessages(store, learner.id).slice(-ADVISOR_HISTORY).reduce((n, m) => n + m.text.length, 0) : 0;
     const extraInput = learner ? Math.ceil((advisorSystemPrompt(store, learner).length + history) / 4) : 0;
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, [{ purpose: "tutor", calls: [1, 1], extraInput, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()])) : null;
-    sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], ask: model ? { estimate, model } : null });
+    const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput };
+    const ectx = { db: store.db, config, openrouter: deps.openrouterPrices };
+    const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
+    sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], ask: model ? { estimate, more, model } : null });
     return true;
   }
   if (method === "DELETE") {

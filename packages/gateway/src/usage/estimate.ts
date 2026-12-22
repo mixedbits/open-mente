@@ -141,6 +141,11 @@ export interface EstimateContext {
 export interface Part {
   purpose: Exclude<Purpose, "test">;
   calls: [number, number];
+  /**
+   * Which of the job's past calls say what this one costs, for a tutor's reply (FX7): a lesson's, or any beside a
+   * lesson and a research space's. (A research question carries whole documents, many times what the others do.)
+   */
+  among?: "lesson" | "plain";
   /** Input tokens each call carries on top of the job's usual prompt (material it is given to read). */
   extraInput?: number;
   /**
@@ -175,8 +180,14 @@ const RECENT_ONLY: Partial<Record<Purpose, { since: string; last: number }>> = {
   copy_changes: { since: "2026-12-18T09:30:00.000Z", last: 10 },
 };
 
+/** The past calls a part goes by, as a condition on `model_calls`. */
+const AMONG = {
+  lesson: "AND session_id IS NOT NULL",
+  plain: "AND session_id IS NULL AND (goal_id IS NULL OR goal_id NOT IN (SELECT id FROM goals WHERE space = 1))",
+} as const;
+
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */
-function profileFor(ctx: EstimateContext, purpose: Exclude<Purpose, "test">, ref: string | undefined): { profile: TokenProfile; calibrated: boolean } {
+function profileFor(ctx: EstimateContext, purpose: Exclude<Purpose, "test">, ref: string | undefined, among?: Part["among"]): { profile: TokenProfile; calibrated: boolean } {
   const recent = RECENT_ONLY[purpose];
   const days = ctx.since ?? new Date(Date.now() - 90 * 86_400_000).toISOString();
   const since = recent && recent.since > days ? recent.since : days;
@@ -185,7 +196,7 @@ function profileFor(ctx: EstimateContext, purpose: Exclude<Purpose, "test">, ref
   const avg = (byModel: boolean) =>
     ctx.db.get<{ n: number; input: number; output: number; cacheRead: number }>(
       `SELECT COUNT(*) AS n, AVG(input + cache_write) AS input, AVG(output) AS output, AVG(cache_read) AS cacheRead
-       FROM (SELECT * FROM model_calls WHERE purpose = ? AND status = 'ok' AND pdf_pages IS NULL AND ts >= ? ${byModel ? "AND provider = ? AND model = ?" : ""} ${latest})`,
+       FROM (SELECT * FROM model_calls WHERE purpose = ? AND status = 'ok' AND pdf_pages IS NULL AND ts >= ? ${among ? AMONG[among] : ""} ${byModel ? "AND provider = ? AND model = ?" : ""} ${latest})`,
       ...(byModel && parsed ? [purpose, since, parsed.provider, parsed.model] : [purpose, since]),
     );
   for (const row of [parsed ? avg(true) : undefined, avg(false)]) {
@@ -227,7 +238,7 @@ async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [n
     const role = ROLE_FOR[part.purpose];
     const ref = role ? chainFor(ctx.config, role)[0] : undefined;
     if (role && ref) models[role] = ref;
-    const usual = profileFor(ctx, part.purpose, ref);
+    const usual = profileFor(ctx, part.purpose, ref, part.among);
     const usualInput = usual.profile.input + (part.extraInput ?? 0) + (usual.calibrated ? 0 : (part.extraUntilCalibrated ?? 0));
     const profile = {
       ...usual.profile,
@@ -367,7 +378,7 @@ function withLessonFigures(parts: Part[], lookCalls: [number, number], ruleToken
 export function estimateSessionWithLesson(ctx: EstimateContext, lessonInputTokens: number, figures = false): Promise<Estimate> {
   const { calls, calibrated } = sessionCalls(ctx);
   const parts = Object.entries(calls).map(([purpose, c]) => {
-    const part: Part = { purpose: purpose as Part["purpose"], calls: c! };
+    const part: Part = { purpose: purpose as Part["purpose"], calls: c!, ...(purpose === "tutor" ? { among: "lesson" as const } : {}) };
     if (purpose === "lesson") part.wholeInput = lessonInputTokens;
     return part;
   });
@@ -388,7 +399,7 @@ export function estimateSession(
   const many = sessions[1] > 1;
   const parts = Object.entries(calls).map(([purpose, c]) => {
     const mid = (c![0] + c![1]) / 2;
-    return { purpose: purpose as Part["purpose"], calls: (many ? [mid, mid] : c!) as [number, number], ...(purpose === "lesson" && documentTokens ? { extraUntilCalibrated: documentTokens } : {}) };
+    return { purpose: purpose as Part["purpose"], calls: (many ? [mid, mid] : c!) as [number, number], ...(purpose === "tutor" ? { among: "lesson" as const } : {}), ...(purpose === "lesson" && documentTokens ? { extraUntilCalibrated: documentTokens } : {}) };
   });
   // A lesson has none to two looks (one a figure); over many sessions, the middle count, as for the other jobs.
   const lookCalls: [number, number] = many ? [LESSON_FIGURE_LOOKS / 2, LESSON_FIGURE_LOOKS / 2] : [0, LESSON_FIGURE_LOOKS];

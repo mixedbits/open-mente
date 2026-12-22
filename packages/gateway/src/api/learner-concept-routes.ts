@@ -1,3 +1,4 @@
+import { LESSON_LENGTHS, setLessonLength } from "../session/lesson-length.ts";
 import { removePdfFile } from "../goal/pdf.ts";
 import { z } from "zod";
 import { loadConfig, type Config } from "../config.ts";
@@ -39,6 +40,12 @@ export async function handleConceptRoutes(ctx: RouteContext, path: string, metho
   const fitCheck = /^\/api\/concepts\/([A-Za-z0-9-]+)\/covered-by\/check$/.exec(path);
   if (fitCheck && method === "POST") {
     await checkTopicFit(ctx, requireStore(ctx.deps), fitCheck[1]!);
+    return true;
+  }
+
+  const length = /^\/api\/concepts\/([A-Za-z0-9-]+)\/lesson-length$/.exec(path);
+  if (length && method === "POST") {
+    await chooseLessonLength(ctx, requireStore(ctx.deps), length[1]!);
     return true;
   }
 
@@ -193,6 +200,19 @@ async function setSameAs({ req, res, home }: RouteContext, store: Store, concept
     }
     const workspace = await writeGoalWorkspace(store, home, goal.id);
     sendJson(res, 200, goalSummary(store, goal.id, workspace));
+  } catch (err) {
+    stateToHttp(err);
+  }
+}
+
+// POST /api/concepts/:id/lesson-length — { length }: how long its lessons are from now (LL1); null, by its study hours.
+async function chooseLessonLength({ req, res }: RouteContext, store: Store, conceptId: string): Promise<void> {
+  const { length } = z.strictObject({ length: z.enum(LESSON_LENGTHS).nullable() }).parse(await readJsonBody(req));
+  try {
+    store.conceptWithGoal(conceptId);
+    setLessonLength(store, conceptId, length);
+    const { concept } = store.conceptWithGoal(conceptId);
+    sendJson(res, 200, { lessonLength: concept.lessonLength, autoLength: concept.autoLength });
   } catch (err) {
     stateToHttp(err);
   }

@@ -2,14 +2,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { FigureStage } from "../draw/figure-revise.ts";
-import { FIGURE_HELP_TOKENS } from "../draw/figure-rule.ts";
 import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
-import { estimateCalls } from "../usage/estimate.ts";
-import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/features.ts";
+import { estimateCalls, type Part } from "../usage/estimate.ts";
+import { quickEstimate, withDrawing } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -83,11 +82,12 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const messages = goalMessages(store, goal.id);
     const history = messages.slice(-GOAL_TUTOR_HISTORY).reduce((chars, m) => chars + m.text.length, 0);
     const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length + history) / 4);
-    // One question: the roadmap and the recent turns go with it; a proposed change the roadmap refuses is asked for once
-    // more. A question that asks for a picture carries the figures help (FE4), at high effort, and the tutor looks at its figure (D166).
-    const parts = [{ purpose: "tutor" as const, calls: [1, 2] as [number, number], extraInput: promptTokens, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()];
-    const estimate = model ? await quickEstimate(() => estimateCalls({ db: store.db, config, openrouter: deps.openrouterPrices }, parts)) : null;
-    sendJson(res, 200, { messages, ask: model ? { estimate, model } : null });
+    // One question: the roadmap and the recent turns go with it. At its most (FX7): a proposed change the roadmap refuses
+    // is asked for once more, and a picture asked for carries the figures help (FE4), and the tutor looks at it (D166).
+    const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput: promptTokens };
+    const ectx = { db: store.db, config, openrouter: deps.openrouterPrices };
+    const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
+    sendJson(res, 200, { messages, ask: model ? { estimate, more, model } : null });
     return true;
   }
   if (one && method === "DELETE") {

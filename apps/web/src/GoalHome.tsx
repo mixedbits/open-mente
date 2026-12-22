@@ -163,6 +163,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             setFocusOpen={setFocusOpen}
             onOpenGoal={onOpenGoal}
             onSession={onSession}
+            onChanged={onChanged}
           />
 
           {goal.mode === "strict" && summary.missed?.nudge && <MissedNudge missed={summary.missed} onEdit={onEdit} onEditStudyTimes={onEditStudyTimes} />}

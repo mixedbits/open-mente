@@ -1,3 +1,4 @@
+import { lengthLine, type LessonLength } from "./lesson-length.ts";
 import { DRAW_GRAPH_RULE, DRAW_VECTORS_RULE } from "./suggested.ts";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { adultLevel, audienceLines, bandOf, youngChecksLine, type Band } from "../learner/band.ts";
@@ -260,6 +261,8 @@ export interface LessonOptions {
   /** The concept is about programming (CK9): only then may a math lesson ask for code. */
   programming?: boolean;
   minutes: number;
+  /** How long the lesson is (LL1). */
+  length?: LessonLength;
   remediation: string[];
   prereqTitles: string[];
   refresh?: boolean;
@@ -388,6 +391,7 @@ export function lessonRequest(goal: Goal, concept: ConceptView, opts: LessonOpti
     checkKindLine(concept, opts.programming),
     youngChecksLine(goal),
     timeLine(opts.minutes, band),
+    lengthLine(opts.length, band),
     ...pedagogyLines(goal, concept, band),
     opts.brief ? `\nWho you are teaching:\n${opts.brief}` : null,
     opts.sources ? `\n${opts.sources}` : null,

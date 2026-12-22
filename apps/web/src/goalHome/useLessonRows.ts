@@ -90,12 +90,13 @@ export function useLessonRows(goal: GoalSummary["goal"], summary: GoalSummary, o
     const t = setInterval(() => setLookAgain((n) => n + 1), 4000);
     return () => clearInterval(t);
   }, [building]);
-  const queue = (c: { id: string; title: string }) => {
+  const queue = (c: { id: string; title: string }, length?: api.LessonLength) => {
     setQueueError(null);
     // Shown as queued at once; the queue's own answer replaces it.
     setQueueView((q) => ({ ...q, items: [...q.items, waitingItem(goal, c)] }));
     // Its readings first (GU4): the lesson is made from them.
-    keepReadings(goal.slug, c.id)
+    (length ? api.setLessonLength(c.id, length) : Promise.resolve())
+      .then(() => keepReadings(goal.slug, c.id))
       .then(() => api.queueLesson(goal.slug, c.id))
       .then((q) => {
         setQueueView(q);

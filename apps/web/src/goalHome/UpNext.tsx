@@ -1,6 +1,7 @@
 import type { ConceptView, GoalEstimate } from "../api.ts";
 import { CostHint } from "../CostEstimate.tsx";
 import { useFetchingReadings } from "../courseDownload.ts";
+import { LengthChoice } from "../LengthChoice.tsx";
 import type { useBigTopic } from "./conceptChanges.ts";
 import { standing } from "./conceptText.ts";
 
@@ -19,6 +20,7 @@ interface Props {
   setFocusOpen: (open: boolean) => void;
   onOpenGoal: (slug: string) => void;
   onSession: (context?: string) => void;
+  onChanged: () => void;
 }
 
 /** The example in the box for a lesson's focus: the same wherever a lesson is given one. */
@@ -92,7 +94,7 @@ function bigTopic(next: ConceptView, { topic }: Props) {
 }
 
 /** Next is a concept of this goal: its lesson. */
-function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus, setFocus, focusOpen, setFocusOpen, onSession }: Props, fetching: string | undefined) {
+function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus, setFocus, focusOpen, setFocusOpen, onSession, onChanged }: Props, fetching: string | undefined) {
   return (
     <div className="panel next">
       <div>
@@ -111,6 +113,11 @@ function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus,
           </label>
         ) : (
           <button type="button" className="link" onClick={() => setFocusOpen(true)}>Add a focus for this lesson…</button>
+        )}
+        {next.autoLength && (
+          <p>
+            <LengthChoice key={next.id} conceptId={next.id} chosen={next.lessonLength ?? null} auto={next.autoLength} disabled={!!fetching} onChanged={onChanged} />
+          </p>
         )}
       </div>
       <div className="cta">

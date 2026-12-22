@@ -1547,4 +1547,8 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE lesson_queue_next RENAME TO lesson_queue;
   CREATE INDEX lesson_queue_order ON lesson_queue (position);
   `,
+  // 94 — how long a concept's lessons are, when the learner chose (LL1); null: by its study hours.
+  `
+  ALTER TABLE concepts ADD COLUMN lesson_length TEXT CHECK (lesson_length IN ('short', 'standard', 'long'));
+  `,
 ];

@@ -1895,6 +1895,9 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .guided-head .objectives { margin: 0 0 10px; padding-left: 1.2em; }
 .guided-readings { margin-top: 12px; flex-wrap: wrap; }
 .guided-examples { margin-top: 24px; }
+.length-choice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); }
+.length-choice label { display: inline-flex; align-items: center; gap: 8px; }
+.length-choice select { width: auto; height: 34px; font-size: 13.5px; }
 .guided-more { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; }
 .lesson-other-way { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .lesson-other-way p { margin: 0; }

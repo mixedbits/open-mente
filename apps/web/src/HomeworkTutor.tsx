@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LuMessageCircleQuestion } from "react-icons/lu";
 import * as api from "./api.ts";
-import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { ActionCost, useActionEstimates, MoreWith } from "./CostEstimate.tsx";
 import { MathText } from "./MathText.tsx";
 import { selectionText } from "./selection.ts";
 import { SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, useReplyStop } from "./StopReply.tsx";
@@ -184,7 +184,8 @@ export function HomeworkTutor({ assignment, k, label, working, initial, turn, on
           </SendOrStop>
         </div>
         <div className="tutor-foot">
-          <ActionCost estimate={costs?.homeworkTutor} />
+          <ActionCost estimate={costs?.homeworkTutor} per="a reply" />
+          {costs?.homeworkTutor && <MoreWith most={costs.homeworkTutorMore} />}
         </div>
       </form>
     </section>

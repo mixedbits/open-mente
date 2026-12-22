@@ -3,6 +3,7 @@ import { isScanSource, scanPictured } from "../course/documents.ts";
 import type { ConceptView, Goal, Store } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { workedExampleRule, workedExampleShape, type LessonOptions } from "./lesson-prompt.ts";
+import { GUIDED_EXAMPLES, type LessonLength } from "./lesson-length.ts";
 import { examplesFound, proveWorkedExamples } from "./lesson-prove.ts";
 import { LessonSchema, type VerifiedLesson } from "./lesson-schema.ts";
 import { subjectFit } from "./subject-fit.ts";
@@ -84,12 +85,12 @@ const GuidedSchema = ReplySchema.transform((v, ctx) => {
   return z.NEVER;
 });
 
-const system = (goal: Goal, concept: ConceptView) => [
+const system = (goal: Goal, concept: ConceptView, length: LessonLength = "standard") => [
   "You set up a guided lesson. The learner reads the course's own material for this lesson (given below, page by page) with a tutor beside them: you don't teach it or write a lesson. From that material only, write:",
   '- "title": the lesson\'s title.',
   '- "objectives": one to three, each "You will be able to …", that the reading teaches.',
   '- "read": two to four sentences saying what to read (each reading by its title, and its pages when they are given) and what to look for while reading it.',
-  '- "workedExamples": two or three, shown after the reading, the easiest first: each a problem solved step by step with the reading\'s own methods, terms and notation. The reading\'s own problems may be used, or new ones like them. None ([]) where the subject has nothing to work through.',
+  `- "workedExamples": ${GUIDED_EXAMPLES[length]}, shown after the reading, the easiest first: each a problem solved step by step with the reading's own methods, terms and notation. The reading's own problems may be used, or new ones like them. None ([]) where the subject has nothing to work through.`,
   ...[workedExampleRule(concept, subjectFit(goal, concept))].filter((r) => r !== null),
   '- "keyIdeas": one to six, as the material states them.',
   '- "commonMistakes": up to five a learner makes here.',
@@ -119,7 +120,7 @@ export async function writeGuidedLesson(deps: LlmDeps & { verifier?: Verifier },
   const seen = scans && scans.images.length && scans.chain.length ? scans : null;
   if (!opts.sources && !seen) throw new Error("This lesson has no reading to be guided by.");
   const user = seen ? `${request(goal, concept, opts)}\n\n${seen.prompt}`.trim() : request(goal, concept, opts);
-  const { value, model } = await jsonCall(deps, "tutor", "lesson_guided", system(goal, concept), user, GuidedSchema, { maxTokens: 8000, ...(seen ? { images: seen.images, chain: seen.chain } : {}) });
+  const { value, model } = await jsonCall(deps, "tutor", "lesson_guided", system(goal, concept, opts.length), user, GuidedSchema, { maxTokens: 8000, ...(seen ? { images: seen.images, chain: seen.chain } : {}) });
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   return { lesson: { ...value, sections: [], workedExamples, guided: true }, model };

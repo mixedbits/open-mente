@@ -358,6 +358,8 @@ export interface LessonMode {
   /** Its check isn't begun (GU4): the other way can be chosen. */
   canSwitch: boolean;
   other: { mode: "guided" | "written"; kept: boolean; estimate: Estimate | null };
+  /** How long the concept's lessons are (LL1). */
+  length?: { conceptId: string; lessonLength: "short" | "standard" | "long" | null; autoLength: "short" | "standard" | "long" } | null;
 }
 
 export const getLessonMode = (sessionId: string) => call<LessonMode>(`/api/sessions/${sessionId}/lesson-mode`);

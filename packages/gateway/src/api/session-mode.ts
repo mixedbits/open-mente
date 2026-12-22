@@ -45,7 +45,8 @@ export async function lessonModeRoutes(ctx: SessionContext, s: SessionRow, metho
       // And a scan's pages, as pictures (GU3c).
       estimate = config.models.primary ? await quick(other === "guided" ? guidedLessonEstimate(ectx, chars, read?.pages ?? 0) : writtenLessonEstimate(ectx, chars)) : null;
     }
-    sendJson(ctx.res, 200, { mode: now, guidable, canSwitch: guidable && canSwitchLesson(s), other: { mode: other, kept, estimate } });
+    const concept = store.concepts(s.goalId).find((c) => c.id === focus.conceptId);
+    sendJson(ctx.res, 200, { mode: now, guidable, length: concept ? { conceptId: concept.id, lessonLength: concept.lessonLength, autoLength: concept.autoLength } : null, canSwitch: guidable && canSwitchLesson(s), other: { mode: other, kept, estimate } });
     return;
   }
   if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");

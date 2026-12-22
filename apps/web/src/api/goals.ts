@@ -46,11 +46,17 @@ export type NextStep =
   | { to: "mastered"; since: string; practised: boolean; /** The day (local midnight) from which later recall counts. */ recallFrom: string; laterAnswers: number; laterAverage: number | null; /** The score now: Mastered also needs it at 80% (D164); absent from a card made before. */ estimate?: number | null }
   | { to: null; since: string };
 
+/** How long a concept's lessons are (LL1). */
+export type LessonLength = "short" | "standard" | "long";
+
 export interface ConceptView {
   id: string;
   title: string;
   /** What the learner can do once it is mastered (math in $...$). */
   masteryCriteria: string;
+  /** How long its lessons are (LL1): as the learner chose, else (null) by its study hours, `autoLength`. */
+  lessonLength?: LessonLength | null;
+  autoLength?: LessonLength;
   pack?: string;
   /** Ids of concepts that must be proficient (or mastered) first. */
   prereqs: string[];
@@ -136,6 +142,8 @@ export interface SameAsCandidates {
 }
 export const sameAsCandidates = (conceptId: string) => call<{ candidates: SameAsCandidates[] }>(`/api/concepts/${encodeURIComponent(conceptId)}/same-as`).then((r) => r.candidates);
 /** This concept is the same as that one of another goal: it is studied there from now on, and what was done on it here goes with it. */
+export const setLessonLength = (conceptId: string, length: LessonLength | null) =>
+  send<{ lessonLength: LessonLength | null; autoLength: LessonLength }>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/lesson-length`, { length });
 export const linkSameAs = (conceptId: string, otherId: string) => send<GoalSummary>("POST", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, { conceptId: otherId });
 /** Study it in this goal after all. */
 /** A goal that could cover a topic (D96). `fit`: what is in it looks like the same subject. */

@@ -114,6 +114,9 @@ export interface ConceptView {
   pack: string;
   masteryCriteria: string;
   estHours: number | null;
+  /** How long its lessons are, when the learner chose (LL1); null: by its study hours (`autoLength`). */
+  lessonLength: "short" | "standard" | "long" | null;
+  autoLength: "short" | "standard" | "long";
   prereqs: string[];
   mastery: MasteryEstimate;
   /** Lessons finished on this concept. */

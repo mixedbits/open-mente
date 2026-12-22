@@ -115,7 +115,11 @@ function newLesson({ c, rows, cost, study, practice, readItem, links }: RowParts
       {estimate && <CostHint estimate={estimate.session} />}
     </span>
   );
-  const items: Item[] = [{ label: "Build and start now", hint: `Built first, ahead of the queue: start it when it's ready${cost}`, onSelect: study }, ...practice, ...readItem, ...links];
+  // Another length than its hours would give (LL1): kept for the concept, then built.
+  const sized = (["short", "long"] as const)
+    .filter((l) => l !== (c.lessonLength ?? c.autoLength))
+    .map((l): Item => ({ label: `Build a ${l} lesson`, hint: l === "short" ? `The core idea, in fewer parts${cost}` : "More steps and examples; it costs more to write", onSelect: () => queue(c, l) }));
+  const items: Item[] = [{ label: "Build and start now", hint: `Built first, ahead of the queue: start it when it's ready${cost}`, onSelect: study }, ...sized, ...practice, ...readItem, ...links];
   return { main, items };
 }
 

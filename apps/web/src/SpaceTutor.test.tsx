@@ -1,7 +1,8 @@
+import { upTo } from "./CostEstimate.tsx";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ChangeOffer } from "./api.ts";
-import { cachedText, CopyReads, offerRead, offerWhileTyping, upTo } from "./SpaceTutor.tsx";
+import { cachedText, CopyReads, offerRead, offerWhileTyping } from "./SpaceTutor.tsx";
 
 // What the research tutor reads of the document open, said in its panel (RT1).
 
