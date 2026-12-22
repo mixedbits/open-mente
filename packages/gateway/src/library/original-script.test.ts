@@ -11,7 +11,7 @@ const INLINE = /^(A|B|I|SPAN|EM|IMG|MATH|MI)$/i;
 const WINDOW = { innerWidth: 800, innerHeight: 600 };
 
 /** `tick`: how many milliseconds pass each time the script looks at the clock. */
-function open(body: string, tick = 0) {
+function open(body: string, tick = 0, /** What the pointer finds on top of everything, as for a layer a style sheet adds to it. */ over: string | null = null) {
   const { document, Document, Element } = parseHTML(`<!doctype html><html><head></head><body>${body}</body></html>`);
   const said: Record<string, unknown>[] = [];
   const heard: Record<string, ((e: unknown) => void)[]> = {};
@@ -42,7 +42,10 @@ function open(body: string, tick = 0) {
     getBoundingClientRect() { return line; }
   }
   proto.createRange = () => new FakeRange();
-  proto.elementsFromPoint = () => Array.from(document.querySelectorAll("body *")).reverse();
+  proto.elementsFromPoint = () => {
+    const found = Array.from(document.querySelectorAll("body *")).reverse();
+    return over ? [document.querySelector(over)!, ...found, document.body] : found;
+  };
   Object.defineProperty(proto, "currentScript", { configurable: true, get: () => null });
   for (const [name, value] of Object.entries({ clientWidth: 800, clientHeight: 600, scrollWidth: 800, scrollHeight: 600, clientLeft: 0, clientTop: 0 })) {
     Object.defineProperty(document.documentElement, name, { configurable: true, value });
@@ -84,6 +87,15 @@ function open(body: string, tick = 0) {
 describe("the script in a saved page's frame (OV3)", () => {
   it("is plain enough for older web views, and can be put in a page", () => {
     expect(FRAME_SCRIPT).not.toMatch(/<\/script|\(\?<[=!]|\?\?=|\.at\(|replaceAll|structuredClone/i);
+  });
+
+  it("sees words under a page-wide layer of a box that holds them, though the box has its own ground", () => {
+    const page = '<div id="wrap" style="background-color: rgb(250, 249, 245)"><p>The words of a page with a grain over it.</p></div>';
+    const grain = open(page, 0, "#wrap");
+    expect(grain.find("words of a page")).toBe(true);
+    // A box that doesn't hold them, drawn over them, still hides them.
+    const curtain = open(`${page}<div id="curtain" style="background-color: rgb(0, 0, 0)"></div>`, 0, "#curtain");
+    expect(curtain.find("words of a page")).toBe(false);
   });
 
   it("bookmarks the text under a fixed or sticky header and bounds the words it reports", () => {
