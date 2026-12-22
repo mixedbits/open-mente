@@ -1,3 +1,4 @@
+import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FormulaText } from "./MathText.tsx";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
@@ -134,6 +135,24 @@ export function NotebookPane({
       setSaving(!ok ? "failed" : pending.current.size ? "saving" : "saved");
     }
     return ok;
+  }
+  const [reading, setReading] = useState(false);
+  /** Copy the text of a note's photos into it (PT2b), once what was typed is saved. */
+  async function readPhotos(id: number) {
+    setReading(true);
+    try {
+      if (!(await flush())) return;
+      const done = await api.readNotePhotos(id);
+      base.current.set(id, done.note.updatedAt);
+      if (!live.current) return;
+      setNote((n) => (n?.id === id ? done.note : n));
+      setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: done.note.text, updatedAt: done.note.updatedAt } : n)));
+      setError(done.left ? `${done.left} photo${done.left === 1 ? "" : "s"} left to read: press again.` : null);
+    } catch (e) {
+      if (live.current) setError((e as Error).message);
+    } finally {
+      if (live.current) setReading(false);
+    }
   }
   function edit(id: number, input: NoteInput) {
     pending.current.set(id, { ...pending.current.get(id), ...input });
@@ -338,9 +357,13 @@ export function NotebookPane({
               {takenOut?.has(note.id) && <p className="hint note-not-found">Its passage was taken out of the copy. Your note is kept, with its words.</p>}
             </figure>
           )}
-          <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
-            <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
-          </Suspense>
+          {/* Not typed in while its photos are read: what is read goes into the note as saved. */}
+          <div inert={reading}>
+            <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
+              <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
+            </Suspense>
+          </div>
+          <ReadPhotos doc={note.doc} reading={reading} onRead={() => void readPhotos(note.id)} />
           {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a lesson on ${note.origin.label}` : ""}.</p>}
           {!footer && noteFoot(note)}
         </div>
@@ -377,6 +400,34 @@ export function NotebookPane({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** How many of a note's pictures haven't had their text copied into it. */
+export function unreadPictures(doc: unknown): number {
+  const found = new Set<string>();
+  const walk = (n: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }) => {
+    const src = String(n.attrs?.src ?? "");
+    if (n.type === "image" && !n.attrs?.read && src.startsWith("data:image/")) found.add(src);
+    (n.content as (typeof n)[] | undefined)?.forEach(walk);
+  };
+  walk(doc as Parameters<typeof walk>[0]);
+  return found.size;
+}
+
+/** Read the photos (PT2b): under a note with pictures the tutor can't read yet, with what one photo costs. */
+export function ReadPhotos({ doc, reading, onRead }: { doc: unknown; reading: boolean; onRead: () => void }) {
+  const costs = useActionEstimates();
+  const unread = unreadPictures(doc);
+  if (!unread) return null;
+  return (
+    <div className="actions">
+      <button type="button" className="btn secondary small" disabled={reading} onClick={onRead}>
+        {reading ? "Reading…" : unread === 1 ? "Read the photo" : `Read the ${unread} photos`}
+      </button>
+      {costs?.handwriting && <span className="hint">{costText(costs.handwriting, "a photo")}</span>}
+      <span className="hint">Your tutor reads a note's text, not its pictures: this copies what they say under each, for you to check.</span>
     </div>
   );
 }
