@@ -141,9 +141,9 @@ describe("a plugin's figure in a text", () => {
       return { status: res.status, body: (await res.json()) as Record<string, unknown> };
     };
     try {
-      expect((await ask("GET", "/api/plugins")).body).toEqual({ plugins: [{ id: "chess", title: "Chess", enabled: true }] });
+      expect((await ask("GET", "/api/plugins")).body).toMatchObject({ plugins: [{ id: "chess", title: "Chess", enabled: true }] });
       expect((await ask("POST", "/api/widget", { block: block("d4") })).body).toMatchObject({ widget: { state: "on", words: "A board with d4." } });
-      expect((await ask("PUT", "/api/plugins/chess", { enabled: false })).body).toEqual({ plugins: [{ id: "chess", title: "Chess", enabled: false }] });
+      expect((await ask("PUT", "/api/plugins/chess", { enabled: false })).body).toMatchObject({ plugins: [{ id: "chess", title: "Chess", enabled: false }] });
       expect((await ask("POST", "/api/widget", { block: block("d4") })).body).toMatchObject({ widget: { state: "off", words: "A board with d4." } });
       expect((await ask("POST", "/api/widget", { block: "kind: plane" })).body).toEqual({ widget: null });
       expect((await ask("PUT", "/api/plugins/other", { enabled: true })).status).toBe(404);

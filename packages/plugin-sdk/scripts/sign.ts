@@ -12,7 +12,7 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { checkOfficial, NAME } from "../../gateway/src/plugins/official.ts";
+import { checkOfficial, NAME, SETTINGS } from "../../gateway/src/plugins/official.ts";
 
 /** As `packages/gateway/src/plugins/official.ts` reads it. */
 const SIGNED = "openmente-plugin-v1\n";
@@ -29,6 +29,7 @@ function filesUnder(folder: string): string[] {
 
 export function signFolder(folder: string, privateKey: string, keyName: string): void {
   if (!/^[a-z0-9-]{1,40}$/.test(keyName)) throw new Error("a key's name is lower-case letters, digits and -");
+  writeFileSync(join(folder, SETTINGS.name), SETTINGS.text);
   const description = JSON.parse(readFileSync(join(folder, "plugin.json"), "utf8")) as Record<string, unknown>;
   const names = filesUnder(folder).map((file) => relative(folder, file).split(sep).join("/")).filter((name) => !OWN.includes(name) && !LEFT_BY_SYSTEMS.includes(name.split("/").at(-1)!)).sort();
   description["files"] = Object.fromEntries(names.map((name) => {
@@ -55,6 +56,8 @@ export async function signAndCheck(folder: string, keyFile: string, keyName: str
   rmSync(signature, { force: true });
   if (!worker || !Object.hasOwn(files, worker)) throw new Error(`plugin.json names ${worker ?? "no file"} as its worker, which isn't in the folder`);
   if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version ?? "")) throw new Error(`plugin.json gives the version as "${version}": write three numbers, as 1.2.0`);
+  const nested = Object.keys(files).find((name) => /\/[jt]sconfig\.json$|^jsconfig\.json$/i.test(name));
+  if (nested) throw new Error(`"${nested}" would change what the plugin's program imports: leave it out`);
   throw new Error("the app can't read this plugin.json: check its manifest against PluginManifest in packages/plugin-sdk");
 }
 

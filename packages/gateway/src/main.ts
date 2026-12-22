@@ -1,6 +1,7 @@
 // First: every outbound request goes through the gate (D151), before any other module is loaded.
 import "./net/gate-on.ts";
 import { PluginHost } from "./plugins/host.ts";
+import { PluginShelf } from "./plugins/shelf.ts";
 import { setPlugins } from "./plugins/taking-part.ts";
 import { setGatewayHost } from "./net/egress.ts";
 import { visionChain } from "./models/vision.ts";
@@ -35,7 +36,7 @@ import { goalDir } from "./workspace/write.ts";
 import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { announceTheme, sendThemesTo } from "./appearance.ts";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 /**
  * Gateway entry point.
@@ -45,6 +46,7 @@ import { join } from "node:path";
  *   OPENMENTE_WEB_DIR               directory with the built web UI
  *   OPENMENTE_EXIT_ON_STDIN_CLOSE   "1" = exit when stdin closes (desktop sidecar: dies with its parent)
  *   OPENMENTE_QUEUE_GAP_MS          how long the queue rests between builds, in ms (default 5000; the e2e run uses 0)
+ *   OPENMENTE_PLUGINS               folders of plugins being written, run unsigned (only when run from the source, with Node)
  *   OPENMENTE_TEST_LOCAL_PAGES      "1" = pages served by this computer itself can be saved (only the e2e run, which serves its own)
  *   OPENMENTE_TOKEN                 the launch's token, at least 32 characters (D152): every /api request must carry it. The
  *                                   desktop app makes one each launch; without one, one is made here and the app's
@@ -141,8 +143,13 @@ const phone = new PhoneLinks({
   sees: async (role) => (await visionChain(await loadConfig(home), role, { openrouter: openrouterPrices })).length > 0, ...(process.env.OPENMENTE_PHONE_HOST ? { address: () => process.env.OPENMENTE_PHONE_HOST ?? null } : {}) });
 const plugins = new PluginHost();
 setPlugins({ store, host: plugins });
+// Plugins being written run from a folder, unsigned: never in the shipped app, which is compiled with Bun.
+const writing = "Bun" in globalThis ? [] : (process.env.OPENMENTE_PLUGINS ?? "").split(delimiter).filter(Boolean);
+const pluginShelf = new PluginShelf(join(home, "plugins"), plugins, { writing });
+// Checking every file of a large plugin takes a moment: the app doesn't wait for it.
+void pluginShelf.load();
 const server = createGateway({
-  plugins, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+  plugins, pluginShelf, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 setGatewayHost(`127.0.0.1:${bound}`);
