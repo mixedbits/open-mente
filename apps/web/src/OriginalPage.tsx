@@ -164,7 +164,7 @@ export function OriginalPage({
     const clicked = notes.find((n) => n.id === id);
     if (!clicked || clicked.bookmark) return;
     // As in the reader: one note with the learner's own words is opened; of several on the same words, one is picked.
-    const same = notes.filter((n) => bare(n.quote) === bare(clicked.quote));
+    const same = notes.filter((n) => !n.bookmark && bare(n.quote) === bare(clicked.quote));
     const own = same.filter((n) => n.words);
     if (own.length === 1 || same.length === 1) return onOpenNote((own[0] ?? clicked).id);
     setTip(null);

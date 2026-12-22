@@ -498,7 +498,7 @@ export function Reader({
     () => [
       ...now.marked.map((n): PageNote => ({ id: n.id, quote: quoteForFrame(copy, n.quote ?? ""), words: n.origin?.by === "tutor" ? "" : n.text.trim() })),
       // (Notes are numbered from 1: the bookmark is 0.)
-      ...(bookmark ? [{ id: 0, quote: quoteForFrame(copy, bookmark.words), words: "", bookmark: { before: bookmark.before, after: bookmark.after } }] : []),
+      ...(bookmark?.words ? [{ id: 0, quote: quoteForFrame(copy, bookmark.words), words: "", bookmark: { before: bookmark.before, after: bookmark.after } }] : []),
     ],
     [now, copy, bookmark],
   );
@@ -796,6 +796,7 @@ export function Reader({
           frame={frame}
           requested={!!goesTo && !bookmarkFallback}
           version={copyVersion}
+          marked={now}
         />
       )}
       {/* While a note is being written, a new selection doesn't offer to replace it. */}

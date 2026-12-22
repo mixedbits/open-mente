@@ -739,14 +739,6 @@ function markAt(x, y) {
 
 /* ---------- finding ---------- */
 
-/* Bookmarks follow the first readable line, ignoring a floating menu or header. */
-function floating(el) {
-  for (let box = el; box && box !== html; box = box.parentElement) {
-    if (/^(fixed|sticky)$/.test(boxOf(box).position)) return true;
-  }
-  return false;
-}
-
 /* The letters just before and after what is selected, to tell it from the same words elsewhere. */
 function* around() {
   const picked = window.getSelection();
@@ -787,8 +779,7 @@ function* bookmarkParts(quote, context, test = isSeen, whole = false) {
     while (from >= 0) {
       yield;
       const end = from + words.length;
-      const part = partsOf(read, from, from + 1)[0];
-      if (!floating(part.el)) {
+      {
         let l = 0, r = 0;
         while (l < context.before.length && letters[from - l - 1] === context.before[context.before.length - l - 1]) l++;
         const next = key.slice(words.length) + context.after;

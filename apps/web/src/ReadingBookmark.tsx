@@ -15,6 +15,8 @@ interface Props {
   requested: boolean;
   /** Changes when the text does. */
   version: string;
+  /** Changes when the reader's own marks do: they rewrite the text nodes a highlight stands on. */
+  marked: unknown;
 }
 
 /** The bookmarked words as they stand in the reader's text, found as a note's passage is. */
@@ -42,7 +44,7 @@ const painted = (): Painted | null => (typeof CSS !== "undefined" && "highlights
  * The bookmark of a saved link: its words stay highlighted, the page goes to them when opened, and a small button
  * goes back to them or removes it. It is made from a selection, as a note is.
  */
-export function ReadingBookmark({ source, mark, onClear, article, original, frame, requested, version }: Props) {
+export function ReadingBookmark({ source, mark, onClear, article, original, frame, requested, version, marked }: Props) {
   const [problem, setProblem] = useState("");
   const ready = !original || !!frame;
 
@@ -57,7 +59,7 @@ export function ReadingBookmark({ source, mark, onClear, article, original, fram
 
   // Only opening a view goes to it: saving one never moves the page.
   useEffect(() => {
-    if (ready && !requested && mark) go();
+    if (ready && !requested && mark?.words) go();
   }, [original, ready]);
   useEffect(() => setProblem(""), [mark]);
   // (The original paints its own, with the notes' marks.)
@@ -67,9 +69,9 @@ export function ReadingBookmark({ source, mark, onClear, article, original, fram
     const range = passageIn(article.current, mark);
     if (range) paint.set("bookmark", new Highlight(range));
     return () => paint.delete("bookmark");
-  }, [mark, original, version]);
+  }, [mark, original, version, marked]);
 
-  if (!mark) return null;
+  if (!mark?.words) return null;
   async function remove() {
     try {
       await clearBookmark(source.id);
