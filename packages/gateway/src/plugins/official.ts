@@ -46,7 +46,7 @@ const descriptionSchema = z.strictObject({
 
 export type Refusal = "unofficial" | "changed" | "newer_app" | "other_computer";
 
-const WORDS: Readonly<Record<Refusal, string>> = {
+export const REFUSED: Readonly<Record<Refusal, string>> = {
   unofficial: "This isn't an official OpenMente plugin, so it wasn't turned on. Remove it, and add plugins from Settings.",
   changed: "This plugin's files aren't the ones that were published, so it wasn't turned on. Remove it and add it again.",
   newer_app: "This plugin was made for another version of OpenMente. Update the app, or the plugin.",
@@ -58,7 +58,7 @@ export type Checked =
   | { ok: false; reason: Refusal; message: string };
 
 function refuse(reason: Refusal): Checked {
-  return { ok: false, reason, message: WORDS[reason] };
+  return { ok: false, reason, message: REFUSED[reason] };
 }
 
 export interface CheckOptions {
@@ -149,7 +149,7 @@ export async function officialPlugin(folder: string, options: CheckOptions = {})
   const verifyAgain = async (): Promise<void> => {
     const again = await checkOfficial(folder, options);
     if (!again.ok) throw new Error(again.message);
-    if (again.version !== checked.version || again.manifest.id !== checked.manifest.id) throw new Error(WORDS.changed);
+    if (again.version !== checked.version || again.manifest.id !== checked.manifest.id) throw new Error(REFUSED.changed);
   };
   return { ok: true, plugin: { manifest: checked.manifest, worker: checked.worker, verify: verifyAgain, version: checked.version }, version: checked.version };
 }

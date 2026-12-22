@@ -1,6 +1,7 @@
 import { handleGoalPlugins } from "./api/plugin-goals.ts";
 import { handlePlugins } from "./api/plugins.ts";
 import type { PluginHost } from "./plugins/host.ts";
+import type { PluginShelf } from "./plugins/shelf.ts";
 import { sendPlaneFrame } from "./plugins/plane-frame.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { handlePhone } from "./api/phone.ts";
@@ -46,6 +47,8 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
   /** Directory holding the built web UI. When absent, only the API is served. */
   webDir?: string;
   plugins?: PluginHost;
+  /** The plugins on this computer, to be removed from it. */
+  pluginShelf?: PluginShelf;
   /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */
   phone?: import("./phone/phone.ts").PhoneLinks;
   /** The launch's token (D152): every `/api` request must carry it. */
@@ -159,7 +162,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       sendJson(res, 200, geometryToMove(url.searchParams.get("block") ?? "", moves, frame));
       return;
     }
-    if (await handlePlugins(opts.store, opts.plugins, req, res, url.pathname)) return;
+    if (await handlePlugins(opts.store, opts.plugins, opts.pluginShelf, req, res, url.pathname)) return;
     if (await handleGoalPlugins(opts.store, opts.plugins, req, res, url.pathname)) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;

@@ -31,6 +31,8 @@ export interface PluginManifest {
   id: string;
   title: string;
   subjects: string[];
+  /** What it does for the learner, in a sentence, for the plugins' page. */
+  about?: string;
   guidance?: string;
   facts?: boolean;
   checks?: boolean;

@@ -17,6 +17,7 @@ export const manifestSchema = z.strictObject({
   id: identifier,
   title: z.string().min(1).max(80),
   subjects: z.array(z.string().min(1).max(60)).min(1).max(12),
+  about: z.string().min(1).max(240).optional(),
   guidance: z.string().max(1000).optional(),
   facts: z.boolean().optional(),
   checks: z.boolean().optional(),

@@ -1705,7 +1705,8 @@ plugins first and its own use later:
   only the catalogue's hosts. (Files on a GitHub release are sent on to another host, which the gate refuses today: that host is
   named too, or the files are kept elsewhere.)
 - **From a folder, for writing one:** only when the app is run from its source.
-- **Its files** are in a folder of their own beside the app's data, one folder a version, so an update that fails leaves the old one.
+- **Its files** (built, PG4b) are in a folder of their own beside the app's data, `plugins/<id>/<version>`, so an update that fails leaves the old one: the newest version that is whole is run. A folder under
+  another plugin's name is refused.
 - **A lesson outlives its plugin.** The description and the still picture are saved with it, so old work can be read when
   the plugin is off or gone. Its questions then can't be answered, and **Add** is offered; their evidence stays.
 - **A course file** carries the description only (§13g, D105), never the picture, and the names of the plugins it uses, which the
