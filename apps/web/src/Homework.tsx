@@ -6,6 +6,7 @@ import { FileTextButton } from "./FileTextButton.tsx";
 import { HomeworkTutor } from "./HomeworkTutor.tsx";
 import { MadeProblems, MakeAssignment } from "./HomeworkMade.tsx";
 import { MathText } from "./MathText.tsx";
+import { Modal } from "./Modal.tsx";
 import { AskOnPhone, PhoneAnswers, PhoneDraft, PhonePages } from "./PhoneLink.tsx";
 import { base64 } from "./phone/encoding.ts";
 import { shrink } from "./phone/shrink.ts";
@@ -23,6 +24,20 @@ export function mergeNext(qs: readonly Question[], i: number): Question[] {
   return [...qs.slice(0, i), { ...a, ...(also.length ? { also } : {}), prompt: `${a.prompt}\n\n${b.prompt}`, working }, ...qs.slice(i + 2)];
 }
 
+/** Homework in its own wide window, from the strip at the right. */
+export function HomeworkModal({ open, onClose, ...of }: Parameters<typeof Homework>[0] & { open: boolean; onClose: () => void }) {
+  // Made when it is first opened, and kept after: closing it loses nothing typed, read or being made.
+  const [made, setMade] = useState(open);
+  if (open && !made) setMade(true);
+  if (!made) return null;
+  return (
+    <Modal title="Homework" keep shown={open} onClose={onClose}>
+      <button type="button" className="icon-btn homework-close" aria-label="Close" onClick={onClose}>×</button>
+      <Homework {...of} />
+    </Modal>
+  );
+}
+
 /** "Due Jan 10" (or "Due today", "Was due Jan 3"), or nothing: as the due date reads against today. */
 export function dueLine(due: string | null, today: string = new Date().toLocaleDateString("en-CA")): string | null {
   if (!due) return null;
@@ -35,7 +50,7 @@ export function dueLine(due: string | null, today: string = new Date().toLocaleD
 const workedLine = (a: api.AssignmentSummary) => `${a.worked} of ${a.questions} question${a.questions === 1 ? "" : "s"} worked`;
 
 /**
- * Homework (HW1a, D170): a goal's assignments, the soonest due first, or one lesson's (in its Homework tab). One is
+ * Homework (HW1a, D170): a goal's assignments, the soonest due first, or one lesson's. One is
  * added from a PDF or pasted text; its questions are split out by their numbering, to be corrected; each has a box
  * for your working. Opened, it shows in the list's place.
  */
@@ -68,7 +83,6 @@ export function Homework({ slug, lessons, conceptId = null }: { slug: string; le
   return (
     <div className="panel homework">
       <div>
-        <h2>Homework</h2>
         <p className="muted">Assignments from your course, to work through here: upload one, check how its questions were split, and write your working under each.</p>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}

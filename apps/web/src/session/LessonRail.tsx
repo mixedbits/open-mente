@@ -1,7 +1,7 @@
-import { LuBookImage, LuChartSpline, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
+import { LuBackpack, LuBookImage, LuChartSpline, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
 
 /** The lesson's tools, in a strip down the side: each with its icon and name. */
-export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebookId, worksheet, tutorOpen, notesOpen, graphOpen, sketchbookOpen = false, onTutor, onNotes, onGraph, onSketchbook, onWorksheet }: {
+export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebookId, worksheet, tutorOpen, notesOpen, graphOpen, sketchbookOpen = false, onTutor, onNotes, onGraph, onSketchbook, onWorksheet, onHomework }: {
   /** The lesson is under way and not finished: every tool is offered, not the notes alone. */
   tools: boolean;
   /** The tutor is offered with the other tools (not beside a closed-book check, CT1). */
@@ -23,6 +23,8 @@ export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebo
   /** Open the sketches the tutor drew in this lesson (SK13); absent where there is none to show. */
   onSketchbook?: () => void;
   onWorksheet: () => void;
+  /** Open this lesson's homework (HW1a); absent beside a check. */
+  onHomework?: (() => void) | undefined;
 }) {
   return (
     <nav className="lesson-rail" aria-label={label}>
@@ -69,6 +71,10 @@ export function LessonRail({ tools, tutor = true, label = "Lesson tools", notebo
       {tools && worksheet && <button type="button" onClick={onWorksheet}>
         <LuClipboardList aria-hidden="true" />
         <span>Worksheet</span>
+      </button>}
+      {onHomework && <button type="button" onClick={onHomework}>
+        <LuBackpack aria-hidden="true" />
+        <span>Homework</span>
       </button>}
     </nav>
   );

@@ -2244,8 +2244,10 @@ on it (a guided lesson is a lesson whose reading is its whole body).
 
 ### Homework (HW1–HW3; D170)
 
-- **Where:** a lesson has two tabs, **Lesson** and **Homework** (with the number open); the goal's page
-  lists every assignment by its due date.
+- **Where:** **Homework** in the strip down the right edge, under **Worksheet**, opens it in a wide
+  window: on a course's page every assignment by its due date, in a lesson that lesson's. A click
+  outside the window doesn't close it (a form half filled stays); Escape and × do. (Until HW4 it was a
+  panel on the goal's page and a tab beside the lesson.)
 - **An assignment (HW1):** a title, a due date (optional), whether it is graded (yes for one uploaded,
   no for one the app makes), and its material: a PDF, photos (from the computer or the phone's
   **Take a photo**, PH2; several pages in order) or pasted text. The questions are split out by code

@@ -24,7 +24,6 @@ describe("homework (HW1a)", () => {
 
   it("offers to add an assignment", () => {
     const html = renderToStaticMarkup(<Homework slug="g" lessons={[]} />);
-    expect(html).toContain("<h2>Homework</h2>");
     expect(html).toContain("Add an assignment");
   });
 });

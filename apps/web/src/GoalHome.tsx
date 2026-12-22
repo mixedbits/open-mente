@@ -10,7 +10,6 @@ import { SpaceAssumes, SpaceStart } from "./Space.tsx";
 import { SpaceSummary } from "./SpaceSummary.tsx";
 import { Explanations } from "./Explanations.tsx";
 import { WorksheetsPanel } from "./Worksheets.tsx";
-import { Homework } from "./Homework.tsx";
 import { useAssessments } from "./goalHome/assessments.ts";
 import { useBigTopic, useBreakDown, useSameAs } from "./goalHome/conceptChanges.ts";
 import { CoverOffer, useTopicCover } from "./goalHome/CoverOffer.tsx";
@@ -139,7 +138,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   return (
     <section className={`page ${hasTutor ? `workspace ${tools.panelShown ? "with-tutor" : ""}` : ""}`}>
       {/* The goal's tutor is where every tutor is (D88): a tool in the strip down the right edge, its conversation in the panel docked beside it. */}
-      {hasTutor && <GoalTools goal={goal} tools={tools} sheetConcepts={sheetConcepts} onWorksheet={onWorksheet} onChanged={onChanged} onQueued={worksheetQueued} onReadLesson={onReadLesson} />}
+      {hasTutor && <GoalTools goal={goal} tools={tools} sheetConcepts={sheetConcepts} homework={plan?.status === "approved" && !goal.space ? concepts.map((c) => ({ id: c.id, title: c.title })) : []} onWorksheet={onWorksheet} onChanged={onChanged} onQueued={worksheetQueued} onReadLesson={onReadLesson} />}
       <GoalHeader summary={summary} onEdit={onEdit} onOpenGoal={onOpenGoal} openRedo={roadmapRedo.openRedo} />
       {summary.extension && <ExtensionPanel goal={goal} extension={summary.extension} onEdit={onEdit} />}
 
@@ -201,9 +200,6 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
 
       {/* Worksheets (D103) made for this goal; one is made from the strip at the right. */}
       {plan?.status === "approved" && !goal.space && <WorksheetsPanel key={`${tools.sheetsRead}:${madeWorksheets}`} slug={goal.slug} onOpen={onWorksheet} />}
-
-      {/* Homework (HW1a): the course's assignments, the soonest due first. */}
-      {plan?.status === "approved" && !goal.space && concepts.length > 0 && <Homework slug={goal.slug} lessons={concepts.map((c) => ({ id: c.id, title: c.title }))} />}
 
       <FilesPanel summary={summary} files={files} />
     </section>
