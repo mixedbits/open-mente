@@ -2283,6 +2283,19 @@ on it (a guided lesson is a lesson whose reading is its whole body).
     app made, the proved answers are known, and code also refuses a reply that contains one.
   - A course with "no outside help" (§11) has no homework tutor: the tab says so. Help received is
     written to the journal for each assignment.
+  - *As built (HW2):* **Ask the tutor** under each question; each has its own conversation, kept
+    (`assignment_messages`, by the question's name, so correcting the split keeps it with its
+    question; a removed question takes its conversation). The tutor sees the question, the others
+    (short, so their answers are known too), the working in the box, the lesson's key ideas and, from
+    the course's saved readings, the passages that fit, to quote in its own words (checked by code).
+    Every reply is written whole and read before it is shown: the reviewer looks for four things
+    (a result, a yes-or-no on a final answer, a line of the solution, something to hand in), quoting
+    the words that do each; any one sends it back once, then it is withheld, and a review that can't
+    be read shows nothing. Turns run in the gateway (JB1): leaving doesn't stop them, Stop does.
+    **Drill down** goes under the words selected in a reply. A check of the goal waiting is guarded as
+    elsewhere. Each question put to it is in the journal. The reviewer is a model and can be wrong
+    both ways: tried on a small local one (gpt-oss:20b) with 23 labelled replies, all judged rightly
+    after tuning. The phone has no homework tutor yet.
 - **Assignments the app makes (HW3):** **Make an assignment** on the Homework tab: proved problems on
   the lesson's concept (and earlier ones, chosen), made as a worksheet's are (WS1), with the number and
   the cost on the button. Answered with the homework tutor beside them; **Hand it in** grades them as

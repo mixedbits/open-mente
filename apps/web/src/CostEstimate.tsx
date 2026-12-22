@@ -119,7 +119,7 @@ export function roadmapCostShort(estimate: GoalEstimate | null): string | null {
   return `${priced(r) ? `≈ ${formatUsdRange(r.costUsd)}` : tokenRange(r.tokens)} to finish${part ? ` (${part.work})` : ""}`;
 }
 
-export type ActionEstimates = Record<"tutor" | "lessonTutor" | "advisor" | "report" | "handwriting" | "assignmentPage" | "gradePhoto" | "moreChecks" | "practice" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
+export type ActionEstimates = Record<"tutor" | "lessonTutor" | "homeworkTutor" | "advisor" | "report" | "handwriting" | "assignmentPage" | "gradePhoto" | "moreChecks" | "practice" | "grade" | "appeal" | "teach" | "teachAnswer" | "simplify" | "reexplain" | "finish" | "lower" | "sorting" | "session" | "plan", Estimate>;
 
 let actionsCache: { at: number; promise: Promise<ActionEstimates | null> } | null = null;
 

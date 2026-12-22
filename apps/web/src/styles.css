@@ -594,6 +594,16 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .homework-split-row { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .homework-label input { width: 6em; }
 .lesson-tabs { margin-top: 8px; }
+/* The tutor under a question (HW2) */
+.homework-work { display: grid; gap: 12px; }
+.homework-work[hidden] { display: none; }
+.homework-help { align-items: flex-start; }
+.homework-tutor { flex: 1 1 100%; display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.homework-tutor .head-row { display: flex; justify-content: space-between; align-items: center; }
+.homework-tutor .tutor-log { max-height: 460px; }
+.homework-tutor .bubble blockquote { margin: 0 0 6px; padding-left: 10px; border-left: 3px solid var(--accent); color: var(--muted); }
+.homework-ask { display: grid; gap: 8px; }
+.homework-cited { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 /* Its pages as pictures (HW1b): chosen, small in a row; kept, each as wide as the assignment */
 .homework-thumbs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .homework-thumbs li { display: grid; justify-items: center; gap: 2px; }

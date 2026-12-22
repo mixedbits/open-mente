@@ -9,6 +9,8 @@ import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { putPage, getPage, PAGE_BYTES, pageJpeg, addAssignment, AssignmentPatchSchema, deleteAssignment, getAssignment, listAssignments, MAX_MATERIAL, MAX_QUESTIONS, MAX_WORKING, NewAssignmentSchema, saveWorking, updateAssignment } from "../homework/assignments.ts";
+import { answerHomework, askable, homeworkConversation, HomeworkAskSchema, homeworkMessages, homeworkTutorAllowed, NO_HOMEWORK_TUTOR } from "../homework/tutor.ts";
+import { sendTurnEvents, StopSchema, tutorTurnsFor } from "./tutor-turns.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { friendlyModelError } from "./setup.ts";
 import { abortOnClose, HttpError, readJsonBody, sendJson } from "./http.ts";
@@ -25,13 +27,16 @@ const PATCH_BODY = (MAX_MATERIAL + MAX_QUESTIONS * MAX_WORKING) * 3 + 50_000;
  * (read, change, delete), `/api/assignments/:id/questions/:n/working` (the working on one question). HW1b:
  * `/api/goals/:id/assignments/read` (a page's picture read into text; whether one can be), `/api/assignments/:id/pages` (one more page
  * kept) and `/api/assignments/:id/pages/:n` (one, as its JPEG).
+ * HW2: `/api/assignments/:id/tutor` (each question's conversation and its turn under way), `…/tutor/:key` (ask; the
+ * turn is the gateway's, JB1), `…/tutor/:key/stop` and `…/tutor/:key/turns/:n` (follow one).
  */
-export async function handleAssignments(deps: { store?: Store; home?: string; streamer?: Streamer; openrouterPrices?: OpenRouterPrices; resolve?: (ref: string, config: Config) => Promise<ModelTarget> }, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const path = url.pathname;
   const ofGoal = /^\/api\/goals\/([A-Za-z0-9-]+)\/assignments(\/read)?$/.exec(path);
   const one = /^\/api\/assignments\/(\d+)(?:\/questions\/(\d+)\/working)?$/.exec(path);
   const page = /^\/api\/assignments\/(\d+)\/pages(?:\/(\d+))?$/.exec(path);
-  if (!ofGoal && !one && !page) return false;
+  const tutor = /^\/api\/assignments\/(\d+)\/tutor(?:\/([A-Za-z0-9:_%-]{1,120})(?:\/(stop|turns\/(\d+)))?)?$/.exec(path);
+  if (!ofGoal && !one && !page && !tutor) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Homework isn't available.");
   const method = req.method ?? "GET";
@@ -78,6 +83,8 @@ export async function handleAssignments(deps: { store?: Store; home?: string; st
         sendJson(res, 201, { assignment: addAssignment(store, goalId, input) });
         return true;
       }
+    } else if (tutor) {
+      if (await tutorRoutes(deps, store, home, req, res, { id: Number(tutor[1]), key: tutor[2], action: tutor[3], turn: Number(tutor[4]) })) return true;
     } else if (page) {
       const id = Number(page[1]);
       if (page[2] === undefined && method === "POST") {
@@ -105,9 +112,13 @@ export async function handleAssignments(deps: { store?: Store; home?: string; st
         return true;
       } else if (method === "PATCH") {
         const patch = AssignmentPatchSchema.parse(await readJsonBody(req, PATCH_BODY));
+        // A reply under way is kept with the question it was asked about.
+        const turns = tutorTurnsFor(store);
+        if (patch.questions && getAssignment(store, id).questionList.some((q) => turns.busy(homeworkConversation(id, q.key)))) throw new HttpError(409, "tutor_busy", "The tutor is still answering a question of this assignment. Save the questions once it has.");
         sendJson(res, 200, { assignment: updateAssignment(store, id, patch) });
         return true;
       } else if (method === "DELETE") {
+        for (const q of getAssignment(store, id).questionList) tutorTurnsFor(store).stop(homeworkConversation(id, q.key));
         deleteAssignment(store, id);
         sendJson(res, 200, { ok: true });
         return true;
@@ -118,4 +129,61 @@ export async function handleAssignments(deps: { store?: Store; home?: string; st
     throw err;
   }
   throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+}
+
+interface AssignmentDeps {
+  store?: Store;
+  home?: string;
+  streamer?: Streamer;
+  openrouterPrices?: OpenRouterPrices;
+  resolve?: (ref: string, config: Config) => Promise<ModelTarget>;
+}
+
+/** What the page is told when the homework tutor's turn fails. */
+function tutorError(err: unknown): string {
+  if (err instanceof ModelCallError) return friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model");
+  if (err instanceof StateError || err instanceof HttpError) return err.message;
+  return "The reply couldn't be written and checked, so it isn't shown. Ask again.";
+}
+
+/** The homework tutor's routes (HW2). False: the method doesn't fit the path. */
+async function tutorRoutes(deps: AssignmentDeps, store: Store, home: string, req: IncomingMessage, res: ServerResponse, at: { id: number; key: string | undefined; action: string | undefined; turn: number }): Promise<boolean> {
+  const { id, action } = at;
+  const turns = tutorTurnsFor(store);
+  const assignment = getAssignment(store, id);
+  if (at.key === undefined) {
+    if (req.method !== "GET") return false;
+    const allowed = homeworkTutorAllowed(store.getGoal(assignment.goalId));
+    const under = assignment.questionList.flatMap((q) => {
+      const turn = turns.current(homeworkConversation(id, q.key));
+      return turn ? [[q.key, turn] as const] : [];
+    });
+    sendJson(res, 200, { refused: allowed ? null : NO_HOMEWORK_TUTOR, messages: homeworkMessages(store, id), turns: Object.fromEntries(under) });
+    return true;
+  }
+  let key: string;
+  try {
+    key = decodeURIComponent(at.key);
+  } catch {
+    throw new HttpError(404, "not_found", "That question isn't in the assignment.");
+  }
+  const conversation = homeworkConversation(id, key);
+  if (action === "stop" && req.method === "POST") {
+    sendJson(res, 200, { stopped: turns.stop(conversation, StopSchema.parse(await readJsonBody(req))) });
+    return true;
+  }
+  if (action?.startsWith("turns/") && req.method === "GET") {
+    await sendTurnEvents(res, turns, turns.find(conversation, at.turn), turns.endOf(conversation, at.turn));
+    return true;
+  }
+  if (action || req.method !== "POST") return false;
+  const ask = HomeworkAskSchema.parse(await readJsonBody(req, MAX_WORKING * 3 + 30_000));
+  askable(store, id, key);
+  const config = await loadConfig(home);
+  if (!config.models.primary || !deps.streamer) throw new HttpError(409, "no_model", "Connect a model first.");
+  const tutorDeps = { streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}), ...(deps.openrouterPrices ? { openrouter: deps.openrouterPrices } : {}) };
+  const info = { goalId: assignment.goalId, kind: "reply" as const, asked: ask.question, quote: ask.drill ?? null, sourceId: null, messageId: null, key: ask.key ?? null };
+  const running = turns.start(conversation, info, (run) => answerHomework(tutorDeps, store, id, key, ask, run), tutorError);
+  await sendTurnEvents(res, turns, running);
+  return true;
 }
