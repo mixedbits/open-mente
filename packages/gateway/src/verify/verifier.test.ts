@@ -10,6 +10,34 @@ type Grade = { correct: boolean; parsed: string | null; feedback: string | null;
 type Run = { passed: number; total: number; error?: string; failures?: { test: string; error: string }[] };
 
 describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () => {
+  it("checks answers that are true or false, logic and inequalities (FX5)", async () => {
+    const ok = async (check: string, answer: string, letters: string[] = []) => (await v.call<Check>("om_check", ["expression", check, answer, letters, 1e-9, 1e-9])).ok;
+    // The three worked examples of a lesson on propositions, dropped as wrong though right.
+    expect(await ok("Or(Not(Eq(2 + 3, 5)), Eq(1 + 1, 3))", "False")).toBe(true);
+    expect(await ok("simplify_logic(Equivalent(A & (~A | B), A & B))", "True", ["A", "B"])).toBe(true);
+    expect(await ok("isprime(40**2 + 40 + 41)", "False")).toBe(true);
+    expect(await ok("isprime(7)", "False")).toBe(false);
+    expect(await ok("isprime(7)", "1")).toBe(false);
+    // Always true without being simplified; true only sometimes.
+    expect(await ok("Equivalent(A & (~A | B), A & B)", "True", ["A", "B"])).toBe(true);
+    expect(await ok("Implies(A, B)", "True", ["A", "B"])).toBe(false);
+    // Logic by its truth table: the negation was taken as equal.
+    expect(await ok("Implies(A, B)", "B | ~A", ["A", "B"])).toBe(true);
+    expect(await ok("Implies(A, B)", "A & ~B", ["A", "B"])).toBe(false);
+    for (const same of ["x > 2", "2 < x"]) expect(await ok("x > 2", same, ["x"])).toBe(true);
+    for (const other of ["x >= 2", "x < 2", "x > 3", "x"]) expect(await ok("x > 2", other, ["x"])).toBe(false);
+    expect(await ok("solve(x**2 - 4 > 0, x)", "(x < -2) | (x > 2)", ["x"])).toBe(true);
+    expect(await ok("x + y < 2", "2*x + 2*y < 4", ["x", "y"])).toBe(true);
+    expect(await ok("x + y < 2", "x + y > 2", ["x", "y"])).toBe(false);
+    expect(await ok("Eq(y, 2*x)", "Eq(y, 3*x)", ["x", "y"])).toBe(false);
+
+    const grade = (answer: string, right: string, letters: string[] = []) => v.call<Grade>("om_grade", ["expression", answer, right, letters, 1e-9, 1e-9]);
+    for (const yes of ["False", "false", "F"]) expect(await grade(yes, "False")).toMatchObject({ correct: true });
+    expect(await grade("True", "False")).toMatchObject({ correct: false, parsed: "True" });
+    expect(await grade("maybe", "False")).toMatchObject({ correct: false, unreadable: true });
+    expect(await grade("A & ~B", "B | ~A", ["A", "B"])).toMatchObject({ correct: false });
+  });
+
   it("verifies stated answers against an independent computation", async () => {
     expect(await v.call<Check>("om_check", ["numeric", "integrate(x**2, (x, 0, 3))", "9", [], 1e-9, 1e-9])).toMatchObject({ ok: true });
     expect(await v.call<Check>("om_check", ["numeric", "Rational(1, 3) + Rational(1, 6)", "0.5", [], 1e-9, 1e-9])).toMatchObject({ ok: true });

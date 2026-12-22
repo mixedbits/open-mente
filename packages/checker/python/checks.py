@@ -322,6 +322,47 @@ def _close(a, b, rel, abs_):
     a, b = complex(sp.N(a, 30)), complex(sp.N(b, 30))
     return abs(a - b) <= max(abs_, rel * max(abs(a), abs(b)))
 
+# --- Answers that are true or false, logic (A & ~B) and inequalities (x > 2) (FX5) ---
+# None of these are numbers: subtracting one from another, or putting numbers in for A and B, says nothing.
+_TRUTH_WORDS = {"true": sp.true, "t": sp.true, "false": sp.false, "f": sp.false}
+
+def _is_truth(value):
+    return isinstance(value, (bool, sp.logic.boolalg.BooleanAtom))
+
+def _is_logic(value):
+    """True or false, a formula of logic or a comparison. (A letter alone may be either a number or a proposition.)"""
+    return isinstance(value, (bool, sp.logic.boolalg.BooleanAtom, sp.logic.boolalg.BooleanFunction, sp.core.relational.Relational))
+
+def _truth_of(text, other):
+    """The truth value written, where what it is held against is one or a formula of logic ("True" of one that always
+    holds); else None. (Of a formula, "T" and "F" may be its letters.)"""
+    word = text.strip().lower() if isinstance(text, str) else ""
+    return _TRUTH_WORDS.get(word) if _is_truth(other) or (len(word) > 1 and _is_logic(other)) else None
+
+def _one_sided(relation):
+    """A comparison as (what is compared with 0, how): x < 2 is 2 - x > 0."""
+    gap = relation.lhs - relation.rhs
+    turned = {"<": ">", "<=": ">="}.get(relation.rel_op)
+    return (-gap, turned) if turned else (gap, relation.rel_op)
+
+def _same_logic(a, b):
+    """Do they say the same, whatever their letters stand for? False when that can't be told."""
+    if a == b:
+        return True
+    if not all(_is_logic(x) or isinstance(x, sp.Symbol) for x in (a, b)):
+        return False
+    if not (a.atoms(sp.core.relational.Relational) or b.atoms(sp.core.relational.Relational)):
+        return sp.logic.inference.satisfiable(sp.Xor(a, b)) is False
+    letters = a.free_symbols | b.free_symbols
+    if len(letters) == 1:
+        where = [(sp.S.Reals if x else sp.S.EmptySet) if _is_truth(x) else x.as_set() for x in (a, b)]
+        return where[0] == where[1] or sp.SymmetricDifference(*where).simplify() == sp.S.EmptySet
+    if isinstance(a, sp.core.relational.Relational) and isinstance(b, sp.core.relational.Relational):
+        (gap_a, how_a), (gap_b, how_b) = _one_sided(a), _one_sided(b)
+        ratio = sp.simplify(gap_a / gap_b) if gap_b != 0 else sp.S.Zero
+        return bool(how_a == how_b and ratio.is_number and ratio != 0 and (how_a in ("==", "!=") or ratio.is_positive))
+    return sp.simplify(a) == sp.simplify(b)
+
 def _equal(a, b, rel=1e-9, abs_=1e-9):
     """Symbolic equality, with a numeric fallback at random points for expressions."""
     if isinstance(a, sp.MatrixBase) or isinstance(b, sp.MatrixBase):
@@ -341,6 +382,8 @@ def _equal(a, b, rel=1e-9, abs_=1e-9):
             sb.remove(match)
         return True
     a, b = sp.sympify(a), sp.sympify(b)
+    if _is_logic(a) or _is_logic(b):
+        return _same_logic(a, b)
     free = sorted(a.free_symbols | b.free_symbols, key=str)
     if not free:
         return _close(a, b, rel, abs_)
@@ -350,14 +393,17 @@ def _equal(a, b, rel=1e-9, abs_=1e-9):
     except Exception:
         pass
     rng = random.Random(7)
+    compared = False
     for _ in range(8):
         point = {s: sp.Rational(rng.randint(-9, 9) or 1, rng.randint(1, 5)) for s in free}
         try:
             if not _close(a.subs(point), b.subs(point), 1e-7, 1e-7):
                 return False
+            compared = True
         except (TypeError, ZeroDivisionError, ValueError):
             continue
-    return True
+    # (At no point could they be compared: that isn't being equal.)
+    return compared
 
 def _symbols(names):
     return {n: sp.Symbol(n) for n in (names or [])}
@@ -798,6 +844,9 @@ def _in_form(form, text, value, want_text, variables):
 def _stated_answer(stated, computed, variables):
     """A stated answer as (value, unit, the text it was read from). "x = 5" is the answer 5, and "x = 2, x = 3" the
     answers 2 and 3, as when grading; not when the check itself computes an equation."""
+    truth = _truth_of(stated, computed)
+    if truth is not None:
+        return truth, None, stated
     listed = None if "=" in sp.sstr(computed) else _solutions_listed(stated, variables)
     if listed is not None:
         return _as_solutions(_parse(listed, _symbols(variables))), None, listed
@@ -926,6 +975,12 @@ def om_grade(kind, response, expected, variables, rel, abs_, check=None, form=No
     with a unit: it says whether the unit was proved, and what a percentage or an angle stands for. With a form
     (expanded, factored, common_factor, simplified), an equal answer must also be in it."""
     form = _known_form(form)
+    if _TRUTH_WORDS.get(str(expected).strip().lower()) is not None and len(str(expected).strip()) > 1:
+        right = _TRUTH_WORDS[str(expected).strip().lower()]
+        got = _truth_of(response, right)
+        if got is None:
+            return _unread(". Write true or false.")
+        return {"correct": bool(got == right), "parsed": sp.sstr(got), "feedback": None}
     # The expected answer is read as a stated one was when it was proved: "x = 2, x = 3" is its values, "x = 5" is 5.
     expected_listed = _solutions_listed(expected, variables)
     if expected_listed is not None:
