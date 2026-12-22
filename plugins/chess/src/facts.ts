@@ -2,6 +2,7 @@ import { inCheck, type Position } from "figurefactory-chess/rules";
 import { written } from "./check.ts";
 import { readBoard } from "./figure.ts";
 import { openingIn } from "./openings.ts";
+import { gain, judge, passed, standing } from "./judge.ts";
 import { seen } from "./sees.ts";
 import { boardsIn, fensIn, legalMoves, type Line, linesIn, playLine, sanOf, startPosition, titleOf, unplayable, withoutBoards, writeFen } from "./lines.ts";
 
@@ -9,18 +10,22 @@ import { boardsIn, fensIn, legalMoves, type Line, linesIn, playLine, sanOf, star
  * What is true of the board a request is about, so that a model doesn't have to work it out: the last board, position or
  * line of moves in it, or the opening it names, and which that was (`of`). Nothing when there is none, or when what comes last can't be followed.
  */
-export function facts(text: string): Facts | null {
+export async function facts(text: string, until: number): Promise<Facts | null> {
   const last = lastShown(text);
   const position = last?.positions.at(-1);
   if (!last || !position || unplayable(position) !== undefined) return null;
   const legal = legalMoves(position);
   const check = inCheck(position);
   const state = legal.length === 0 ? (check ? "checkmate" : "stalemate") : check ? "check" : undefined;
+  // The other side's best if it could move now is what it threatens.
+  const [best, threat] = await judge([position, passed(position)], until - performance.now());
   return {
     of: last.of,
     position: writeFen(position),
     toMove: position.turn === "w" ? "White" : "Black",
     ...(state ? { state } : {}),
+    ...(best ? { engine: `${standing(position, best)}. Best: ${best.line}` } : {}),
+    ...(threat ? { threat: `${position.turn === "w" ? "Black" : "White"} to move here would play ${threat.line}${gain(threat)}` } : {}),
     ...seen(position),
     ...(legal.length ? { legalMoves: legal.map((move) => sanOf(position, move, legal)).join(" ") } : {}),
   };
@@ -31,6 +36,9 @@ export interface Facts {
   position: string;
   toMove: string;
   state?: string;
+  /** What the chess engine says, where there is one for this computer. */
+  engine?: string;
+  threat?: string;
   attacked: string[];
   pinned: string;
   legalMoves?: string;

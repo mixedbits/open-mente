@@ -51,6 +51,8 @@ export interface Line {
   moves: string[];
   /** Its last word may be a square that a sentence goes on about: "2. Nf3 e5 is attacked". */
   loose: boolean;
+  /** Where in the text it ends. */
+  to: number;
 }
 
 /**
@@ -70,7 +72,7 @@ export function linesIn(text: string): Found<Line>[] {
   while ((start = starts.exec(plain)) !== null && lines.length < most.lines) {
     let at = start.index;
     const first = read(NUMBER, at)!;
-    const line: Line = { number: Number(first[1]), turn: first[2] === "." ? "w" : "b", moves: [], loose: false };
+    const line: Line = { number: Number(first[1]), turn: first[2] === "." ? "w" : "b", moves: [], loose: false, to: 0 };
     let ply = 2 * line.number + (line.turn === "w" ? 0 : 1);
     at += first[0].length;
     while (line.moves.length < most.plies) {
@@ -89,6 +91,7 @@ export function linesIn(text: string): Found<Line>[] {
     }
     if (line.moves.length > 0) {
       line.loose = /^[a-h][1-8]$/.test(line.moves.at(-1)!) && /^\s+[a-z]{2}/.test(plain.slice(at, at + 12));
+      line.to = at;
       lines.push({ at: start.index, is: line });
     }
     starts.lastIndex = Math.max(at, start.index + start[0].length);

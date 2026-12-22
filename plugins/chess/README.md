@@ -12,8 +12,11 @@ An official plugin. It isn't in the app's download. In a goal about chess:
 - **Facts for the models:** the position asked about (or the opening named), who is to move, the legal moves, and what is
   attacked, defended and pinned, so that no model has to work them out.
 
-It is not a chess engine: it knows what may be played, not what is good. The board and the rules are
-[FigureFactory](https://github.com/mixedbits/figure-factory)'s chess add-on.
+- **An engine judges.** [Arasan](engine/README.md) says how a position stands, the best line and what is threatened, in moves;
+  and when a text says that a line wins something the other side takes back, the text goes back with the moves that do it.
+  It runs on this computer, for about half a second a request. Where there is no build of it, the rules do the rest.
+
+The board and the rules are [FigureFactory](https://github.com/mixedbits/figure-factory)'s chess add-on.
 
 ## Writing it
 
@@ -34,6 +37,7 @@ It is then in **Settings → Plugins**.
 | `src/frame.ts` | The board on the page, in the app's sealed frame |
 | `src/figure.ts` | A board as it is written, read and drawn |
 | `src/lines.ts`, `src/check.ts`, `src/facts.ts` | Finding the chess in a text, and what the rules say of it |
+| `src/engine.ts`, `src/judge.ts`, `src/gains.ts` | Asking the engine; what it says in words; what a line is said to win |
 | `src/sees.ts`, `src/claims.ts`, `src/openings.ts` | What attacks, defends and pins what; claims of a pin; openings by name |
 
 A board in a text:

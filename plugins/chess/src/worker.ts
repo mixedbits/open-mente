@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { answer, type Request } from "./answer.ts";
+import { MOST_TIME } from "./engine.ts";
 
 /** The plugin's program: one request on its input, one reply on its output. */
+// Its clock starts with it, so the time it took to start is counted.
 const request = JSON.parse(readFileSync(0, "utf8")) as Request & { id: number };
 let reply: object;
 try {
-  reply = { id: request.id, result: answer(request) };
+  reply = { id: request.id, result: await answer(request, MOST_TIME) };
 } catch (error) {
   reply = { id: request.id, error: String((error as Error).message).slice(0, 200) };
 }

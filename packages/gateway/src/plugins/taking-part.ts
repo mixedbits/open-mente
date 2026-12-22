@@ -109,7 +109,7 @@ function quoted(text: string): string {
 function kindsHelp(manifest: PluginManifest): string[] {
   return (manifest.kinds ?? []).map((kind) =>
     kind.name === "plane" ? `An interactive figure goes in an \`interactive\` fence. ${PLANE_HELP}`
-      : `You can show figures of the ${manifest.title} plugin, though no images: show one where the text is about what it shows, rather than have the learner picture it. It stands between paragraphs of a text the learner reads (in JSON, in a field of Markdown such as a section's "body", or as a sentence of its own), as an \`interactive\` fence: first the row "kind: ${manifest.id}.${kind.name}", then "title: " with what it shows, then its own rows. ${kind.help}`);
+      : `You can show figures of the ${manifest.title} plugin, though no images: show one where the text is about what it shows, rather than have the learner picture it. It stands between paragraphs of a text the learner reads (in JSON, in a field of Markdown such as a section's "body", or as a sentence of its own), as an \`interactive\` fence: first the row "kind: ${manifest.id}.${kind.name}", then "title: " with what it shows, then its own rows. The learner sees only the figure: never write about the fence. ${kind.help}`);
 }
 
 /** What the call was asked: the last message's text, for a plugin to find in it what it knows about. */

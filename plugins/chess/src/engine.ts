@@ -1,0 +1,92 @@
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { type Position, writeFen } from "figurefactory-chess/rules";
+
+/** The chess engine: a program of its own (`engine/README.md`), asked over UCI for the best way on from a position. */
+
+/** How deep it looks: enough to see a pawn taken back, in a quarter of a second or so for most positions. */
+const DEPTH = 12;
+/** The app waits two seconds for a plugin, its start among them: the engine is stopped before, with what was found by then. */
+export const MOST_TIME = 1700;
+
+/** Beside this program as built, or in the plugin's folder when it is run from its source. */
+const PLACES = [join(import.meta.dirname, "engine"), join(import.meta.dirname, "..", "engine")];
+
+function files(): { program: string; network: string } | undefined {
+  for (const place of PLACES) {
+    const found = { program: join(place, `${process.platform}-${process.arch}`, "arasan"), network: join(place, "arasan.nnue") };
+    if (existsSync(found.program) && existsSync(found.network)) return found;
+  }
+  return undefined;
+}
+
+export const hasEngine = (): boolean => files() !== undefined;
+
+export interface Line {
+  /** Its moves from square to square, as engines write them. */
+  moves: string[];
+  /** For the side to move: the engine's own number, which is not pawns, or the moves to a mate (below 0: against it). */
+  score: { cp: number } | { mate: number };
+}
+
+/**
+ * The best line from each position, or nothing for one it had no time for. With no engine for this computer, or one that
+ * fails, there is nothing for any: what the engine adds is never needed.
+ */
+export async function bestLines(positions: readonly Position[], time: number): Promise<(Line | undefined)[]> {
+  const found: (Line | undefined)[] = positions.map(() => undefined);
+  const here = files();
+  if (!here || positions.length === 0 || time <= 0) return found;
+  let engine: ChildProcessByStdio<Writable, Readable, null>;
+  try {
+    engine = spawn(here.program, [], { env: {}, stdio: ["pipe", "pipe", "ignore"] });
+  } catch {
+    // A damaged program: the rules still have their answer.
+    return found;
+  }
+  return new Promise((resolve) => {
+    let at = 0;
+    let text = "";
+    let last: Line | undefined;
+    const done = (): void => {
+      clearTimeout(timer);
+      engine.kill("SIGKILL");
+      resolve(found);
+    };
+    const timer = setTimeout(done, time);
+    const say = (...lines: string[]): void => void engine.stdin.write(`${lines.join("\n")}\n`);
+    const ask = (): void => {
+      if (at >= positions.length) return done();
+      last = undefined;
+      say(`position fen ${writeFen(positions[at]!)}`, `go depth ${DEPTH}`);
+    };
+    engine.on("error", done);
+    engine.on("close", done);
+    engine.stdin.on("error", done);
+    engine.stdout.setEncoding("utf8").on("data", (more: string) => {
+      text += more;
+      const lines = text.split("\n");
+      text = lines.pop()!;
+      for (const line of lines) {
+        if (line.startsWith("uciok")) {
+          // From its own folder: it reads an address only up to a space.
+          say("setoption name NNUE file value ../arasan.nnue", "setoption name OwnBook value false", "setoption name Hash value 16", "setoption name Threads value 1", "isready");
+        } else if (line.startsWith("readyok")) ask();
+        else if (line.startsWith("bestmove")) {
+          found[at++] = last;
+          ask();
+        } else last = readLine(line) ?? last;
+      }
+    });
+    say("uci");
+  });
+}
+
+function readLine(line: string): Line | undefined {
+  if (/\b(?:lower|upper)bound\b/.test(line)) return undefined;
+  const [, kind, score, moves] = /^info .*\bscore (cp|mate) (-?\d+).* pv ((?:[a-h][1-8][a-h][1-8][qrbn]? ?)+)/.exec(line) ?? [];
+  if (moves === undefined) return undefined;
+  return { moves: moves.trim().split(" "), score: kind === "mate" ? { mate: Number(score) } : { cp: Number(score) } };
+}

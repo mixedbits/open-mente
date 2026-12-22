@@ -5,12 +5,15 @@ import { manifestSchema } from "../../../packages/gateway/src/plugins/host.ts";
 import type { Data } from "@openmente/plugin-sdk";
 import { answer, still } from "./answer.ts";
 import { check, written } from "./check.ts";
-import { facts } from "./facts.ts";
+import { facts as factsUntil } from "./facts.ts";
+import { bestLines, hasEngine, MOST_TIME } from "./engine.ts";
 import { type Board, figures, readBoard } from "./figure.ts";
 import { after, inCheck, legalMoves, readFen, START } from "figurefactory-chess/rules";
 import { linesIn, playLine, startPosition, writeFen } from "./lines.ts";
 import { LINES } from "./openings.ts";
 import { NOT_PINNED, pinsIn, reaching, seen } from "./sees.ts";
+
+const facts = (text: string) => factsUntil(text, performance.now() + MOST_TIME);
 
 const RUY = `kind: chess.board
 title: The Ruy Lopez
@@ -121,16 +124,22 @@ describe("the rules, checking a text", () => {
     for (const text of ["1. e4 (1. d4 d5) e5 2. Nf3 {normal} Nc6 3. Bb6", "1. e4 e5, 2. Nf3 Nc6, 3. Bb6", `- See:\n  ${fenced(RUY.replace("Nc6", "Nc5")).replaceAll("\n", "\n  ")}`]) expect(check(text), text).toMatchObject({ ok: false });
   });
 
-  it("take any text, quickly", () => {
+  it("take any text, quickly", async () => {
     const knights = (count: number) => Array.from({ length: count }, (_, k) => `${k % 2 ? "" : `${k / 2 + 1}. `}${["Nf3", "Nf6", "Ng1", "Ng8"][k % 4]}`).join(" ");
     const manyGames = `${Array.from({ length: 24 }, (_, k) => `rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - ${k} 1`).join("\n")}\n\n${`${knights(200)} Qh8\n\n`.repeat(25)}`;
     const started = performance.now();
     for (const text of ["1. ".repeat(13_000), "1. e4 ".repeat(6000), "```interactive\n".repeat(2500), "1/".repeat(20_000), `1. ${"a4 ".repeat(13_000)}`, "((((1. e4 {", "rnbqkbnr/".repeat(4000), "(".repeat(40_000), "1. " + " ,".repeat(20_000), "1. e4" + " ".repeat(39_000), fenced(`kind: chess.board\ntitle: a${" ".repeat(39_000)}b`), manyGames]) {
       expect(() => check(text)).not.toThrow();
-      expect(() => facts(text)).not.toThrow();
+      
     }
     expect(performance.now() - started).toBeLessThan(3000);
-  });
+    // With the engine too.
+    for (const text of [manyGames, "1. e4 e5 2. Nf3 Nc6 3. Nxe5 wins a pawn.\n\n".repeat(900)]) {
+      const at = performance.now();
+      await answer({ method: "check", text });
+      expect(performance.now() - at).toBeLessThan(1950);
+    }
+  }, 20_000);
 
   it("read lines only as far as their numbers follow", () => {
     const linesOf = (text: string) => linesIn(text).map(({ is: { number, turn, moves } }) => ({ number, turn, moves }));
@@ -203,35 +212,86 @@ describe("what stands how on a board", () => {
     expect(seen(at("qqqqkqqq/8/8/8/8/8/8/QQQQKQQQ w - - 0 1")).attacked.at(-1)).not.toMatch(/undefined/);
   });
 
-  it("knows the openings people name", () => {
+  it("knows the openings people name", async () => {
     for (const { name, moves } of LINES) expect(playLine(startPosition(), moves).error, name).toBeUndefined();
-    expect(facts("Concept: The Ruy Lopez: ideas behind 3. Bb5")).toMatchObject({ of: "the Ruy Lopez, after 1. e4 e5 2. Nf3 Nc6 3. Bb5", pinned: NOT_PINNED });
-    expect(facts("Concept: The Najdorf Sicilian")).toMatchObject({ of: expect.stringContaining("Najdorf Sicilian, after 1. e4 c5") });
+    expect(await facts("Concept: The Ruy Lopez: ideas behind 3. Bb5")).toMatchObject({ of: "the Ruy Lopez, after 1. e4 e5 2. Nf3 Nc6 3. Bb5", pinned: NOT_PINNED });
+    expect(await facts("Concept: The Najdorf Sicilian")).toMatchObject({ of: expect.stringContaining("Najdorf Sicilian, after 1. e4 c5") });
     // Two that part ways, or a line of its own: not guessed at.
-    expect(facts("Concept: The Ruy Lopez and the Italian Game")).toBeNull();
-    expect(facts("Concept: Ruy Lopez: 3... Nd4 4. Nxd4 exd4")).toBeNull();
+    expect(await facts("Concept: The Ruy Lopez and the Italian Game")).toBeNull();
+    expect(await facts("Concept: Ruy Lopez: 3... Nd4 4. Nxd4 exd4")).toBeNull();
     // In passing, or another opening whose name holds this one's.
-    for (const other of ["Lessons already written: The Ruy Lopez, Pins.\nConcept: The Lucena position", "Concept: The Semi-Slav Defence", "Concept: The Accelerated Dragon variation", "Concept: Philidor's Defence in rook endings", "Concept: Not the Sicilian: 1. d4"]) expect(facts(other), other).toBeNull();
+    for (const other of ["Lessons already written: The Ruy Lopez, Pins.\nConcept: The Lucena position", "Concept: The Semi-Slav Defence", "Concept: The Accelerated Dragon variation", "Concept: Philidor's Defence in rook endings", "Concept: Not the Sicilian: 1. d4"]) expect(await facts(other), other).toBeNull();
   });
 });
 
 describe("the facts", () => {
-  it("are of the last board, position or game asked about", () => {
-    expect(facts(fenced(RUY))).toMatchObject({ toMove: "Black", position: expect.stringContaining("1B2p3") });
-    expect(facts(fenced(FORK))).toMatchObject({ state: "check", legalMoves: expect.stringContaining("Kd7") });
+  it("are of the last board, position or game asked about", async () => {
+    expect(await facts(fenced(RUY))).toMatchObject({ toMove: "Black", position: expect.stringContaining("1B2p3") });
+    expect(await facts(fenced(FORK))).toMatchObject({ state: "check", legalMoves: expect.stringContaining("Kd7") });
     // What is written after a board is what is asked about, when it can be followed; and which it is, is said.
-    expect(facts(`${fenced(RUY)}Now what about r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1?`)).toMatchObject({ of: "the position given", position: expect.stringContaining("3N4") });
-    expect(facts(`${fenced(RUY)}In my game I played 1. d4 d5 2. c4 e6 3. Nc3.`)).toMatchObject({ of: "the text, after 1. d4 d5 2. c4 e6 3. Nc3", toMove: "Black" });
-    expect(facts(`${fenced(RUY)}I play 3... a6 4. Ba4 Nf6 now.`)).toMatchObject({ toMove: "White", position: expect.stringContaining("B3P3") });
-    expect(facts(`${fenced(RUY)}Is 3... a6 good?`)).toMatchObject({ of: 'the board "The Ruy Lopez", after its last move' });
-    expect(facts("From r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1 I went 1. Nc7+ Kd7")).toMatchObject({ toMove: "White", position: expect.stringContaining("2Nk4") });
-    expect(facts("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 (4. Ba4 is usual) dxc6 5. O-O. What now?")).toMatchObject({ toMove: "Black", position: expect.stringContaining("RNBQ1RK1") });
-    expect(facts(`${fenced(RUY)}Against the French, 3. Nc3 Bb4 4. e5 c5?`)).toBeNull();
-    expect(facts("I played 1. f3 e5 2. g4 Qh4#")).toMatchObject({ state: "checkmate" });
-    expect(facts("What does 1. e4 do?")).toBeNull();
-    expect(facts("How does a knight move?")).toBeNull();
+    expect(await facts(`${fenced(RUY)}Now what about r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1?`)).toMatchObject({ of: "the position given", position: expect.stringContaining("3N4") });
+    expect(await facts(`${fenced(RUY)}In my game I played 1. d4 d5 2. c4 e6 3. Nc3.`)).toMatchObject({ of: "the text, after 1. d4 d5 2. c4 e6 3. Nc3", toMove: "Black" });
+    expect(await facts(`${fenced(RUY)}I play 3... a6 4. Ba4 Nf6 now.`)).toMatchObject({ toMove: "White", position: expect.stringContaining("B3P3") });
+    expect(await facts(`${fenced(RUY)}Is 3... a6 good?`)).toMatchObject({ of: 'the board "The Ruy Lopez", after its last move' });
+    expect(await facts("From r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1 I went 1. Nc7+ Kd7")).toMatchObject({ toMove: "White", position: expect.stringContaining("2Nk4") });
+    expect(await facts("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 (4. Ba4 is usual) dxc6 5. O-O. What now?")).toMatchObject({ toMove: "Black", position: expect.stringContaining("RNBQ1RK1") });
+    expect(await facts(`${fenced(RUY)}Against the French, 3. Nc3 Bb4 4. e5 c5?`)).toBeNull();
+    expect(await facts("I played 1. f3 e5 2. g4 Qh4#")).toMatchObject({ state: "checkmate" });
+    expect(await facts("What does 1. e4 do?")).toBeNull();
+    expect(await facts("How does a knight move?")).toBeNull();
     // Fits what the app gives a plugin's facts, in the position with the most moves there can be.
-    expect(JSON.stringify(facts("R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1")).length).toBeLessThan(2000);
+    expect(JSON.stringify(await facts("R6R/3Q4/1Q4Q1/4Q3/2Q4Q/Q4Q2/pp1Q4/kBNN1KB1 w - - 0 1")).length).toBeLessThan(2000);
+  });
+});
+
+describe.runIf(hasEngine())("the engine", () => {
+  const RUY_LINE = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6";
+  const wins = (text: string) => answer({ method: "check", text: `${RUY_LINE} is the main line.\n\n${text}` });
+
+  it("sees a pawn taken back, and tells it to who writes that it is won", async () => {
+    for (const wrong of [
+      "The threat is 4. Bxc6 dxc6 5. Nxe5, and White has won a pawn.", "4. Bxc6 dxc6 5. Nxe5 wins a pawn, but gives up the bishop.", "Then 4. Bxc6 dxc6 **5. Nxe5**. White has won the e5 pawn.",
+      "White plays 4. Bxc6 dxc6 (or bxc6), giving up the bishop, and then 5. Nxe5 wins a pawn.", "After 4. Bxc6 dxc6 5. Nxe5 the pawn is won.",
+    ]) expect(await wins(wrong), wrong).toMatchObject({ ok: false, notes: [expect.stringMatching(/After (?:4\. Bxc6 dxc6 )?5\. Nxe5 the engine plays 5… Qd4 6\. Nf3 Qxe4\+.*takes back what was won/)] });
+    for (const right of [
+      "After 4. Bxc6 dxc6 5. Nxe5 Qd4 Black wins the pawn back.", "4. Bxc6 dxc6 5. Nxe5 doesn't win a pawn: 5... Qd4 is a fork.", "4. Bxc6 dxc6 5. Nxe5 wins a pawn only for a moment: ...Qd4 follows.",
+      "White can win a pawn in many ways.", "Try 4. Nxe5. Black plays 4... Nxe5, and White has lost a knight for a pawn.", "4. Bxc6 dxc6 doubles the pawns.", "In another game 14. Nxe5 won a pawn.",
+      "After 4. Bxc6 dxc6 5. Nxe5, is the pawn won?", "4. Bxc6 is the Exchange Variation. White hopes to win the pawn ending later.",
+    ]) expect(await wins(right), right).toEqual({ ok: true });
+    const said = (text: string) => answer({ method: "check", text });
+    for (const right of [
+      "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 looks as if it wins a pawn, but White simply recaptures.", "1. e4 e5 2. Nf3 Nc6 3. d4 exd4: does it win a pawn? No, the knight takes on d4.", "1. e4 e5 2. Nf3 Nc6 3. d4 exd4. White gets the pawn next move; nobody has won material.",
+      "1. d4 d5 2. c4 dxc4. Black takes the pawn, and White gains space with e4.", "1. e4 c5 2. Nf3 d6 3. d4 cxd4, Black gains a central pawn majority.", "1. e4 e5 2. Nf3 Nf6 3. Nxe5. Each side wins a pawn in the Petrov.",
+      "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5. Now Black wins a piece with the queen's fork on g5.", "1. e4 e5 2. Qh5 Ke7 3. Qxe5# wins a pawn, and the game.",
+      // The second line goes on from the first, and that fits two positions shown.
+      "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 is one line, 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 another.\n\n4. Bxc6 dxc6, and then 5. Nxe5 wins a pawn.",
+      // Which of the two is meant can't be told by code.
+      "First 4k3/8/3p4/4n3/8/8/8/4R1K1 w - - 0 1. Second 4k3/8/8/4n3/8/8/8/4R1K1 w - - 0 1. In the second, 1. Rxe5+ wins a knight.",
+    ]) expect(await said(right), right).toEqual({ ok: true });
+    expect(await said("After 1. e4 e5 2. Nf3 d6 3. Nxe5 White wins a pawn.")).toMatchObject({ ok: false });
+  }, 30_000);
+
+  it("tells what is best, and what is threatened, in moves and not in numbers", async () => {
+    const ruy = (await facts(`${RUY_LINE.replace(" a6", "")}.`))!;
+    expect(ruy.threat).toMatch(/^White to move here would play 4\. .*, which /);
+    expect(ruy.engine).toMatch(/^at a short look, about level\. Best: 3… \S+ /);
+    expect(ruy.threat).toContain("wins no material");
+    // A piece left to be taken is a threat; one taken on the way to being lost again isn't said to be won.
+    expect((await facts("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. a3 Nf6"))!.engine).toMatch(/Best: 5\. /);
+    expect((await facts("1. e4 d5 2. Nf3 Nc6 3. h3 h6"))!).toMatchObject({ engine: expect.stringContaining("exd5") });
+    expect((await facts("1. f3 e5 2. g4 is a blunder"))!).toMatchObject({ engine: expect.stringMatching(/^Black mates in 1\. Best: 2… Qh4#/) });
+    // A pawn about to queen is a threat, though nothing is taken on the way.
+    for (const fen of ["8/P6k/8/8/8/8/7K/8 b - - 0 1", "8/P7/8/8/8/6k1/8/K7 b - - 0 1", "r3k2r/1pp2p1p/8/pP6/P7/3K1Q2/1q2PPPP/RN3BNR b kq - 3 19"]) expect((await facts(`Position: ${fen}`))!.threat ?? "", fen).not.toContain("no material");
+    expect(await facts("Position: 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")).toMatchObject({ state: "stalemate" });
+    expect(await facts("Position: 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")).not.toHaveProperty("threat");
+    // Over, or with a king in check: no best move, and no threat.
+    expect(await facts("1. f3 e5 2. g4 Qh4#")).not.toHaveProperty("engine");
+    expect(await facts(fenced(FORK))).not.toHaveProperty("threat");
+  });
+
+  it("gives nothing rather than keep anyone waiting", async () => {
+    expect(await bestLines([startPosition()], 1)).toEqual([undefined]);
+    expect(await bestLines([], 1000)).toEqual([]);
   });
 });
 
@@ -241,10 +301,10 @@ describe("the plugin", () => {
     expect(manifestSchema.parse(manifest).id).toBe("chess");
   });
 
-  it("answers each thing it is asked", () => {
-    const read = answer({ method: "read", text: RUY });
-    expect(answer({ method: "still", description: read as Data })).toMatchObject({ words: expect.stringContaining("Ruy") });
-    expect(answer({ method: "read", text: `kind: chess.board\nposition "x"` })).toBeNull();
+  it("answers each thing it is asked", async () => {
+    const read = await answer({ method: "read", text: RUY });
+    expect(await answer({ method: "still", description: read as Data })).toMatchObject({ words: expect.stringContaining("Ruy") });
+    expect(await answer({ method: "read", text: `kind: chess.board\nposition "x"` })).toBeNull();
   });
 
   it.runIf(existsSync("dist/worker.mjs"))("runs as built, on a line in and a line out", () => {

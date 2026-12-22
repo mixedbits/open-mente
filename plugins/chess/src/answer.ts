@@ -1,5 +1,7 @@
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { check } from "./check.ts";
+import { checkGains } from "./gains.ts";
+import { MOST_TIME } from "./engine.ts";
 import { facts } from "./facts.ts";
 import { figures, readBoard } from "./figure.ts";
 import { written } from "./check.ts";
@@ -12,10 +14,11 @@ type Asked<Method extends PluginRequest["method"], What extends string> = Pick<E
 const STILL_WIDTH = 480;
 const MOST_WORDS = 1900;
 
-export function answer(request: Request): unknown {
+/** `until`: when the answer is wanted, by this program's own clock. */
+export async function answer(request: Request, until: number = performance.now() + MOST_TIME): Promise<unknown> {
   switch (request.method) {
-    case "facts": return facts(request.text);
-    case "check": return check(request.text);
+    case "facts": return facts(request.text, until);
+    case "check": return checkGains(request.text, check(request.text), until);
     // The block itself is the description: it is all the page needs too, and is read again there.
     case "read": return "script" in readBoard(request.text) ? { block: request.text } : null;
     case "still": return still(String((request.description as { block?: unknown }).block));

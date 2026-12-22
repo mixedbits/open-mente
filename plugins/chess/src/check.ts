@@ -43,6 +43,7 @@ export function check(text: string): { ok: true } | { ok: false; notes: string[]
       for (const position of [start, ...shown.values()].filter(({ turn }) => turn === line.turn)) {
         played.push({ ...playLine(position, line.moves), fitted: position === start ? FITTED.guessed : FITTED.shown });
         room -= played.at(-1)!.sans.length + 1;
+        if (room < 0) break;
       }
       if (room < 0) break;
       if (played.length === 0 || played.some(({ error }) => error === undefined)) continue;
