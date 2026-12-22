@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { LuBookImage, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
+import { LuBackpack, LuBookImage, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
 import * as api from "../api.ts";
 import type { GoalSummary } from "../api.ts";
 import { GoalTutor } from "../GoalTutor.tsx";
+import { HomeworkModal } from "../Homework.tsx";
 import { PanelResizer, useLessonPanel } from "../LessonPanel.tsx";
 import { NotebookPane } from "../Notebooks.tsx";
 import { Sketchbook, type DrawnEntry, type SketchLink } from "../Sketchbook.tsx";
@@ -33,13 +34,14 @@ export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean) {
   // Read the page's worksheets again after one is deleted in the Worksheets dialog (WS7).
   const [sheetsRead, setSheetsRead] = useState(0);
   const [makingSheet, setMakingSheet] = useState(false);
-  return { tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
+  const [homeworkOpen, setHomeworkOpen] = useState(false);
+  return { homeworkOpen, setHomeworkOpen, tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
 }
 
 type Tools = ReturnType<typeof useGoalTools>;
 type SheetConcept = { id: string; title: string };
 
-function ToolRail({ tools, sheetConcepts }: { tools: Tools; sheetConcepts: SheetConcept[] }) {
+function ToolRail({ tools, sheetConcepts, homework }: { tools: Tools; sheetConcepts: SheetConcept[]; homework: boolean }) {
   const { tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, sketchbookOpen, setSketchbookOpen, setMakingSheet } = tools;
   return (
     <nav className="lesson-rail" aria-label="Tools for this goal">
@@ -88,6 +90,12 @@ function ToolRail({ tools, sheetConcepts }: { tools: Tools; sheetConcepts: Sheet
         <button type="button" onClick={() => setMakingSheet(true)}>
           <LuClipboardList aria-hidden="true" />
           <span>Worksheet</span>
+        </button>
+      )}
+      {homework && (
+        <button type="button" onClick={() => tools.setHomeworkOpen(true)}>
+          <LuBackpack aria-hidden="true" />
+          <span>Homework</span>
         </button>
       )}
     </nav>
@@ -153,6 +161,8 @@ interface Props {
   /** Concepts that can be on a worksheet (D103). */
   sheetConcepts: SheetConcept[];
   onWorksheet: (id: string) => void;
+  /** The lessons homework can be for (HW1a); none where the goal has no homework. */
+  homework: SheetConcept[];
   onChanged: () => void;
   /** A worksheet was put in the queue (WQ1): the note at the bottom of the window reads it again. */
   onQueued?: (() => void) | undefined;
@@ -160,11 +170,12 @@ interface Props {
   onReadLesson?: ((sessionId: string) => void) | undefined;
 }
 
-export function GoalTools({ goal, tools, sheetConcepts, onWorksheet, onChanged, onQueued, onReadLesson }: Props) {
+export function GoalTools({ goal, tools, sheetConcepts, homework, onWorksheet, onChanged, onQueued, onReadLesson }: Props) {
   const { tutorOpen, setTutorOpen, notesShown, sketchbookOpen, panelShown, tutorPanel, makingSheet, setMakingSheet, setSheetsRead } = tools;
   return (
     <>
-      <ToolRail tools={tools} sheetConcepts={sheetConcepts} />
+      <ToolRail tools={tools} sheetConcepts={sheetConcepts} homework={homework.length > 0} />
+      {tools.homeworkOpen && <HomeworkModal slug={goal.slug} lessons={homework} onClose={() => tools.setHomeworkOpen(false)} />}
       {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} onQueued={onQueued} />}
       {panelShown && <PanelResizer {...tutorPanel} />}
       {notesShown && <NotesDrawer tools={tools} />}

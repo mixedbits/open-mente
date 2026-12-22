@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
  * A modal dialog (the browser's own <dialog>: focus stays inside, Escape closes, the page behind is
  * inert). For decisions that deserve a pause, like deleting progress, without taking over the page.
  */
-export function Modal({ title, onClose, children, busy = false }: { title: string; onClose: () => void; children: ReactNode; busy?: boolean }) {
+export function Modal({ title, onClose, children, busy = false, keep = false }: { title: string; onClose: () => void; children: ReactNode; busy?: boolean; /** Work is typed in it: a click outside doesn't close it (Escape and its own button do). */ keep?: boolean }) {
   const ref = useRef<HTMLDialogElement | null>(null);
   const gone = useRef(false);
   useEffect(() => {
@@ -33,7 +33,7 @@ export function Modal({ title, onClose, children, busy = false }: { title: strin
       }}
       onClick={(e) => {
         // A click on the backdrop (the dialog element itself, outside its content) closes it.
-        if (e.target === ref.current && !busy) onClose();
+        if (e.target === ref.current && !busy && !keep) onClose();
       }}
     >
       <div className="modal-body">
