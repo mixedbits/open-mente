@@ -1,0 +1,176 @@
+import { spawn } from "node:child_process";
+import { dirname, isAbsolute } from "node:path";
+import { z } from "zod";
+import { PLUGIN_CONTRACT, PLUGIN_MESSAGE_BYTES, type Data, type PluginManifest, type PluginRequest } from "@openmente/plugin-sdk";
+import type { Store } from "../state/store.ts";
+
+const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/).refine((name) => !Object.hasOwn(Object.prototype, name));
+const tool = z.strictObject({
+  name: identifier,
+  description: z.string().min(1).max(400),
+  arguments: z.record(identifier, z.enum(["number", "string", "boolean"])).refine((fields) => Object.keys(fields).length <= 12),
+  givesAnswer: z.boolean(),
+});
+const kind = z.strictObject({ name: identifier, help: z.string().min(1).max(800), tasks: z.array(identifier).max(8) });
+export const manifestSchema = z.strictObject({
+  contract: z.literal(PLUGIN_CONTRACT),
+  id: identifier,
+  title: z.string().min(1).max(80),
+  subjects: z.array(z.string().min(1).max(60)).min(1).max(12),
+  guidance: z.string().max(1000).optional(),
+  facts: z.boolean().optional(),
+  checks: z.boolean().optional(),
+  tools: z.array(tool).max(8).optional(),
+  kinds: z.array(kind).max(8).optional(),
+}).refine((manifest) => [manifest.tools, manifest.kinds].every((entries) =>
+  !entries || new Set(entries.map((entry) => entry.name)).size === entries.length,
+));
+
+type ReviewedPlugin = {
+  manifest: PluginManifest;
+  /** Absolute path selected by the host. Requests never provide paths or programs. */
+  worker: string;
+  verify?: () => Promise<void>;
+};
+
+const WORKER_TIMEOUT = 2000;
+const MAX_WORKERS = 4;
+
+/** A separate, short-lived process for a reviewed worker. A process alone doesn't give filesystem confinement. */
+export class PluginHost {
+  #plugins = new Map<string, ReviewedPlugin>();
+  #running = 0;
+  #next = 1;
+  constructor(entries: readonly ReviewedPlugin[] = []) {
+    for (const entry of entries) this.install(entry);
+  }
+
+  install(entry: ReviewedPlugin): void {
+    const manifest = manifestSchema.parse(entry.manifest) as PluginManifest;
+    if (!isAbsolute(entry.worker)) throw new Error("A reviewed worker needs an absolute path.");
+    this.#plugins.set(manifest.id, { ...entry, manifest });
+  }
+
+  remove(id: string): void {
+    this.#plugins.delete(id);
+  }
+
+  list(): PluginManifest[] {
+    return [...this.#plugins.values()].map(({ manifest }) => manifest);
+  }
+
+  async call(pluginId: string, operation: PluginOperation, signal?: AbortSignal): Promise<Data> {
+    const plugin = this.#plugins.get(pluginId);
+    if (!plugin) throw new Error("Plugin is unavailable.");
+    if (!allows(plugin.manifest, operation)) throw new Error("Plugin does not offer this operation.");
+    if (this.#running >= MAX_WORKERS) throw new Error("Plugin workers are busy.");
+    const id = this.#next++;
+    const input = JSON.stringify({ ...operation, id }) + "\n";
+    if (Buffer.byteLength(input) > PLUGIN_MESSAGE_BYTES) throw new Error("Plugin request is too large.");
+    this.#running++;
+    try {
+      signal?.throwIfAborted();
+      await plugin.verify?.();
+      if (this.#plugins.get(pluginId) !== plugin) throw new Error("Plugin changed before it could run.");
+      signal?.throwIfAborted();
+      return await workerReply(plugin.worker, id, input, signal);
+    } finally {
+      this.#running--;
+    }
+  }
+}
+
+type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
+export type PluginOperation = WithoutId<PluginRequest>;
+
+function allows(manifest: PluginManifest, operation: PluginOperation): boolean {
+  switch (operation.method) {
+    case "facts": return manifest.facts === true;
+    case "check": return manifest.checks === true;
+    case "read": return manifest.kinds?.some((kind) => kind.name === operation.kind) ?? false;
+    case "grade": return manifest.kinds?.some((kind) => kind.name === operation.kind && kind.tasks.includes(operation.task)) ?? false;
+    case "tool": {
+      const fields = manifest.tools?.find((item) => item.name === operation.name)?.arguments;
+      if (!fields || Object.keys(fields).length !== Object.keys(operation.args).length) return false;
+      return Object.entries(fields).every(([key, type]) => Object.hasOwn(operation.args, key) &&
+        typeof operation.args[key] === type && validData(operation.args[key]));
+    }
+  }
+}
+
+export function validData(value: unknown, depth = 0): value is Data {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (!value || typeof value !== "object" || depth >= 20) return false;
+  if (Array.isArray(value)) return value.every((entry) => validData(entry, depth + 1));
+  return Object.entries(value).every(([key, entry]) => key !== "prototype" && !Object.hasOwn(Object.prototype, key) && validData(entry, depth + 1));
+}
+
+function workerReply(worker: string, id: number, input: string, signal?: AbortSignal): Promise<Data> {
+  return new Promise((resolve, reject) => {
+    const bun = "Bun" in globalThis;
+    const subprocess = spawn(process.execPath, bun ? ["run", "--no-env-file", worker] : [worker], {
+      cwd: dirname(worker),
+      env: bun ? { BUN_BE_BUN: "1" } : {},
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    let settled = false;
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    const done = (value: Data, error?: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      subprocess.kill("SIGKILL");
+      if (error) reject(new Error(error));
+      else resolve(value);
+    };
+    const abort = () => done(null, "Plugin request was cancelled.");
+    const timer = setTimeout(() => done(null, "Plugin timed out."), WORKER_TIMEOUT);
+    signal?.addEventListener("abort", abort, { once: true });
+    subprocess.on("error", () => done(null, "Plugin could not start."));
+    subprocess.stdin.on("error", () => done(null, "Plugin closed its input."));
+    subprocess.stdout.on("data", (chunk: Buffer) => {
+      bytes += chunk.byteLength;
+      if (bytes > PLUGIN_MESSAGE_BYTES) return done(null, "Plugin reply is too large.");
+      chunks.push(chunk);
+      if (!chunk.includes(10)) return;
+      try {
+        const reply = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: number; result?: Data; error?: unknown };
+        if (reply.id !== id || Object.keys(reply).length !== 2 || !Object.hasOwn(reply, "result") || !validData(reply.result)) return done(null, "Plugin did not return a result.");
+        done(reply.result);
+      } catch {
+        done(null, "Plugin did not return valid JSON.");
+      }
+    });
+    subprocess.on("close", () => done(null, "Plugin stopped without replying."));
+    if (signal?.aborted) abort();
+    else subprocess.stdin.end(input);
+  });
+}
+
+function matches(manifest: PluginManifest, subject: string): boolean {
+  const normal = (text: string) => " " + text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  return manifest.subjects.some((name) => normal(subject).includes(normal(name)));
+}
+
+export function pluginsForGoal(store: Store, host: PluginHost, goalId: string) {
+  const goal = store.getGoal(goalId);
+  const settings = new Map(store.db.all<{ plugin_id: string; enabled: number }>(
+    "SELECT plugin_id, enabled FROM goal_plugins WHERE goal_id = ?", goal.id,
+  ).map((row) => [row.plugin_id, row.enabled !== 0]));
+  return host.list().map((manifest) => ({
+    manifest,
+    enabled: settings.get(manifest.id) ?? matches(manifest, goal.statement),
+  }));
+}
+
+export function setGoalPlugin(store: Store, goalId: string, id: string, enabled: boolean): void {
+  const goal = store.getGoal(goalId);
+  store.db.run(
+    "INSERT INTO goal_plugins (goal_id, plugin_id, enabled) VALUES (?, ?, ?) ON CONFLICT(goal_id, plugin_id) DO UPDATE SET enabled = excluded.enabled",
+    goal.id, id, enabled ? 1 : 0,
+  );
+}

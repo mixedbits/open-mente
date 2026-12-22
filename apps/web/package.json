@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@openmente/plugin-sdk": "workspace:*",
     "@openmente/sketch": "workspace:*",
     "@tiptap/core": "3.35.1",
     "@tiptap/extension-image": "3.35.1",

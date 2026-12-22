@@ -1,3 +1,6 @@
+import { handleGoalPlugins } from "./api/plugin-goals.ts";
+import type { PluginHost } from "./plugins/host.ts";
+import { sendPlaneFrame } from "./plugins/plane-frame.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { handlePhone } from "./api/phone.ts";
 import { readFile, stat } from "node:fs/promises";
@@ -41,6 +44,7 @@ export const VERSION = "0.1.0";
 export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps, UsageDeps, ArtDeps, AssessmentDeps, StandingDeps, ConnectionsApiDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
   webDir?: string;
+  plugins?: PluginHost;
   /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */
   phone?: import("./phone/phone.ts").PhoneLinks;
   /** The launch's token (D152): every `/api` request must carry it. */
@@ -132,6 +136,7 @@ async function serveStatic(webDir: string, urlPath: string, res: ServerResponse)
 async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
 
+  if (req.method === "GET" && url.pathname === "/interactive/plane") return sendPlaneFrame(res);
   if (url.pathname.startsWith("/api/")) {
     const blocked = checkLocalRequest(req, url, opts.token);
     if (blocked) throw blocked;
@@ -153,6 +158,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       sendJson(res, 200, geometryToMove(url.searchParams.get("block") ?? "", moves, frame));
       return;
     }
+    if (await handleGoalPlugins(opts.store, opts.plugins, req, res, url.pathname)) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;
     if (await handleWorksheets(opts, req, res, url.pathname)) return;

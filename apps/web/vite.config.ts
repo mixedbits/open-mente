@@ -40,6 +40,6 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { "/api": "http://127.0.0.1:18790" },
+    proxy: { "/api": "http://127.0.0.1:18790", "/interactive": "http://127.0.0.1:18790" },
   },
 });
