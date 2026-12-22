@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { Bookmark } from "./api.ts";
+import { BookmarkButtons } from "./ReadingBookmark.tsx";
 import type { WindowPlace } from "./originalPage.ts";
 
 /** A text's letters and digits alone, lower case: how a quote is looked for on a page whatever its spacing and hyphens. */
@@ -10,6 +12,25 @@ export function pageOf(pages: readonly string[], quote: string): number | null {
   if (probe.length < 12) return null;
   const at = pages.findIndex((p) => lettersOf(p).includes(probe));
   return at >= 0 ? at + 1 : null;
+}
+
+/** Locate a text bookmark by the words around its selection when it appears on several pages. */
+export function pageOfBookmark(pages: readonly string[], mark: Bookmark): number | null {
+  const words = lettersOf(mark.words);
+  if (words.length < 3) return null;
+  let best: { page: number; score: number } | null = null;
+  const parts = pages.map(lettersOf);
+  const text = parts.join("");
+  let page = 0, end = parts[0]?.length ?? 0;
+  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+    while (at >= end && page < parts.length - 1) end += parts[++page]!.length;
+    let left = 0, right = 0;
+    while (left < mark.before.length && text[at - left - 1] === mark.before[mark.before.length - left - 1]) left++;
+    while (right < mark.after.length && text[at + words.length + right] === mark.after[right]) right++;
+    const score = left + right;
+    if (!best || score > best.score) best = { page: page + 1, score };
+  }
+  return best?.page ?? pageOf(pages, mark.words);
 }
 
 /** The first page of "pages 12–30" or "page 7", as a row's "where to look" says it; null for anything else. */
@@ -31,7 +52,7 @@ type PdfPage = {
  * it to select, as a research space's original is. A selection is said with where it is on screen, as the original's
  * frame says it; the page at the top of the view is said as the learner scrolls.
  */
-export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShowText }: {
+export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShowText, bookmark }: {
   src: string;
   title: string;
   /** The page to open at (the row's pages). */
@@ -44,6 +65,7 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
   /** The PDF can't be shown: its text instead. */
   /** Its text instead (none for a scan). */
   onShowText?: () => void;
+  bookmark?: { mark: Bookmark | null; save: (page: number) => Promise<void>; clear: () => Promise<void> };
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<{ pdf: Doc; pdfjs: { TextLayer: new (o: { textContentSource: ReadableStream; container: HTMLElement; viewport: unknown }) => { render: () => Promise<void> } } } | null>(null);
@@ -56,6 +78,12 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
   const [found, setFound] = useState<number | null>(null);
   const opened = useRef(false);
   const selecting = useRef(false);
+  const [openingBookmark] = useState(() => find ? null : bookmark?.mark ?? null);
+  const [problem, setProblem] = useState("");
+  // An explicit passage cancels a slower bookmark lookup.
+  const bookmarkLookup = useRef(0);
+  useEffect(() => { bookmarkLookup.current++; }, [find?.seq, find?.text]);
+  useEffect(() => () => { bookmarkLookup.current++; }, []);
 
   useEffect(() => {
     let live = true;
@@ -150,12 +178,69 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
 
   const pageEl = (n: number) => box.current?.querySelector<HTMLElement>(`.pdf-page[data-page="${n}"]`) ?? null;
 
-  // Opened at the row's pages, once laid out.
+  function readTexts(pdf: Doc) {
+    return texts.current ??= (async () => {
+      const out: string[] = [];
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const content = await (await pdf.getPage(n)).getTextContent();
+        out.push(content.items.map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : "") : "")).join(""));
+      }
+      return out;
+    })().catch((error) => {
+      texts.current = null;
+      throw error;
+    });
+  }
+
+  async function goToBookmark(mark: Bookmark) {
+    if (!doc) return;
+    const request = ++bookmarkLookup.current;
+    setProblem("");
+    try {
+      const page = mark.page ?? pageOfBookmark(await readTexts(doc.pdf), mark);
+      if (request !== bookmarkLookup.current) return;
+      const el = page === null ? null : pageEl(page);
+      if (el) {
+        el.scrollIntoView({ block: "start" });
+        setFound(page);
+      } else {
+        setProblem("The bookmark couldn't be found in these PDF pages.");
+      }
+    } catch {
+      if (request === bookmarkLookup.current) setProblem("The PDF text couldn't be read to find the bookmark.");
+    }
+  }
+
+  async function bookmarkHere() {
+    let page: number | null = null;
+    let height = 0;
+    for (const el of box.current?.querySelectorAll<HTMLElement>(".pdf-page") ?? []) {
+      const { top, bottom } = el.getBoundingClientRect();
+      const visible = Math.min(window.innerHeight, bottom) - Math.max(0, top);
+      if (visible > height) {
+        page = Number(el.dataset.page);
+        height = visible;
+      }
+    }
+    if (page === null) throw new Error("Bring a PDF page into view first.");
+    bookmarkLookup.current++;
+    await bookmark?.save(page);
+    setProblem("");
+  }
+
+  async function clearBookmark() {
+    bookmarkLookup.current++;
+    setProblem("");
+    await bookmark?.clear();
+  }
+
+  // Open at a bookmark, then at the lesson's locator when there is no bookmark.
   useEffect(() => {
-    if (opened.current || !sizes.length || !width || find) return;
+    if (opened.current || !doc || !sizes.length || !width || find) return;
     opened.current = true;
-    if (startPage && startPage > 1 && startPage <= sizes.length) pageEl(startPage)?.scrollIntoView({ block: "start" });
-  }, [sizes, width]);
+    if (openingBookmark) void goToBookmark(openingBookmark);
+    else if (startPage && startPage > 1 && startPage <= sizes.length) pageEl(startPage)?.scrollIntoView({ block: "start" });
+  }, [doc, sizes, width, find?.seq, find?.text]);
 
   // A quote: its page brought into view and pointed out for a moment, once each time it is asked (not again when the
   // column's width changes).
@@ -165,15 +250,7 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
     const asked = `${find.seq}:${find.text}`;
     if (handled.current === asked) return;
     let live = true;
-    texts.current ??= (async () => {
-      const out: string[] = [];
-      for (let n = 1; n <= doc.pdf.numPages; n++) {
-        const content = await (await doc.pdf.getPage(n)).getTextContent();
-        out.push(content.items.map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : "") : "")).join(""));
-      }
-      return out;
-    })();
-    void texts.current.then(
+    void readTexts(doc.pdf).then(
       (pages) => {
         if (!live) return;
         handled.current = asked;
@@ -257,13 +334,23 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
     );
   }
   return (
-    <div className="pdf-pages" ref={box} aria-label={`${title}, as its pages`}>
-      {!sizes.length && <p className="muted thinking">Opening the PDF…</p>}
-      {width > 0 &&
-        sizes.map((s, i) => (
-          <div key={i} className={`pdf-page ${found === i + 1 ? "found" : ""}`} data-page={i + 1} style={{ width, height: Math.round((s.height / s.width) * width) }} aria-label={`Page ${i + 1}`} />
-        ))}
-    </div>
+    <>
+      <div className="pdf-pages" ref={box} aria-label={`${title}, as its pages`}>
+        {!sizes.length && <p className="muted thinking">Opening the PDF…</p>}
+        {width > 0 &&
+          sizes.map((s, i) => (
+            <div key={i} className={`pdf-page ${found === i + 1 ? "found" : ""}`} data-page={i + 1} style={{ width, height: Math.round((s.height / s.width) * width) }} aria-label={`Page ${i + 1}`} />
+          ))}
+      </div>
+      {bookmark && (
+        <BookmarkButtons
+          problem={problem}
+          goReady={!!sizes.length && width > 0}
+          onSave={bookmarkHere}
+          {...(bookmark.mark ? { onGo: () => void goToBookmark(bookmark.mark!), onClear: clearBookmark } : {})}
+        />
+      )}
+    </>
   );
 }
 

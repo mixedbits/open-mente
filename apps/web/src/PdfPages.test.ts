@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstPageOf, pageOf } from "./PdfPages.tsx";
+import { firstPageOf, pageOf, pageOfBookmark } from "./PdfPages.tsx";
 
 describe("a course PDF's pages (GU1a)", () => {
   it("opens at the first page a row names", () => {
@@ -8,6 +8,11 @@ describe("a course PDF's pages (GU1a)", () => {
     expect(firstPageOf("pp. 4–9")).toBe(4);
     expect(firstPageOf("Chapter 3")).toBeNull();
     expect(firstPageOf(null)).toBeNull();
+  });
+  it("finds a repeated or short bookmarked phrase using its context", () => {
+    expect(pageOfBookmark(["Earlier example. The answer. Next.", "Second example. The answer. Last."], {
+      words: "The answer", before: "secondexample", after: "last", page: null, block: 1, fraction: 0,
+    })).toBe(2);
   });
   it("finds a quote's page whatever its spacing, case and hyphens", () => {
     const pages = ["Propositions. A proposition is true or false.", "Truth tables. A truth table lists the value of a com-\npound proposition for every assignment."];

@@ -6,7 +6,7 @@ import { appealAssessment, assessSource, VETTING_RUBRIC, vettingQuestion } from 
 import { addSource, confirmSource, deleteSource, getSource, listSources, SourceInputSchema, suggestSources, updateSource } from "../library/library.ts";
 import { isDrawable } from "../library/original.ts";
 import { FRAME_SCRIPT } from "../library/original-script.ts";
-import { addFromHtml, addFromLink, getSnapshot, MAX_PAGE_BYTES, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, snapshotOriginal, type Fetch } from "../library/reader.ts";
+import { addFromHtml, addFromLink, getSnapshot, MAX_PAGE_BYTES, pdfBookmarkBlock, pasteSnapshot, ReaderError, refreshSnapshot, snapshotImage, snapshotInfos, snapshotOriginal, type Fetch } from "../library/reader.ts";
 import { mainModel, withBuildRecord } from "../models/build-record.ts";
 import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { ModelCallError, type Streamer } from "../models/runtime.ts";
@@ -19,7 +19,7 @@ import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prom
 import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
-import { documentFileOfSource, documentFilesOfSource, isScanSource, removeDocumentFiles } from "../course/documents.ts";
+import { documentFileOfSource, documentFilesOfSource, documentPageOfSource, isScanSource, removeDocumentFiles } from "../course/documents.ts";
 import { readFile } from "node:fs/promises";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
@@ -168,10 +168,19 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       const mark = BookmarkInput.parse(await readJsonBody(req, 32_768));
       const source = getSource(store, id);
       const copy = getSnapshot(store, id);
-      if (mark.url !== source.url || !copy || (mark.block !== null && mark.block >= copy.blocks.length)) {
-        throw new HttpError(409, "changed", "This reading has changed. Reopen it before bookmarking.");
+      if (mark.url !== source.url) throw new HttpError(409, "changed", "This reading has changed. Reopen it before bookmarking.");
+      if (mark.page !== null) {
+        const file = documentFileOfSource(store, deps.home ?? openmenteHome(), id);
+        if (!file || documentPageOfSource(store, id, mark.page) === null) {
+          throw new HttpError(400, "invalid", "That PDF page isn't saved.");
+        }
+        if (mark.words || mark.block !== null || mark.before || mark.after || mark.fraction !== 0) throw new HttpError(400, "invalid", "Keep either a PDF page or a text selection.");
+      } else {
+        if (!copy || (mark.block !== null && mark.block >= copy.blocks.length)) {
+          throw new HttpError(409, "changed", "This reading has changed. Reopen it before bookmarking.");
+        }
+        if (!mark.words || (mark.block === null && !copy.original)) throw new HttpError(400, "invalid", "Missing reading position.");
       }
-      if (mark.block === null && (!copy.original || !mark.words)) throw new HttpError(400, "invalid", "Missing reading position.");
       store.db.run(
         `INSERT INTO source_bookmarks (source_id, block, fraction, words, preceding, following, page, saved_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -179,7 +188,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
            preceding = excluded.preceding, following = excluded.following, page = excluded.page, saved_at = excluded.saved_at`,
         id, mark.block, mark.fraction, mark.words, mark.before, mark.after, mark.page, new Date().toISOString(),
       );
-      sendJson(res, 200, { bookmark: bookmarkOf(store, id) });
+      sendJson(res, 200, { bookmark: bookmarkOf(store, id, copy) });
       return true;
     }
     if (goalRoute) {
@@ -231,7 +240,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       const pdf = documentFileOfSource(store, deps.home ?? openmenteHome(), source.id) !== null;
       const shown = snapshot ? { ...snapshot, pdf } : pdf && isScanSource(store, source.id) ? scanCopy(source) : null;
       if (!shown) throw new HttpError(404, "not_found", "This resource has no saved copy yet.");
-      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: shown, bookmark: bookmarkOf(store, source.id) });
+      sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: shown, bookmark: bookmarkOf(store, source.id, snapshot) });
       return true;
     }
     if (one && method === "POST") {
@@ -283,14 +292,23 @@ const BookmarkInput = z.strictObject({
   words: z.string().max(4000),
   before: z.string().max(48),
   after: z.string().max(48),
-  page: z.null(),
+  page: z.int().positive().nullable(),
 });
 
-function bookmarkOf(store: Store, id: number) {
-  return store.db.get(
+function bookmarkOf(store: Store, id: number, copy: ReturnType<typeof getSnapshot>) {
+  const mark = store.db.get<{ page: number | null; block: number | null }>(
     "SELECT block, fraction, words, preceding AS [before], following AS [after], page, saved_at AS savedAt FROM source_bookmarks WHERE source_id = ?",
     id,
-  ) ?? null;
+  );
+  if (!mark) return null;
+  if (mark.page !== null && copy) {
+    const pages = store.db.all<{ text: string }>(
+      "SELECT p.text FROM course_document_pages p JOIN course_documents d ON d.id = p.document_id WHERE d.source_id = ? AND p.page <= ? ORDER BY p.page",
+      id, mark.page,
+    );
+    mark.block = pdfBookmarkBlock(copy.blocks, pages.map((p) => p.text));
+  }
+  return mark;
 }
 
 /** A scan's copy (GU3a): no text, only its pages to show. */
