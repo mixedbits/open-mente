@@ -18,8 +18,8 @@ export function datedEvents(ctx: StoreContext, goalId: string, fit: TimeFit, les
     if (r.at < day) return [];
     const scope = new Set(JSON.parse(r.scope) as string[]);
     const last = lessons.reduce((at, l, i) => (scope.has(byTitle.get(l.title) ?? "") ? i : at), -1);
-    // What it covered is gone from the roadmap: nothing to say of it.
-    if (last < 0) return [];
+    // What it covered was removed from the goal: nothing to say of it. (One only optional, or studied elsewhere, stays.)
+    if (![...byTitle.values()].some((id) => scope.has(id))) return [];
     const hours = lessons.slice(0, last + 1).reduce((n, l) => n + (done.has(byTitle.get(l.title) ?? "") ? 0 : l.hours), 0);
     const by = timeFit({ studyHours: hours, weeklyHours, deadline: r.at, profileWeeklyHours: fit.profileWeeklyHours, today });
     return [{ kind: r.kind, title: r.title, at: r.at, fit: by.fit, requiredWeeklyHours: by.requiredWeeklyHours }];

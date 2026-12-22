@@ -146,12 +146,12 @@ export function pagesIn(cell: string): string | null {
 
 /** A row's kind, by its cell: a homework row or an exam row; anything else (or nothing) is a lesson. */
 const HOMEWORK_VALUE = /^(?:homework|hw|h\.w\.|assignment|problem[ -]?set|p[ -]?set|pset|worksheet)\b/i;
-const EXAM_VALUE = /^(?:exam|examination|mid[ -]?term|final(?: exam)?|test|quiz)\b(?!-)/i;
+const EXAM_VALUE = /^(?:exam|examination|mid[ -]?term|final(?: exam)?|test|quiz)\b(?!-[a-z])/i;
 const LESSON_VALUE = /^(?:lesson|lecture|class|session|reading|recitation|topic)\b/i;
 export const rowKind = (cell: string): "homework" | "exam" | "lesson" => (HOMEWORK_VALUE.test(cell.trim()) ? "homework" : EXAM_VALUE.test(cell.trim()) ? "exam" : "lesson");
 const KIND_HEADER = /^\s*(?:type|kind|category|row[ _-]?type)\s*$/i;
 /** A header of due dates; a bare "date" may be the lectures' own, so it counts only beside a column of row kinds. */
-const DUE_HEADER = /\b(?:due|deadline|exam date)\b/i;
+const DUE_HEADER = /\b(?:due|deadlines?|exam date)\b/i;
 const DATE_HEADER = /^(?:date|when)$/i;
 /** `due_date` and `exam-date` read as their words. */
 const words = (header: string) => header.replace(/[_-]+/g, " ").trim();
@@ -230,10 +230,12 @@ export function guessRoles({ header, rows }: CsvTable): CsvRole[] {
     (h, c) =>
       free(c) &&
       values[c]!.some((v) => rowKind(v) !== "lesson") &&
-      (KIND_HEADER.test(words(h)) || (values[c]!.length === rows.length && values[c]!.every((v) => v.length <= 20 && (rowKind(v) !== "lesson" || LESSON_VALUE.test(v))))),
+      (KIND_HEADER.test(words(h)) ||
+        // (Mostly lessons, by their own word: a column of "HW 1", "HW 2" beside the topics names homework, not rows.)
+        (values[c]!.length === rows.length && values[c]!.every((v) => v.length <= 20 && (rowKind(v) !== "lesson" || LESSON_VALUE.test(v))) && share(values[c]!, LESSON_VALUE) > 0.5)),
   );
   if (kind >= 0) roles[kind] = "kind";
-  const due = header.findIndex((h, c) => free(c) && (DUE_HEADER.test(words(h)) || (kind >= 0 && DATE_HEADER.test(words(h)))) && values[c]!.filter((v) => dueIn(v)).length >= values[c]!.length * 0.5);
+  const due = header.findIndex((h, c) => free(c) && (DUE_HEADER.test(words(h)) || (kind >= 0 && DATE_HEADER.test(words(h)) && share(rows.filter((r) => r[c]).map((r) => (rowKind(r[kind] ?? "") === "lesson" ? "lesson" : "other")), /^other$/) > 0.5)) && values[c]!.filter((v) => dueIn(v)).length >= values[c]!.length * 0.5);
   if (due >= 0) roles[due] = "due";
 
   header.forEach((h, c) => {
@@ -321,6 +323,7 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
   const groups: CourseOutline["groups"] = [];
   const homework: CourseOutline["homework"] = [];
   const exams: CourseOutline["exams"] = [];
+  const counts = new Map<string, number>();
   const skipped: ReadCourse["skipped"] = [];
   let lastKey: string | null = null;
   let lessons = 0;
@@ -333,7 +336,8 @@ export function readCourse({ header, rows }: CsvTable, roles: readonly CsvRole[]
     if (what !== "lesson") {
       // Named by its own cell, or by its kind and number.
       const word = cell(k) || (what === "exam" ? "Exam" : "Homework");
-      const number = (what === "exam" ? exams : homework).length + 1;
+      // Numbered among those of its word: a midterm then a final are each the first.
+      const number = (counts.set(word.toLowerCase(), (counts.get(word.toLowerCase()) ?? 0) + 1), counts.get(word.toLowerCase())!);
       const name = (title || `${word[0]!.toUpperCase()}${word.slice(1)}${/\d/.test(word) ? "" : ` ${number}`}`).slice(0, 200);
       const after = Math.max(0, lessons - 1);
       if (what === "exam") exams.push({ title: name, due, after });

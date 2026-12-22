@@ -171,6 +171,16 @@ lesson,Induction,,`;
     expect(dueIn("Decision 3")).toBeNull();
   });
 
+  it("takes a column naming homework or quizzes on every row for no kind of row", () => {
+    for (const csv of ["week,topic,assignment\n1,Limits,HW 1\n1,Derivatives,HW 2\n2,Integrals,HW 3\n2,Series,HW 4", "week,topic,quiz\n1,Limits,Quiz-1\n2,Derivatives,Quiz-2\n3,Integrals,Quiz-3", "topic,homework\nLimits,Problem set 1\nDerivatives,Problem set 2\nIntegrals,Problem set 3\nSeries,Reading"]) {
+      const table = readCsvTable(csv)!;
+      expect(guessRoles(table), csv).not.toContain("kind");
+      expect(readCourse(table, guessRoles(table)).outline.homework, csv).toEqual([]);
+    }
+    expect(rowKind("Quiz-1")).toBe("exam");
+    expect(guessRoles(readCsvTable("topic,Deadlines\nSets,2027-01-05\nLogic,2027-01-07\nProofs,2027-01-12")!)).toEqual<CsvRole[]>(["lesson", "due"]);
+  });
+
   it("numbers homework with no name, and finds the lessons' column when such rows leave it blank", () => {
     const table = readCsvTable("type,title\nlecture,Sets\nhomework,\nlecture,Logic\nhomework,\nlecture,Proofs")!;
     const read = readCourse(table, guessRoles(table));
