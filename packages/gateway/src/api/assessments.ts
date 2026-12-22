@@ -73,7 +73,7 @@ export async function handleAssessments(deps: AssessmentDeps, req: IncomingMessa
       const estimates = await quickEstimate(async () => {
         const config = await loadConfig(home);
         if (!config.models.primary) return null;
-        const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+        const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
         return {
           diagnostic: await estimateAssessment(ctx, concepts("diagnostic", null)),
           checkpoints: Object.fromEntries(await Promise.all(milestones.map(async (m) => [m.id, await estimateAssessment(ctx, concepts("checkpoint", m.id))] as const))),

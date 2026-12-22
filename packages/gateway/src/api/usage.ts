@@ -145,8 +145,8 @@ function goalOf({ store, goalSlug }: UsageContext): Goal {
 }
 
 /** What an estimate is worked out from, with these model settings. */
-function estimateContext({ deps, store }: UsageContext, config: Config) {
-  return { db: store.db, config, openrouter: deps.openrouterPrices };
+function estimateContext({ deps, store }: UsageContext, config: Config, goalId?: string) {
+  return { db: store.db, config, ...(goalId ? { goalId } : {}), openrouter: deps.openrouterPrices };
 }
 
 function now(deps: UsageDeps): Date {
@@ -196,15 +196,15 @@ async function sendGoalEstimate(ctx: UsageContext): Promise<void> {
   const figures = nextLessonDraws(store, g);
   let roadmap: (Estimate & { sessions: [number, number]; hours: number; planStatus: string }) | null = null;
   if (left && sessions) {
-    const estimate = await estimateSession(estimateContext(ctx, config), sessions, docTokens, figures);
+    const estimate = await estimateSession(estimateContext(ctx, config, g.id), sessions, docTokens, figures);
     roadmap = { ...estimate, sessions, hours: left.hours, planStatus: left.planStatus };
   }
   sendJson(res, 200, {
-    plan: await estimateGoalPlan(store, estimateContext(ctx, config), g),
+    plan: await estimateGoalPlan(store, estimateContext(ctx, config, g.id), g),
     // Going further with an approved roadmap plans from the roadmap, and a research space's material: never from the PDF (D133).
-    extend: await estimatePlan(estimateContext(ctx, config), g.space ? planningChars(store, g) : 0),
-    pdf: await goalPdfChoice(store, estimateContext(ctx, config), g),
-    session: await estimateSession(estimateContext(ctx, config), [1, 1], docTokens, figures),
+    extend: await estimatePlan(estimateContext(ctx, config, g.id), g.space ? planningChars(store, g) : 0),
+    pdf: await goalPdfChoice(store, estimateContext(ctx, config, g.id), g),
+    session: await estimateSession(estimateContext(ctx, config, g.id), [1, 1], docTokens, figures),
     roadmap,
     spent: usageTotals(store.db, { goalId: g.id }),
   });

@@ -12,7 +12,7 @@ import { openingPassages, passagesFor, type Passage } from "./passages.ts";
 import { copyTokenLimit, isCopyOf, namedSections, noteCached, sectionAt, sectionPart, tokensOf, tutorCopy, withoutMarks, writesCache, type TutorCopy } from "./copy.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
-import { CancelledError, chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
+import { checkedNote, isTooLong, CancelledError, chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
 import { withUsage } from "../usage/scope.ts";
 import { SentenceScanner } from "./scanner.ts";
@@ -380,10 +380,7 @@ function figureLines(question: string | null): string[] {
 export const askedQuestion = (input: TutorInput) => input.question?.trim() || (input.explain ? "Explain this simply." : "What does this mean?");
 
 /** The provider said the prompt is longer than the model reads. */
-function tooLong(err: unknown): boolean {
-  if (!(err instanceof ModelCallError)) return false;
-  return /prompt is too long|too many tokens|context[ _-]?(length|window)|maximum context|input is too long|exceeds? the context/i.test(err.message);
-}
+const tooLong = (err: unknown): boolean => err instanceof ModelCallError && isTooLong(err);
 
 /**
  * A quote the model gave for a sentence, checked (RN2): kept only if it has four words or more and is in a passage it
@@ -497,6 +494,8 @@ export async function askTutor(
   }
   // The copies are now in the model's cache, if it reported so: the next question's estimate says it.
   if (prompt.copy.reads === "whole") noteCached(stream.ref, prompt.copy.prefix, stream.usage, writesCache(stream.ref, deps.config));
+  // What a plugin's code found wrong in what was just read, said after it.
+  if (stream.checked && taken > 0) take({ text: checkedNote(stream.checked), quote: null, passage: null } as z.infer<typeof SentenceSchema>);
   let replyText = stream.text;
   let stopReason = stream.stopReason;
   if (taken === 0) {
@@ -851,7 +850,7 @@ async function sourcesCall(deps: LlmDeps, copy: TutorCopy, passages: Passage[], 
       { systemPrompt: SYSTEM, messages: [{ role: "user", content, timestamp: Date.now() }] },
       () => {},
       deps.resolve ?? resolveTarget,
-      { maxTokens: SOURCES_TOKENS, live: true, stablePrefix: copy.reads === "whole", ...(deps.signal ? { signal: deps.signal } : {}) },
+      { maxTokens: SOURCES_TOKENS, live: true, unread: true, stablePrefix: copy.reads === "whole", ...(deps.signal ? { signal: deps.signal } : {}) },
     ),
   );
   if (copy.reads === "whole") noteCached(stream.ref, copy.prefix, stream.usage, writesCache(stream.ref, deps.config));

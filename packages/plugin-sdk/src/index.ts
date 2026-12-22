@@ -8,7 +8,8 @@ export const PLUGIN_CONTRACT = 1;
 export const PLUGIN_MESSAGE_BYTES = 64 * 1024;
 export const INTERACTIVE_CHARS = 4000;
 
-export type PluginPlace = "plan" | "lesson" | "practice" | "tutor" | "grade" | "standing" | "advisor";
+/** Where a plugin is asked to take part: the kind of place, not the page. */
+export type PluginPlace = "plan" | "lesson" | "practice" | "tutor" | "grade" | "standing" | "read" | "research";
 
 export interface ToolDescription {
   name: string;
@@ -38,7 +39,9 @@ export interface PluginManifest {
 }
 
 export type PluginRequest =
-  | { id: number; method: "facts"; place: PluginPlace; subject: string }
+  /** What its code knows about what is asked (`text`, the end of the request): a small object, or null for nothing. */
+  | { id: number; method: "facts"; place: PluginPlace; subject: string; text: string }
+  /** What is wrong in a reply, for a person and a model to read: `{ ok: false, notes: ["Nf6 can't be played by White."] }`, or `{ ok: true }`. */
   | { id: number; method: "check"; place: PluginPlace; text: string }
   | { id: number; method: "tool"; name: string; args: Record<string, Data> }
   | { id: number; method: "read"; kind: string; text: string }

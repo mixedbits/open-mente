@@ -4,6 +4,7 @@ import { loadConfig } from "../config.ts";
 import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
+import { aboutGradedWork } from "../plugins/taking-part.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { drawsGeometry } from "../session/subject-fit.ts";
@@ -198,7 +199,9 @@ export async function askPracticeTutor({ deps, store, home, req, res }: Practice
     const content = body.photo ? [{ type: "image" as const, data: body.photo, mimeType: "image/jpeg" }, { type: "text" as const, text }] : text;
     // The first figure is held behind a card until the tutor has looked at it (D166).
     const figures = holdBackFigures({ forward: (d) => send("delta", { text: d }), replace: (text) => send("replace", { text }) }, { look: true });
-    const answer = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
+    // A problem they may not have answered, or a check: nothing of a plugin's that could answer it.
+    const theirs = !!body.assessmentId || body.about === "problem";
+    const answer = await aboutGradedWork(theirs, () => withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
       streamWithFallback(
         deps.streamer,
         sees ?? chainFor(config, "tutor"),
@@ -208,10 +211,10 @@ export async function askPracticeTutor({ deps, store, home, req, res }: Practice
         resolveTarget,
         { ...drawingTurn(body.question, 4000), signal: abort.signal, live: true, ...(sees ? { images: true } : {}) },
       ),
-    );
+    ));
     const openrouter = deps.openrouterPrices;
     const look = tutorFigureLook({ streamer: deps.streamer, config, signal: abort.signal, openrouter }, body.question, { goalId: goal.id }, () => figures.stage("checking"));
-    const reply = await lookAtFigures(answer.text, look);
+    const reply = await aboutGradedWork(theirs, () => lookAtFigures(answer.text, look));
     figures.finish(reply.text);
     send("done", {});
   } catch (err) {

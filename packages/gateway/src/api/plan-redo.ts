@@ -22,7 +22,7 @@ export async function redoPreview(ctx: PlanContext): Promise<void> {
   if (config.models.primary) {
     estimate = await quickEstimate(() => {
       const openrouter = (ctx.deps as { openrouterPrices?: OpenRouterPrices }).openrouterPrices;
-      return estimateGoalPlan(store, { db: store.db, config, openrouter }, goal);
+      return estimateGoalPlan(store, { db: store.db, config, goalId: goal.id, openrouter }, goal);
     });
   }
   sendJson(ctx.res, 200, { impact: store.redoImpact(goal.id), estimate });

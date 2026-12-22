@@ -1,4 +1,4 @@
-import { PLUGIN_TOOL_INPUT_CHARS, PLUGIN_TOOL_ROUNDS } from "../plugins/model-tools.ts";
+import { pluginEstimate } from "../plugins/taking-part.ts";
 import type { Config, Role } from "../config.ts";
 import { chainFor } from "../models/runtime.ts";
 import { parseModelRef } from "../models/refs.ts";
@@ -8,7 +8,7 @@ import { FIGURE_RETRY_INPUT_TOKENS } from "../draw/figure-revise.ts";
 import { FIGURE_OUTPUT_TOKENS, LESSON_FIGURE_LOOKS, LESSON_FIGURE_RULE_TOKENS, LESSON_FIGURES_MOST, SUBJECT_GUIDANCE_TOKENS } from "../draw/figure-rule.ts";
 import { LOOK_MAY_ADD_INPUT, LOOK_MAY_ADD_OUTPUT } from "../draw/figure-look.ts";
 import { FIGURE_LOOK_INPUT_TOKENS, FIGURE_LOOK_OUTPUT_TOKENS } from "../draw/figure-look.ts";
-import type { Purpose } from "./scope.ts";
+import { currentUsageScope, type Purpose } from "./scope.ts";
 
 /** Tokens for one model call. Output includes thinking: current Claude models always think. */
 export interface TokenProfile {
@@ -134,8 +134,8 @@ export interface Estimate {
 export interface EstimateContext {
   db: Db;
   config: Config;
-  /** The requested work can use reviewed model tools. */
-  pluginTools?: boolean;
+  /** The goal the work is for, whose plugins may add to it; `any` when it may be any of them. */
+  goalId?: string;
   openrouter?: OpenRouterPrices | undefined;
   /** When to start counting history (calibration uses the last 90 days). */
   since?: string;
@@ -229,12 +229,13 @@ function sessionCalls(ctx: EstimateContext): { calls: Partial<Record<Purpose, [n
 }
 
 async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [number, number] = [1, 1], extraCalibrated = true): Promise<Estimate> {
-  if (ctx.pluginTools) {
-    parts = parts.map((part) => ({ ...part,
-      calls: [part.calls[0], part.calls[1] ? part.calls[1] + PLUGIN_TOOL_ROUNDS : 0],
-      mayAddInput: (part.mayAddInput ?? 0) + Math.ceil(PLUGIN_TOOL_INPUT_CHARS / 4),
-    }));
-  }
+  // Work whose goal isn't said may be any goal's: what plugins could add to it is counted, rather than left out.
+  const goalId = ctx.goalId ?? currentUsageScope().goalId ?? "any";
+  parts = parts.map((part) => {
+    const plugins = pluginEstimate(goalId, part.purpose);
+    if (!plugins) return part;
+    return { ...part, calls: [part.calls[0], part.calls[1] * (1 + plugins.calls)], mayAddInput: (part.mayAddInput ?? 0) + Math.ceil(plugins.chars / 4) };
+  });
   const prices = new Map<string, Price | null>();
   const models: Partial<Record<Role, string>> = {};
   let tokens: [number, number] = [0, 0];

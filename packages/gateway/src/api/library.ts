@@ -196,7 +196,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       if (!goalRoute[2] && method === "GET") {
         // With what the library has cost for this goal, and what its two model actions would (U2).
         const config = await loadConfig(deps.home ?? openmenteHome());
-        const ctx = { db: store.db, config, openrouter: deps.openrouterPrices };
+        const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
         const estimates = config.models.primary
           ? await Promise.race([
               Promise.all([estimateSuggestSources(ctx), estimateVetting(ctx)]).then(([suggest, vet]) => ({ suggest, vet })),

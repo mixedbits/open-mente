@@ -81,7 +81,7 @@ async function jsonCallInner<S extends z.ZodType>(
       },
       () => {},
       deps.resolve ?? resolveTarget,
-      { maxTokens: opts.maxTokens ?? 16_000, ...(opts.stablePrefix ? { live: true, stablePrefix: true } : {}), ...(opts.effort ? { effort: opts.effort } : {}), ...(images.length ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
+      { maxTokens: opts.maxTokens ?? 16_000, ...(opts.stablePrefix ? { live: true, unread: true, stablePrefix: true } : {}), ...(opts.effort ? { effort: opts.effort } : {}), ...(images.length ? { images: true } : {}), ...(deps.signal ? { signal: deps.signal } : {}), ...(opts.onThinking ? { onThinking: opts.onThinking } : {}) },
     );
     try {
       const parsed = schema.safeParse(extractJson(r.text));
