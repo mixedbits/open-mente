@@ -1,3 +1,4 @@
+import { PLUGIN_TOOL_INPUT_CHARS, PLUGIN_TOOL_ROUNDS } from "../plugins/model-tools.ts";
 import type { Config, Role } from "../config.ts";
 import { chainFor } from "../models/runtime.ts";
 import { parseModelRef } from "../models/refs.ts";
@@ -133,6 +134,8 @@ export interface Estimate {
 export interface EstimateContext {
   db: Db;
   config: Config;
+  /** The requested work can use reviewed model tools. */
+  pluginTools?: boolean;
   openrouter?: OpenRouterPrices | undefined;
   /** When to start counting history (calibration uses the last 90 days). */
   since?: string;
@@ -226,6 +229,12 @@ function sessionCalls(ctx: EstimateContext): { calls: Partial<Record<Purpose, [n
 }
 
 async function estimateParts(ctx: EstimateContext, parts: Part[], multiplier: [number, number] = [1, 1], extraCalibrated = true): Promise<Estimate> {
+  if (ctx.pluginTools) {
+    parts = parts.map((part) => ({ ...part,
+      calls: [part.calls[0], part.calls[1] ? part.calls[1] + PLUGIN_TOOL_ROUNDS : 0],
+      mayAddInput: (part.mayAddInput ?? 0) + Math.ceil(PLUGIN_TOOL_INPUT_CHARS / 4),
+    }));
+  }
   const prices = new Map<string, Price | null>();
   const models: Partial<Record<Role, string>> = {};
   let tokens: [number, number] = [0, 0];
