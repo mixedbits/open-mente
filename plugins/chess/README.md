@@ -8,7 +8,9 @@ An official plugin. It isn't in the app's download. In a goal about chess:
   (`1. e4 e5 2. Nf3`), from the start of a game or a position the text shows. A move that can't be played goes back to the
   model, with what could be. Where the start is only a guess
   (a puzzle or an ending told in words, a line from later in a game) nothing is said, rather than something wrong.
-- **Facts for the models:** the position asked about, who is to move and the legal moves, so that no model has to work them out.
+  So does a piece said outright to be pinned, when it is in no position shown.
+- **Facts for the models:** the position asked about (or the opening named), who is to move, the legal moves, and what is
+  attacked, defended and pinned, so that no model has to work them out.
 
 It is not a chess engine: it knows what may be played, not what is good. The board and the rules are
 [FigureFactory](https://github.com/mixedbits/figure-factory)'s chess add-on.
@@ -32,6 +34,7 @@ It is then in **Settings → Plugins**.
 | `src/frame.ts` | The board on the page, in the app's sealed frame |
 | `src/figure.ts` | A board as it is written, read and drawn |
 | `src/lines.ts`, `src/check.ts`, `src/facts.ts` | Finding the chess in a text, and what the rules say of it |
+| `src/sees.ts`, `src/claims.ts`, `src/openings.ts` | What attacks, defends and pins what; claims of a pin; openings by name |
 
 A board in a text:
 
