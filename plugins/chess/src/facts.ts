@@ -1,7 +1,7 @@
 import { inCheck, type Position } from "figurefactory-chess/rules";
 import { written } from "./check.ts";
 import { readBoard } from "./figure.ts";
-import { boardsIn, fensIn, legalMoves, type Line, linesIn, playLine, sanOf, startPosition, unplayable, withoutBoards, writeFen } from "./lines.ts";
+import { boardsIn, fensIn, legalMoves, type Line, linesIn, playLine, sanOf, startPosition, titleOf, unplayable, withoutBoards, writeFen } from "./lines.ts";
 
 /**
  * What is true of the board a request is about, so that a model doesn't have to work it out: the last board, position or
@@ -42,7 +42,7 @@ function lastShown(text: string): Shown | undefined {
 function ofBoard(block: string): Shown | undefined {
   const board = readBoard(block);
   if (!("script" in board)) return undefined;
-  const title = /^\s*title\s*:\s*(.+?)\s*$/im.exec(block)?.[1];
+  const title = titleOf(block);
   return { of: `the board${title ? ` "${title.slice(0, 120)}"` : ""}, after its last move`, positions: playLine(board.positions[0]!, board.sans).positions };
 }
 
@@ -55,9 +55,11 @@ function afterLine(now: Shown | undefined, line: Line): Shown | undefined {
     // A puzzle's moves are often numbered from 1, whatever its position says.
     ...(line.number === 1 ? [...known.slice(0, 1), startPosition()].filter(({ turn }) => turn === line.turn) : []),
   ];
-  for (const position of from) {
+  // A line that fits nothing shown is taken from the start of a game, and that is said: it is a guess.
+  for (const [k, position] of from.entries()) {
     const { positions, error } = playLine(position, line.moves);
-    if (error === undefined) return { of: `the text, after ${written(line.number, line.turn, line.moves)}`, positions: [...known.slice(0, Math.max(0, known.indexOf(position))), ...positions] };
+    const guessed = line.number === 1 && line.turn === "w" && k === from.length - 1;
+    if (error === undefined) return { of: `the text, after ${written(line.number, line.turn, line.moves)}${guessed ? ", if that is from the start of a game" : ""}`, positions: [...known.slice(0, Math.max(0, known.indexOf(position))), ...positions] };
   }
   // About a board that isn't known: the one before it is no longer what is asked about.
   return undefined;

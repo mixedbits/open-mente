@@ -21,7 +21,11 @@ export interface Found<T> {
 
 /** The boards in a text, as their blocks. */
 export function boardsIn(text: string): Found<string>[] {
-  return [...text.matchAll(BLOCK)].map((found) => ({ at: found.index, is: found[1]! })).filter(({ is }) => /^\s*kind\s*:\s*chess\.board\s*$/im.test(is)).slice(0, most.boards);
+  return [...text.matchAll(BLOCK)].map((found) => ({ at: found.index, is: found[1]! })).filter(({ is }) => /^[^\S\n]*kind[^\S\n]*:[^\S\n]*chess\.board[^\S\n]*$/im.test(is)).slice(0, most.boards);
+}
+
+export function titleOf(block: string): string {
+  return /^[^\S\n]*title[^\S\n]*:(.*)$/im.exec(block)?.[1]!.trim() ?? "";
 }
 
 /** The same length in blanks, so that everything else stays where it is. */
@@ -61,7 +65,7 @@ export function linesIn(text: string): Found<Line>[] {
   // Marks of emphasis round a move are not part of it.
   plain = plain.replace(/[*_`]/g, " ");
   const read = (word: RegExp, at: number): RegExpExecArray | null => ((word.lastIndex = at), word.exec(plain));
-  const starts = /(?<![\w.])\d{1,3}(?:\.{1,3}|…)(?=[ \t]*[KQRBNOa-h0])/g;
+  const starts = /(?<![\w.])\d{1,3}(?:\.{1,3}|…)(?=[^\S\n]*[KQRBNOa-h0])/g;
   let start: RegExpExecArray | null;
   while ((start = starts.exec(plain)) !== null && lines.length < most.lines) {
     let at = start.index;

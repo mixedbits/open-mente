@@ -6,7 +6,8 @@ An official plugin. It isn't in the app's download. In a goal about chess:
   any point the learner can pick up a piece and go on with a line of their own, by hand, touch or keyboard, and then come back.
 - **The rules check what models write.** Every board is played out, and so is a line in the text from move 1
   (`1. e4 e5 2. Nf3`), from the start of a game or a position the text shows. A move that can't be played goes back to the
-  model, with what could be. Of a line whose start isn't known nothing is said, rather than something wrong.
+  model, with what could be. Where the start is only a guess
+  (a puzzle or an ending told in words, a line from later in a game) nothing is said, rather than something wrong.
 - **Facts for the models:** the position asked about, who is to move and the legal moves, so that no model has to work them out.
 
 It is not a chess engine: it knows what may be played, not what is good. The board and the rules are

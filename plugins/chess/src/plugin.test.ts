@@ -27,6 +27,10 @@ const RIGHT = [
   "Pawn ending: 1. e4 Kf7 2. Ke2 Ke6", "Back rank: 1. h3 Rd1+ 2. Kh2", "Puzzle A: 1. Nf3+ Kh1 2. Qg2#", fenced(FORK) + "Another: 1. Nf6+ Kh8 2. Rg8#",
   "You cannot play 1. e4 e5 2. Ke3 because the king moves one square.", "1. e4 e5 2. O-O is not allowed: the bishop is in the way.", "Which is illegal? B) 1. e4 e5 2. Bxe5",
   "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Qe2 Nf6 5. Nf3-g5",
+  "The four main replies:\n1. e4 e5 (Open Game)\n2. e4 c5 (Sicilian)\n3. e4 e6 (French)\n4. e4 c6 (Caro-Kann)", "1. e4 e5\n2. e4 c5\n3. d4 d5", "1. Nf3 Nf6\n2. Nc3 Nc6\n3. Nf3 Nc6",
+  "Kings on e1 and e8, pawns on e2 and e7. The race: 1. e4 e5 2. Kf2 Kf7.", "Each side has a king and the a- and h-pawns, a pure race. After 1. a4 h5 2. a5 h4 3. a6 h3 4. a7 h2 5. a8=Q h1=Q",
+  "Knight ending: 1. Nf3 d5 2. Ke2 d4 3. Kd3", "Puzzle: White to play. 1. Nf3 Nf6 2. Nxe5 regains the pawn.", "From a middlegame: 1. d4 e5 2. Nxe5 Nxe5 3. dxe5",
+  "Exchange on d5: 1. c4 e6 2. cxd5 exd5 3. Nc3", "Minority attack from a Carlsbad structure: 1. b4 a6 2. a4 b5 3. axb5 cxb5", "Chess960: 1. e4 e5 2. O-O",
 ];
 const board = (block: string): Board => {
   const read = readBoard(block);
@@ -115,8 +119,10 @@ describe("the rules, checking a text", () => {
   });
 
   it("take any text, quickly", () => {
+    const knights = (count: number) => Array.from({ length: count }, (_, k) => `${k % 2 ? "" : `${k / 2 + 1}. `}${["Nf3", "Nf6", "Ng1", "Ng8"][k % 4]}`).join(" ");
+    const manyGames = `${Array.from({ length: 24 }, (_, k) => `rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - ${k} 1`).join("\n")}\n\n${`${knights(200)} Qh8\n\n`.repeat(25)}`;
     const started = performance.now();
-    for (const text of ["1. ".repeat(13_000), "1. e4 ".repeat(6000), "```interactive\n".repeat(2500), "1/".repeat(20_000), `1. ${"a4 ".repeat(13_000)}`, "((((1. e4 {", "rnbqkbnr/".repeat(4000), "(".repeat(40_000), "1. " + " ,".repeat(20_000), "1. e4" + " ".repeat(39_000)]) {
+    for (const text of ["1. ".repeat(13_000), "1. e4 ".repeat(6000), "```interactive\n".repeat(2500), "1/".repeat(20_000), `1. ${"a4 ".repeat(13_000)}`, "((((1. e4 {", "rnbqkbnr/".repeat(4000), "(".repeat(40_000), "1. " + " ,".repeat(20_000), "1. e4" + " ".repeat(39_000), fenced(`kind: chess.board\ntitle: a${" ".repeat(39_000)}b`), manyGames]) {
       expect(() => check(text)).not.toThrow();
       expect(() => facts(text)).not.toThrow();
     }
@@ -164,7 +170,7 @@ describe("the plugin", () => {
   });
 
   it.runIf(existsSync("dist/worker.mjs"))("runs as built, on a line in and a line out", () => {
-    const run = spawnSync(process.execPath, ["dist/worker.mjs"], { input: `${JSON.stringify({ id: 7, method: "check", place: "lesson", text: "1. e4 e5 2. Ke3" })}\n`, env: {}, encoding: "utf8" });
+    const run = spawnSync(process.execPath, ["dist/worker.mjs"], { input: `${JSON.stringify({ id: 7, method: "check", place: "lesson", text: "1. e4 e5 2. Nf3 Nc6 3. Bb6" })}\n`, env: {}, encoding: "utf8" });
     expect(JSON.parse(run.stdout)).toMatchObject({ id: 7, result: { ok: false } });
   });
 });
