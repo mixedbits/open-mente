@@ -579,12 +579,12 @@ export function TutorDrawer({
           <blockquote className="asked-about"><MathText text={quote} /></blockquote>
         </div>
       )}
-      {formulas ? (
-        // A math or science chat: the box, then the formula tools, the cost and Send in one row under it.
-        <div className="tutor-input with-formulas">
+      <div className="tutor-input">
+        {formulas ? (
+          // A math or science chat: the formula tools in the box too, at its start.
           <WorkedAnswer
             compact
-            rows={2}
+            rows={1}
             max={QUESTION_MAX}
             value={question}
             onChange={setQuestion}
@@ -593,28 +593,19 @@ export function TutorDrawer({
             placeholder={placeholder}
             onKeyDown={sendOnEnter}
             onWriting={setWriting}
-            beside={
-              <>
-                {showModel && <ModelChoice role="tutor" compact />}
-                <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
-                {sendButton}
-              </>
-            }
+            beside={sendButton}
           />
-        </div>
-      ) : (
-        // The same composer without the formula tools: the box, then the cost and Send under it at the end.
-        <div className="tutor-input">
-          <textarea rows={2} ref={inputRef} value={question} maxLength={QUESTION_MAX} placeholder={placeholder} onChange={(e) => setQuestion(e.target.value)} onKeyDown={sendOnEnter} />
-          <div className="composer-row">
-            <div className="composer-send">
-              {showModel && <ModelChoice role="tutor" compact />}
-              <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
-              {sendButton}
-            </div>
+        ) : (
+          <div className="chat-box" onClick={(e) => e.target === e.currentTarget && inputRef.current?.focus()}>
+            <textarea rows={1} ref={inputRef} value={question} maxLength={QUESTION_MAX} placeholder={placeholder} aria-label="Your question" onChange={(e) => setQuestion(e.target.value)} onKeyDown={sendOnEnter} />
+            {sendButton}
           </div>
+        )}
+        <div className="tutor-ask-row tutor-foot">
+          <ActionCost estimate={estimate !== undefined ? estimate : costs?.tutor} per="a reply" />
+          {showModel && <ModelChoice role="tutor" compact />}
         </div>
-      )}
+      </div>
       {gradedOption && <label className="check graded-switch">
         <input type="checkbox" checked={graded} onChange={(e) => setGraded(e.target.checked)} />
         <span>
