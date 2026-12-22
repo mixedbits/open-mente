@@ -2,7 +2,7 @@ import type { Config } from "../config.ts";
 import { resolveTarget, streamWithFallback, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { withUsage } from "../usage/scope.ts";
-import { getNote, MAX_DOC_CHARS, updateNote, type Note } from "./notes.ts";
+import { getNote, MAX_DOC_CHARS, PHOTO_TEXT_LABEL, updateNote, type Note } from "./notes.ts";
 
 /**
  * A note's photos read into text (PT2b): the tutor reads a note's text, not its pictures. Each photo not read yet is
@@ -42,17 +42,18 @@ export function unreadPhotos(doc: unknown): string[] {
 
 const paragraph = (text: string): Node => ({ type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) });
 
-/** `doc` with each read picture marked, and what it says in a quoted block under it. */
-function withText(node: Node, read: ReadonlyMap<string, string>): Node {
+/** `doc` with each read picture marked, and what it says in a quoted block under it (once, for one placed twice). */
+function withText(node: Node, read: ReadonlyMap<string, string>, put = new Set<string>()): Node {
   if (!node.content) return node;
   return {
     ...node,
     content: node.content.flatMap((n) => {
       const src = n.type === "image" && !n.attrs?.read ? String(n.attrs?.src ?? "") : "";
-      if (!src || !read.has(src)) return [withText(n, read)];
+      if (!src || !read.has(src)) return [withText(n, read, put)];
       const marked = { ...n, attrs: { ...n.attrs, read: true } };
-      const text = read.get(src)!;
-      return text ? [marked, { type: "blockquote", content: [paragraph("From the photo:"), ...text.split(/\n+/).map(paragraph)] }] : [marked];
+      const text = put.has(src) ? "" : read.get(src)!;
+      put.add(src);
+      return text ? [marked, { type: "blockquote", content: [paragraph(PHOTO_TEXT_LABEL), ...text.split(/\n+/).map(paragraph)] }] : [marked];
     }),
   };
 }
@@ -61,11 +62,17 @@ export async function readNotePhotos(
   deps: { streamer: Streamer; config: Config; chain: string[]; resolve?: (ref: string, config: Config) => Promise<ModelTarget>; signal?: AbortSignal },
   store: Store,
   id: number,
-): Promise<{ note: Note; read: number; left: number }> {
+): Promise<{ note: Note; read: number; left: number; empty: number }> {
   const all = unreadPhotos(getNote(store, id).doc);
   if (!all.length) throw new StateError("conflict", "There's no photo in this note left to read.");
   const read = new Map<string, string>();
+  // Room for the text, looked for before a photo is paid for.
+  let room = MAX_DOC_CHARS - JSON.stringify(getNote(store, id).doc).length;
   for (const src of all.slice(0, MAX_READ)) {
+    if (room < PHOTO_TEXT_CHARS * 2) {
+      if (read.size) break;
+      throw new StateError("conflict", "This note is too full to hold the photos' text. Move some pages to a new note.");
+    }
     const [, mimeType, data] = PICTURE.exec(src)!;
     try {
       const r = await withUsage({ role: "tutor", purpose: "handwriting" }, () =>
@@ -82,7 +89,10 @@ export async function readNotePhotos(
       const fenced = /^```[a-z]*\n([\s\S]*?)\n?```$/.exec(r.text.trim());
       const text = (fenced ? fenced[1]! : r.text).trim();
       if (!text) throw new Error("The model answered with no text. Try again.");
-      read.set(src, text.includes(NOTHING) ? "" : text.slice(0, PHOTO_TEXT_CHARS));
+      // Cut off (a dense page, or no room left in the reply): said, not hidden.
+      const kept = text.includes(NOTHING) ? "" : r.stopReason === "length" || text.length > PHOTO_TEXT_CHARS ? `${text.slice(0, PHOTO_TEXT_CHARS - 20)}\n[… cut off here]` : text;
+      read.set(src, kept);
+      room -= kept.length * 2 + 200;
     } catch (err) {
       // What was read and paid for is kept; with nothing read, the failure is said.
       if (!read.size || deps.signal?.aborted) throw err;
@@ -94,5 +104,5 @@ export async function readNotePhotos(
   const doc = withText(now.doc as Node, read) as Record<string, unknown>;
   if (JSON.stringify(doc).length > MAX_DOC_CHARS) throw new StateError("conflict", "This note is too full to hold the photos' text. Move some pages to a new note.");
   const note = updateNote(store, id, { doc });
-  return { note, read: read.size, left: unreadPhotos(note.doc).length };
+  return { note, read: read.size, left: unreadPhotos(note.doc).length, empty: [...read.values()].filter((t) => !t).length };
 }

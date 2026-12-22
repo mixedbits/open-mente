@@ -136,22 +136,30 @@ export function NotebookPane({
     }
     return ok;
   }
-  const [reading, setReading] = useState(false);
+  /** The note whose photos are being read: its editor alone takes no typing. */
+  const [reading, setReading] = useState<number | null>(null);
+  /** The open note's document as typed, which the note's state doesn't follow (its editor owns it). */
+  const [typed, setTyped] = useState<{ key: string; doc: unknown } | null>(null);
+  const openNow = useRef<number | null>(null);
+  openNow.current = note?.id ?? null;
   /** Copy the text of a note's photos into it (PT2b), once what was typed is saved. */
   async function readPhotos(id: number) {
-    setReading(true);
+    setReading(id);
+    const here = () => live.current && openNow.current === id;
     try {
       if (!(await flush())) return;
       const done = await api.readNotePhotos(id);
       base.current.set(id, done.note.updatedAt);
       if (!live.current) return;
-      setNote((n) => (n?.id === id ? done.note : n));
+      // A title or switch changed meanwhile, not yet saved, stays as typed.
+      const { doc: _doc, ...waiting } = pending.current.get(id) ?? {};
+      setNote((n) => (n?.id === id ? { ...done.note, ...waiting } : n));
       setNotes((list) => list.map((n) => (n.id === id ? { ...n, text: done.note.text, updatedAt: done.note.updatedAt } : n)));
-      setError(done.left ? `${done.left} photo${done.left === 1 ? "" : "s"} left to read: press again.` : null);
+      if (here()) setError([done.empty ? `No text was found in ${done.empty === 1 ? "one photo" : `${done.empty} photos`}.` : "", done.left ? `${done.left} photo${done.left === 1 ? "" : "s"} left to read: press again.` : ""].filter(Boolean).join(" ") || null);
     } catch (e) {
-      if (live.current) setError((e as Error).message);
+      if (here()) setError((e as Error).message);
     } finally {
-      if (live.current) setReading(false);
+      if (live.current) setReading(null);
     }
   }
   function edit(id: number, input: NoteInput) {
@@ -358,12 +366,12 @@ export function NotebookPane({
             </figure>
           )}
           {/* Not typed in while its photos are read: what is read goes into the note as saved. */}
-          <div inert={reading}>
+          <div inert={reading === note.id}>
             <Suspense fallback={<p className="muted thinking">Opening the editor…</p>}>
-              <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => edit(note.id, { doc })} />
+              <NoteEditor key={`${note.id}:${note.updatedAt}`} doc={note.doc} links={links} autoFocus={fresh === note.id} onChange={(doc) => { setTyped({ key: `${note.id}:${note.updatedAt}`, doc }); edit(note.id, { doc }); }} />
             </Suspense>
           </div>
-          <ReadPhotos doc={note.doc} reading={reading} onRead={() => void readPhotos(note.id)} />
+          <ReadPhotos doc={typed?.key === `${note.id}:${note.updatedAt}` ? typed.doc : note.doc} reading={reading === note.id} onRead={() => void readPhotos(note.id)} />
           {note.origin?.by === "tutor" && <p className="hint note-kind">A reply from your tutor that you kept{note.origin.label ? `, from a lesson on ${note.origin.label}` : ""}.</p>}
           {!footer && noteFoot(note)}
         </div>
@@ -409,7 +417,8 @@ export function unreadPictures(doc: unknown): number {
   const found = new Set<string>();
   const walk = (n: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }) => {
     const src = String(n.attrs?.src ?? "");
-    if (n.type === "image" && !n.attrs?.read && src.startsWith("data:image/")) found.add(src);
+    // (The kinds the gateway can show a model: not a sketch or figure kept as SVG.)
+    if (n.type === "image" && !n.attrs?.read && /^data:image\/(?:jpeg|png|webp|gif);base64,/.test(src)) found.add(src);
     (n.content as (typeof n)[] | undefined)?.forEach(walk);
   };
   walk(doc as Parameters<typeof walk>[0]);

@@ -198,6 +198,6 @@ export const updateNote = (id: number, input: NoteInput) => sendAs<{ note: Note 
 /** Save what was typed, from the copy it was edited from: `stale` when the note had changed since (a page from the phone, PT2). */
 export const saveNote = (id: number, input: NoteInput) => sendAs<{ note: Note; stale?: boolean }>("PUT", `/api/notes/${id}`, input);
 /** Copy the text of a note's photos into it (PT2b): the note as it is after, how many were read and how many are left. */
-export const readNotePhotos = (id: number) => sendAs<{ note: Note; read: number; left: number }>("POST", `/api/notes/${id}/read-photos`, {});
+export const readNotePhotos = (id: number) => sendAs<{ note: Note; read: number; left: number; /** Photos with nothing to copy. */ empty: number }>("POST", `/api/notes/${id}/read-photos`, {});
 export const deleteNote = (id: number) => sendAs<{ ok: true }>("DELETE", `/api/notes/${id}`, {});
 export const searchNotes = (q: string) => call<{ hits: NoteHit[] }>(`/api/notes?q=${encodeURIComponent(q)}`).then((r) => r.hits);

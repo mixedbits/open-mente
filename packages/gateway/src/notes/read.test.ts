@@ -9,7 +9,7 @@ import { forgetVision } from "../models/vision.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { addNote, getNote, goalNotebook, notesPrompt } from "./notes.ts";
+import { addNote, getNote, goalNotebook, notesPrompt, updateNote } from "./notes.ts";
 import { unreadPhotos } from "./read.ts";
 
 let home: string;
@@ -92,6 +92,19 @@ describe("a note's photos read for the tutor (PT2b)", () => {
     replies = [""];
     expect((await read(note.id)).status).toBe(502);
     expect(unreadPhotos(getNote(store, note.id).doc)).toHaveLength(1);
+  });
+
+  it("keeps what was read when a copy from before is saved, with a page covered by it", async () => {
+    const { note } = noteWith([photo("d"), photo("e")]);
+    replies = ["page d", "page e"];
+    await read(note.id);
+    // An editor opened before the read saves what it had, with a line typed.
+    const old = { type: "doc", content: [photo("d"), { type: "paragraph", content: [{ type: "text", text: "my line" }] }] };
+    const saved = updateNote(store, note.id, { doc: old, base: note.updatedAt });
+    expect(saved.text).toContain("page d");
+    expect(saved.text).toContain("page e");
+    expect(saved.text).toContain("my line");
+    expect(unreadPhotos(saved.doc)).toEqual([]);
   });
 
   it("is refused where no model sees pictures", async () => {
