@@ -222,9 +222,10 @@ export function tidyLessonQueue(ctx: StoreContext, restarting = false): void {
   );
   // A lesson written the other way (FX6) is wanted while its lesson can still be taught so (nothing of its check
   // answered); written, until it is gone to (it is then the lesson, and no longer the one kept beside it).
+  // (Not one being written: the queue lets go of it when its call has ended, or been stopped.)
   ctx.db.run(
     `DELETE FROM lesson_queue WHERE kind = 'rewrite'
-       AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status IN ('ready','active')
+       AND state != 'building' AND (session_id IS NULL OR NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = lesson_queue.session_id AND s.status IN ('ready','active')
          AND coalesce(json_array_length(s.progress, '$.checks'), 0) = 0 AND coalesce(json_array_length(s.progress, '$.teach'), 0) = 0
          AND (lesson_queue.state != 'ready' OR json_extract(s.assets, '$.otherLesson.mode') = lesson_queue.context)))`,
   );

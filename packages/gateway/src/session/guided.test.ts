@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 import { ConfigSchema, saveConfig } from "../config.ts";
 import { addSource, SourceInputSchema } from "../library/library.ts";
@@ -211,12 +211,43 @@ describe("a lesson written the other way, through the queue (FX6)", () => {
     expect(store.queueItem(item.id).state).toBe("ready");
     expect(assetsOf(id).lesson).toMatchObject({ guided: true, intro: GUIDED.read });
     expect(assetsOf(id).otherLesson).toMatchObject({ mode: "written", lesson: { intro: WRITTEN.intro } });
+    // How the lesson was made is still the guided one's, which is what is taught.
+    const madeWith = () => mainPromptOf(recordOfSession(store.db, id)!)?.system ?? "";
+    expect(madeWith()).toContain("You set up a guided lesson");
     // Gone to: no call more, and its item leaves the queue.
     const calls = streamer.sent.length;
     await preparer.switchMode(store.session(id), "written");
     expect(assetsOf(id).lesson!.intro).toBe(WRITTEN.intro);
+    expect(madeWith()).not.toContain("You set up a guided lesson");
+    await preparer.switchMode(store.session(id), "guided");
+    expect(madeWith()).toContain("You set up a guided lesson");
+    await preparer.switchMode(store.session(id), "written");
     expect(streamer.sent).toHaveLength(calls);
     store.tidyLessonQueue();
+    expect(store.lessonQueue()).toEqual([]);
+  });
+
+  it("stops being written when its lesson is finished, and is in the queue until it has", async () => {
+    const id = await started();
+    const stream = streamer.streamSimple;
+    let aborted = false;
+    streamer.streamSimple = (m, c, o) => {
+      const signal = (o as { signal?: AbortSignal } | undefined)?.signal;
+      return (async function* () {
+        await new Promise<void>((resolve) => signal?.addEventListener("abort", () => { aborted = true; resolve(); }, { once: true }));
+        throw new Error("aborted");
+        yield* stream(m, c, o);
+      })();
+    };
+    queue.addRewrite(id, "written");
+    await vi.waitFor(() => expect(store.lessonQueue()[0]?.state).toBe("building"));
+    await new Promise((r) => setTimeout(r, 50));
+    store.updateSession(id, { status: "done" });
+    store.tidyLessonQueue();
+    expect(queue.building()).toMatchObject({ kind: "rewrite" });
+    queue.dropPractice(id);
+    await queue.settled();
+    expect(aborted).toBe(true);
     expect(store.lessonQueue()).toEqual([]);
   });
 

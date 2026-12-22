@@ -412,10 +412,10 @@ export class LessonQueue {
     for (const item of ready) this.remove(item.id);
   }
 
-  /** The lesson was finished or thrown away: its practice, waiting or being made, is no longer wanted. */
+  /** The lesson was finished or thrown away: its practice, and it written the other way (FX6), waiting or being made, are no longer wanted. */
   dropPractice(sessionId: string): void {
-    const item = this.#store.lessonQueue().find((q) => q.kind === "practice" && q.sessionId === sessionId);
-    if (item) this.remove(item.id);
+    const items = this.#store.lessonQueue().filter((q) => (q.kind === "practice" || q.kind === "rewrite") && q.sessionId === sessionId);
+    for (const item of items) this.remove(item.id);
   }
 
   /** Is this a lesson under way whose practice problems haven't been made yet? */

@@ -29,6 +29,8 @@ function retryEstimate(item: QueueItem, costs: ActionEstimates | null) {
   if (isPractice(item)) return costs?.practice;
   // (A check's cost is shown where it is started, on its page.)
   if (isCheckpoint(item)) return undefined;
+  // (A lesson written the other way: on its page.)
+  if (isRewrite(item)) return undefined;
   return costs?.session;
 }
 

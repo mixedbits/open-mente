@@ -369,7 +369,8 @@ export class SessionPreparer {
       if (signal.aborted) throw new CancelledError();
       const fresh = store.session(sessionId);
       if (!wantsWay(fresh, mode)) throw new StateError("conflict", "This lesson's check was begun meanwhile: it is taught as it was.");
-      const recordId = keepRecord(store.db, { kind: "lesson", goalId: fresh.goalId, subject: (fresh.blueprint as Blueprint).focus!.conceptId, sessionId, model: next.model, steps: next.steps, how: "fresh", fromRecordId: null });
+      // (Of no session yet: the session's record is of the lesson it teaches, until this one is gone to.)
+      const recordId = keepRecord(store.db, { kind: "lesson", goalId: fresh.goalId, subject: (fresh.blueprint as Blueprint).focus!.conceptId, model: next.model, steps: next.steps, how: "fresh", fromRecordId: null });
       const had = fresh.assets as unknown as SessionAssets;
       store.updateSession(sessionId, { assets: { ...had, otherLesson: { mode, lesson: next.lesson, model: next.model, recordId } } });
     } finally {

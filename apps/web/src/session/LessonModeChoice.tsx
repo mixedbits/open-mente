@@ -45,7 +45,8 @@ function useLessonMode({ session, onChanged, onBusy }: Switching) {
     }
   }
   async function pick(to: "guided" | "written") {
-    if (mode?.other.kept) return goTo(to);
+    // (Or written, and going to it failed.)
+    if (mode?.other.kept || (item?.state === "ready" && item.context === to)) return goTo(to);
     setBusy(true);
     setError(null);
     try {

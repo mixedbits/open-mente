@@ -59,8 +59,11 @@ function startQueued(app: AppState, actions: AppActions, item: api.QueueItem): v
   if (item.kind === "rewrite" && item.sessionId) {
     const { sessionId, context, conceptId, conceptTitle } = item;
     void api
-      .setStep(sessionId, "learn")
-      .catch(() => {})
+      .getLessonMode(sessionId)
+      .then((mode) => {
+        if (!mode.canSwitch) throw new Error("This lesson's check is begun, so it is taught as it was.");
+        return api.setStep(sessionId, "learn").catch(() => {});
+      })
       .then(() => api.setLessonMode(sessionId, context as "guided" | "written"))
       .then(() => actions.openSession(item.goalSlug, { id: conceptId!, title: conceptTitle! }, null))
       .then(() => app.setReopened((n) => n + 1))

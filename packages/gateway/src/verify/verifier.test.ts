@@ -36,6 +36,17 @@ describe("verifier (Python + SymPy under wasmtime)", { timeout: 180_000 }, () =>
     expect(await grade("True", "False")).toMatchObject({ correct: false, parsed: "True" });
     expect(await grade("maybe", "False")).toMatchObject({ correct: false, unreadable: true });
     expect(await grade("A & ~B", "B | ~A", ["A", "B"])).toMatchObject({ correct: false });
+    // Stated by its letter, unless that is one of the problem's.
+    for (const yes of ["T", "True", "true"]) expect(await grade(yes, "T")).toMatchObject({ correct: true });
+    expect(await grade("2*T", "T", ["T"])).toMatchObject({ correct: false, parsed: "2*T" });
+    // The same comparison turned around, multiplied through, or with decimals; an equation with a fraction or without.
+    for (const [answer, right, letters] of [
+      ["0 < sin(x)", "sin(x) > 0", ["x"]], ["1/2 <= sin(x)", "sin(x) >= 1/2", ["x"]], ["Eq(2*cos(x), 1)", "Eq(cos(x), 1/2)", ["x"]], ["0 < x*exp(x) - 1", "x*exp(x) > 1", ["x"]], ["n^2 > 2^n", "2^n < n^2", ["n"]],
+      ["0.1x < 0.3", "x < 3", ["x"]], ["0.7x < 2.1", "x < 3", ["x"]], ["x > 1.414213562373", "x > sqrt(2)", ["x"]], ["Eq(x*y, 1)", "Eq(y, 1/x)", ["x", "y"]], ["Interval(a, b)", "Interval(a, b)", ["a", "b"]],
+    ] as [string, string, string[]][]) expect([answer, (await grade(answer, right, letters)).correct]).toEqual([answer, true]);
+    for (const [answer, right, letters] of [
+      ["sin(x) < 0", "sin(x) > 0", ["x"]], ["Eq(x^2, -4)", "Eq(x^2, -1)", ["x"]], ["x > 1.4", "x > sqrt(2)", ["x"]], ["Eq(x*y, 2)", "Eq(y, 1/x)", ["x", "y"]], ["0.1x < 0.4", "x < 3", ["x"]],
+    ] as [string, string, string[]][]) expect([answer, await grade(answer, right, letters)]).toMatchObject([answer, { correct: false }]);
   });
 
   it("verifies stated answers against an independent computation", async () => {
