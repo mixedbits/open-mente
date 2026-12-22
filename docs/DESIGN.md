@@ -1720,8 +1720,11 @@ Downloaded code is not run inside the gateway, ours included: a mistake in a plu
 - **On the gateway's side,** each plugin is a process of its own, started when a goal needs it and stopped when idle. It
   talks to the gateway in lines of JSON, as the math checker does, and is given no key, no address of the database and an empty environment.
   Slow or crashed, it is stopped and the reply goes on without it, saying so.
-- **On the page,** its part runs in a sealed frame: scripts on, no access to the app's page, no network. It is handed the
-  description and the app's colours, and reports the state. The SDK draws a frame the page can size, focus and read out.
+- **On the page,** its part runs in a sealed frame: scripts on, no access to the app's page, no network (built, PG1; `plugins/frame.ts`,
+  `PluginWidget.tsx`). `frame` in `plugin.json` names one script of at most 2 MB, checked against its signed hash each time it is sent. It is handed the figure's
+  text and whether the page is dark, through `openmente.onShow((root, { kind, block, dark }) => …)`, which the app puts in the frame, so a plugin needs nothing of ours to
+  be written. The frame says how high it is, or that it couldn't draw, and nothing else yet. The kept picture stands in its place until it has drawn. What a learner did in
+  it reaches the tutor with a figure's questions (CH3).
 - **A program of its own** (a chess engine) is named in the manifest, one file a platform, with its hash. The plugin's process starts
   it, with limits on its time and memory.
 - **What this doesn't do by itself:** a process of its own isn't a sandbox. Its code runs as the learner, so it could read their files, the

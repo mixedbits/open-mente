@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
 import { z } from "zod";
 import { PLUGIN_CONTRACT, PLUGIN_MESSAGE_BYTES, type Data, type PluginManifest, type PluginRequest } from "@openmente/plugin-sdk";
@@ -31,11 +33,15 @@ export type ReviewedPlugin = {
   manifest: PluginManifest;
   /** Absolute path selected by the host. Requests never provide paths or programs. */
   worker: string;
+  /** The program its figures run on the page, in a sealed frame, and the hash its publisher signed. */
+  frame?: { file: string; sha256?: string };
   verify?: () => Promise<void>;
   version?: string;
 };
 
 const WORKER_TIMEOUT = 2000;
+/** The largest program a frame is given, in bytes. */
+export const MOST_FRAME = 2 * 1024 * 1024;
 const MAX_WORKERS = 4;
 /** Calls waiting for a worker: past these a plugin is asked for more than it is ever needed for. */
 const MAX_WAITING = 60;
@@ -63,7 +69,7 @@ export class PluginHost {
 
   install(entry: ReviewedPlugin): void {
     const manifest = manifestSchema.parse(entry.manifest) as PluginManifest;
-    if (!isAbsolute(entry.worker)) throw new Error("A reviewed worker needs an absolute path.");
+    if (!isAbsolute(entry.worker) || (entry.frame && !isAbsolute(entry.frame.file))) throw new Error("A reviewed worker needs an absolute path.");
     this.#plugins.set(manifest.id, { ...entry, manifest });
     this.#failed.delete(manifest.id);
   }
@@ -78,6 +84,19 @@ export class PluginHost {
 
   versionOf(id: string): string {
     return this.#plugins.get(id)?.version ?? "";
+  }
+
+  hasFrame(id: string): boolean {
+    return this.#plugins.get(id)?.frame !== undefined;
+  }
+
+  /** The program of its frame. What is read is what is checked, so a file changed since the app started is never run. */
+  async frameOf(id: string): Promise<string | undefined> {
+    const frame = this.#plugins.get(id)?.frame;
+    const bytes = frame && (await readFile(frame.file).catch(() => undefined));
+    if (!bytes || bytes.length > MOST_FRAME) return undefined;
+    if (frame.sha256 !== undefined && createHash("sha256").update(bytes).digest("hex") !== frame.sha256) return undefined;
+    return bytes.toString("utf8");
   }
 
   /** Whether the plugin failed too often just now to be asked again yet. */

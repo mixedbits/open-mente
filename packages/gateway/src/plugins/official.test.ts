@@ -163,6 +163,25 @@ describe("anything else is refused", () => {
     expect(await reasonOf()).toBe("changed");
   });
 
+  it("when the page it names isn't one of its files, or was changed", async () => {
+    writeFileSync(join(folder, "frame.js"), "openmente.onShow(() => {});");
+    describeIt({ frame: "frame.js" });
+    sign();
+    const checked = await officialPlugin(folder, { keys, platform });
+    if (!checked.ok) throw new Error(checked.message);
+    const host = new PluginHost([checked.plugin]);
+    expect(await host.frameOf("fixture")).toContain("onShow");
+    writeFileSync(join(folder, "frame.js"), "openmente.onShow(()=> {}); ");
+    expect(await host.frameOf("fixture")).toBeUndefined();
+    expect(await reasonOf()).toBe("changed");
+    describeIt({ frame: "gone.js" });
+    sign();
+    expect(await reasonOf()).toBe("changed");
+    describeIt({ frame: "../worker.mjs" });
+    sign();
+    expect((await checkOfficial(folder, { keys, platform })).ok).toBe(false);
+  });
+
   it("before it is ever published, when a publisher signs what the app would refuse", async () => {
     const keyFile = join(base, `key${count}.pem`);
     writeFileSync(keyFile, ours.privateKey);
@@ -172,6 +191,7 @@ describe("anything else is refused", () => {
       ["a name", () => writeFileSync(join(folder, "LICENSE (MIT).txt"), "1"), /LICENSE \(MIT\)\.txt/],
       ["a version", () => describeIt({ version: "1.0.0-beta" }), /version/],
       ["no worker", () => describeIt({ worker: "gone.mjs" }), /gone\.mjs/],
+      ["no page", () => describeIt({ frame: "gone.js" }), /gone\.js/],
       ["the key itself", () => writeFileSync(join(folder, "data", "my.key"), ours.privateKey), /private key/],
     ] as const) {
       const kept = `${folder}-kept`;
