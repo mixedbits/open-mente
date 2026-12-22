@@ -22,12 +22,15 @@ export function PluginWidget({ block, widget }: { block: string; widget: Widget 
 }
 
 export function WidgetFigure({ view, waiting = false }: { view: WidgetView; waiting?: boolean }) {
-  const { svg, words, title, name } = view;
-  const note = widgetNote(view);
+  // A picture the browser can't read is no picture: the card stands in for it.
+  const [broken, setBroken] = useState<string | null>(null);
+  const { words, title, name } = view;
+  const svg = view.svg === broken ? null : view.svg;
+  const note = widgetNote({ ...view, svg });
   return (
     <figure className="plugin-widget" aria-busy={waiting}>
       {/* As an image, nothing in the picture runs and nothing outside it is fetched. */}
-      {svg && <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={words} />}
+      {svg && <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={words} onError={() => setBroken(svg)} />}
       {!svg && <p className="plugin-widget-title">{title || `A figure made with the ${name} plugin`}</p>}
       {(note || (svg && title)) && (
         <figcaption>

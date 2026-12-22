@@ -21,7 +21,14 @@ describe("a plugin's figure in a text", () => {
   it("names its plugin in the text itself", () => {
     expect(readWidget(block("e4"))).toEqual({ plugin: "chess", kind: "board", title: "The Ruy Lopez" });
     expect(readWidget("kind: music-theory.stave")).toEqual({ plugin: "music-theory", kind: "stave", title: "" });
-    for (const other of ["kind: plane\npoint: 1, 2", "", "title: x\nkind: chess.board", "kind: ../x.y", "kind: Chess.board", "kind: chess.board.more", `kind: chess.board\n${"a".repeat(5000)}`]) expect(readWidget(other), other.slice(0, 30)).toBeNull();
+    for (const other of ["kind: plane\npoint: 1, 2", "", "kind: ../x.y", "kind: chess.board.more", `kind: chess.board\n${"a".repeat(5000)}`]) expect(readWidget(other), other.slice(0, 30)).toBeNull();
+    // A writer's small slips are read as meant.
+    expect(readWidget("title: Fork\r\nKind: Chess.board  \r\nfen: x")).toEqual({ plugin: "chess", kind: "board", title: "Fork" });
+    expect(readWidget(`kind: chess.board\ntitle: a\u202eb\ud800\u2028c`)!.title).toBe("abc");
+    const started = performance.now();
+    readWidget(`kind: chess.board\ntitle:${" ".repeat(3900)}a\u2028b`);
+    readWidget(`kind: chess.board\ntitle:${" ".repeat(390)}a\u2028b`);
+    expect(performance.now() - started).toBeLessThan(50);
     expect(pluginName("music-theory")).toBe("Music theory");
   });
 
@@ -63,13 +70,51 @@ describe("a plugin's figure in a text", () => {
   it("is never lost to a plugin that crashes or answers with nonsense, and nothing of that is kept", async () => {
     const store = newStore();
     const host = new PluginHost([{ manifest, worker }]);
-    for (const how of ["crash", "markup", "large", "wordless", "unreadable"]) {
+    for (const how of ["crash", "markup", "large", "wordless", "unreadable", "half", "nameless", "surrogate"]) {
       const view = await widgetView(store, host, block(how));
       expect(view, how).toMatchObject({ state: "failed", svg: null, title: "The Ruy Lopez" });
       expect(widgetNote(view!)).toBe("The Chess plugin couldn't draw this figure.");
       expect(keptWidget(store, block(how))).toBeUndefined();
     }
     expect(await widgetView(store, host, "kind: chess.unknown")).toMatchObject({ state: "failed" });
+  });
+
+  it("draws many at once a few at a time, and one asked for twice once", async () => {
+    const store = newStore();
+    const host = new PluginHost([{ manifest, worker }]);
+    let calls = 0;
+    const call = host.call.bind(host);
+    host.call = (...args) => (calls++, call(...args));
+    const views = await Promise.all(Array.from({ length: 24 }, (_, k) => widgetView(store, host, block(`move ${k % 12}`))));
+    expect(views.map((view) => view!.state)).toEqual(Array(24).fill("on"));
+    expect(calls).toBe(24);
+  });
+
+  it("doesn't ask a plugin that failed again at every look, and draws again for a new version", async () => {
+    const store = newStore();
+    const host = new PluginHost([{ manifest, worker, version: "1.0.0" }]);
+    let calls = 0;
+    const count = () => {
+      const call = host.call.bind(host);
+      host.call = (...args) => (calls++, call(...args));
+    };
+    count();
+    await widgetView(store, host, block("crash"));
+    const once = calls;
+    expect(await widgetView(store, host, block("crash"))).toMatchObject({ state: "failed" });
+    expect(calls).toBe(once);
+    await widgetView(store, host, block("e4"));
+    calls = 0;
+    await widgetView(store, host, block("e4"));
+    expect(calls).toBe(0);
+    host.install({ manifest, worker, version: "1.1.0" });
+    expect(await widgetView(store, host, block("e4"))).toMatchObject({ state: "on" });
+    expect(calls).toBe(2);
+    // One that can't draw it any more leaves the picture that was there.
+    host.install({ manifest, worker: join(tmpdir(), "nowhere.mjs"), version: "2.0.0" });
+    const view = await widgetView(store, host, block("e4"));
+    expect(view).toMatchObject({ state: "failed", words: "A board with e4." });
+    expect(widgetNote(view!)).toBe("Shown as a picture: the Chess plugin couldn't draw it just now.");
   });
 
   it("goes with the plugin's switch for everything, which a goal's own choice comes after", () => {
@@ -112,9 +157,13 @@ describe("a plugin's figure in a text", () => {
 
   it("is words on paper, never the block's own text", () => {
     const paper = JSON.stringify(readMarkdown(`Before.\n\n\`\`\`interactive\n${block("e4")}\n\`\`\`\n\nBetween.\n\n\`\`\`interactive\nkind: plane\npoint: 2, 3\n\`\`\`\n\nAfter.`));
-    expect(paper).toContain("The Ruy Lopez (an interactive figure, made with the Chess plugin: open it in OpenMente)");
+    expect(paper).toContain("The Ruy Lopez (an interactive figure, made with the Chess plugin)");
     expect(paper).toContain("A point at (2, 3).");
     expect(paper).not.toContain("kind:");
     expect(paper).toContain("After.");
+    const cut = JSON.stringify(readMarkdown(`Before.\n\n\`\`\`interactive\nnonsense: 1\n\`\`\`\n\nLast.\n\n\`\`\`interactive\nkind: chess.board\nfen: r3`));
+    expect(cut).toContain("A figure that can't be shown here.");
+    expect(cut).toContain("Last.");
+    for (const raw of ["nonsense", "fen", "interactive\\n"]) expect(cut).not.toContain(raw);
   });
 });

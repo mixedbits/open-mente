@@ -31,6 +31,7 @@ export type ReviewedPlugin = {
   /** Absolute path selected by the host. Requests never provide paths or programs. */
   worker: string;
   verify?: () => Promise<void>;
+  version?: string;
 };
 
 const WORKER_TIMEOUT = 2000;
@@ -57,6 +58,10 @@ export class PluginHost {
 
   list(): PluginManifest[] {
     return [...this.#plugins.values()].map(({ manifest }) => manifest);
+  }
+
+  versionOf(id: string): string {
+    return this.#plugins.get(id)?.version ?? "";
   }
 
   async call(pluginId: string, operation: PluginOperation, signal?: AbortSignal): Promise<Data> {

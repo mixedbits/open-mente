@@ -1632,14 +1632,14 @@ Two rules keep this safe:
 | A figure a model wrote in a lesson | Its still picture stands in its place, with a line that names the plugin: "Shown as a picture: the Chess plugin is turned off." With no picture kept, a card with its title says which plugin it needs. Never the block's own text, and never an error. **Add** is offered (PG4) |
 | A question answered on a plugin's figure | Its evidence stays. Unanswered, it can't be: another can be asked for |
 | A job under way | It finishes without the plugin, from the next call |
-| Crashed, slow, or refused as not official | As if off, for that call; three times in a row and it is turned off, with a notice that says so and a way to turn it on |
+| Crashed, slow, or refused as not official | As if off, for that call. Planned (PG4): three times in a row and it is turned off, with a notice that says so and a way to turn it on |
 | Updated | A new version reads what older ones wrote, or its still picture is shown. The version before is kept until the new one has run |
 | The app updated | A plugin for another version of the contract waits, off, with **Update**. The contract only grows within a version |
 | The app put back to an older version | As for any change to the database today: the older app says it is from a newer version and asks to be updated. Plugins add no way round that, and none is lost |
 
 - **How a figure is found again** (built, PG3c). Its block names its plugin in its first row (`kind: chess.board`), so the text itself says which plugin it needs, wherever it is read. When the plugin first draws
-  a figure, the app keeps the picture and its words under a hash of the block (`plugin_stills`), so nothing about a lesson, a reply or a problem has to change, and none is looked for when a plugin goes. On paper the words stand
-  for it, and on the phone its title.
+  a figure, the app keeps the picture and its words under a hash of the block (`plugin_stills`), so nothing about a lesson, a reply or a problem has to change, and none is looked for when a plugin goes. Another version of the plugin draws it again, and what the last one drew stays if it can't.
+  On paper, in a note and on the phone its title stands for it, with the plugin's name. (Copying a problem copies the block as it was written.)
 - **Two switches:** a plugin off for everything (`plugins_off`), and a goal's own choice, which is kept and counts again when it is on.
 - **Backwards compatible.** Every lesson, reply and problem made before plugins is read as before. With no plugin on, every prompt and every page is the same,
   byte for byte: tests hold it to that, as they do for a goal no plugin is about.

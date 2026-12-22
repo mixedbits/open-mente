@@ -151,5 +151,5 @@ export async function officialPlugin(folder: string, options: CheckOptions = {})
     if (!again.ok) throw new Error(again.message);
     if (again.version !== checked.version || again.manifest.id !== checked.manifest.id) throw new Error(WORDS.changed);
   };
-  return { ok: true, plugin: { manifest: checked.manifest, worker: checked.worker, verify: verifyAgain }, version: checked.version };
+  return { ok: true, plugin: { manifest: checked.manifest, worker: checked.worker, verify: verifyAgain, version: checked.version }, version: checked.version };
 }

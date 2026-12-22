@@ -1568,6 +1568,7 @@ export const MIGRATIONS: readonly string[] = [
     id          TEXT PRIMARY KEY,
     plugin_id   TEXT NOT NULL,
     plugin_name TEXT NOT NULL,
+    plugin_version TEXT NOT NULL,
     svg         TEXT NOT NULL,
     words       TEXT NOT NULL,
     made_at     TEXT NOT NULL

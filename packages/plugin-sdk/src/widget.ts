@@ -11,16 +11,30 @@ export interface Widget {
 }
 
 export const WIDGET_CHARS = 4000;
-const KIND = /^\s*kind\s*:\s*([a-z][a-z0-9-]{0,47})\.([a-z][a-z0-9-]{0,47})\s*$/;
+const KIND = /^\s*kind\s*:\s*([a-z][a-z0-9-]{0,47})\.([a-z][a-z0-9-]{0,47})\s*$/i;
+/** How many of a block's rows are looked through for the two the app reads. */
+const HEAD_ROWS = 12;
 
-/** The widget a block asks for, or nothing when it names none. */
+/** The widget a block asks for, or nothing when it names none. A writer may put the title first, or a capital in the name. */
 export function readWidget(block: string): Widget | null {
   if (block.length > WIDGET_CHARS) return null;
-  const rows = block.trim().split(/\r?\n/);
-  const named = KIND.exec(rows[0] ?? "");
+  const rows = block.trim().split(/\r?\n/, HEAD_ROWS).filter((row) => row.length <= 400);
+  const named = rows.map((row) => KIND.exec(row)).find((found) => found !== null);
   if (!named) return null;
-  const title = rows.slice(1).map((row) => /^\s*title\s*:\s*(.+?)\s*$/.exec(row)?.[1]).find((found) => found !== undefined) ?? "";
-  return { plugin: named[1]!, kind: named[2]!, title: title.replace(/[\p{Cc}\p{Cf}]/gu, "").slice(0, 120) };
+  const titled = rows.map((row) => /^\s*title\s*:/i.exec(row)?.[0].length).findIndex((length) => length !== undefined);
+  const title = titled < 0 ? "" : rows[titled]!.slice(rows[titled]!.indexOf(":") + 1);
+  return { plugin: named[1]!.toLowerCase(), kind: named[2]!.toLowerCase(), title: title.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, "").trim().slice(0, 120) };
+}
+
+/**
+ * A text without an `interactive` block left open at its end, and whether there was one: a reply still being written, or
+ * cut off. Its rows are not for reading.
+ */
+export function withoutOpenFigure(text: string): { text: string; open: boolean } {
+  const at = text.lastIndexOf("```interactive");
+  const starts = at === 0 || text[at - 1] === "\n";
+  if (at < 0 || !starts || text.indexOf("```", at + 3) >= 0 || !/^[ \t\r]*(?:\n|$)/.test(text.slice(at + 14, at + 60))) return { text, open: false };
+  return { text: text.slice(0, at), open: true };
 }
 
 /** A plugin's name as a person reads it, from its id, for one the app knows nothing else of: `music-theory`, Music theory. */

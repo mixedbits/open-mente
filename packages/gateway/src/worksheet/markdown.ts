@@ -1,5 +1,5 @@
 import { DRAWINGS_MAX, drawingsIn, type Drawn } from "../draw/drawings.ts";
-import { planeWords, pluginName, readPlane, readWidget } from "@openmente/plugin-sdk";
+import { figureWords, withoutOpenFigure } from "@openmente/plugin-sdk";
 import { textParts } from "@openmente/sketch/fences";
 import { figureIn } from "../draw/figure.ts";
 import { drawingWidth } from "./drawing-size.ts";
@@ -290,7 +290,7 @@ export function readMarkdown(text: string, draw: DrawMath = () => null, figures:
   // a figure block's JSON ends at a fence on a line of its own, and display math or a fence left open is prose.
   let drawings = 0;
   let prose = "";
-  for (const part of textParts(text)) {
+  for (const part of textParts(withoutOpenFigure(text).text)) {
     // A fence whose language doesn't stand on its own line ("```x```") was never a block here: it stays prose.
     if (part.kind !== "fence" || !part.line) {
       prose += part.text;
@@ -323,10 +323,7 @@ export function readMarkdown(text: string, draw: DrawMath = () => null, figures:
     }
     if (language === "interactive") {
       // A figure to work with: paper has its words, and never the block's own text.
-      const widget = readWidget(fenced);
-      const plane = widget ? null : readPlane(fenced);
-      const words = widget ? `${widget.title || "A figure"} (an interactive figure, made with the ${pluginName(widget.plugin)} plugin: open it in OpenMente)` : plane ? planeWords(plane) : "";
-      if (words) blocks.push({ kind: "paragraph", text: [{ kind: "text", text: words, bold: false, italic: false }] });
+      blocks.push({ kind: "paragraph", text: [{ kind: "text", text: figureWords(fenced), bold: false, italic: false }] });
       continue;
     }
     if (language !== "draw") {

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { WidgetView } from "@openmente/plugin-sdk";
+import { textToDoc } from "./api/notes.ts";
 import { MathText } from "./MathText.tsx";
 import { WidgetFigure } from "./PluginWidget.tsx";
 
@@ -30,5 +31,24 @@ describe("a plugin's figure on the page", () => {
     expect(shown).toMatch(/First\..*plugin-widget.*Last\./s);
     expect(shown).toContain("&lt;b&gt;Fork&lt;/b&gt;");
     for (const raw of ["fen:", "kind:", "<pre", "<b>"]) expect(shown).not.toContain(raw);
+  });
+
+  it("isn't shown as its rows while it is being written, when it was cut off, or when it can't be read", () => {
+    const written = "Look:\n\n```interactive\nkind: chess.board\nfen: r3";
+    const page = (text: string, live = false) => renderToStaticMarkup(<MathText text={text} live={live} />);
+    expect(page(written, true)).toContain("A figure is on its way…");
+    expect(page(written)).toContain("A figure here can&#x27;t be shown.");
+    expect(page("```interactive")).not.toContain("interactive");
+    const odd = page(`A.\n\n\`\`\`interactive\nfen: r3k3\n\`\`\`\n\nB.\n\n\`\`\`interactive\nkind: chess.board\n${"pgn: e4 e5\n".repeat(500)}\`\`\`\n\nC.`);
+    expect(odd).toMatch(/A\..*B\..*C\./s);
+    for (const shown of [page(written, true), page(written), odd]) for (const raw of ["fen", "pgn", "kind:"]) expect(shown).not.toContain(raw);
+    // Other code is code.
+    expect(page("```js\nlet interactive = 1;\n```")).toContain("let interactive = 1;");
+  });
+
+  it("is kept in a note as words", () => {
+    const doc = JSON.stringify(textToDoc("See:\n\n```interactive\nkind: chess.board\ntitle: A fork\nfen: r3\n```"));
+    expect(doc).toContain("A fork (an interactive figure, made with the Chess plugin)");
+    expect(doc).not.toContain("fen");
   });
 });

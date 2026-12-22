@@ -1,3 +1,4 @@
+import { figureWords, withoutOpenFigure } from "@openmente/plugin-sdk";
 import { hasDrawing, read, still } from "@openmente/sketch";
 import type { renderFigure } from "figurefactory";
 import { fencedBlocks, textParts, type TextPart } from "@openmente/sketch/fences";
@@ -135,6 +136,11 @@ export function textToDoc(text: string, render?: typeof renderFigure): Record<st
   /** Fenced code: kept exactly, formulas and all; a sketch or a figure as its picture, while the note has room for it. */
   const fenced = (part: Extract<TextPart, { kind: "fence" }>) => {
     flush();
+    // A figure to work with is kept in words: a note has no plugin to draw it, and its rows aren't for reading.
+    if (part.line && part.lang === "interactive") {
+      content.push({ type: "paragraph", content: [{ type: "text", text: figureWords(part.body) }] });
+      return;
+    }
     const sketch = part.line && part.lang === "sketch";
     const figure = part.line && part.lang === "figure";
     const picture = pictureOf(part.body, sketch, figure && render ? render : null);
@@ -171,7 +177,7 @@ export function textToDoc(text: string, render?: typeof renderFigure): Record<st
     }
   };
   // Fences are read as the page and the gateway read them (`@openmente/sketch/fences`): one never closed is prose.
-  for (const part of textParts(text)) {
+  for (const part of textParts(withoutOpenFigure(text).text)) {
     if (part.kind === "fence") fenced(part);
     else prose(part.text);
   }

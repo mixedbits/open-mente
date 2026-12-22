@@ -1,9 +1,9 @@
-import { InteractiveBlock } from "./InteractiveBlock.tsx";
+import { InteractiveBlock, UnreadFigure } from "./InteractiveBlock.tsx";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { createContext, Fragment, lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { FigureBlock, FigureStatus, figureStage } from "./FigureBlock.tsx";
-import { readWidget } from "@openmente/plugin-sdk";
+import { readWidget, withoutOpenFigure } from "@openmente/plugin-sdk";
 import { textParts, type TextPart } from "@openmente/sketch/fences";
 import { closesAt, mathEnd, mathParts, plainDollars } from "./inlineMath.ts";
 import { MovingFigure, type FigureDrawing, type Movable } from "./MovingFigure.tsx";
@@ -384,7 +384,9 @@ export function MathText({ text, className, movable = false, live = false }: { t
   const [allFigures, setAllFigures] = useState(false);
   // Split out fenced code and display math first, as the gateway reads them (`@openmente/sketch/fences`); everything
   // else is paragraphs.
-  const pieces = textParts(text);
+  // A figure still being written, or cut off with the reply, isn't shown as its rows.
+  const { text: whole, open } = withoutOpenFigure(text);
+  const pieces = textParts(whole);
   const figureCount = pieces.filter(isFigure).length;
   let figuresSeen = 0;
   let interactivesSeen = 0;
@@ -494,5 +496,6 @@ export function MathText({ text, className, movable = false, live = false }: { t
         );
     }
   });
+  if (open) blocks.push(<UnreadFigure key="open" coming={live} />);
   return <div className={`math-text ${className ?? ""}`}>{blocks}</div>;
 }
