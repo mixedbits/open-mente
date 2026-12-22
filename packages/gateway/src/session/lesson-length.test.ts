@@ -5,7 +5,7 @@ import { estimateCalls } from "../usage/estimate.ts";
 import { ConfigSchema } from "../config.ts";
 import { sourcesFor } from "../library/library.ts";
 import { buildBlueprint, inputsHash } from "./blueprint.ts";
-import { lengthByHours, lengthLine, setLessonLength } from "./lesson-length.ts";
+import { guidedExamples, lengthByHours, lengthLine, setLessonLength } from "./lesson-length.ts";
 import { lessonRequest } from "./lesson-prompt.ts";
 import { lessonOptions } from "./prepare.ts";
 
@@ -46,6 +46,9 @@ describe("how long a lesson is (LL1)", () => {
     expect(store.concepts(goal.id)[0]).toMatchObject({ lessonLength: "long", autoLength: "short" });
     expect(asked(id)).toContain("This is a long lesson");
     expect(hash()).not.toBe(before);
+    // The length its hours give, chosen by name, changes nothing: a lesson prepared stays good.
+    setLessonLength(store, id, "short");
+    expect(hash()).toBe(before);
     setLessonLength(store, id, null);
     expect(asked(id)).toContain("This is a short lesson");
     expect(hash()).toBe(before);
@@ -54,6 +57,8 @@ describe("how long a lesson is (LL1)", () => {
   it("stays short for the youngest, whatever is asked", () => {
     expect(lengthLine("long", bandOf("1"))).toBeNull();
     expect(lengthLine("long", bandOf("11"))).toContain("long lesson");
+    expect(guidedExamples("long", bandOf("1"))).toBe("two or three");
+    expect(guidedExamples("long", bandOf("11"))).toBe("three or four");
   });
 });
 
@@ -73,6 +78,10 @@ describe("what a tutor's reply costs goes by replies like it (FX7)", () => {
     const tokens = async (among?: "lesson" | "plain") => (await estimateCalls({ db: store.db, config }, [{ purpose: "tutor", calls: [1, 1], ...(among ? { among } : {}) }])).tokens;
     expect((await tokens())[1]).toBeGreaterThan(30_000);
     expect(await tokens("lesson")).toEqual([Math.round(5300 * 0.8), Math.round(5300 * 1.3)]);
-    expect(await tokens("plain")).toEqual([Math.round(1800 * 0.8), Math.round(1800 * 1.3)]);
+    const plain = [Math.round(1800 * 0.8), Math.round(1800 * 1.3)];
+    expect(await tokens("plain")).toEqual(plain);
+    // Nor once the space is deleted, its calls kept.
+    store.db.run("DELETE FROM goals WHERE id = ?", space.id);
+    expect(await tokens("plain")).toEqual(plain);
   });
 });

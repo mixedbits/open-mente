@@ -32,15 +32,19 @@ export function setLessonLength(store: Store, conceptId: string, length: LessonL
 const SHARE: Record<LessonLength, number> = { short: 0.6, standard: 1, long: 1.6 };
 export const lessonMinutes = (minutes: number, length: LessonLength): number => Math.max(5, Math.round(minutes * SHARE[length]));
 
+/** The youngest, whose lessons stay short whatever is asked (D100). */
+const staysShort = (band: Band | null): boolean => !!band && band.lessonMinutes < 25;
+
 /**
  * What the writer is told of the length, beside the minutes (which alone it hardly follows): how many parts. Nothing for
- * a standard one, nor of a long one for the youngest, whose lessons stay short whatever is asked (D100).
+ * a standard one, nor of a long one for the youngest.
  */
 export function lengthLine(length: LessonLength | undefined, band: Band | null): string | null {
   if (length === "short") return "This is a short lesson: one or two objectives, 2 or 3 sections and 1 or 2 worked examples. Teach the core idea and how to use it, and leave the rest out.";
-  if (length !== "long" || (band && band.lessonMinutes < 25)) return null;
+  if (length !== "long" || staysShort(band)) return null;
   return "This is a long lesson: 5 or 6 sections and 3 or 4 worked examples, going from easy to hard. Build each step fully, show the special cases and where the idea stops working. The length is for depth: never pad it or say a thing twice.";
 }
 
 /** How many worked examples follow a guided lesson's reading (GU4), in words. */
-export const GUIDED_EXAMPLES: Record<LessonLength, string> = { short: "one or two", standard: "two or three", long: "three or four" };
+const GUIDED_EXAMPLES: Record<LessonLength, string> = { short: "one or two", standard: "two or three", long: "three or four" };
+export const guidedExamples = (length: LessonLength = "standard", band: Band | null = null): string => GUIDED_EXAMPLES[length === "long" && staysShort(band) ? "standard" : length];

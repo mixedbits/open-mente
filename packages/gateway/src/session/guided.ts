@@ -3,7 +3,8 @@ import { isScanSource, scanPictured } from "../course/documents.ts";
 import type { ConceptView, Goal, Store } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { workedExampleRule, workedExampleShape, type LessonOptions } from "./lesson-prompt.ts";
-import { GUIDED_EXAMPLES, type LessonLength } from "./lesson-length.ts";
+import { bandOf } from "../learner/band.ts";
+import { guidedExamples, type LessonLength } from "./lesson-length.ts";
 import { examplesFound, proveWorkedExamples } from "./lesson-prove.ts";
 import { LessonSchema, type VerifiedLesson } from "./lesson-schema.ts";
 import { subjectFit } from "./subject-fit.ts";
@@ -85,12 +86,12 @@ const GuidedSchema = ReplySchema.transform((v, ctx) => {
   return z.NEVER;
 });
 
-const system = (goal: Goal, concept: ConceptView, length: LessonLength = "standard") => [
+const system = (goal: Goal, concept: ConceptView, length?: LessonLength) => [
   "You set up a guided lesson. The learner reads the course's own material for this lesson (given below, page by page) with a tutor beside them: you don't teach it or write a lesson. From that material only, write:",
   '- "title": the lesson\'s title.',
   '- "objectives": one to three, each "You will be able to …", that the reading teaches.',
   '- "read": two to four sentences saying what to read (each reading by its title, and its pages when they are given) and what to look for while reading it.',
-  `- "workedExamples": ${GUIDED_EXAMPLES[length]}, shown after the reading, the easiest first: each a problem solved step by step with the reading's own methods, terms and notation. The reading's own problems may be used, or new ones like them. None ([]) where the subject has nothing to work through.`,
+  `- "workedExamples": ${guidedExamples(length, bandOf(goal.audienceGrade))}, shown after the reading, the easiest first: each a problem solved step by step with the reading's own methods, terms and notation. The reading's own problems may be used, or new ones like them. None ([]) where the subject has nothing to work through.`,
   ...[workedExampleRule(concept, subjectFit(goal, concept))].filter((r) => r !== null),
   '- "keyIdeas": one to six, as the material states them.',
   '- "commonMistakes": up to five a learner makes here.',

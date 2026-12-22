@@ -87,7 +87,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const lastLesson = useLastLessons(goal, summary);
   // What each concept row shows (T4): the lesson queue (QU1), the goal's own lesson (under way or prepared ahead),
   // and the flashcards due on each concept. Looked at again every few seconds while a lesson of this goal is being built.
-  const lessons = useLessonRows(goal, summary, onQueued);
+  const lessons = useLessonRows(goal, summary, onQueued, onChanged);
   // A worksheet made through the queue (WQ1): the page's own copy of the queue follows it while it is made, and the
   // list of worksheets is read again once it is.
   const worksheetQueued = () => {
@@ -164,6 +164,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
             onOpenGoal={onOpenGoal}
             onSession={onSession}
             onChanged={onChanged}
+            built={(lessons.ownLesson?.status === "active" && lessons.ownLesson.focusId === next?.id) || lessons.queuedLessons.some((i) => i.conceptId === next?.id && (i.state === "ready" || i.state === "building"))}
           />
 
           {goal.mode === "strict" && summary.missed?.nudge && <MissedNudge missed={summary.missed} onEdit={onEdit} onEditStudyTimes={onEditStudyTimes} />}

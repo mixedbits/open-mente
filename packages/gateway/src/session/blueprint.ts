@@ -172,8 +172,8 @@ export function inputsHash(store: Store, bp: Blueprint, nudge: number | "none" =
     // The grade it was written for (D100): a lesson prepared before the grade was set or changed is made again. Left out when there is none.
     ...(store.getGoal(bp.goalId).audienceGrade ? { grade: store.getGoal(bp.goalId).audienceGrade } : {}),
     practiceCount: bp.practiceCount,
-    // The length chosen (LL1): a lesson prepared before is made again. Left out unless chosen.
-    ...(focus?.lessonLength ? { length: focus.lessonLength } : {}),
+    // A length chosen (LL1): a lesson prepared before is made again. Left out when it is the one its hours give.
+    ...(focus?.lessonLength && focus.lessonLength !== focus.autoLength ? { length: focus.lessonLength } : {}),
     mode: bp.mode,
     // The learner's sources for the focus (N1): attaching one, or assigning a reading, makes a prepared
     // lesson stale. Left out when there are none, so sessions prepared before N1 keep their hash.

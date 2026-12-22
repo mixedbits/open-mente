@@ -11,15 +11,17 @@ const ABOUT: Record<LessonLength, string> = {
 
 /**
  * How long a concept's lessons are (LL1), where one is about to be built: automatic (by the study hours the roadmap
- * gives it), short, standard or long. Kept for the concept, for the lesson built next and those after.
+ * gives it), short, standard or long. Kept for the concept, for the lesson built next and those after: at once, or, with
+ * `onPick`, by whoever asked, when the lesson is built. (Give it a key with `chosen` in it, so it follows a change made elsewhere.)
  */
-export function LengthChoice({ conceptId, chosen, auto, disabled = false, onChanged }: { conceptId: string; chosen: LessonLength | null; auto: LessonLength; disabled?: boolean; onChanged?: () => void }) {
+export function LengthChoice({ conceptId, chosen, auto, disabled = false, onChanged, onPick }: { conceptId: string; chosen: LessonLength | null; auto: LessonLength; disabled?: boolean; onChanged?: () => void; onPick?: (length: LessonLength | null) => void }) {
   const [length, setLength] = useState(chosen);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function pick(next: LessonLength | null) {
     const was = length;
     setLength(next);
+    if (onPick) return onPick(next);
     setBusy(true);
     setError(null);
     try {

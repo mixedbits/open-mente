@@ -180,10 +180,10 @@ const RECENT_ONLY: Partial<Record<Purpose, { since: string; last: number }>> = {
   copy_changes: { since: "2026-12-18T09:30:00.000Z", last: 10 },
 };
 
-/** The past calls a part goes by, as a condition on `model_calls`. */
+/** The past calls a part goes by, as a condition on `model_calls`. (A deleted goal's are left out: it may have been a research space.) */
 const AMONG = {
   lesson: "AND session_id IS NOT NULL",
-  plain: "AND session_id IS NULL AND (goal_id IS NULL OR goal_id NOT IN (SELECT id FROM goals WHERE space = 1))",
+  plain: "AND session_id IS NULL AND (goal_id IS NULL OR goal_id IN (SELECT id FROM goals WHERE space = 0))",
 } as const;
 
 /** Average tokens per finished call for a job: this model's history, else any model's, else the default. (A call that carried a PDF is left out: the file's pages are counted apart.) */

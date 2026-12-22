@@ -1,4 +1,4 @@
-import type { ConceptView, GoalEstimate, GoalSummary, QueueItem } from "../api.ts";
+import type { LessonLength, ConceptView, GoalEstimate, GoalSummary, QueueItem } from "../api.ts";
 import type { useBreakDown, useSameAs } from "./conceptChanges.ts";
 import type { useLessonRows } from "./useLessonRows.ts";
 
@@ -6,6 +6,8 @@ import type { useLessonRows } from "./useLessonRows.ts";
 export interface BuildAgain {
   id: string;
   focus: string;
+  /** The length picked for it (LL1), kept once it is asked for; undefined: as it is. */
+  length?: LessonLength | null;
   /** The lesson there is was built by the queue and never started: the new one takes its place at once. */
   replacedAtOnce: boolean;
   /** Sent, waiting for the queue's answer. */

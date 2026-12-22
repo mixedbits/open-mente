@@ -21,6 +21,8 @@ interface Props {
   onOpenGoal: (slug: string) => void;
   onSession: (context?: string) => void;
   onChanged: () => void;
+  /** Its lesson is built already, or under way: another length is asked for with Build it again. */
+  built: boolean;
 }
 
 /** The example in the box for a lesson's focus: the same wherever a lesson is given one. */
@@ -94,7 +96,7 @@ function bigTopic(next: ConceptView, { topic }: Props) {
 }
 
 /** Next is a concept of this goal: its lesson. */
-function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus, setFocus, focusOpen, setFocusOpen, onSession, onChanged }: Props, fetching: string | undefined) {
+function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus, setFocus, focusOpen, setFocusOpen, onSession, onChanged, built }: Props, fetching: string | undefined) {
   return (
     <div className="panel next">
       <div>
@@ -114,9 +116,9 @@ function nextLesson(next: ConceptView, { lessonsDone, dueCards, estimate, focus,
         ) : (
           <button type="button" className="link" onClick={() => setFocusOpen(true)}>Add a focus for this lesson…</button>
         )}
-        {next.autoLength && (
+        {next.autoLength && !built && (
           <p>
-            <LengthChoice key={next.id} conceptId={next.id} chosen={next.lessonLength ?? null} auto={next.autoLength} disabled={!!fetching} onChanged={onChanged} />
+            <LengthChoice key={`${next.id}:${next.lessonLength ?? ""}`} conceptId={next.id} chosen={next.lessonLength ?? null} auto={next.autoLength} disabled={!!fetching} onChanged={onChanged} />
           </p>
         )}
       </div>
