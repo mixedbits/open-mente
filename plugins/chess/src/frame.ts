@@ -46,7 +46,8 @@ function bare({ start, moves, side, elo }: Kept): Kept {
 
 /** Whether there is something in a game to come back to: it can be read, has begun and isn't over. */
 function isUnderWay({ start, moves }: Kept): boolean {
-  const game = moves.length > 0 ? replay(start, moves) : undefined;
+  // Both have moved: a first move alone is nothing to go back to.
+  const game = moves.length > 1 ? replay(start, moves) : undefined;
   return game !== undefined && !game.end;
 }
 
@@ -85,10 +86,13 @@ const STYLE = `
 .chess-below p { margin: 0; flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
 .chess-below button { font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
 .chess-hint { opacity: .7; font-size: 13px; }
+.chess-below .chess-state { flex: 1 1 100%; font-size: 16px; font-weight: 600; }
+.chess-below .chess-trouble, .chess-below .chess-kept { flex: 1 1 100%; }
 .chess-below .chess-moves { flex: 1 1 100%; max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
-.chess-level { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 2px 0; }
+.chess-level { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; flex: 1 1 100%; padding: 4px 0; }
+.chess-below + .chess-level { margin: 6px 2px 0; padding: 10px 0 4px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 .chess-level[hidden] { display: none; }
-.chess-level input { flex: 1 1 140px; min-width: 0; max-width: 260px; accent-color: #2563eb; }
+.chess-level input { flex: 1 1 140px; min-width: 0; max-width: 240px; accent-color: #2563eb; }
 .chess-level output { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
 .chess-sides { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; flex: 1 1 100%; }
 .chess-sides legend { float: left; padding: 0; margin-right: 14px; }
@@ -186,7 +190,7 @@ class ChessBoard {
     this.#makeLevel();
     const holder = made("div", "chess-board");
     holder.append(this.#figure, this.#squares);
-    this.#whole.append(made("style", "", STYLE), holder, this.#level, this.#below);
+    this.#whole.append(made("style", "", STYLE), holder, this.#below, this.#level);
     root.replaceChildren(this.#whole);
     this.#lesson(undefined);
     // Opened to play: straight to the game that was left, or to a new one.
@@ -369,7 +373,7 @@ class ChessBoard {
   }
 
   #makeLevel(): void {
-    const label = made("label", "", "The engine's rating (Elo)");
+    const label = made("label", "", "Engine's rating (Elo)");
     const said = made("output");
     Object.assign(this.#slider, { type: "range", id: "chess-elo", min: String(LEAST), max: String(MOST), step: String(STEP), value: String(this.#elo) });
     label.htmlFor = "chess-elo";
@@ -444,7 +448,8 @@ class ChessBoard {
     const now = this.#game ?? this.#left;
     this.#fill(
       sides,
-      ...(now && isUnderWay(now) ? [made("p", "chess-hint", "The game you are in is kept: Earlier game brings it back.")] : []),
+      this.#level,
+      ...(now && isUnderWay(now) ? [made("p", "chess-hint chess-kept", "The game you are in is kept: Earlier game brings it back.")] : []),
       go,
       ...(this.#isBlank && !this.#game ? [] : [cancel]),
     );
@@ -568,6 +573,7 @@ class ChessBoard {
     const again = button(end ? "Play again" : "New game", () => this.#offer(first, true));
     this.#fill(
       this.#said,
+      ...(sans.length ? [moves] : []),
       ...(trouble ? [button("Try again", () => this.#engine())] : []),
       ...(mine ? [button("Take back", () => this.#takeBack())] : []),
       again,
@@ -576,7 +582,6 @@ class ChessBoard {
         this.#left = end ? undefined : bare(this.#game!);
         this.#return(this.#own!.from);
       })] : []),
-      ...(sans.length ? [moves] : []),
     );
     moves.scrollTop = moves.scrollHeight;
   }
@@ -590,6 +595,9 @@ class ChessBoard {
   #tell(): void {
     this.#choosing = false;
     this.#level.hidden = !this.#game && !this.#offered;
+    this.#said.className = this.#game ? (this.#game.trouble ? "chess-trouble" : "chess-state") : "";
+    // Under a game it stays where it is, also while the engine moves: a hand may be on it.
+    if (!this.#offered && this.#level.parentElement !== this.#whole) this.#below.after(this.#level);
     if (this.#offered) {
       this.#tellOffer();
       return;
