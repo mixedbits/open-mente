@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { newKey, signAndCheck, signFolder } from "../../../plugin-sdk/scripts/sign.ts";
 import { PluginHost } from "./host.ts";
 import { OFFICIAL_KEYS } from "./official-keys.ts";
-import { checkOfficial, officialPlugin } from "./official.ts";
+import { checkOfficial, officialPlugin, publicKey } from "./official.ts";
 
 const ours = newKey();
 const keys = { "test-1": ours.publicKey };
@@ -86,8 +86,9 @@ describe("anything else is refused", () => {
       expect(await reasonOf(), name).toBe("unofficial");
       sign();
     }
-    // The app's own build has no key until its owner makes one: nothing downloaded runs.
-    if (Object.keys(OFFICIAL_KEYS).length === 0) expect(await reasonOf({ platform })).toBe("unofficial");
+    // Nor is one signed by a key the build doesn't have; and those it has are keys that can be used.
+    expect(await reasonOf({ platform })).toBe("unofficial");
+    expect(Object.values(OFFICIAL_KEYS).map((key) => publicKey(key).asymmetricKeyType)).toEqual(["ed25519", "ed25519"]);
   });
 
   it("when it isn't signed, or isn't a plugin at all", async () => {
