@@ -10,7 +10,7 @@ import { bestLines, hasEngine, MOST_TIME } from "./engine.ts";
 import { type Board, figures, readBoard } from "./figure.ts";
 import { after, inCheck, legalMoves, play, readFen, START } from "figurefactory-chess/rules";
 import { careless, reply } from "./game.ts";
-import { type Ended, gameOf, LEAST, MOST, replay } from "./played.ts";
+import { type Ended, gameOf, LEAST, MOST, nextOwn, replay } from "./played.ts";
 import { ratingsOf } from "./rating.ts";
 import { linesIn, playLine, startPosition, writeFen } from "./lines.ts";
 import { LINES } from "./openings.ts";
@@ -363,6 +363,21 @@ describe("the learner's rating", () => {
     expect(back!.alone.rating).toBe(more!.alone.rating);
     // Two questions about one move are help with one move.
     expect(many(1, () => game(true, { help: { asked: [2, 2], back: 0 } })).alone.rating).toBe(many(1, () => game(true, { help: { asked: [2], back: 0 } })).alone.rating);
+  });
+
+  it("is never higher on their own than with help, whatever came before", () => {
+    let seed = 7;
+    const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 300; k++) {
+      const history = Array.from({ length: 1 + Math.floor(8 * chance()) }, () => {
+        const each = game(chance() < 0.5, { elo: 600 + Math.floor(1000 * chance()), help: { asked: Array.from({ length: Math.floor(3 * chance()) }, (_, at) => at), back: 0 } });
+        if (chance() < 0.3) delete each.help;
+        return each;
+      });
+      const { helped, alone } = ratingsOf(history);
+      if (alone.games) expect(alone.rating).toBeLessThanOrEqual(helped.rating);
+    }
+    expect(["w", "b"].map((side) => [0, 1, 2, 3].map((count) => nextOwn(START, Array(count).fill("x"), side as "w" | "b")))).toEqual([[0, 1, 1, 2], [0, 0, 1, 1]]);
   });
 
   it("goes by finished games from the usual start, given up ones among them, and by none gone on with", () => {

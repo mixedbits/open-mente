@@ -2,7 +2,7 @@ import { mount, type Player } from "figurefactory/mount";
 import { inCheck, legalMoves, type Move, nameOf, play, type Position, type Side, squareOf, START, unplayable, writeFen } from "figurefactory-chess/rules";
 import { type Board, figures, type Pointed, readBoard } from "./figure.ts";
 import { written } from "./check.ts";
-import { type End, endOf, type Ended, gameOf, GIVEN_UP, LEAST, MOST, type Reply, replay, STEP } from "./played.ts";
+import { type End, endOf, type Ended, gameOf, GIVEN_UP, LEAST, MOST, nextOwn, type Reply, replay, STEP } from "./played.ts";
 import { counts, type Rating, ratingsOf, told as toldRating } from "./rating.ts";
 
 /**
@@ -19,11 +19,13 @@ interface Shown {
   dark: boolean;
   /** It stands in a question that counts. */
   graded: boolean;
+  /** It was opened by itself, from the goal's page: the app tells of what the tutor is asked with it open. */
+  started?: boolean;
   /** What was kept of this board, and of the board played on last. */
   kept: unknown;
   latest: unknown;
 }
-declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void; record(id: string, data: unknown): void; records(): Promise<{ id: string; at: string; data: unknown }[]>; tell(data: Told): void; onTold(hear: (data: Told | null) => void): void; onHelped?(hear: () => void): void };
+declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void; record(id: string, data: unknown): void; records(): Promise<{ id: string; at: string; data: unknown }[]>; tell(data: Told): void; onTold(hear: (data: Told | null) => void): void; onTutor?(hear: (what: string) => void): void };
 
 /**
  * What boards say to each other on the page. The one played on says where it stands (`live`), when it changes and when
@@ -175,8 +177,8 @@ const STYLE = `
 .chess-games details p { margin: 6px 0 0; opacity: .85; }
 .chess-games summary { cursor: pointer; opacity: .8; }
 .chess-games ul { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
-.chess-games li { display: flex; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
-.chess-games li > div:first-child { flex: 1; min-width: 0; }
+.chess-games li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
+.chess-games li > div:first-child { flex: 1 1 150px; min-width: 0; }
 .chess-games li small { display: block; opacity: .7; font-size: 12.5px; }
 .chess-games .chess-bar { flex-wrap: nowrap; }
 .chess-games .won { color: light-dark(#15803d, #4ade80); }
@@ -286,6 +288,9 @@ class ChessBoard {
   #couldNotRead = false;
   /** The game whose removal is being asked about. */
   #removing = "";
+  #isStarted = false;
+  /** What the tutor was asked about and hasn't answered: which game, and for which of the learner's moves. */
+  #question: { id: string; at: number } | undefined;
   /** Whether it is being asked if they give up. */
   #isGivingUp = false;
   readonly #list = made("section", "chess-games");
@@ -311,7 +316,8 @@ class ChessBoard {
   #picked: number | undefined;
   #focused = 0;
 
-  constructor(root: HTMLElement, board: Board, { dark, kept, latest }: Shown) {
+  constructor(root: HTMLElement, board: Board, { dark, kept, latest, started }: Shown) {
+    this.#isStarted = started === true;
     this.#board = board;
     this.#theme = dark ? "dark" : "light";
     this.#width = Math.min(MOST_WIDTH, Math.max(200, root.clientWidth || MOST_WIDTH));
@@ -337,7 +343,7 @@ class ChessBoard {
     this.#keepRoom();
     this.#takeOver(kept, last);
     // An app that is older doesn't say when the tutor helped.
-    openmente.onHelped?.(() => this.#wasHelped());
+    openmente.onTutor?.((what) => (what === "asked" ? this.#asks() : this.#wasHelped()));
     if (this.#isBlank) {
       openmente.onTold((told) => {
         if (told && "who" in told) this.#sayWhere();
@@ -610,7 +616,10 @@ class ChessBoard {
     }
     const byKeyboard = this.#whole.contains(document.activeElement);
     const { from, to, promotion } = move;
+    this.#isGivingUp = false;
     this.#game?.moves.push(nameOf(from) + nameOf(to) + (promotion ?? ""));
+    // Nobody counts what the tutor is asked with this board: from here on the game says nothing of that.
+    if (this.#game && !this.#isStarted) delete this.#game.help;
     if (this.#game) this.#keep();
     this.#ownLine(moving);
     if (byKeyboard) this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
@@ -708,7 +717,7 @@ class ChessBoard {
   #begin(): void {
     const { start, side } = this.#offered!;
     const title = this.#isBlank ? "" : (figureTitle(this.#board.script) ?? "");
-    this.#set({ id: newId(), ...(title ? { title } : {}), start: writeFen(start), moves: [], side, elo: this.#elo, ...(this.#isBlank ? { help: { asked: [], back: 0 } } : {}) });
+    this.#set({ id: newId(), ...(title ? { title } : {}), start: writeFen(start), moves: [], side, elo: this.#elo, ...(this.#isStarted ? { help: { asked: [], back: 0 } } : {}) });
     this.#keep();
   }
 
@@ -775,6 +784,7 @@ class ChessBoard {
       this.#own!.sans.push(played.san);
       game.moves.push(played.uci);
       game.end = endOf(this.#own!.positions);
+      if (game.end) this.#isGivingUp = false;
       this.#keep();
       this.#ownLine(true);
     }).catch((error: Error) => {
@@ -797,6 +807,7 @@ class ChessBoard {
       delete game.resigned;
     }
     if (game.help) game.help.back++;
+    this.#isGivingUp = false;
     do {
       positions.pop();
       sans.pop();
@@ -811,8 +822,8 @@ class ChessBoard {
 
   /** Keeps a game for good, once both have moved. One that is over is never changed. */
   #record(game: Kept): void {
-    if (game.moves.length < 2) return;
     const known = this.#games.find(({ id }) => id === game.id);
+    if (game.moves.length < 2 && !known) return;
     if (known && (JSON.stringify(bare(known)) === JSON.stringify(bare(game)) || gameOf(known)?.end)) return;
     openmente.record(game.id, bare(game));
     this.#games = [{ ...bare(game), at: new Date().toISOString() }, ...this.#games.filter((each) => each !== known)];
@@ -844,7 +855,9 @@ class ChessBoard {
       this.#record(game);
       return game;
     }
-    const isAhead = known.moves.length > game.moves.length || gameOf(known)?.end !== undefined;
+    // What is kept for good is the newer, but where this goes on from it: then the last of it couldn't be kept.
+    const goesOn = game.moves.length > known.moves.length && known.moves.every((move, k) => move === game.moves[k]);
+    const isAhead = !goesOn || gameOf(known)?.end !== undefined;
     if (!isAhead) this.#record(game);
     return isAhead ? bare(known) : game;
   }
@@ -971,7 +984,7 @@ class ChessBoard {
   #ratingInWords(): string {
     const { helped, alone } = this.#ratings();
     if (helped.games === 0) return "";
-    return ` Their rating so far, a rough one on the engine's own scale, from ${helped.games} finished ${helped.games === 1 ? "game" : "games"}: about ${toldRating(helped)} with your help${alone.games ? `, about ${toldRating(alone)} on their own` : ""}.`;
+    return ` Their rating so far, a rough one on the engine's own scale, from ${helped.games} finished ${helped.games === 1 ? "game" : "games"}: ${toldRating(helped)} with your help${alone.games ? `, ${toldRating(alone)} on their own (from ${alone.games})` : ""}.`;
   }
 
   /** How strong the games say the learner is, by themselves and with help, and how that is come by. */
@@ -1037,13 +1050,14 @@ class ChessBoard {
       };
       // Asked once more, in its own place: a game is gone for good.
       const acts = this.#removing === game.id
-        ? [...(counts(game) ? [made("span", "chess-hint", "It won't count in your rating.")] : []), button("Remove it", () => {
+        ? [button("Remove it", () => {
           this.#removing = "";
           this.#games = this.#games.filter(({ id }) => id !== game.id);
           openmente.record(game.id, null);
           this.#tellGames();
         }), button("Keep it", ask(""))]
         : [...(read.end || game.id === on ? [] : [button("Resume", () => void this.#resume(game))]), watch, ...(game.id === on ? [] : [icon("remove", `Remove: ${says}`, ask(game.id))])];
+      if (this.#removing === game.id && counts(game)) what.append(made("small", "", "Removed, it no longer counts in your rating."));
       row.append(what, bar(acts));
       rows.append(row);
     }
@@ -1058,12 +1072,30 @@ class ChessBoard {
     (buttons.find((each) => nameOf(each) === (this.#removing ? "Keep it" : was)) ?? buttons[0])?.focus({ preventScroll: true });
   }
 
-  /** The tutor answered a question asked with this board open: the move it was about wasn't the learner's alone. */
+  /** The learner asks the tutor with this board open: about the move they are to make, in the game on it or looked back at. */
+  #asks(): void {
+    const game = this.#game ?? this.#review?.game;
+    this.#question = game && !gameOf(game)?.end ? { id: game.id, at: nextOwn(game.start, game.moves, game.side) } : undefined;
+  }
+
+  /** And was answered: that move isn't theirs alone, though they may have made it, or begun another game, meanwhile. */
   #wasHelped(): void {
-    const game = this.#game;
-    if (!game?.help || game.end) return;
-    game.help.asked.push(game.moves.length);
-    this.#keep();
+    const { id, at } = this.#question ?? {};
+    this.#question = undefined;
+    if (at === undefined) return;
+    if (this.#game?.id === id) {
+      if (this.#game!.end || !this.#game!.help) return;
+      this.#game!.help.asked.push(at);
+      this.#keep();
+      return;
+    }
+    const known = this.#games.find((each) => each.id === id);
+    if (!known?.help || gameOf(known)?.end) return;
+    const changed = bare(known);
+    changed.help!.asked.push(at);
+    if (this.#review?.game.id === id) this.#review = { ...this.#review!, game: changed };
+    this.#record(changed);
+    this.#tellGames();
   }
 
   #resign(): void {
@@ -1072,6 +1104,7 @@ class ChessBoard {
     this.#asked++;
     game.resigned = true;
     game.thinking = false;
+    game.trouble = "";
     game.end = gameOf(game)!.end;
     this.#keep();
     this.#arrange();
@@ -1087,6 +1120,8 @@ class ChessBoard {
     };
     this.#said.textContent = "Resign? The game then counts as lost.";
     this.#fill(this.#said, bar([button("Resign", answer(true)), button("Keep playing", answer(false))]));
+    // Not on the button of the same name: a key held down would give the game up.
+    [...this.#below.querySelectorAll("button")].at(-1)?.focus({ preventScroll: true });
   }
 
   /** What the engine plays at: chosen as the game began, and only told from then on. */

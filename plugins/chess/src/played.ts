@@ -53,7 +53,7 @@ export interface Ended {
   resigned?: true;
   /** It was gone on with from a game that was over: a second try, which says nothing of how strong they are. */
   fork?: true;
-  /** After how many moves they asked the tutor, and how often they took one back; not there when nobody counted. */
+  /** For which of their moves they asked the tutor, from 0, and how often they took one back; not there when nobody counted. */
   help?: { asked: number[]; back: number };
 }
 
@@ -61,6 +61,12 @@ export interface Ended {
 export function gameOf({ start, moves, side, resigned }: Ended): Game | undefined {
   const game = replay(start, moves);
   return game && !game.end && resigned ? { ...game, end: { won: side === "w" ? "b" : "w", how: GIVEN_UP } } : game;
+}
+
+/** Which of their own moves a side is to make next, from 0. */
+export function nextOwn(start: string, moves: readonly string[], side: Side): number {
+  const isFirst = start.split(" ")[1] === side;
+  return isFirst ? Math.ceil(moves.length / 2) : Math.floor(moves.length / 2);
 }
 
 /** Where a side can't mate whatever is played: bare kings, or one knight or bishop beside them. */

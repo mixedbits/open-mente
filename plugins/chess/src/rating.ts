@@ -71,7 +71,8 @@ export function ratingsOf(games: readonly Ended[]): { helped: Rating; alone: Rat
     helped = after(helped, game.elo, score);
     if (game.help) alone = after(alone, game.elo - 100 * shareHelped(game) * pointsAt(alone.rating), score);
   }
-  return { helped, alone };
+  // Unsurer than the other, it can swing past it; but nobody is better alone than with help.
+  return { helped, alone: { ...alone, rating: Math.min(alone.rating, helped.rating) } };
 }
 
 /** A rating as it is told: to the ten, since it is no surer than that, and never under where the engine moves by chance. */

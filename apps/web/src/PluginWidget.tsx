@@ -41,8 +41,13 @@ export function readFrameMessage(data: unknown): { height: number } | { ask: num
 /** Whether the text a figure stands in is a question that counts: its frame is told, and gives nothing of the answer away. */
 export const InGradedQuestion = createContext(false);
 
-/** Told on the window when the tutor has answered a question asked with a figure open beside it: `detail` is its block. */
-export const TUTOR_HELPED = "openmente-tutor-helped";
+const TUTOR = "openmente-tutor";
+/** Tells a figure that is open beside the tutor that the learner asked something, and that it was answered. */
+export function tellTutored(block: string | undefined, what: "asked" | "answered"): void {
+  if (block !== undefined) window.dispatchEvent(new CustomEvent(TUTOR, { detail: { block, what } }));
+}
+/** Whether a figure was opened by itself, from its goal's page: that is the one the tutor beside it is asked about. */
+export const IsStarted = createContext(false);
 
 /** The frames on the page, by their plugin: what one tells, the others of the same plugin hear, and nobody else. */
 const frames = new Map<Window, string>();
@@ -53,6 +58,7 @@ const frames = new Map<Window, string>();
  */
 function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void; onKept: (wasKept: boolean) => void; onStuck: (isStuck: boolean) => void }) {
   const graded = useContext(InGradedQuestion);
+  const started = useContext(IsStarted);
   const frame = useRef<HTMLIFrameElement>(null);
   // A page that says nothing after it has loaded isn't the plugin's: its files changed under the app, or are gone.
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -94,16 +100,17 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     const own = frame.current?.contentWindow;
     if (own) frames.set(own, view.plugin);
     const helped = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === block) frame.current?.contentWindow?.postMessage({ om: "widget", type: "helped" }, "*");
+      const { block: about, what } = (event as CustomEvent<{ block: string; what: string }>).detail;
+      if (started && about === block) frame.current?.contentWindow?.postMessage({ om: "widget", type: "tutor", what }, "*");
     };
     window.addEventListener("message", hear);
-    window.addEventListener(TUTOR_HELPED, helped);
+    window.addEventListener(TUTOR, helped);
     return () => {
-      window.removeEventListener(TUTOR_HELPED, helped);
+      window.removeEventListener(TUTOR, helped);
       if (own && frames.delete(own)) for (const [other, plugin] of frames) if (plugin === view.plugin) other.postMessage({ om: "widget", type: "told", data: null }, "*");
       window.removeEventListener("message", hear);
     };
-  }, [block, view.plugin, onHeight, keepAll]);
+  }, [block, view.plugin, started, onHeight, keepAll]);
   useEffect(() => () => clearTimeout(quiet.current), []);
   useEffect(() => {
     if (height === null) return;
@@ -116,7 +123,7 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     quiet.current = setTimeout(() => onStuck(true), 4000);
   };
   const show = () => frame.current?.contentWindow?.postMessage({
-    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded,
+    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded, started,
   }, "*");
   return (
     <iframe
