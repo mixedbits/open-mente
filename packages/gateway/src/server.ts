@@ -45,7 +45,7 @@ import { handlePrompts } from "./api/prompts.ts";
 import { handlePromptSettings } from "./api/prompt-settings.ts";
 import { APP_CSP } from "./net/csp.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps, UsageDeps, ArtDeps, AssessmentDeps, StandingDeps, ConnectionsApiDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
