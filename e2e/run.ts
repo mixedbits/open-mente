@@ -156,6 +156,8 @@ writeFileSync(
   }),
   { mode: 0o600 },
 );
+// Nothing is asked of GitHub by a test.
+writeFileSync(join(home, "updates.json"), JSON.stringify({ check: false }));
 // Rebuild the web UI when it's missing or older than its sources, so a run never tests a stale UI.
 const webBuilt = join(root, "apps", "web", "dist", "index.html");
 const newestSource = Math.max(

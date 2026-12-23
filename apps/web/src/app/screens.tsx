@@ -36,7 +36,7 @@ function welcomeScreen(app: AppState) {
     <section className="page">
       <div className="page-head">
         <h1>Your personal tutor for learning that takes months, not minutes.</h1>
-        <p className="lede">Setup takes about five minutes. Nothing leaves this computer except what you send to the model you choose.</p>
+        <p className="lede">Setup takes about five minutes. Nothing about you leaves this computer except what you send to the model you choose. Once a day it looks on GitHub for a new version, which you can turn off in Settings.</p>
       </div>
       <ol className="hero-steps">
         {WELCOME_STEPS.map((s, i) => (

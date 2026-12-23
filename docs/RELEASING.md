@@ -35,6 +35,8 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 4. **Write the notes** from [the template](../.github/release-templates/app.md).
 5. **Make a draft release** with the tag on that commit and the files. Read it through, download the installer from it and open it.
 6. **Publish**, marked Latest. The owner does this, or says so for that release.
+7. **Tell the apps that are out there**, once the release is public: `publish.ts … --app 0.2.0 "What it brings, in a sentence."`, from the released commit and starting from the published `catalogue`, and replace
+   `catalogue` in the `plugins` release. Each app learns of it within a day. (0.1.0 doesn't look: people who have it have to be told another way.)
 
 ## Releasing a plugin
 
@@ -53,7 +55,7 @@ The list is good for a year (`publish.ts` prints until when). Publish it again b
 
 - **The app:** a new PATCH. If the bad one loses work, take its files off its release, and say so at the top of its notes. A newer version may have changed the learner's data
   so that an older one can't open it, so "go back to the last version" is never the advice: a fix is.
-- **A plugin:** withdraw the version (`publish.ts … --withdraw chess@0.1.0`) and replace `catalogue`. The app stops running it the next time the plugins' page is opened,
+- **A plugin:** withdraw the version (`publish.ts … --withdraw chess@0.1.0`) and replace `catalogue`. An app stops running it within a day (0.1.0 only when the plugins' page is opened),
   and goes back to the version before if it has it. Then a new PATCH.
 - **A plugin signing key lost or known to someone else:** give every plugin a new version signed with the second key, and publish the list with that key too. Then release an app
   whose keys are the second one and a new one. In that order: an app takes only what its own keys signed.

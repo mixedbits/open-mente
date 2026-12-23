@@ -51,6 +51,8 @@ export const catalogueSchema = z.object({
     releases: z.array(releaseSchema).max(200),
   })).max(200),
   withdrawn: z.array(z.object({ id, version })).max(2000),
+  /** The newest OpenMente itself, and what it brings in a sentence: one request tells of both. */
+  app: z.object({ version, about: z.string().max(200) }).optional(),
 });
 export type Catalogue = z.infer<typeof catalogueSchema>;
 export type Release = z.infer<typeof releaseSchema>;
@@ -66,7 +68,14 @@ export interface Offer {
   release: Release;
 }
 
-export class CatalogueError extends Error {}
+export class CatalogueError extends Error {
+  /** Nothing answered at all, as without the internet: worth trying again soon. */
+  readonly isUnanswered: boolean;
+  constructor(message: string, { isUnanswered = false }: { isUnanswered?: boolean } = {}) {
+    super(message);
+    this.isUnanswered = isUnanswered;
+  }
+}
 
 export function signCatalogue(catalogue: Catalogue, privateKey: string, keyName: string): Buffer {
   const text = Buffer.from(JSON.stringify(catalogueSchema.parse(catalogue)));
@@ -154,6 +163,13 @@ export class PluginCatalogue {
     return true;
   }
 
+  /** The newest OpenMente, when that is newer than `current`; to a trial version (`0.2.0-beta.1`), the one it was a trial of is. */
+  newerApp(current: string): { version: string; about: string } | null {
+    const app = this.#list?.app;
+    const order = app ? byVersion(app.version, current) : 0;
+    return app && (order < 0 || (order === 0 && current.includes("-"))) ? app : null;
+  }
+
   get outOfDate(): boolean {
     return this.#list !== undefined && Date.parse(this.#list.until) < this.#now();
   }
@@ -184,8 +200,10 @@ export class PluginCatalogue {
   async #download(at: string, most: number, time: number, failed: string): Promise<Buffer> {
     const chunks: Uint8Array[] = [];
     let length = 0;
+    let isUnanswered = true;
     try {
       const response = await this.#fetch(RELEASES + at, { signal: AbortSignal.timeout(time), headers: { accept: "application/octet-stream" } });
+      isUnanswered = false;
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
       for await (const chunk of response.body) {
         length += chunk.byteLength;
@@ -194,7 +212,7 @@ export class PluginCatalogue {
       }
     } catch (error) {
       console.error(`[plugins] ${at}: ${(error as Error).message}`);
-      throw new CatalogueError(failed);
+      throw new CatalogueError(failed, { isUnanswered });
     }
     return Buffer.concat(chunks);
   }

@@ -133,9 +133,9 @@ The Usage page shows what you've spent by day, goal, learner, job and model. Set
 
 ## Your data stays with you
 
-Your study lives on your machine: a SQLite database with readable Markdown files beside it, holding your goals, plans, progress and a daily journal. No account, no telemetry, no update check.
+Your study lives on your machine: a SQLite database with readable Markdown files beside it, holding your goals, plans, progress and a daily journal. No account and no telemetry.
 
-What goes out: your prompts (and a photo of handwritten work, or the PDF a goal is built from, if you send one) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on your computer, no prompt leaves it. Opening **Settings → Plugins** fetches the list of plugins from this repository's releases on GitHub, and adding one downloads it from there; nothing about you is sent.
+What goes out: your prompts (and a photo of handwritten work, or the PDF a goal is built from, if you send one) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on your computer, no prompt leaves it. Once a day, and when you open **Settings → Plugins**, it fetches a small list from this repository's releases on GitHub: the newest version of the app, and the plugins there are. Adding a plugin downloads it from there. Nothing about you is sent, and you can turn the daily look off in Settings.
 
 **Any subject. Any age. Your computer, with the AI you choose.**
 
@@ -218,8 +218,8 @@ flowchart TB
   graded answers, never by a model.
 - **Your data stays here.** The database and the readable files are on your disk. What goes out: your prompts, to the model
   provider you chose, unless every model is local; the artwork lookups and the pages you save from a link; if you use
-  OpenRouter or OpenAI, a request for OpenRouter's public model list; and, when you open Settings → Plugins or add one,
-  requests to GitHub for the plugin list and the plugin.
+  OpenRouter or OpenAI, a request for OpenRouter's public model list; and, once a day unless you
+  turn it off, and when you open Settings → Plugins or add one, requests to GitHub for the list of versions and the plugin.
 
 ## Layout
 

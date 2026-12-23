@@ -189,6 +189,7 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
 
       {initial && inDesktopApp() && <ThemeChoice />}
       {initial && <ReminderSwitches />}
+      {initial && <UpdateSwitch />}
 
       {error && <p className="alert error" role="alert">{error}</p>}
       <div className="actions">
@@ -282,6 +283,33 @@ function ReminderSwitches() {
         <span>When 5 or more flashcards are due <em>— at most once a day, between 9:00 and 21:00</em></span>
       </label>
       <p className="hint">Shown by the OpenMente app while it's running (it starts at login).</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** Whether the app looks for new versions of itself and its plugins (D178): saved as soon as it's switched. */
+function UpdateSwitch() {
+  const [updates, setUpdates] = useState<api.Updates | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.getUpdates().then(setUpdates).catch(() => setUpdates(null));
+  }, []);
+  if (!updates) return null;
+  const turn = (check: boolean) => {
+    setSaving(true);
+    setError(null);
+    api.saveUpdates(check).then(setUpdates).catch((e: Error) => setError(e.message)).finally(() => setSaving(false));
+  };
+  return (
+    <div className="section">
+      <h2>New versions</h2>
+      <label className="check">
+        <input type="checkbox" checked={updates.check} disabled={saving} onChange={(e) => turn(e.target.checked)} />
+        <span>Look once a day for a new version of OpenMente and its plugins <em>— you are told, and nothing is installed by itself</em></span>
+      </label>
+      <p className="hint">You have version {updates.current}. The list is on GitHub, which learns that this computer asked, and nothing about you or your learning.</p>
       {error && <p className="error-text" role="alert">{error}</p>}
     </div>
   );

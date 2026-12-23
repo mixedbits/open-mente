@@ -1,5 +1,5 @@
 import type { WidgetView } from "@openmente/plugin-sdk";
-import { ApiError, call } from "./http.ts";
+import { ApiError, call, send } from "./http.ts";
 
 /** How a plugin's figure is shown now; null when the text isn't one. */
 export const getWidget = (block: string) => call<{ widget: WidgetView | null }>("/api/widget", { block }).then((r) => r.widget);
@@ -52,5 +52,18 @@ export const listPlugins = () => call<PluginList>("/api/plugins");
 /** Fetches the published list, and answers with everything as it is then. */
 export const findPlugins = () => call<PluginList>("/api/plugin-offers", {});
 export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {});
+/** The plugins there are to add that fit a goal, from the list as it was last fetched. */
+export const suggestedPlugins = (slugOrId: string) => call<{ suggested: (PluginOffer & { adding: boolean })[] }>(`/api/goals/${encodeURIComponent(slugOrId)}/plugins`).then((r) => r.suggested);
+
+/** Whether the app looks for new versions once a day, and the newer one there is. */
+export interface Updates {
+  check: boolean;
+  current: string;
+  newer: { version: string; about: string; page: string } | null;
+}
+export const getUpdates = () => call<Updates>("/api/updates");
+/** Offered, and not wanted: `version 0.2.0`, or `plugin chess <goal>`. It isn't offered again. */
+export const sayNotNow = (offer: string) => call<{ ok: true }>("/api/updates/not-now", { offer });
+export const saveUpdates = (check: boolean) => send<Updates>("PUT", "/api/updates", { check });
 export const turnPlugin = (id: string, enabled: boolean) => change(id, "PUT", { enabled });
 export const removePlugin = (id: string) => change(id, "DELETE", {});
