@@ -1588,4 +1588,15 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (learner_id, id)
   );
   `,
+  // What a plugin's figures keep for good (each game of chess played), a record at a time, in the plugin's own form.
+  `
+  CREATE TABLE plugin_records (
+    learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+    plugin_id  TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    data       TEXT NOT NULL,
+    made_at    TEXT NOT NULL,
+    PRIMARY KEY (learner_id, plugin_id, id)
+  );
+  `,
 ];

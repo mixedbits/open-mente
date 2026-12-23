@@ -5,7 +5,7 @@ An official plugin. It isn't in the app's download. In a goal about chess:
 - **Boards** in lessons and in the tutor's replies. A board plays the moves the text is about, with arrows and marks. From
   any point the learner can pick up a piece and go on with a line of their own, by hand, touch or keyboard, and then come back.
 - **Games against the engine**, from any board or from the start, as either side and at a rating the learner chooses, from 600 (moves by chance) to
-  3400. A game is saved after every move, and the tutor knows how it stands. The scale is the engine's own (`scripts/ratings.ts` measures it).
+  3400. Every game is kept, in **Your games**: play it back move by move, go on with it, or play on from anywhere in it. The tutor knows how it stands, or where in it the learner is. The scale is the engine's own (`scripts/ratings.ts` measures it).
 - **The tutor points.** With a game open, the steps of a board it writes about that position are drawn on the learner's own board.
 - **Boards that ask.** With `answer "O-O-O"`, `right "why"` and `wrong "a hint"`, a board says at once whether the learner's move is right.
 - **The rules check what models write.** Every board is played out, and so is a line in the text from move 1

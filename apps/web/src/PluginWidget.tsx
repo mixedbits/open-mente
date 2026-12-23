@@ -1,6 +1,6 @@
 import { pluginName, readWidget, widgetNote, type Widget, type WidgetView } from "@openmente/plugin-sdk";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { askWidget, getWidget, keepWidget } from "./api.ts";
+import { askWidget, getWidget, keepWidget, recordWidget, widgetRecords } from "./api.ts";
 
 /**
  * A plugin's figure in a text. When its plugin is off, gone or can't draw it, what stands here is the picture kept of
@@ -25,11 +25,13 @@ export function PluginWidget({ block, widget }: { block: string; widget: Widget 
 const HEIGHT = { least: 40, most: 1600 };
 
 /** What a frame said, if it is something a frame may say: how high it is, that it couldn't draw, or what it asks or keeps. */
-export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | "failed" | null {
-  const { om, type, height, id, data: asked, state, words } = (data ?? {}) as Record<string, unknown>;
+export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | { records: number } | { record: string; data: unknown } | "failed" | null {
+  const { om, type, height, id, key, data: asked, state, words } = (data ?? {}) as Record<string, unknown>;
   if (om !== "widget") return null;
   if (type === "failed") return "failed";
   if (type === "ask" && typeof id === "number") return { ask: id, data: asked ?? null };
+  if (type === "records" && typeof id === "number") return { records: id };
+  if (type === "record" && typeof key === "string") return { record: key, data: asked ?? null };
   if (type === "tell") return { tell: asked ?? null };
   if (type === "keep" && typeof words === "string") return { keep: state ?? null, words };
   if (type !== "size" || typeof height !== "number" || !Number.isFinite(height)) return null;
@@ -46,7 +48,7 @@ const frames = new Map<Window, string>();
  * The plugin's own page for a figure, sealed: it is handed the figure's text and how it was left, and says how high it is.
  * What it asks goes to its own plugin alone, by way of the app, which may refuse.
  */
-function PluginFrame({ block, view, height, onHeight, onKept }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void; onKept: (wasKept: boolean) => void }) {
+function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void; onKept: (wasKept: boolean) => void; onStuck: (isStuck: boolean) => void }) {
   const graded = useContext(InGradedQuestion);
   const frame = useRef<HTMLIFrameElement>(null);
   const keeping = useRef<Promise<unknown>>(Promise.resolve());
@@ -58,15 +60,16 @@ function PluginFrame({ block, view, height, onHeight, onKept }: { block: string;
       if (said === "failed") onHeight(null);
       else if ("height" in said) onHeight(said.height);
       // In the order they come, so that what is kept is how it was left last.
-      else if ("keep" in said) {
-        const keep = () => keepWidget(block, said.keep, said.words);
+      else if ("keep" in said || "record" in said) {
+        const keep = () => ("keep" in said ? keepWidget(block, said.keep, said.words) : recordWidget(block, said.record, said.data));
         keeping.current = keeping.current.then(() => keep().catch(() => new Promise((again) => setTimeout(again, 2000)).then(keep))).then(() => onKept(true), () => onKept(false));
       }
       else if ("tell" in said) {
         for (const [other, plugin] of frames) if (plugin === view.plugin && other !== event.source) other.postMessage({ om: "widget", type: "told", data: said.tell }, "*");
       } else {
-        const answer = (more: object) => frame.current?.contentWindow?.postMessage({ om: "widget", type: "answer", id: said.ask, ...more }, "*");
-        askWidget(block, said.data).then((answered) => answer({ answer: answered }), (error: Error) => answer({ error: error.message }));
+        const [id, answered] = "ask" in said ? [said.ask, askWidget(block, said.data)] : [said.records, keeping.current.then(() => widgetRecords(block))];
+        const answer = (more: object) => frame.current?.contentWindow?.postMessage({ om: "widget", type: "answer", id, ...more }, "*");
+        answered.then((found) => answer({ answer: found }), (error: Error) => answer({ error: error.message }));
       }
     };
     const own = frame.current?.contentWindow;
@@ -77,6 +80,19 @@ function PluginFrame({ block, view, height, onHeight, onKept }: { block: string;
       window.removeEventListener("message", hear);
     };
   }, [block, view.plugin, onHeight, onKept]);
+  // A page that says nothing after it has loaded isn't the plugin's: its files changed under the app, or are gone.
+  const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(quiet.current), []);
+  useEffect(() => {
+    if (height === null) return;
+    clearTimeout(quiet.current);
+    onStuck(false);
+  }, [height, onStuck]);
+  const loaded = () => {
+    show();
+    clearTimeout(quiet.current);
+    quiet.current = setTimeout(() => onStuck(true), 4000);
+  };
   const show = () => frame.current?.contentWindow?.postMessage({
     om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded,
   }, "*");
@@ -88,7 +104,7 @@ function PluginFrame({ block, view, height, onHeight, onKept }: { block: string;
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       loading="lazy"
-      onLoad={show}
+      onLoad={loaded}
       // Until it has drawn, the picture is what is there: nothing to see here, or to reach by keyboard.
       style={{ height: height ?? 0 }}
       inert={height === null}
@@ -101,6 +117,7 @@ export function WidgetFigure({ view, block, waiting = false }: { view: WidgetVie
   const [broken, setBroken] = useState<string | null>(null);
   const [height, setHeight] = useState<number | null>(null);
   const [isKept, setIsKept] = useState(true);
+  const [isStuck, setIsStuck] = useState(false);
   const { words, title, name } = view;
   const framed = view.frame && block !== undefined;
   const drawn = framed && height !== null;
@@ -109,7 +126,8 @@ export function WidgetFigure({ view, block, waiting = false }: { view: WidgetVie
   return (
     <figure className="plugin-widget" aria-busy={waiting}>
       {/* As an image, nothing in the picture runs and nothing outside it is fetched. */}
-      {framed && <PluginFrame block={block} view={view} height={height} onHeight={setHeight} onKept={setIsKept} />}
+      {framed && <PluginFrame block={block} view={view} height={height} onHeight={setHeight} onKept={setIsKept} onStuck={setIsStuck} />}
+      {isStuck && !drawn && <p className="error-text" role="alert">This is only a picture: the {name} plugin was changed while the app was open, or couldn't start. Quit OpenMente and open it again. What you did here is kept.</p>}
       {!isKept && <p className="error-text" role="alert">What you do here can't be saved just now. It is tried again with your next move or change.</p>}
       {svg && !drawn && <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={words} onError={() => setBroken(svg)} />}
       {!svg && !drawn && <p className="plugin-widget-title">{title || `A figure made with the ${name} plugin`}</p>}

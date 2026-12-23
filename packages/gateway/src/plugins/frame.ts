@@ -14,6 +14,9 @@ import type { PluginHost } from "./host.ts";
  * rejects with words for the learner; and `openmente.keep(state, words)`, which is there as `kept` the next time the
  * figure is shown, and as `latest` in the plugin's other figures. `words` is what the tutor is told of it.
  *
+ * `openmente.record(id, data)` keeps something for good (a game played), or with `null` removes it, and `openmente.records()`
+ * is a promise of all there are, `{ id, at, data }`, from any of the plugin's figures, the last made first.
+ *
  * `openmente.tell(data)` is heard by the plugin's other figures on the page, by what they gave `openmente.onTold(hear)`:
  * so a figure in the tutor's reply can point at the one the learner has open. They hear `null` when one of them is gone.
  */
@@ -26,6 +29,11 @@ const openmente = (() => {
   const size = () => { if (drawn) say("size", { height: Math.ceil(root.getBoundingClientRect().height) }); };
   const asked = new Map();
   let next = 1;
+  const wait = (type, more) => new Promise((resolve, reject) => {
+    const id = next++;
+    asked.set(id, { resolve, reject });
+    say(type, { id, ...more });
+  });
   const run = () => {
     if (!draw || !shown) return;
     try {
@@ -59,13 +67,9 @@ const openmente = (() => {
   new ResizeObserver(size).observe(root);
   return Object.freeze({
     onShow(given) { draw = given; run(); },
-    ask(data) {
-      return new Promise((resolve, reject) => {
-        const id = next++;
-        asked.set(id, { resolve, reject });
-        say("ask", { id, data });
-      });
-    },
+    ask(data) { return wait("ask", { data }); },
+    records() { return wait("records", {}); },
+    record(id, data) { say("record", { key: String(id), data }); },
     tell(data) { say("tell", { data }); },
     onTold(given) { hear = given; },
     keep(state, words = "") { say("keep", { state, words: String(words) }); },

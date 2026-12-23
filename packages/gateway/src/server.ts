@@ -171,7 +171,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     }
     if (await handlePlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, req, res, url.pathname)) return;
     if (await handleGoalPlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, opts.updateChoices, req, res, url.pathname)) return;
-    if (await handleUpdates(opts.updateChoices, opts.pluginCatalogue, VERSION, req, res, url.pathname)) return;
+    if (await handleUpdates(opts.updateChoices, opts.pluginCatalogue, { host: opts.plugins, shelf: opts.pluginShelf }, VERSION, req, res, url.pathname)) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;
     if (await handleWorksheets(opts, req, res, url.pathname)) return;
