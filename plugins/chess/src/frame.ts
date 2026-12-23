@@ -606,7 +606,8 @@ class ChessBoard {
     this.#chooser?.remove();
     const { width, height, boxes } = this.#drawnAt;
     const box = boxes.get(to)!;
-    const isAtTop = box.y + box.h / 2 < height / 2;
+    // Up only where there is room for four.
+    const isAtTop = box.y + box.h / 2 < height / 2 || box.y < 3 * box.h;
     const layer = made("div", "chess-becomes");
     layer.style.width = `${width}px`;
     layer.style.aspectRatio = `${width} / ${height}`;
@@ -658,6 +659,8 @@ class ChessBoard {
   }
 
   #played(move: Move, moving: boolean): void {
+    // Before anything is drawn again, which takes away what the keyboard is on.
+    const byKeyboard = this.#whole.contains(document.activeElement);
     if (this.#offered) this.#begin();
     const position = this.#position;
     const played = play(position, nameOf(move.from) + nameOf(move.to) + (move.promotion ?? ""));
@@ -674,7 +677,6 @@ class ChessBoard {
       openmente.keep(this.#left ? bare(this.#left) : { elo: this.#elo },
         `Asked for a move on a board in the conversation, the learner played ${played.san}, which is ${isRight ? "right" : `wrong: it is ${question.answers.join(" or ")}`}. The position they were asked about: ${writeFen(position)}`);
     }
-    const byKeyboard = this.#whole.contains(document.activeElement);
     const { from, to, promotion } = move;
     this.#isGivingUp = false;
     this.#game?.moves.push(nameOf(from) + nameOf(to) + (promotion ?? ""));
@@ -1340,6 +1342,11 @@ class ChessBoard {
   }
 
   #key(event: KeyboardEvent): void {
+    if (event.key === "Escape" && this.#choosing) {
+      this.#giveUp();
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Escape" && this.#picked !== undefined) {
       this.#picked = undefined;
       this.#show();
