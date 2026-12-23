@@ -46,8 +46,8 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 4. **Sign, pack and list**: `packages/plugin-sdk/scripts/publish.ts`, starting from the published `catalogue`.
 5. **Publish its release** with notes from [the template](../.github/release-templates/plugin.md), not marked Latest. The app doesn't offer it yet.
 6. **Replace `catalogue`** in the `plugins` release. From then on the app offers it. Add it in the app to see that it does.
-   GitHub deletes the old file before it takes the new one, so for a moment there is none: the app then says that the list couldn't be fetched, and goes by the one it has. Keep
-   the old file until the new one answers at its address.
+   GitHub has no way to replace a file: upload the new one as `catalogue-2`, delete the old, then rename the new, so that there is none only for a moment (the app then says that
+   the list couldn't be fetched, and goes by the one it has). The address may give the old file for some minutes more. Keep a copy of the old file on your computer until the new one answers there.
 
 The list is good for a year (`publish.ts` prints until when). Publish it again before then, even with nothing new, or nobody can add or update a plugin.
 
