@@ -325,6 +325,14 @@ describe("a board that asks, and one that points", () => {
   });
 });
 
+describe("a still picture of several steps", () => {
+  it("shows the last with its words, and tells of all", () => {
+    const kept = still(`kind: chess.board\ntitle: Reading hxg5\nposition "4k3/8/7p/6p1/7P/5N2/8/4K3 w - - 0 1"\nstep "The pawn takes" arrow="h4>g5"\nstep "Nxg5 would be the knight" arrow="f3>g5"`)!;
+    expect(kept.svg).toContain("Nxg5 would be the knight");
+    expect(kept.words).toContain("Its steps: The pawn takes Nxg5 would be the knight");
+  });
+});
+
 describe("a game against the engine", () => {
   const until = () => performance.now() + MOST_TIME;
 

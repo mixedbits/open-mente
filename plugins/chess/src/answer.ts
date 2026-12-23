@@ -32,11 +32,15 @@ export function still(block: string): { svg: string; words: string } | null {
   const board = readBoard(block);
   if (!("script" in board)) return null;
   const steps = board.played.length - 1;
-  const drawn = figures.renderFigure(board.script, { maxWidth: STILL_WIDTH, id: "chess", ...(steps > 0 ? { step: steps } : {}) });
+  // One picture of several steps shows the last: with its words, or it would seem to be about the title.
+  const said = board.captions.at(-1)?.replaceAll('"', "'") ?? "";
+  const script = said && !/^caption\b/m.test(board.script) ? `${board.script}\ncaption "${said}"` : board.script;
+  const drawn = figures.renderFigure(script, { maxWidth: STILL_WIDTH, id: "chess", ...(steps > 0 ? { step: steps } : {}) });
   if (!drawn.ok) return null;
   const label = /aria-label="([^"]*)"/.exec(drawn.svg)?.[1] ?? "A chessboard.";
   const shown = label.replace(/&(quot|apos|#39|lt|gt|amp);/g, (_, name: string) => ({ quot: '"', apos: "'", "#39": "'", lt: "<", gt: ">", amp: "&" })[name]!);
   const first = board.positions[0]!;
+  const told = board.captions.length > 1 ? ` Its steps: ${board.captions.join(" ")}` : "";
   const moves = board.sans.length ? ` Moves: ${written(first.fullmove, first.turn, board.sans)}.` : "";
-  return { svg: drawn.svg, words: (shown + moves).slice(0, MOST_WORDS) };
+  return { svg: drawn.svg, words: (shown + moves + told).slice(0, MOST_WORDS) };
 }
