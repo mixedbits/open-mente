@@ -116,9 +116,13 @@ const STYLE = `
 .chess [hidden] { display: none; }
 .chess-below .chess-right, .chess-below .chess-wrong { flex: 1 1 100%; padding: 8px 12px; border-left: 3px solid #16a34a; }
 .chess-below .chess-wrong { border-color: #dc2626; }
-.chess-hint { opacity: .7; font-size: 13px; }
+/* The figure's own words have the width of the board, and its buttons a row under them. */
+.chess-figure > div > div { flex-wrap: wrap !important; padding-top: 10px !important; }
+.chess-figure > div > div > p { flex: 1 1 100% !important; font-size: 15px; line-height: 1.45; min-height: 2.9em; }
+.chess-figure > div > div > span { order: 1; }
+.chess-below .chess-hint { flex: 1 1 100%; opacity: .7; font-size: 13px; }
 .chess-below .chess-state { flex: 1 1 100%; font-size: 16px; font-weight: 600; }
-.chess-below .chess-trouble, .chess-below .chess-kept { flex: 1 1 100%; }
+.chess-below .chess-trouble { flex: 1 1 100%; }
 .chess-below .chess-moves { flex: 1 1 100%; max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
 .chess-level { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; flex: 1 1 100%; padding: 4px 0; }
 .chess-below + .chess-level { margin: 6px 2px 0; padding: 10px 0 4px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
@@ -162,7 +166,7 @@ class ChessBoard {
   readonly #theme: "light" | "dark";
   readonly #width: number;
   readonly #whole = made("div", "chess");
-  readonly #figure = made("div");
+  readonly #figure = made("div", "chess-figure");
   readonly #squares = made("div", "chess-squares");
   readonly #below = made("div", "chess-below");
   readonly #said = made("p");
@@ -774,7 +778,7 @@ class ChessBoard {
       })] : []),
     ];
     if (!this.#own) {
-      this.#below.replaceChildren(...(this.#board.positions.some((position) => movesFrom(position).length > 0) ? [made("p", "chess-hint", this.#board.question ? "Your answer: move a piece on the board." : "Move a piece to try a line of your own, or play against the engine."), ...(this.#board.question ? [] : playing)] : []));
+      this.#below.replaceChildren(...(this.#board.positions.some((position) => movesFrom(position).length > 0) ? [made("p", "chess-hint", this.#board.question ? "Your answer: move a piece on the board." : "Move a piece to try your own idea, or play it out against the engine."), ...(this.#board.question ? [] : playing)] : []));
       return;
     }
     const { positions, sans, from } = this.#own;
