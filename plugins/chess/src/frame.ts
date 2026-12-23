@@ -111,7 +111,7 @@ const STYLE = `
 .chess-bar button { box-sizing: border-box; height: 32px; display: inline-flex; align-items: center; justify-content: center; font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 8px; padding: 0 11px; cursor: pointer; white-space: nowrap; }
 .chess-bar button.icon { width: 32px; padding: 0; }
 .chess-bar button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
-.chess-bar button:disabled { opacity: .35; cursor: default; background: none; }
+.chess-bar button[aria-disabled="true"] { opacity: .35; cursor: default; background: none; }
 .chess-bar button[aria-expanded="true"] { background: color-mix(in srgb, currentColor 14%, transparent); }
 .chess-bar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chess-points { position: absolute; top: 0; left: 0; max-width: 100%; pointer-events: none; overflow: visible; }
@@ -151,6 +151,8 @@ function button(text: string, act: () => void): HTMLButtonElement {
   return element;
 }
 
+const ASKS = "Your move: answer on the board.";
+
 const ICONS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", again: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5", undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
   close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", earlier: "M12 7v5l3.5 2M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5",
@@ -181,13 +183,14 @@ function bar(left: readonly HTMLElement[], right: readonly HTMLElement[] = []): 
 }
 
 /** Back, where one is, and on; from the last step, again from the first. */
-function stepper(step: number, steps: number, { back, next, again }: { back: () => void; next: () => void; again: () => void }): HTMLElement[] {
-  const before = icon("back", "Back", back);
-  before.disabled = step <= 1;
+function stepper(step: number, steps: number, first: number, { back, next, again }: { back: () => void; next: () => void; again: () => void }): HTMLElement[] {
+  // At the first it does nothing, but stays there for the keyboard that is on it.
+  const before = icon("back", "Back", () => step > first && back());
+  before.setAttribute("aria-disabled", String(step <= first));
   const on = step >= steps ? icon("again", "Show again", again) : icon("next", "Next", next);
   before.dataset["key"] = "back";
   on.dataset["key"] = "on";
-  return [before, made("span", "count", `${Math.max(1, step)} / ${steps}`), on];
+  return [before, made("span", "count", `${step} / ${steps}`), on];
 }
 
 const sideOf = ({ turn }: Position): string => (turn === "w" ? "White" : "Black");
@@ -259,7 +262,7 @@ class ChessBoard {
     const last = readKept(kept);
     const game = last && replay(last.start, last.moves);
     // A finished one is shown only where nothing else is.
-    if (game && (!game.end || this.#isBlank)) this.#left = last;
+    if (game && (this.#isBlank || (!game.end && game.moves.length > 0))) this.#left = last;
     const { others } = (kept ?? {}) as Saved;
     this.#others = (Array.isArray(others) ? others : []).flatMap((each) => readKept(each) ?? []).filter(isUnderWay).slice(0, MOST_OTHERS);
     const rated = (kept ?? latest ?? {}) as { elo?: unknown };
@@ -297,10 +300,13 @@ class ChessBoard {
     const say = Math.max(0, ...captions.map((caption) => high(made("p", "chess-say", caption))));
     if (question) {
       const row = (): HTMLElement => bar([button("Try again", () => undefined)]);
-      this.#below.style.minHeight = `${Math.max(high(made("p", "chess-right", `Right: Qxa8=Q#. ${question.right}`), row()), high(made("p", "chess-wrong", `Not Qxa8=Q#. ${question.wrong}`), row()))}px`;
+      const longest = captions.reduce((a, b) => (b.length > a.length ? b : a), "");
+      const steps = captions.length ? [made("p", "chess-hint", ASKS), bar(stepper(1, captions.length, 0, { back: () => undefined, next: () => undefined, again: () => undefined }))] : [];
+      this.#below.style.minHeight = `${Math.max(steps.length ? high(made("p", "chess-say", longest), ...steps) : 0, high(made("p", "chess-right", `Right: Qxa8=Q#. ${question.right}`), row()), high(made("p", "chess-wrong", `Not Qxa8=Q#. ${question.wrong}`), row()))}px`;
     }
     this.#below.replaceChildren(...shown);
-    this.#below.style.setProperty("--say", `${say}px`);
+    // For the whole: a reply's steps are said in a place of their own.
+    this.#whole.style.setProperty("--say", `${say}px`);
   }
 
   #sayWhere(): void {
@@ -557,7 +563,7 @@ class ChessBoard {
       if (!this.#game || this.#offered) return;
       this.#game.elo = this.#elo;
       this.#keep();
-      if (!this.#isBlank) this.#tell();
+      if (!this.#isBlank && !this.#choosing) this.#tell();
     });
     tell();
     this.#level.hidden = true;
@@ -575,8 +581,8 @@ class ChessBoard {
     const on = this.#below.contains(document.activeElement) ? nameIn(document.activeElement) : undefined;
     this.#below.replaceChildren(...shown);
     if (on === undefined) return;
-    const same = [...this.#below.querySelectorAll("button, input")].find((each) => nameIn(each) === on);
-    ((same as HTMLElement | undefined) ?? this.#buttons.get(this.#focused))?.focus({ preventScroll: true });
+    const same = [...this.#below.querySelectorAll<HTMLElement>("button, input")].find((each) => nameIn(each) === on);
+    (same ?? this.#buttons.get(this.#focused))?.focus({ preventScroll: true });
   }
 
   /** Offers a game from `start`, at a side and a rating to choose. The game on the board, if any, goes on until another is begun. */
@@ -763,7 +769,7 @@ class ChessBoard {
     const mine = sans.some((_, k) => positions[k]!.turn === side);
     const newer = (): void => this.#offer(first, true);
     const leave = (): void => {
-      this.#left = end ? undefined : bare(this.#game!);
+      this.#left = end || sans.length === 0 ? undefined : bare(this.#game!);
       this.#return(this.#own!.from);
     };
     const retry = trouble ? [button("Try again", () => this.#engine())] : [];
@@ -829,13 +835,14 @@ class ChessBoard {
       return;
     }
     const here = this.#position;
-    const playing = [
-      ...(this.#left ? [button("Resume game", () => this.#play(this.#left!, { focus: true, keep: true }))]
-        : movesFrom(here).length > 0 && !endOf([here]) ? [button("Play from here", () => {
-          this.#hold();
-          this.#offer(this.#position, true);
-        })] : []),
-    ];
+    const begin = (): void => {
+      this.#hold();
+      this.#offer(this.#position, true);
+    };
+    const canPlay = movesFrom(here).length > 0 && !endOf([here]);
+    const playing = this.#left
+      ? [button("Resume", () => this.#play(this.#left!, { focus: true, keep: true })), ...(canPlay ? [icon("plus", "Play a new game from here", begin)] : [])]
+      : canPlay ? [button("Play from here", begin)] : [];
     if (!this.#own) {
       this.#tellFigure(playing);
       return;
@@ -857,13 +864,17 @@ class ChessBoard {
     const { captions, question, positions } = this.#board;
     const canMove = positions.some((position) => movesFrom(position).length > 0);
     const step = this.#step;
-    const asks = question ? "Your move: answer on the board." : "";
+    const asks = question ? ASKS : "";
     const caption = captions[step - 1] ?? "";
     this.#said.textContent = caption || asks || (canMove ? "Move a piece to try your own idea." : "");
     this.#said.className = caption ? "chess-say" : "chess-say chess-hint";
-    const steps = captions.length ? stepper(step, captions.length, {
-      back: () => this.#player?.back(),
-      next: () => this.#player?.next(),
+    const steps = captions.length ? stepper(step, captions.length, 0, {
+      // By hand: from here on it doesn't go on by itself.
+      back: () => this.#player?.go(this.#step - 1),
+      next: () => {
+        this.#hold();
+        this.#player?.next();
+      },
       again: () => this.#lesson(undefined),
     }) : [];
     const row = question ? steps : [...steps, ...playing];
@@ -1051,7 +1062,7 @@ class Talk {
     const { captions, points } = this.#board;
     this.#caption.textContent = captions[step]!;
     const on = this.#talk.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset["key"] : undefined;
-    this.#talk.replaceChildren(this.#caption, bar(stepper(step + 1, points.length, { back: () => this.#go(step - 1), next: () => this.#go(step + 1), again: () => this.#go(0) })));
+    this.#talk.replaceChildren(this.#caption, bar(stepper(step + 1, points.length, 1, { back: () => this.#go(step - 1), next: () => this.#go(step + 1), again: () => this.#go(0) })));
     if (on) [...this.#talk.querySelectorAll<HTMLElement>("button")].find((each) => each.dataset["key"] === on)?.focus({ preventScroll: true });
     openmente.tell({ show: points[step]!, at: this.#at, by: ME, byHand });
   }
