@@ -14,8 +14,8 @@ Other platforms have no engine yet: there the plugin works by the rules alone. T
 ```sh
 git apply /path/to/no-tablebases.patch
 MACOSX_DEPLOYMENT_TARGET=11.0 make CC=clang++ BUILD_TYPE=neon EXE=arasan SYZYGY_TBS= ARASAN_VERSION=27.0
-strip ../bin/arasan && codesign -s - -f ../bin/arasan
+strip ../bin/arasan && codesign -s - -f ../bin/arasan   # enough to run it on the same computer
 ```
 
-It is signed only for the computer it was built on. To be given to others it needs a Developer ID signature and Apple's
-notarization. Each build stays in the repository's history for good (the network alone is 35 MB), so replace one only for a reason.
+The one here is signed by MixedBits, LLC and accepted by Apple (notarized), so it runs on other people's Macs. macOS asks Apple
+about it the first time, for which the Mac has to be online. A new build has to be signed and sent again. Each build stays in the repository's history for good (the network alone is 35 MB), so replace one only for a reason.
