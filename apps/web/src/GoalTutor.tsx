@@ -25,7 +25,7 @@ export function withTurn(view: api.GoalTutorView | null, turn: api.GoalMessage[]
  * The tutor on a goal's page (D94), in the panel docked at the right as every tutor is: ask about the plan, or say what should change in the roadmap.
  * A change is proposed first, line by line; nothing changes until "Apply to my roadmap".
  */
-export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its panel is showing. */ open: boolean; onChanged: () => void }) {
+export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /** The block of a plugin's figure open beside it (a game): what is asked is likely about that. */ beside?: string | undefined; /** Its panel is showing. */ open: boolean; onChanged: () => void }) {
   const [view, setView] = useState<api.GoalTutorView | null>(null);
   const [question, setQuestion] = useState("");
   const [waiting, setWaiting] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
     const signal = replyStop.begin();
     const savedBefore = view?.messages.length ?? 0;
     try {
-      const turn = await api.askGoalTutor(slug, q, signal, setFigureStage);
+      const turn = await api.askGoalTutor(slug, q, signal, setFigureStage, beside);
       setView((v) => withTurn(v, turn));
     } catch (e) {
       if (signal.aborted) showStopped(q, savedBefore);
@@ -184,7 +184,7 @@ export function GoalTutor({ slug, open, onChanged }: { slug: string; /** Its pan
             rows={1}
             value={question}
             maxLength={2000}
-            placeholder="Ask about your plan, or say what to change"
+            placeholder={beside ? "Ask about what you have open, or your plan" : "Ask about your plan, or say what to change"}
             aria-label="Your question or request for the tutor"
             onChange={(e) => setQuestion(e.target.value)}
             ref={box}

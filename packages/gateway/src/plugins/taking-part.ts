@@ -41,6 +41,12 @@ export function aboutGradedWork<T>(isGraded: boolean, task: () => T): T {
   return isGraded ? guarded.run(true, task) : task();
 }
 
+const besideIt = new AsyncLocalStorage<string>();
+/** The learner asks with this figure open beside the tutor (a game they play), so that is what they are likely to ask about. */
+export function withFigureOpen<T>(block: string | undefined, task: () => T): T {
+  return block === undefined ? task() : besideIt.run(block, task);
+}
+
 /** What the learner reads as it comes: with a graded question open anywhere, no plugin may help to answer it. */
 const READ_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["tutor", "figure_retry", "figure_look", "tutor_sources", "copy_changes"]);
 /**
@@ -50,8 +56,14 @@ const READ_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["tutor", "figure
 const ASKED_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["lesson", "lesson_guided", "figures"]);
 
 
-/** The goals in which the learner has a graded question open: a check, homework not handed in, a lesson's check under way, or a standing exam on what they teach. */
-function openGradedGoals(store: Store, learnerId: string): string[] {
+/**
+ * With `block`, a figure the learner wants an answer from: a lesson's check counts only for the figures of that lesson. One
+ * is often left there for days, and says nothing of a board the tutor has just drawn.
+ *
+ * The goals in which the learner has a graded question open: a check, homework not handed in, a lesson's check under way, or a standing exam on what they teach.
+ */
+function openGradedGoals(store: Store, learnerId: string, block?: string): string[] {
+  const written = block === undefined ? null : JSON.stringify(block.trim()).slice(1, -1);
   return store.db.all<{ goal_id: string }>(
     `SELECT DISTINCT goal_id FROM (
        SELECT a.goal_id, g.learner_id FROM assessments a JOIN goals g ON g.id = a.goal_id WHERE a.status = 'open'
@@ -62,12 +74,12 @@ function openGradedGoals(store: Store, learnerId: string): string[] {
        WHERE e.status IN ('open', 'grading') AND (e.deadline IS NULL OR e.deadline > ?)
        UNION ALL
        SELECT s.goal_id, g.learner_id FROM sessions s JOIN goals g ON g.id = s.goal_id
-       WHERE s.status = 'active' AND
+       WHERE s.status = 'active' AND (? IS NULL OR instr(s.assets, ?) > 0) AND
          (json_extract(s.progress, '$.step') = 'check' OR
           (coalesce(json_array_length(s.progress, '$.checks'), 0) > 0 AND
            json_array_length(s.progress, '$.checks') < coalesce(json_array_length(s.assets, '$.lesson.checkQuestions'), 0)))
      ) WHERE learner_id = ?`,
-    new Date().toISOString(), learnerId,
+    new Date().toISOString(), written, written, learnerId,
   ).map((row) => row.goal_id);
 }
 
@@ -86,15 +98,15 @@ export function gradedWorkOpen(store: Store, learnerId: string): boolean {
 }
 
 /** Whether one is open that `manifests` could help to answer: in any goal they are on for, so no other tutor is a way round. */
-function couldAnswerOpenWork(store: Store, learnerId: string, manifests: readonly PluginManifest[]): boolean {
+function couldAnswerOpenWork(store: Store, learnerId: string, manifests: readonly PluginManifest[], block?: string): boolean {
   const ids = new Set(manifests.map(({ id }) => id));
-  return openGradedGoals(store, learnerId).some((goalId) => pluginsOn(goalId).some(({ id }) => ids.has(id))) ||
+  return openGradedGoals(store, learnerId, block).some((goalId) => pluginsOn(goalId).some(({ id }) => ids.has(id))) ||
     openExams(store, learnerId).some((subject) => manifests.some((manifest) => matches(manifest, subject)));
 }
 
 /** Whether a plugin's figure may answer what the learner asks it by using it: not while a graded question it could answer is open. */
-export function mayAnswerLearner(store: Store, learnerId: string, manifest: PluginManifest): boolean {
-  return !couldAnswerOpenWork(store, learnerId, [manifest]);
+export function mayAnswerLearner(store: Store, learnerId: string, manifest: PluginManifest, block: string): boolean {
+  return !couldAnswerOpenWork(store, learnerId, [manifest], block);
 }
 
 /** The plugins that are on for a goal; none when there is no goal, or anything about them can't be read. */
@@ -154,6 +166,18 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
   const closed = guarded.getStore() === true || ((READ_BY_LEARNER.has(purpose) || (writes && !background)) && couldAnswerOpenWork(store, store.getGoal(goalId!).learnerId, manifests));
   const allowed = (part: PluginPart): boolean => may.includes(part) && !(closed && (part === "facts" || (part === "checks" && !writes)));
   const urgent = READ_BY_LEARNER.has(purpose);
+  /**
+   * What the learner is doing in a figure of the plugin's. One opened by itself (a game from its start) is about no
+   * question, so the tutor knows of it whatever is open, but for work that counts itself.
+   */
+  const inUse = new Map(purpose !== "tutor" || guarded.getStore() === true ? [] : manifests.flatMap((manifest) => {
+    const { learnerId } = store.getGoal(goalId!);
+    const beside = besideIt.getStore();
+    const isOpen = beside !== undefined && readWidget(beside)?.plugin === manifest.id && (!closed || beside === manifest.start?.block);
+    if (!isOpen && closed && !manifest.start) return [];
+    const figure = figureInUse(store, learnerId, manifest.id, isOpen ? { block: beside } : { since: new Date(Date.now() - IN_USE), block: closed ? manifest.start?.block : undefined });
+    return figure ? [[manifest.id, { ...figure, isOpen }] as const] : [];
+  }));
 
   const standing: string[] = [];
   let room = MOST_STANDING_CHARS;
@@ -162,6 +186,12 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
       ...(allowed("guidance") && manifest.guidance ? [`How to teach it, from the ${manifest.title} plugin: ${quoted(manifest.guidance)}`] : []),
       ...(allowed("kinds") ? kindsHelp(manifest) : []),
     ];
+    if (inUse.get(manifest.id)?.isOpen) {
+      const kind = readWidget(besideIt.getStore()!)!.kind;
+      const pointing = allowed("kinds") ? manifest.kinds?.find(({ name }) => name === kind)?.beside : undefined;
+      if (pointing) lines.unshift(pointing);
+      lines.unshift(`The learner has a figure of the ${manifest.title} plugin open beside this conversation, and is using it now. How it stands, and which side they are on, is with the facts below. A question that could be about it ("what should I do next?") is about it, and not about their plan: never ask them to describe it. Give advice as a coach beside them would: what matters there now, what you would do in their place and why, in words for their level, going by the facts and not by your own reckoning.`);
+    }
     for (const line of lines) {
       if (line.length > room) continue;
       room -= line.length;
@@ -179,15 +209,14 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
       return "";
     }
   };
-  /** What the learner is doing in a figure of the plugin's (a game they play), which they may ask about without saying so. */
-  const inUse = async (manifest: PluginManifest): Promise<string[]> => {
-    const figure = purpose === "tutor" ? figureInUse(store, store.getGoal(goalId!).learnerId, manifest.id, new Date(Date.now() - IN_USE)) : undefined;
-    if (!figure) return [];
-    return [`What the learner did last in a figure of the ${manifest.title} plugin${figure.title ? `, ${quoted(figure.title)}` : ""}; only of use when they ask about it: ${quoted(figure.words)}`, await workedOut(manifest, figure.words)];
-  };
-  const facts = !allowed("facts") ? [] : (await Promise.all(manifests.map(async (manifest) => {
-    const [asked, used] = await Promise.all([workedOut(manifest, askedText(context)), inUse(manifest)]);
-    return [asked, ...used];
+  const facts = (await Promise.all(manifests.map(async (manifest) => {
+    const figure = inUse.get(manifest.id);
+    const told = !figure ? [] : [
+      `${figure.isOpen ? `What the learner has open beside this conversation, of the ${manifest.title} plugin, as it stands now` : `What the learner did last in a figure of the ${manifest.title} plugin; only of use when they ask about it`}${figure.title ? ` (${quoted(figure.title)})` : ""}: ${quoted(figure.words)}`,
+    ];
+    // With one open, an older board in the conversation is not what is asked about.
+    const [asked, used] = await Promise.all([allowed("facts") && !figure?.isOpen ? workedOut(manifest, askedText(context)) : "", figure ? workedOut(manifest, figure.words) : ""]);
+    return [asked, ...told, used];
   }))).flat().filter((line) => line !== "");
   const tools = allowed("tools") ? toolScope(host, manifests, closed) : null;
   const checks = allowed("checks") ? manifests.filter((manifest) => manifest.checks) : [];

@@ -223,7 +223,7 @@ export function GoalTools({ goal, tools, sheetConcepts, homework, onWorksheet, o
           <h2>Ask the tutor</h2>
           <button type="button" className="icon-btn" aria-label="Close" onClick={() => setTutorOpen(false)}>×</button>
         </div>
-        <GoalTutor slug={goal.slug} open={tutorOpen} onChanged={onChanged} />
+        <GoalTutor slug={goal.slug} open={tutorOpen} beside={tools.started?.block} onChanged={onChanged} />
       </aside>
     </>
   );

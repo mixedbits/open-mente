@@ -99,8 +99,8 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     }
     // One opened by itself (a game from its start) is about no question: a lesson left at its check would else close it for weeks.
     const { start } = manifest;
-    if (block !== start?.block && !mayAnswerLearner(store, learner.id, manifest)) {
-      throw new HttpError(409, "graded_open", `A lesson's check, homework or an exam that this could answer is still open, so it waits until you have answered.${start ? ` ${start.label}, on your goal's page, works meanwhile.` : ""}`);
+    if (block !== start?.block && !mayAnswerLearner(store, learner.id, manifest, block)) {
+      throw new HttpError(409, "graded_open", `This could answer a question you still have open (this lesson's check, homework or an exam), so it waits until you have answered.${start ? ` ${start.label}, on your goal's page, works meanwhile.` : ""}`);
     }
     const answer = await host.call(manifest.id, { method: "ask", kind: widget!.kind, data }, undefined, true).catch(() => {
       throw new HttpError(502, "plugin_failed", host.resting(manifest.id) ? `The ${manifest.title} plugin failed several times in a row, so it is left alone for five minutes. Try again after that.` : `The ${manifest.title} plugin didn't answer. Try again.`);

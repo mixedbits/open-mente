@@ -14,7 +14,7 @@ import { Store } from "../state/store.ts";
 import { PURPOSES, withUsage, type Purpose } from "../usage/scope.ts";
 import { PluginHost, setGoalPlugin } from "./host.ts";
 import { PLUGIN_TOOL_ROUNDS } from "./model-tools.ts";
-import { aboutGradedWork, gradedWorkOpen, pluginEstimate, pluginsForAdvisor, setPlugins, widgetsIn, withoutUnreadFigures } from "./taking-part.ts";
+import { aboutGradedWork, gradedWorkOpen, withFigureOpen, pluginEstimate, pluginsForAdvisor, setPlugins, widgetsIn, withoutUnreadFigures } from "./taking-part.ts";
 import { keepFigure, keptWidget, setPluginOff } from "./widgets.ts";
 
 const manifest: PluginManifest = {
@@ -132,6 +132,37 @@ describe("a call with a plugin on", () => {
     expect(JSON.stringify((await ask(["Good."], "tutor", history)).contexts[0])).not.toContain("plays White");
     store.db.run("UPDATE plugin_figures SET used_at = ?", new Date(Date.now() - 2 * 3_600_000).toISOString());
     expect(JSON.stringify((await ask(["Good."])).contexts[0])).not.toContain("plays White");
+  });
+
+  it("tells the tutor what is open beside it, whatever its age and though a lesson's check is open, but not in graded work", async () => {
+    const block = "kind: chess.board\ntitle: A game";
+    host.install({ manifest: { ...manifest, contract: 2, kinds: [{ name: "board", help: "Rows: moves.", tasks: [], asks: true, beside: "Point at their board." }], start: { label: "Play", block } }, worker });
+    const { learnerId } = store.getGoal(chess);
+    keepFigure(store, learnerId, block, { state: 1, words: "The learner plays White." });
+    store.db.run("UPDATE plugin_figures SET used_at = ?", new Date(Date.now() - 48 * 3_600_000).toISOString());
+    const asked = async (open: string | undefined, purpose: Purpose = "tutor") => {
+      const { systemPrompt, messages } = (await withFigureOpen(open, () => ask(["Good."], purpose))).contexts[0]!;
+      return { told: systemPrompt!, facts: messages.at(-1)!.content as string };
+    };
+    const beside = await asked(block);
+    expect(beside.told).toContain("open beside this conversation, and is using it now");
+    expect(beside.told).toContain("Point at their board.");
+    expect((await asked(undefined)).told).not.toContain("Point at");
+    expect(beside.facts).toContain("as it stands now");
+    expect(beside.facts).toContain("plays White");
+    // What the plugin makes of the game, and not of an older board in the conversation.
+    expect(beside.facts.match(/Worked out by/g)).toHaveLength(1);
+    expect((await asked(undefined)).told).not.toContain("open beside");
+    expect((await asked(undefined)).facts).not.toContain("plays White");
+    expect(JSON.stringify(await asked(block, "lesson"))).not.toContain("plays White");
+
+    store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES ('c', ?, 'checkpoint', 'open', '[]', ?)", chess, new Date().toISOString());
+    expect((await asked(block)).facts).toContain("plays White");
+    // A board of a lesson's could be the question's own.
+    const other = "kind: chess.board\ntitle: A puzzle";
+    keepFigure(store, learnerId, other, { state: 1, words: "The learner plays Black." });
+    expect(JSON.stringify([await asked(other), await asked(undefined)])).not.toContain("plays Black");
+    expect(JSON.stringify(await aboutGradedWork(true, () => asked(block)))).not.toContain("plays White");
   });
 
   it("runs a tool the model asks for, which a reader never sees, and goes on with what was read", async () => {

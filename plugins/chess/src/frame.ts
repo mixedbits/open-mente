@@ -1,6 +1,6 @@
 import { mount, type Player } from "figurefactory/mount";
 import { inCheck, legalMoves, type Move, nameOf, play, type Position, type Side, squareOf, START, unplayable, writeFen } from "figurefactory-chess/rules";
-import { type Board, figures, readBoard } from "./figure.ts";
+import { type Board, figures, type Pointed, readBoard } from "./figure.ts";
 import { written } from "./check.ts";
 import { type End, endOf, LEAST, MOST, type Reply, replay, STEP } from "./played.ts";
 
@@ -20,7 +20,21 @@ interface Shown {
   kept: unknown;
   latest: unknown;
 }
-declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void };
+declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void; tell(data: Told): void; onTold(hear: (data: Told | null) => void): void };
+
+/**
+ * What boards say to each other on the page. The one played on says where it stands (`live`), when it changes and when
+ * asked (`who`); a board in a reply about just that position points at it (`show`) and has none of its own to look at.
+ */
+type Told = { who: true } | { live: string } | { show: Pointed; at: string; by: string };
+
+/** Where the pieces stand and who is to move: what makes two boards the same. */
+const standingOf = (position: Position): string => writeFen(position).split(" ").slice(0, 2).join(" ");
+
+const HUES: Readonly<Record<string, string>> = { rose: "#dc2626", green: "#16a34a", blue: "#2563eb", violet: "#7c3aed", orange: "#ea580c" };
+const POINTING = "#f59e0b";
+/** How long a step stands before the next, by how much there is to read, in milliseconds. */
+const reading = (caption: string): number => Math.min(9000, 2200 + 55 * caption.length);
 
 /** A game as it is kept. */
 interface Kept {
@@ -82,9 +96,21 @@ const STYLE = `
 .chess-squares button.over { background: rgb(37 99 235 / .3); }
 .chess-held { position: fixed; pointer-events: none; z-index: 2; }
 .chess-dragging, .chess-dragging button { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
-.chess-below { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 2px 4px; }
+.chess-below { box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 2px 4px; }
 .chess-below p { margin: 0; flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
-.chess-below button { font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+.chess-points { position: absolute; top: 0; left: 0; max-width: 100%; pointer-events: none; overflow: visible; }
+.chess-points path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: chess-draw .55s ease-out forwards; }
+.chess-points path.under { stroke: rgb(15 23 42 / .55); }
+@keyframes chess-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .chess-points path { animation: none; stroke-dashoffset: 0; } }
+.chess-talk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-left: 3px solid #f59e0b; }
+.chess-talk p { flex: 1 1 100%; margin: 0; font-size: 15px; min-height: 2.9em; }
+.chess-talk span { opacity: .7; font-size: 13px; }
+.chess-talk button, .chess-below button { font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+.chess-talk button:disabled { opacity: .4; cursor: default; }
+.chess [hidden] { display: none; }
+.chess-below .chess-right, .chess-below .chess-wrong { flex: 1 1 100%; padding: 8px 12px; border-left: 3px solid #16a34a; }
+.chess-below .chess-wrong { border-color: #dc2626; }
 .chess-hint { opacity: .7; font-size: 13px; }
 .chess-below .chess-state { flex: 1 1 100%; font-size: 16px; font-weight: 600; }
 .chess-below .chess-trouble, .chess-below .chess-kept { flex: 1 1 100%; }
@@ -146,6 +172,12 @@ class ChessBoard {
   #left: Kept | undefined;
   #others: Kept[] = [];
   /** The side being chosen for a game that isn't begun yet, and where it would start. */
+  /** The learner's answer to the move asked for, while it is what is on the board. */
+  #answer: { isRight: boolean; shown: boolean } | undefined;
+  readonly #holder = made("div", "chess-board");
+  /** Where each square is in the drawing, whose size is `width` by `height`. */
+  #drawnAt = { width: 0, height: 0, boxes: new Map<number, { x: number; y: number; w: number; h: number }>() };
+  #points: SVGSVGElement | undefined;
   #offered: { start: Position; side: Side; note?: HTMLElement } | undefined;
   /** Counts what was asked of the engine: an answer to anything but the last is too late. */
   #asked = 0;
@@ -186,18 +218,92 @@ class ChessBoard {
     if (game && (!game.end || this.#isBlank)) this.#left = last;
     const { others } = (kept ?? {}) as Saved;
     this.#others = (Array.isArray(others) ? others : []).flatMap((each) => readKept(each) ?? []).filter(isUnderWay).slice(0, MOST_OTHERS);
-    this.#elo = (last ?? readKept(latest))?.elo ?? FIRST_ELO;
+    const rated = (kept ?? latest ?? {}) as { elo?: unknown };
+    this.#elo = typeof rated.elo === "number" ? Math.min(MOST, Math.max(LEAST, rated.elo)) : FIRST_ELO;
     this.#makeLevel();
-    const holder = made("div", "chess-board");
-    holder.append(this.#figure, this.#squares);
-    this.#whole.append(made("style", "", STYLE), holder, this.#below, this.#level);
+    this.#holder.append(this.#figure, this.#squares);
+    this.#whole.append(made("style", "", STYLE), this.#holder, this.#below, this.#level);
     root.replaceChildren(this.#whole);
     this.#lesson(undefined);
+    this.#keepRoom();
+    if (this.#isBlank) {
+      openmente.onTold((told) => {
+        if (told && "who" in told) this.#sayWhere();
+        else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) this.#point(told.show);
+      });
+    } else if (board.points.some(({ arrows, marks }) => arrows.length + marks.length > 0) && !board.question) new Talk(this.#whole, [this.#holder, this.#below], board);
     // Opened to play: straight to the game that was left, or to a new one.
     if (!this.#isBlank) return;
     // As it was kept, so not kept again: that would make it the board used last.
     if (this.#left) this.#play(this.#left, { focus: false, keep: false });
     else this.#offer(this.#position, false);
+  }
+
+  /**
+   * Under a question there is room for its answers from the start: a conversation scrolls as it grows, which would take the
+   * board from under the learner's hand.
+   */
+  #keepRoom(): void {
+    const { question } = this.#board;
+    if (!question) return;
+    const shown = [...this.#below.childNodes];
+    const high = [["Right: Qxa8=Q#. ", question.right, "Play on from here"], ["Not Qxa8=Q#. ", question.wrong, "Try again"]].map(([start, why, act]) => {
+      this.#below.replaceChildren(made("p", "chess-right", start! + why), made("button", "", act), made("button", "", "Back to the question"));
+      return this.#below.offsetHeight;
+    });
+    this.#below.replaceChildren(...shown);
+    this.#below.style.minHeight = `${Math.max(...high)}px`;
+    this.#below.style.alignContent = "flex-start";
+  }
+
+  #sayWhere(): void {
+    // While a game is only offered, what is on the board isn't one.
+    openmente.tell({ live: this.#offered ? "" : standingOf(this.#position) });
+  }
+
+  /** Draws arrows and rings over the board, one after another, as a hand would. They go with the next move. */
+  #point({ arrows, marks }: Pointed): void {
+    this.#points?.remove();
+    const { width, height, boxes } = this.#drawnAt;
+    const space = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(space, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("class", "chess-points");
+    svg.setAttribute("aria-hidden", "true");
+    svg.style.width = `${width}px`;
+    const colour = (hue: string | undefined): string => (hue && HUES[hue]) || POINTING;
+    const paths: { d: string; colour: string }[] = [];
+    for (const { square, hue } of marks) {
+      const box = boxes.get(square);
+      if (!box) continue;
+      const [x, y, r] = [box.x + box.w / 2, box.y + box.h / 2, box.w * 0.45];
+      // A little past its own start, as a ring drawn by hand is.
+      paths.push({ d: `M ${x - r * 0.35} ${y - r * 0.94} A ${r} ${r} 0 1 1 ${x - r * 0.6} ${y - r * 0.8} L ${x - r * 0.1} ${y - r}`, colour: colour(hue) });
+    }
+    for (const { from, to, hue } of arrows) {
+      const [a, b] = [boxes.get(from), boxes.get(to)];
+      if (!a || !b || from === to) continue;
+      const [ax, ay, bx, by] = [a.x + a.w / 2, a.y + a.h / 2, b.x + b.w / 2, b.y + b.h / 2];
+      const long = Math.hypot(bx - ax, by - ay);
+      const [ux, uy, head] = [(bx - ax) / long, (by - ay) / long, a.w * 0.26];
+      const [sx, sy, ex, ey] = [ax + ux * a.w * 0.2, ay + uy * a.w * 0.2, bx - ux * a.w * 0.12, by - uy * a.w * 0.12];
+      const wing = (side: number): string => `${ex - ux * head + side * uy * head * 0.75} ${ey - uy * head - side * ux * head * 0.75}`;
+      paths.push({ d: `M ${sx} ${sy} L ${ex} ${ey} L ${wing(1)} M ${ex} ${ey} L ${wing(-1)}`, colour: colour(hue) });
+    }
+    paths.forEach(({ d, colour: stroke }, k) => {
+      for (const [name, wide] of [["under", 0.15], ["", 0.095]] as const) {
+        const path = document.createElementNS(space, "path");
+        path.setAttribute("d", d);
+        path.setAttribute("pathLength", "1");
+        path.setAttribute("class", name);
+        if (!name) path.setAttribute("stroke", stroke);
+        path.style.strokeWidth = String((boxes.values().next().value?.w ?? 0) * wide);
+        path.style.animationDelay = `${k * 0.4}s`;
+        svg.append(path);
+      }
+    });
+    this.#points = svg;
+    this.#holder.append(svg);
   }
 
   /** Whose side the board is seen from: in a game, the learner's. */
@@ -214,6 +320,7 @@ class ChessBoard {
     this.#own = undefined;
     this.#game = undefined;
     this.#offered = undefined;
+    this.#answer = undefined;
     this.#asked++;
     this.#still = step !== undefined;
     this.#step = step ?? 0;
@@ -275,6 +382,7 @@ class ChessBoard {
       }
       this.#focused = shown.at(-1)?.square ?? 0;
     }
+    this.#drawnAt = { width, height, boxes: new Map(shown.map(({ square, box }) => [square, box])) };
     for (const { square, box } of shown) {
       const { style } = this.#buttons.get(square)!;
       style.left = `${(100 * box.x) / width}%`;
@@ -286,6 +394,9 @@ class ChessBoard {
 
   /** What each square is now: whose piece stands on it, whether it can be picked up, whether what is held can go there. */
   #arrange(): void {
+    this.#points?.remove();
+    this.#points = undefined;
+    if (this.#isBlank) this.#sayWhere();
     this.#picked = undefined;
     // In a game, only the learner's own pieces, when it is their turn.
     // While one is offered, the first move begins it; but not over a game that is still on the board.
@@ -363,6 +474,15 @@ class ChessBoard {
     this.#own.positions.push(played.position);
     this.#own.sans.push(played.san);
     this.#focused = move.to;
+    this.#answer = undefined;
+    const { question } = this.#board;
+    if (question && !this.#game && this.#own.sans.length === 1 && this.#own.from === this.#board.positions.length - 1) {
+      const isRight = question.answers.includes(played.san);
+      this.#answer = { isRight, shown: false };
+      const others = this.#others.length ? { others: this.#others } : {};
+      openmente.keep({ ...(this.#left ? bare(this.#left) : { elo: this.#elo }), ...others },
+        `Asked for a move on a board in the conversation, the learner played ${played.san}, which is ${isRight ? "right" : `wrong: it is ${question.answers.join(" or ")}`}. The position they were asked about: ${writeFen(position)}`);
+    }
     const byKeyboard = this.#whole.contains(document.activeElement);
     const { from, to, promotion } = move;
     this.#game?.moves.push(nameOf(from) + nameOf(to) + (promotion ?? ""));
@@ -413,7 +533,9 @@ class ChessBoard {
 
   /** Offers a game from `start`, at a side and a rating to choose. The game on the board, if any, goes on until another is begun. */
   #offer(start: Position, focus: boolean): void {
-    this.#offered = { start, side: this.#game?.side ?? start.turn };
+    // After an answer, the side it was given for.
+    this.#offered = { start, side: this.#game?.side ?? (this.#answer ? this.#own!.positions[0]!.turn : start.turn) };
+    this.#answer = undefined;
     this.#arrange();
     this.#tell();
     if (focus) this.#below.querySelector<HTMLElement>("input:checked")?.focus({ preventScroll: true });
@@ -595,6 +717,25 @@ class ChessBoard {
     moves.scrollTop = moves.scrollHeight;
   }
 
+  /** Whether the move asked for is the one played, and why, at once. */
+  #tellAnswer(): void {
+    const { isRight, shown } = this.#answer!;
+    const { from, sans } = this.#own!;
+    const { right, wrong, answers } = this.#board.question!;
+    this.#said.className = isRight ? "chess-right" : "chess-wrong";
+    this.#said.textContent = isRight ? `${shown ? `It is ${sans[0]}.` : `Right: ${sans[0]}.`} ${right}` : `Not ${sans[0]}. ${wrong}`;
+    const again = (): void => this.#return(from);
+    const show = (): void => {
+      const position = this.#board.positions[from]!;
+      const played = play(position, answers[0]!);
+      if (!played.ok) return;
+      this.#own = { from, positions: [position, played.position], sans: [played.san] };
+      this.#answer = { isRight: true, shown: true };
+      this.#ownLine(true);
+    };
+    this.#fill(this.#said, ...(isRight ? [button("Play on from here", () => this.#offer(this.#position, true)), button("Back to the question", again)] : [button("Try again", again), button("Show me", show)]));
+  }
+
   /** A board with nothing on it but the start of a game is there to play on: no figure to come back to. */
   get #isBlank(): boolean {
     return this.#board.positions.length === 1 && writeFen(this.#board.positions[0]!) === START;
@@ -615,6 +756,10 @@ class ChessBoard {
       this.#tellGame();
       return;
     }
+    if (this.#answer) {
+      this.#tellAnswer();
+      return;
+    }
     const here = this.#position;
     const playing = [
       ...(this.#left ? [button("Go on with your game", () => this.#play(this.#left!, { focus: true, keep: true }))] : []),
@@ -624,7 +769,7 @@ class ChessBoard {
       })] : []),
     ];
     if (!this.#own) {
-      this.#below.replaceChildren(...(this.#board.positions.some((position) => movesFrom(position).length > 0) ? [made("p", "chess-hint", "Move a piece to try a line of your own, or play against the engine."), ...playing] : []));
+      this.#below.replaceChildren(...(this.#board.positions.some((position) => movesFrom(position).length > 0) ? [made("p", "chess-hint", this.#board.question ? "Your answer: move a piece on the board." : "Move a piece to try a line of your own, or play against the engine."), ...(this.#board.question ? [] : playing)] : []));
       return;
     }
     const { positions, sans, from } = this.#own;
@@ -755,6 +900,72 @@ class ChessBoard {
     svg.append(use);
     this.#whole.append(svg);
     return svg;
+  }
+}
+
+/**
+ * A board in a reply that is about the very position the learner has in front of them: its steps are said here, one after
+ * another, and drawn on their board. When that board moves on, or none is open, this one shows itself instead.
+ */
+class Talk {
+  readonly #own: readonly HTMLElement[];
+  readonly #board: Board;
+  readonly #at: string;
+  readonly #by = Math.random().toString(36).slice(2);
+  readonly #talk = made("div", "chess-talk");
+  readonly #caption = made("p");
+  readonly #count = made("span");
+  readonly #back = button("Back", () => this.#go(this.#step - 1));
+  readonly #next = button("Next", () => this.#go(this.#step === this.#board.points.length - 1 ? 0 : this.#step + 1));
+  #step = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(whole: HTMLElement, own: readonly HTMLElement[], board: Board) {
+    this.#own = own;
+    this.#board = board;
+    this.#at = standingOf(board.positions[0]!);
+    this.#caption.setAttribute("aria-live", "polite");
+    this.#talk.append(this.#caption, this.#back, this.#next, this.#count);
+    this.#talk.hidden = true;
+    whole.append(this.#talk);
+    openmente.onTold((told) => {
+      if (told === null) {
+        this.#pointAt(false);
+        openmente.tell({ who: true });
+      } else if ("live" in told) this.#pointAt(told.live === this.#at);
+      // Another reply is pointing now.
+      else if ("show" in told && told.by !== this.#by) clearTimeout(this.#timer);
+    });
+    openmente.tell({ who: true });
+  }
+
+  #pointAt(isLive: boolean): void {
+    if (isLive === !this.#talk.hidden) return;
+    this.#talk.hidden = !isLive;
+    for (const element of this.#own) element.hidden = isLive;
+    clearTimeout(this.#timer);
+    if (isLive) this.#say(0);
+  }
+
+  /** By hand: it stays there. */
+  #go(step: number): void {
+    clearTimeout(this.#timer);
+    this.#show(step);
+  }
+
+  #say(step: number): void {
+    this.#show(step);
+    if (step < this.#board.points.length - 1) this.#timer = setTimeout(() => this.#say(step + 1), reading(this.#board.captions[step]!));
+  }
+
+  #show(step: number): void {
+    const { captions, points } = this.#board;
+    this.#step = step;
+    this.#caption.textContent = captions[step]!;
+    this.#count.textContent = `${step + 1} of ${points.length}`;
+    this.#back.disabled = step === 0;
+    this.#next.textContent = step === points.length - 1 ? "Show again" : "Next";
+    openmente.tell({ show: points[step]!, at: this.#at, by: this.#by });
   }
 }
 
