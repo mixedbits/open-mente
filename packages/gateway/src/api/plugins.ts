@@ -65,10 +65,9 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     return true;
   }
   if (path === "/api/plugin-offers" && req.method === "POST") {
-    // Another list may withdraw a version that is here.
-    if (catalogue && (await inWords(catalogue.refresh()))) await shelf?.load();
-    if (catalogue?.outOfDate) throw new HttpError(502, "plugin_unavailable", "The list of plugins is too old to go by, so none can be added now. If this computer's date is right, try again in a few days.");
-    sendJson(res, 200, list());
+    if (shelf) await inWords(shelf.refresh());
+    const note = catalogue?.outOfDate ? "The list of plugins is too old to go by, so none can be added now. If this computer's date is right, try again in a few days." : null;
+    sendJson(res, 200, { ...list(), note });
     return true;
   }
   if (added && req.method === "POST") {

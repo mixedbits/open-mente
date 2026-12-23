@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { publish } from "../../../plugin-sdk/scripts/publish.ts";
+import { publish as publishWith, type PublishOptions } from "../../../plugin-sdk/scripts/publish.ts";
 import { newKey } from "../../../plugin-sdk/scripts/sign.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 import { createGateway, listen } from "../server.ts";
@@ -19,6 +19,8 @@ const [ours, spare, stranger] = [newKey(), newKey(), newKey()];
 const keys = { "k-1": ours.publicKey, "k-2": spare.publicKey };
 const base = mkdtempSync(join(tmpdir(), "om-catalogue-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
+/** As a publisher does it: from the list there is, or saying that there is none yet. */
+const publish = (out: string, file: string, name: string, folders: string[], withdraw: string[] = [], more: PublishOptions = {}) => publishWith(out, file, name, folders, { withdraw, keys, isFirst: !existsSync(join(out, LIST_FILE)), ...more });
 const keyFiles = { ours: join(base, "ours.pem"), stranger: join(base, "stranger.pem"), spare: join(base, "spare.pem") };
 writeFileSync(keyFiles.ours, ours.privateKey);
 writeFileSync(keyFiles.stranger, stranger.privateKey);
@@ -174,7 +176,7 @@ describe("the list", () => {
   });
 
   it("isn't gone by once it is too old, and isn't asked for by a build with no publisher", async () => {
-    await publish(web, keyFiles.ours, "k-1", [built("1.0.0")], [], Date.parse("2020-01-01"));
+    await publish(web, keyFiles.ours, "k-1", [built("1.0.0")], [], { now: Date.parse("2020-01-01") });
     const { catalogue } = computer();
     await catalogue.refresh();
     expect([catalogue.outOfDate, catalogue.offers()]).toEqual([true, []]);
@@ -200,6 +202,111 @@ describe("the list", () => {
     await expect(publish(web, keyFiles.ours, "k-1", [again])).rejects.toThrow("new version");
     await expect(publish(web, keyFiles.ours, "k-1", [], ["chess@9.9.9"])).rejects.toThrow("isn't published");
     expect(readCatalogue(readFileSync(join(web, LIST_FILE)), keys).number).toBe(1);
+  });
+});
+
+describe("a publisher", () => {
+  it("goes on with the second key when the first is lost, and the apps go with it", async () => {
+    await publish(web, keyFiles.ours, "k-1", [built("1.0.0")]);
+    const { catalogue } = computer();
+    await catalogue.refresh();
+    expect((await publish(web, keyFiles.spare, "k-2", [built("1.1.0")])).number).toBe(2);
+    expect(await catalogue.refresh()).toBe(true);
+    expect(catalogue.offers()[0]!.version).toBe("1.1.0");
+  });
+
+  it("is stopped from starting the list again, two for one system, and a withdrawn version", async () => {
+    await expect(publish(web, keyFiles.ours, "k-1", [built("1.0.0")], [], { isFirst: false })).rejects.toThrow("--first");
+    await publish(web, keyFiles.ours, "k-1", [`${built("1.0.0", { platforms: ["darwin-arm64"] })}/`]);
+    await expect(publish(web, keyFiles.ours, "k-1", [built("1.0.0")])).rejects.toThrow("for a system");
+    await publish(web, keyFiles.ours, "k-1", [], ["chess@1.0.0"]);
+    await expect(publish(web, keyFiles.ours, "k-1", [built("1.0.0", { platforms: ["linux-x64"] })])).rejects.toThrow("was withdrawn");
+  });
+});
+
+describe("several things at once", () => {
+  const withVersion = async (version: string) => {
+    await publish(web, keyFiles.ours, "k-1", [built(version)]);
+    const made = computer();
+    await made.shelf.refresh();
+    await made.shelf.add(made.catalogue.offers()[0]!);
+    return made;
+  };
+  const versions = () => readdirSync(join(folder, "chess")).sort();
+
+  it("a withdrawn version stays off, whatever else is loading, and the list is fetched once", async () => {
+    const { shelf } = await withVersion("1.0.0");
+    await publish(web, keyFiles.ours, "k-1", [], ["chess@1.0.0"]);
+    asked = [];
+    await Promise.all([shelf.load(), shelf.refresh(), shelf.load(), shelf.refresh(), shelf.load()]);
+    expect([host.list(), shelf.refused().length, asked]).toEqual([[], 1, [PUBLISHED_AT + LIST_FILE]]);
+  });
+
+  it("removed while its update is on its way, it stays removed", async () => {
+    const { catalogue, shelf } = await withVersion("1.0.0");
+    await publish(web, keyFiles.ours, "k-1", [built("1.1.0")]);
+    await shelf.refresh();
+    const adding = shelf.add(catalogue.offers()[0]!);
+    const failed = expect(adding).rejects.toThrow("removed while");
+    expect(await shelf.remove("chess")).toBe(true);
+    await failed;
+    expect([host.list(), here()]).toEqual([[], [LIST_FILE]]);
+  });
+
+  it("a load leaves what hasn't changed running", async () => {
+    const { shelf } = await withVersion("1.0.0");
+    const answer = host.call("chess", { method: "read", kind: "board", text: "text: e4" });
+    await Promise.all([shelf.load(), shelf.load()]);
+    expect(await answer).toEqual({ text: "e4" });
+  });
+
+  it("goes back past what was withdrawn, and keeps what it goes back to", async () => {
+    const { catalogue, shelf } = await withVersion("1.0.0");
+    const add = async () => (await shelf.refresh(), shelf.add(catalogue.offers()[0]!));
+    await publish(web, keyFiles.ours, "k-1", [built("1.1.0")]);
+    await add();
+    await publish(web, keyFiles.ours, "k-1", [built("1.2.0")], ["chess@1.1.0"]);
+    await add();
+    // 1.0.0 is the one to go back to, not the withdrawn one that is newer.
+    expect(versions()).toEqual(["1.0.0", "1.2.0"]);
+    await publish(web, keyFiles.ours, "k-1", [], ["chess@1.2.0"]);
+    await shelf.refresh();
+    expect(host.versionOf("chess")).toBe("1.0.0");
+  });
+
+  it("an older version added in place of withdrawn ones is there to run", async () => {
+    await publish(web, keyFiles.ours, "k-1", [built("1.0.0")]);
+    await publish(web, keyFiles.ours, "k-1", [built("1.1.0")]);
+    const { catalogue, shelf } = computer();
+    await shelf.refresh();
+    await shelf.add(catalogue.offers()[0]!);
+    await publish(web, keyFiles.ours, "k-1", [], ["chess@1.1.0"]);
+    await shelf.refresh();
+    await shelf.add(catalogue.offers()[0]!);
+    expect([versions(), host.versionOf("chess")]).toEqual([["1.0.0"], "1.0.0"]);
+    expect(await host.call("chess", { method: "read", kind: "board", text: "text: e4" })).toEqual({ text: "e4" });
+  });
+
+  it("a list that can't be kept is gone by all the same, and what an app left half added is cleared away", async () => {
+    const { catalogue, shelf } = await withVersion("1.0.0");
+    mkdirSync(join(folder, ".adding-left", "engine"), { recursive: true });
+    await publish(web, keyFiles.ours, "k-1", [], ["chess@1.0.0"]);
+    // A folder where the new list is written first: it can't be.
+    mkdirSync(join(folder, `.${LIST_FILE}-new`));
+    await shelf.refresh();
+    expect([catalogue.isWithdrawn("chess", "1.0.0"), host.list()]).toEqual([true, []]);
+    expect(readdirSync(folder)).not.toContain(".adding-left");
+  });
+
+  it("isn't put where a plugin's own folder is a link", async () => {
+    await publish(web, keyFiles.ours, "k-1", [built("1.0.0")]);
+    const { catalogue, shelf } = computer();
+    await shelf.refresh();
+    const elsewhere = join(base, `linked${count}`);
+    mkdirSync(join(elsewhere, "1.0.0"), { recursive: true });
+    symlinkSync(elsewhere, join(folder, "chess"));
+    await expect(shelf.add(catalogue.offers()[0]!)).rejects.toThrow("a link to another place");
+    expect(existsSync(join(elsewhere, "1.0.0"))).toBe(true);
   });
 });
 

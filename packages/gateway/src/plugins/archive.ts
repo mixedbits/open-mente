@@ -1,5 +1,5 @@
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { LEFT_BY_SYSTEMS, NAME } from "./official.ts";
 
@@ -47,9 +47,10 @@ export function pack(entries: readonly Entry[]): Buffer {
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(2 * BLOCK)]), { level: 9 });
 }
 
-export async function packFolder(folder: string): Promise<Buffer> {
+export async function packFolder(given: string): Promise<Buffer> {
+  const folder = resolve(given);
   const names = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile() && !LEFT_BY_SYSTEMS.has(entry.name))
-    .map((entry) => join(entry.parentPath, entry.name).slice(folder.length + 1).replaceAll("\\", "/")).sort();
+    .map((entry) => relative(folder, join(entry.parentPath, entry.name)).split(sep).join("/")).sort();
   return pack(await Promise.all(names.map(async (name) => {
     const file = join(folder, name);
     return { name, bytes: await readFile(file), runs: ((await stat(file)).mode & 0o100) !== 0 };

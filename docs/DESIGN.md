@@ -1703,11 +1703,11 @@ plugins first and its own use later:
   can't be passed off as new; the last one is kept beside the plugins. It can withdraw a version, which the app then stops running, going back to the version before if that is here. A withdrawal is
   learned of when the page is opened, not before. A build with no key asks for nothing.
 - **An archive** (`plugins/archive.ts`) is a gzipped tar the app opens itself: plain files with plain names, each once, or the whole is refused before anything is written. It is unpacked under a name
-  that is never looked at, checked there as an official plugin is each time it starts, and only then put in its place. The version before is kept.
+  that is never looked at, checked there as an official plugin is each time it starts, and only then put in its place. The version that ran before is kept, or else the newest that isn't withdrawn. What is done with the files is done one thing after another, and one removed while it is being added stays removed.
 - **Fetched** when the page is opened (the list) and when **Add** is pressed (a file): a reason of its own in `net/egress.ts`, `plugins`, which reaches this project's releases on GitHub and the
   one host GitHub keeps their files on. GitHub learns that this computer asked, and nothing else.
-- **Publishing** (`packages/plugin-sdk/scripts/publish.ts`): signs each plugin, packs it and writes the next list into a folder, whose files are put in the release named `plugins` by hand. A version
-  that is out can't be published again with other files.
+- **Publishing** (`packages/plugin-sdk/scripts/publish.ts`): signs each plugin, packs it and writes the next list into a folder, whose files are put in the release named `plugins` by hand, the list last. It goes on from
+  the list that is out, signed with either key, and refuses other files under a version that is out, two for one system, a withdrawn version, and a key the build doesn't have.
 - **From a folder, for writing one:** only when the app is run from its source.
 - **Its files** (built, PG4b) are in a folder of their own beside the app's data, `plugins/<id>/<version>`, so an update that fails leaves the old one: the newest version that is whole is run. A folder under
   another plugin's name is refused.

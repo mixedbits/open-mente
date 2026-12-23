@@ -37,6 +37,8 @@ export interface PluginList {
   refused: { id: string; name: string; message: string }[];
   /** From the published list, as it was last fetched. */
   offers: PluginOffer[];
+  /** Why nothing can be added now, said when the list was fetched. */
+  note?: string | null;
 }
 
 const change = async (id: string, method: "PUT" | "DELETE", body: object): Promise<PluginList> => {

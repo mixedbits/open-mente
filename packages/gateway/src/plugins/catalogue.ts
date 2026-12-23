@@ -105,6 +105,7 @@ export class PluginCatalogue {
   readonly #now: () => number;
   #list: Catalogue | undefined;
   #reading: Promise<void> | undefined;
+  #fetching: Promise<boolean> | undefined;
 
   constructor(folder: string, { keys = OFFICIAL_KEYS, platform = `${process.platform}-${process.arch}`, fetch = egressFetch("plugins"), now = Date.now }: CatalogueOptions = {}) {
     this.#folder = folder;
@@ -131,15 +132,21 @@ export class PluginCatalogue {
   }
 
   /** Fetches the list. Whether it is another than the one there was; throws, in words for the learner, when it can't be had. */
-  async refresh(): Promise<boolean> {
+  refresh(): Promise<boolean> {
+    // One at a time: of two answers the older could be the last to be kept.
+    return (this.#fetching ??= this.#refresh().finally(() => (this.#fetching = undefined)));
+  }
+
+  async #refresh(): Promise<boolean> {
     if (!this.published) return false;
     await this.read();
     const file = await this.#download(LIST_FILE, MOST_LIST, LIST_TIME, "The list of plugins couldn't be fetched. Check that this computer is online, and try again.");
     const list = readCatalogue(file, this.#keys);
     if (this.#list && list.number < this.#list.number) throw new CatalogueError("The list of plugins that came is older than the one here, so it wasn't used.");
     if (this.#list?.number === list.number) return false;
-    await keep(this.#folder, file);
+    // Gone by from now on, though it can't be kept: what it withdraws must stop, also on a full disk.
     this.#list = list;
+    await keep(this.#folder, file).catch((error: unknown) => console.error(`[plugins] the list couldn't be kept: ${(error as Error).message}`));
     return true;
   }
 

@@ -60,7 +60,7 @@ export const REFUSED: Readonly<Record<Refusal, string>> = {
   changed: "This plugin's files aren't the ones that were published, so it wasn't turned on. Remove it and add it again.",
   newer_app: "This plugin was made for another version of OpenMente. Update the app, or the plugin.",
   other_computer: "This plugin was made for another kind of computer. Remove it and add it again.",
-  withdrawn: "The version of this plugin that was here was withdrawn by its publisher, so it was turned off. Update it, or remove it.",
+  withdrawn: "The version of this plugin that was here was withdrawn by its publisher, so it was turned off. If there is another version, you can add it below.",
 };
 
 export type Checked =

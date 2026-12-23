@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 
@@ -10,7 +10,11 @@ export function PluginSettings() {
   /** The plugin being downloaded, and whether the published list is being fetched. */
   const [adding, setAdding] = useState<string | null>(null);
   const [looking, setLooking] = useState(true);
+  /** What the published list is told by: it comes on its own, and holds up nothing else. */
+  const [note, setNote] = useState<string | null>(null);
+  const changes = useRef(0);
   const run = async (action: () => Promise<api.PluginList>) => {
+    changes.current++;
     setBusy(true);
     setError(null);
     try {
@@ -26,7 +30,32 @@ export function PluginSettings() {
     void run(() => api.addPlugin(id)).finally(() => setAdding(null));
   };
   // What is here is shown at once; what there is to add comes when the list does.
-  useEffect(() => void run(api.listPlugins).then(() => run(api.findPlugins)).finally(() => setLooking(false)), []);
+  useEffect(() => {
+    let gone = false;
+    const look = async () => {
+      await run(api.listPlugins);
+      let before = changes.current;
+      try {
+        let found = await api.findPlugins();
+        // Something was changed while it was on its way: what it says of the plugins here is older than that.
+        while (!gone && before !== changes.current) {
+          before = changes.current;
+          found = { ...(await api.listPlugins()), note: found.note };
+        }
+        if (gone) return;
+        setList(found);
+        setNote(found.note ?? null);
+      } catch (err) {
+        if (!gone) setNote((err as Error).message);
+      } finally {
+        if (!gone) setLooking(false);
+      }
+    };
+    void look();
+    return () => {
+      gone = true;
+    };
+  }, []);
   return (
     <section className="page">
       <div className="page-head">
@@ -34,6 +63,7 @@ export function PluginSettings() {
         <p className="lede">A plugin makes the app better at one kind of learning. Turn one off or remove it whenever you like, for everyone who learns with this app: your lessons stay, and its figures are shown as pictures.</p>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
+      {note && <p className="hint warn-text" role="status">{note}</p>}
       {list && <PluginRows list={list} busy={busy} looking={looking} adding={adding} onAdd={add} onTurn={(id, on) => void run(() => api.turnPlugin(id, on))} onRemove={(id) => void run(() => api.removePlugin(id))} />}
     </section>
   );
@@ -95,10 +125,11 @@ export function PluginRows({ list, busy, looking = false, adding = null, onAdd, 
 }
 
 function AddButton({ offer, busy, adding, onAdd }: { offer: api.PluginOffer; busy: boolean; adding: string | null; onAdd: (id: string) => void }) {
-  const [does, doing] = offer.update ? ["Update", "Updating…"] : ["Add", "Adding…"];
+  const [does, doing] = offer.update ? ["Update", "Updating"] : ["Add", "Adding"];
+  const isAdding = adding === offer.id;
   return (
-    <button type="button" className={`btn small ${offer.update ? "ghost" : ""}`} disabled={busy} aria-label={`${does} ${offer.title}`} title={offer.update ? `Version ${offer.version}, ${megabytes(offer.size)}` : undefined} onClick={() => onAdd(offer.id)}>
-      {adding === offer.id ? doing : does}
+    <button type="button" className={`btn small ${offer.update ? "ghost" : ""}`} disabled={busy} aria-busy={isAdding} aria-label={`${isAdding ? doing : does} ${offer.title}`} title={offer.update ? `Version ${offer.version}, ${megabytes(offer.size)}` : undefined} onClick={() => onAdd(offer.id)}>
+      {isAdding ? `${doing}…` : does}
     </button>
   );
 }
