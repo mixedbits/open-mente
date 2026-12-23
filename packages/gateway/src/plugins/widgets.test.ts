@@ -158,7 +158,7 @@ describe("a plugin's figure in a text", () => {
 
   it("asks its own plugin, and is kept as the learner left it, but for a graded question that is open", async () => {
     const store = newStore();
-    const playing: PluginManifest = { ...manifest, contract: 2, kinds: [{ name: "board", help: "A board.", tasks: [], asks: true }, { name: "still", help: "A picture.", tasks: [] }] };
+    const playing: PluginManifest = { ...manifest, contract: 2, kinds: [{ name: "board", help: "A board.", tasks: [], asks: true }, { name: "still", help: "A picture.", tasks: [] }], start: { label: "Play it", block: "kind: chess.board" } };
     const host = new PluginHost([{ manifest: playing, worker, frame: { file: worker } }]);
     const server = createGateway({ token: TEST_TOKEN, store, plugins: host } as Parameters<typeof createGateway>[0]);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -187,7 +187,9 @@ describe("a plugin's figure in a text", () => {
       for (const wrong of [{ block: block("e4") }, { block: block("e4"), data: "x".repeat(MOST_LEFT) }, { block: block("e4"), data: 1, more: 1 }]) expect((await ask("/keep", wrong)).status).toBe(400);
 
       store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES ('c1', ?, 'checkpoint', 'open', '[]', ?)", goal.id, new Date().toISOString());
-      expect(await ask("/ask", { block: block("e4"), data: 1 })).toMatchObject({ status: 409, message: expect.stringContaining("graded question open") });
+      expect(await ask("/ask", { block: block("e4"), data: 1 })).toMatchObject({ status: 409, message: expect.stringMatching(/still open.*Play it, on your goal's page/) });
+      // But for the figure that is opened by itself, which is about no question.
+      expect((await ask("/ask", { block: "kind: chess.board", data: 1 })).status).toBe(200);
       // What is there already is still kept.
       expect((await ask("/keep", { block: block("e4"), data: 3 })).status).toBe(200);
       setPluginOff(store, "chess", true);
