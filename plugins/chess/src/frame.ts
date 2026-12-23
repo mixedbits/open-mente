@@ -146,7 +146,7 @@ class ChessBoard {
   #left: Kept | undefined;
   #others: Kept[] = [];
   /** The side being chosen for a game that isn't begun yet, and where it would start. */
-  #offered: { start: Position; side: Side } | undefined;
+  #offered: { start: Position; side: Side; note?: HTMLElement } | undefined;
   /** Counts what was asked of the engine: an answer to anything but the last is too late. */
   #asked = 0;
   #elo = FIRST_ELO;
@@ -421,6 +421,16 @@ class ChessBoard {
 
   #tellOffer(): void {
     const offered = this.#offered!;
+    const now = this.#game ?? this.#left;
+    const isKept = now !== undefined && isUnderWay(now);
+    // There already, as when the engine moves meanwhile: made again, it would take the slider out of a hand.
+    if (offered.note && this.#below.contains(offered.note)) {
+      offered.note.hidden = !isKept;
+      return;
+    }
+    const note = made("p", "chess-hint chess-kept", "The game you are in is kept: Earlier game brings it back.");
+    note.hidden = !isKept;
+    offered.note = note;
     const sides = made("fieldset", "chess-sides");
     sides.append(made("legend", "", "You play"));
     for (const [value, name] of [["w", "White"], ["b", "Black"]] as const) {
@@ -445,11 +455,10 @@ class ChessBoard {
       if (this.#game) this.#setElo(this.#game.elo);
       this.#giveUp();
     });
-    const now = this.#game ?? this.#left;
     this.#fill(
       sides,
       this.#level,
-      ...(now && isUnderWay(now) ? [made("p", "chess-hint chess-kept", "The game you are in is kept: Earlier game brings it back.")] : []),
+      note,
       go,
       ...(this.#isBlank && !this.#game ? [] : [cancel]),
     );
