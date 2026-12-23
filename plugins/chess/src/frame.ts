@@ -8,8 +8,8 @@ import { type End, endOf, LEAST, MOST, type Reply, replay, STEP } from "./played
  * The board on the page. It plays the moves the text is about, and from any point of them a learner can pick up a piece
  * and go on with their own, both sides, then come back. By hand, by touch or by keyboard; only legal moves are played.
  *
- * From any point they can also play it out against the engine, as either side and at a rating they choose, which they can
- * change as they play. A game is kept as it stands, to go on with when the board is shown again.
+ * From any point they can also play it out against the engine, as either side and at a rating they choose before it
+ * begins, which is then the game's for good. A game is kept as it stands, to go on with when the board is shown again.
  */
 
 interface Shown {
@@ -133,7 +133,6 @@ const STYLE = `
 .chess-bar button.icon { width: 32px; padding: 0; }
 .chess-bar button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .chess-bar button[aria-disabled="true"] { opacity: .35; cursor: default; background: none; }
-.chess-bar button[aria-expanded="true"] { background: color-mix(in srgb, currentColor 14%, transparent); }
 .chess-bar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chess-points { position: absolute; top: 0; left: 0; max-width: 100%; pointer-events: none; overflow: visible; }
 .chess-points path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: chess-draw .55s ease-out forwards; }
@@ -148,7 +147,6 @@ const STYLE = `
 .chess-below .chess-state { font-size: 15px; font-weight: 600; }
 .chess-below .chess-moves { max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
 .chess-level { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 2px 0; }
-.chess-below + .chess-level { margin: 6px 2px 0; padding: 10px 0 4px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 .chess-turns { max-height: 96px; overflow-y: auto; font-size: 13px; line-height: 24px; }
 .chess-turns span { white-space: nowrap; margin-right: 8px; opacity: .95; }
 .chess-turns button { font: inherit; color: inherit; background: none; border: 0; border-radius: 5px; padding: 0 3px; cursor: pointer; }
@@ -163,7 +161,6 @@ const STYLE = `
 .chess-games .chess-bar { flex-wrap: nowrap; }
 .chess-games .won { color: light-dark(#15803d, #4ade80); }
 .chess-games .lost { color: light-dark(#b91c1c, #f87171); }
-.chess-level[hidden] { display: none; }
 .chess-level input { flex: 1 1 140px; min-width: 0; max-width: 240px; accent-color: #2563eb; }
 .chess-level output { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
 @media (max-width: 420px) { .chess-level label { flex: 1; } .chess-level input { order: 1; flex: 1 1 100%; max-width: none; } }
@@ -285,8 +282,6 @@ class ChessBoard {
   readonly #level = made("div", "chess-level");
   readonly #slider = made("input");
   #step = 0;
-  /** Whether the engine's rating is shown to be changed, where there is little room for it. */
-  #showsLevel = false;
   /** Whether what a pawn becomes is being asked. */
   #choosing = false;
   #legal: Move[] = [];
@@ -313,7 +308,7 @@ class ChessBoard {
     this.#elo = typeof rated.elo === "number" ? Math.min(MOST, Math.max(LEAST, rated.elo)) : FIRST_ELO;
     this.#makeLevel();
     this.#holder.append(this.#figure, this.#squares);
-    this.#whole.append(made("style", "", STYLE), this.#holder, this.#below, this.#level, ...(this.#isBlank ? [this.#list] : []));
+    this.#whole.append(made("style", "", STYLE), this.#holder, this.#below, ...(this.#isBlank ? [this.#list] : []));
     root.replaceChildren(this.#whole);
     this.#lesson(undefined);
     this.#keepRoom();
@@ -610,16 +605,7 @@ class ChessBoard {
       this.#elo = Number(this.#slider.value);
       tell();
     });
-    // From its next move on. Kept when the hand lets go, not at every step on the way.
-    this.#slider.addEventListener("change", () => {
-      // A game that is over was played at what it was played at: this is for the next.
-      if (!this.#game || this.#game.end || this.#offered) return;
-      this.#game.elo = this.#elo;
-      this.#keep();
-      if (!this.#isBlank && !this.#choosing) this.#tell();
-    });
     tell();
-    this.#level.hidden = true;
     this.#level.append(label, this.#slider, said);
   }
 
@@ -1008,17 +994,11 @@ class ChessBoard {
     (buttons.find((each) => nameOf(each) === (this.#removing ? "Keep it" : was)) ?? buttons[0])?.focus({ preventScroll: true });
   }
 
-  /** In a small board the rating is a word in the row, and opens to be changed. */
-  #levelButton(): HTMLButtonElement {
-    const element = button(`${this.#game!.elo} Elo`, () => {
-      this.#showsLevel = !this.#showsLevel;
-      this.#tell();
-    });
-    element.dataset["key"] = "level";
-    element.title = "The engine's rating";
-    element.setAttribute("aria-label", `The engine's rating: ${this.#game!.elo}`);
-    element.setAttribute("aria-expanded", String(this.#showsLevel));
-    return element;
+  /** What the engine plays at: chosen as the game began, and only told from then on. */
+  #rating(): HTMLElement {
+    const shown = made("span", "count", `${this.#game!.elo} Elo`);
+    shown.title = "The engine's rating, chosen when the game began. A new game can have another.";
+    return shown;
   }
 
   /** The lines under a game: how it stands, its moves, and what can be done. */
@@ -1047,14 +1027,14 @@ class ChessBoard {
         ...(mine ? [button("Take back", () => this.#takeBack())] : []),
         button(end ? "Play again" : "New game", newer),
         ...(end ? [button("Replay", lookBack)] : []),
-      ])
+      ], [this.#rating()])
       : bar([
         ...retry,
         ...(mine ? [icon("undo", "Take back", () => this.#takeBack())] : []),
         icon("plus", end ? "Play again" : "New game", newer),
         ...(end ? [icon("again", "Replay the game", lookBack)] : []),
         icon("close", "Back to the figure", leave),
-      ], [this.#levelButton()]);
+      ], [this.#rating()]);
     this.#fill(this.#said, ...(sans.length ? [moves] : []), row);
     moves.scrollTop = moves.scrollHeight;
   }
@@ -1087,10 +1067,7 @@ class ChessBoard {
   #tell(): void {
     this.#choosing = false;
     this.#tellGames();
-    this.#level.hidden = !this.#offered && !(this.#game && (this.#isBlank || this.#showsLevel));
     this.#said.className = this.#review || (this.#game && !this.#game.trouble) ? "chess-state" : "chess-say";
-    // Under a game it stays where it is, also while the engine moves: a hand may be on it.
-    if (!this.#offered && this.#level.parentElement !== this.#whole) this.#below.after(this.#level);
     if (this.#offered) {
       this.#tellOffer();
       return;
