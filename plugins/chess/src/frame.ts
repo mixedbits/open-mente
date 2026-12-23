@@ -148,6 +148,11 @@ const STYLE = `
 .chess-bar button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .chess-bar button[aria-disabled="true"] { opacity: .35; cursor: default; background: none; }
 .chess-bar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chess-becomes { position: absolute; top: 0; left: 0; z-index: 3; max-width: 100%; border-radius: 14px; background: rgb(2 6 23 / .55); }
+.chess-becomes button { position: absolute; margin: 0; padding: 0; border: 0; border-radius: 0; background: #f8fafc; cursor: pointer; }
+.chess-becomes button:hover, .chess-becomes button:focus-visible { background: #fbbf24; outline: 0; }
+.chess-becomes button svg { display: block; width: 100%; height: 100%; }
+.chess-pieces { position: absolute; width: 0; height: 0; overflow: hidden; }
 .chess-points { position: absolute; top: 0; left: 0; max-width: 100%; pointer-events: none; overflow: visible; }
 .chess-points path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: chess-draw .55s ease-out forwards; }
 .chess-points path.under { stroke: rgb(15 23 42 / .55); }
@@ -231,6 +236,17 @@ function icon(name: keyof typeof ICONS, says: string, act: () => void): HTMLButt
   return element;
 }
 
+/** A piece by itself, from one that is drawn somewhere on the page. */
+function drawn(shape: string): SVGSVGElement {
+  const space = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(space, "svg");
+  const use = document.createElementNS(space, "use");
+  use.setAttribute("href", shape);
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.append(use);
+  return svg;
+}
+
 /** Everything that can be pressed under a board, in one row. */
 function bar(left: readonly HTMLElement[], right: readonly HTMLElement[] = []): HTMLElement {
   const row = made("div", "chess-bar");
@@ -312,6 +328,8 @@ class ChessBoard {
   #step = 0;
   /** Whether what a pawn becomes is being asked. */
   #choosing = false;
+  /** The choice, over the board. */
+  #chooser: HTMLElement | undefined;
   #legal: Move[] = [];
   #picked: number | undefined;
   #focused = 0;
@@ -583,12 +601,54 @@ class ChessBoard {
       this.#played(fitting[0]!, moving);
       return;
     }
-    // A pawn at the end of the board: what it becomes is the learner's to say.
-    const choices = PROMOTIONS.map((piece) => button(NAMES[piece.toUpperCase()]!, () => this.#played(fitting.find((move) => move.promotion === piece)!, moving)));
+    // A pawn at the end of the board: what it becomes is the learner's to say, there on the square, where they look.
+    const { to, piece: pawn } = fitting[0]!;
+    this.#chooser?.remove();
+    const { width, height, boxes } = this.#drawnAt;
+    const box = boxes.get(to)!;
+    const isAtTop = box.y + box.h / 2 < height / 2;
+    const layer = made("div", "chess-becomes");
+    layer.style.width = `${width}px`;
+    layer.style.aspectRatio = `${width} / ${height}`;
+    layer.setAttribute("role", "group");
+    layer.setAttribute("aria-label", "The pawn becomes a");
+    layer.append(this.#pieces(pawn < "a"));
+    const choices = PROMOTIONS.map((piece, k) => {
+      const name = NAMES[piece.toUpperCase()]!;
+      const one = button("", () => this.#played(fitting.find((move) => move.promotion === piece)!, moving));
+      one.setAttribute("aria-label", name);
+      one.title = name;
+      const at = { left: box.x / width, top: (box.y + (isAtTop ? k : -k) * box.h) / height, width: box.w / width, height: box.h / height };
+      for (const [side, share] of Object.entries(at)) one.style.setProperty(side, `${100 * share}%`);
+      one.append(drawn(`#become-${pawn < "a" ? "w" : "b"}${piece.toUpperCase()}`));
+      return one;
+    });
+    layer.append(...choices);
+    // Anywhere else is no choice: the pawn stays where it was.
+    layer.addEventListener("click", (event) => event.target === layer && this.#giveUp());
+    layer.addEventListener("keydown", (event) => {
+      const by = { ArrowDown: isAtTop ? 1 : -1, ArrowUp: isAtTop ? -1 : 1 }[event.key];
+      if (event.key === "Escape") this.#giveUp();
+      else if (by !== undefined) choices[(choices.indexOf(document.activeElement as HTMLButtonElement) + by + 4) % 4]!.focus({ preventScroll: true });
+      else return;
+      event.preventDefault();
+    });
     this.#choosing = true;
-    this.#said.textContent = "The pawn becomes a";
-    this.#below.replaceChildren(this.#said, bar([...choices, icon("close", "Cancel", () => this.#giveUp())]));
+    this.#chooser = layer;
+    this.#holder.append(layer);
+    this.#said.textContent = "Choose on the board what your pawn becomes.";
+    this.#below.replaceChildren(this.#said, bar([button("Cancel", () => this.#giveUp())]));
     choices[0]!.focus({ preventScroll: true });
+  }
+
+  /** The four a pawn can become, to be drawn from: the board's own drawing has only the pieces that stand on it. */
+  #pieces(isWhite: boolean): HTMLElement {
+    const row = isWhite ? "QRBN3k/8/8/8/8/8/8/K7" : "qrbn3K/8/8/8/8/8/8/k7";
+    const result = figures.renderFigure(`chess "Pieces"\nposition "${row} ${isWhite ? "w" : "b"} - - 0 1"`, { theme: this.#theme, id: "become" });
+    const hidden = made("div", "chess-pieces");
+    hidden.setAttribute("aria-hidden", "true");
+    if (result.ok) hidden.innerHTML = result.svg;
+    return hidden;
   }
 
   #giveUp(): void {
@@ -1206,6 +1266,8 @@ class ChessBoard {
   /** The line under the board: a hint while the figure is shown, and the learner's own moves once they make one. */
   #tell(): void {
     this.#choosing = false;
+    this.#chooser?.remove();
+    this.#chooser = undefined;
     this.#tellGames();
     this.#said.className = this.#review || (this.#game && !this.#game.trouble) ? "chess-state" : "chess-say";
     if (this.#offered) {
@@ -1381,14 +1443,9 @@ class ChessBoard {
   }
 
   #copy(piece: string, size: number): SVGSVGElement {
-    const space = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(space, "svg");
-    const use = document.createElementNS(space, "use");
-    use.setAttribute("href", `#${this.#shape(piece)}`);
-    svg.setAttribute("viewBox", "0 0 100 100");
+    const svg = drawn(`#${this.#shape(piece)}`);
     svg.setAttribute("class", "chess-held");
     svg.style.width = svg.style.height = `${size}px`;
-    svg.append(use);
     this.#whole.append(svg);
     return svg;
   }
