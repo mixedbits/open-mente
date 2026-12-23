@@ -6,7 +6,7 @@ import { CatalogueError, byVersion, type PluginCatalogue } from "../plugins/cata
 import { validData, type PluginHost } from "../plugins/host.ts";
 import type { PluginShelf } from "../plugins/shelf.ts";
 import { mayAnswerLearner } from "../plugins/taking-part.ts";
-import { keepFigure, leftFigure, MOST_LEFT, pluginIsOff, setPluginOff, widgetView } from "../plugins/widgets.ts";
+import { keepFigure, keepRecord, leftFigure, MOST_LEFT, pluginIsOff, recordsOf, setPluginOff, widgetView } from "../plugins/widgets.ts";
 import type { Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
@@ -33,7 +33,7 @@ function partsOf({ guidance, facts, checks, tools, kinds }: PluginManifest): str
 export async function handlePlugins(store: Store | undefined, host: PluginHost | undefined, shelf: PluginShelf | undefined, catalogue: PluginCatalogue | undefined, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const id = nameIn(/^\/api\/plugins\/([^/]{1,600})$/.exec(path)?.[1]);
   const added = nameIn(/^\/api\/plugins\/([^/]{1,600})\/add$/.exec(path)?.[1]);
-  if (!["/api/plugins", "/api/plugin-offers", "/api/widget", "/api/widget/ask", "/api/widget/keep"].includes(path) && !id && !added) return false;
+  if (!["/api/plugins", "/api/plugin-offers", "/api/widget", "/api/widget/ask", "/api/widget/keep", "/api/widget/record", "/api/widget/records"].includes(path) && !id && !added) return false;
   if (!store || !host) throw new HttpError(503, "plugins_unavailable", "Plugins aren't available.");
   await shelf?.ready;
   const list = () => ({
@@ -85,13 +85,23 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     sendJson(res, 200, { widget: widget?.frame && learner ? { ...widget, kept: leftFigure(store, learner.id, block) } : widget });
     return true;
   }
-  if ((path === "/api/widget/ask" || path === "/api/widget/keep") && req.method === "POST") {
-    const { block, data, words } = z.strictObject({ block: z.string().max(WIDGET_CHARS), data: z.custom<Data>((value) => value !== undefined && validData(value) && JSON.stringify(value).length <= MOST_LEFT), words: z.string().max(4000).default("") })
+  if (path.startsWith("/api/widget/") && req.method === "POST") {
+    const { block, data, words, id: record } = z.strictObject({ id: z.string().regex(/^[\w-]{1,40}$/).optional(), block: z.string().max(WIDGET_CHARS), data: z.custom<Data>((value) => value !== undefined && validData(value) && JSON.stringify(value).length <= MOST_LEFT), words: z.string().max(4000).default("") })
       .parse(await readJsonBody(req, 4 * (WIDGET_CHARS + MOST_LEFT + 4000) + 100));
     const widget = readWidget(block);
     const manifest = widget && host.list().find((plugin) => plugin.id === widget.plugin);
     const learner = store.currentLearner();
     if (!learner || !manifest?.kinds?.some((kind) => kind.name === widget?.kind && kind.asks) || pluginIsOff(store, manifest.id)) throw new HttpError(404, "not_found", "The plugin this figure needs isn't on.");
+    if (path === "/api/widget/records") {
+      sendJson(res, 200, { records: recordsOf(store, learner.id, manifest.id) });
+      return true;
+    }
+    if (path === "/api/widget/record") {
+      if (record === undefined) throw new HttpError(400, "invalid", "A record needs an id.");
+      keepRecord(store, learner.id, manifest.id, record, data);
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
     if (path === "/api/widget/keep") {
       keepFigure(store, learner.id, block, { state: data, words });
       sendJson(res, 200, { ok: true });

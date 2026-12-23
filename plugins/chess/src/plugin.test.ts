@@ -333,6 +333,12 @@ describe("a still picture of several steps", () => {
   });
 });
 
+it("writes a whole game down when asked, and says when it leaves some out", () => {
+  const moves = Array.from({ length: 40 }, (_, k) => ["Nf3", "Nf6", "Ng1", "Ng8"][k % 4]!);
+  expect(written(1, "w", moves, Infinity)).toContain("20. Ng1 Ng8");
+  expect(written(1, "w", moves)).toMatch(/8\. Ng1 Ng8 …$/);
+});
+
 describe("a game against the engine", () => {
   const until = () => performance.now() + MOST_TIME;
 

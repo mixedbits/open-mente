@@ -57,6 +57,31 @@ export function keepFigure(store: Store, learnerId: string, block: string, { sta
   );
 }
 
+/** The most records of a plugin's a learner has; past it the oldest go. */
+export const MOST_RECORDS = 1000;
+
+/** Keeps a record of a plugin's, or changes it; with nothing for `data`, it is removed. */
+export function keepRecord(store: Store, learnerId: string, plugin: string, id: string, data: Data): void {
+  if (data === null) {
+    store.db.run("DELETE FROM plugin_records WHERE learner_id = ? AND plugin_id = ? AND id = ?", learnerId, plugin, id);
+    return;
+  }
+  store.db.run(
+    "INSERT INTO plugin_records (learner_id, plugin_id, id, data, kept_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(learner_id, plugin_id, id) DO UPDATE SET data = excluded.data, kept_at = excluded.kept_at",
+    learnerId, plugin, id, JSON.stringify(data), new Date().toISOString(),
+  );
+  store.db.run(
+    "DELETE FROM plugin_records WHERE learner_id = ? AND plugin_id = ? AND id NOT IN (SELECT id FROM plugin_records WHERE learner_id = ? AND plugin_id = ? ORDER BY kept_at DESC, id DESC LIMIT ?)",
+    learnerId, plugin, learnerId, plugin, MOST_RECORDS,
+  );
+}
+
+/** A plugin's records of a learner, the last kept first. */
+export function recordsOf(store: Store, learnerId: string, plugin: string): { id: string; at: string; data: unknown }[] {
+  return store.db.all<{ id: string; kept_at: string; data: string }>("SELECT id, kept_at, data FROM plugin_records WHERE learner_id = ? AND plugin_id = ? ORDER BY kept_at DESC, id DESC", learnerId, plugin)
+    .map(({ id, kept_at, data }) => ({ id, at: kept_at, data: JSON.parse(data) as unknown }));
+}
+
 /** How the learner left this figure, and the plugin's figure they used last; null for each there isn't. */
 export function leftFigure(store: Store, learnerId: string, block: string): { state: unknown; latest: unknown } {
   const read = (row: { state: string } | undefined): unknown => (row ? JSON.parse(row.state) : null);

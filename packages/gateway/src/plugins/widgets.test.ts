@@ -11,7 +11,7 @@ import { Store } from "../state/store.ts";
 import { readMarkdown } from "../worksheet/markdown.ts";
 import { PluginHost, pluginsForGoal, setGoalPlugin } from "./host.ts";
 import { setPlugins } from "./taking-part.ts";
-import { figureInUse, keptWidget, MOST_LEFT, setPluginOff, widgetView } from "./widgets.ts";
+import { figureInUse, keepRecord, keptWidget, MOST_LEFT, MOST_RECORDS, recordsOf, setPluginOff, widgetView } from "./widgets.ts";
 
 const manifest: PluginManifest = { contract: 1, id: "chess", title: "Chess", subjects: ["chess"], kinds: [{ name: "board", help: "A board.", tasks: [] }] };
 const newStore = () => new Store(statePath(mkdtempSync(join(tmpdir(), "om-widgets-"))));
@@ -183,6 +183,22 @@ describe("a plugin's figure in a text", () => {
       expect(figureInUse(store, goal.learnerId, "chess", { since: new Date(Date.now() + 1000) })).toBeUndefined();
       expect(figureInUse(store, goal.learnerId, "chess", { block: block("d4") })).toBeUndefined();
       expect(figureInUse(store, "another", "chess", {})).toBeUndefined();
+
+      // Records are the plugin's, whichever figure keeps them, and each learner's own.
+      const records = async () => ((await ask("/records", { block: block("d4"), data: null })) as unknown as { records: { id: string; data: unknown }[] }).records.map(({ id, data }) => [id, data]);
+      await ask("/record", { block: block("e4"), id: "1", data: { moves: 1 } });
+      await ask("/record", { block: block("d4"), id: "2", data: { moves: 9 } });
+      expect((await records()).map(([id]) => id).sort()).toEqual(["1", "2"]);
+      await new Promise((done) => setTimeout(done, 5));
+      await ask("/record", { block: block("e4"), id: "1", data: { moves: 2 } });
+      expect(await records()).toEqual([["1", { moves: 2 }], ["2", { moves: 9 }]]);
+      expect(recordsOf(store, "another", "chess")).toEqual([]);
+      await ask("/record", { block: block("e4"), id: "2", data: null });
+      expect(await records()).toEqual([["1", { moves: 2 }]]);
+      for (const id of [undefined, "", "a b", "x".repeat(41)]) expect((await ask("/record", { block: block("e4"), id, data: 1 })).status, String(id)).toBe(400);
+      for (let k = 0; k < MOST_RECORDS + 3; k++) keepRecord(store, goal.learnerId, "chess", `n${String(k).padStart(5, "0")}`, k);
+      expect(await records()).toHaveLength(MOST_RECORDS);
+      expect((await records())[0]).toEqual([`n0${MOST_RECORDS + 2}`, MOST_RECORDS + 2]);
 
       for (const refused of [{ block: "kind: chess.still", data: 1 }, { block: "kind: other.board", data: 1 }, { block: "nonsense", data: 1 }]) for (const path of ["/ask", "/keep"]) expect((await ask(path, refused)).status, JSON.stringify(refused)).toBe(404);
       for (const wrong of [{ block: block("e4") }, { block: block("e4"), data: "x".repeat(MOST_LEFT) }, { block: block("e4"), data: 1, more: 1 }]) expect((await ask("/keep", wrong)).status).toBe(400);

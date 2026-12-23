@@ -58,12 +58,13 @@ export function check(text: string): { ok: true } | { ok: false; notes: string[]
   return found.length ? { ok: false, notes: found } : { ok: true };
 }
 
-export function written(number: number, turn: "w" | "b", moves: readonly string[]): string {
+/** Moves with their numbers, as people write them: `most` of them, and that there are more. */
+export function written(number: number, turn: "w" | "b", moves: readonly string[], most: number = 16): string {
   const late = turn === "b" ? 1 : 0;
-  const words = moves.slice(0, 16).map((move, k) => {
+  const words = moves.slice(0, most).map((move, k) => {
     const ply = k + late;
     if (ply % 2 === 0) return `${number + ply / 2}. ${move}`;
     return k === 0 ? `${number}… ${move}` : move;
   });
-  return words.join(" ") + (moves.length > 16 ? " …" : "");
+  return words.join(" ") + (moves.length > most ? " …" : "");
 }

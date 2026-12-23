@@ -6,6 +6,9 @@ export const getWidget = (block: string) => call<{ widget: WidgetView | null }>(
 
 /** What a figure asks its plugin; the answer is in the plugin's own form. */
 export const askWidget = (block: string, data: unknown) => call<{ answer: unknown }>("/api/widget/ask", { block, data }).then((r) => r.answer);
+/** What a plugin's figures keep for good: all of it, and one record kept, or removed with null. */
+export const widgetRecords = (block: string) => call<{ records: unknown[] }>("/api/widget/records", { block, data: null }).then((r) => r.records);
+export const recordWidget = (block: string, id: string, data: unknown) => call<{ ok: true }>("/api/widget/record", { block, id, data });
 /** Keeps a figure as the learner left it, and what the tutor may be told of it. */
 export const keepWidget = (block: string, data: unknown, words: string) => call<{ ok: true }>("/api/widget/keep", { block, data, words });
 
@@ -56,7 +59,12 @@ const change = async (id: string, method: "PUT" | "DELETE", body: object): Promi
 export const listPlugins = () => call<PluginList>("/api/plugins");
 /** Fetches the published list, and answers with everything as it is then. */
 export const findPlugins = () => call<PluginList>("/api/plugin-offers", {});
-export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {});
+/** Told on the window when a plugin was put in, wherever that was. */
+export const PLUGIN_ADDED = "openmente-plugin-added";
+export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {}).then((list) => {
+  window.dispatchEvent(new Event(PLUGIN_ADDED));
+  return list;
+});
 /** The plugins there are to add that fit a goal, from the list as it was last fetched. */
 export const suggestedPlugins = (slugOrId: string) => call<{ suggested: (PluginOffer & { adding: boolean })[] }>(`/api/goals/${encodeURIComponent(slugOrId)}/plugins`).then((r) => r.suggested);
 
@@ -72,14 +80,24 @@ export const pluginStarts = (slugOrId: string) =>
   call<{ plugins: { manifest: PluginManifest; enabled: boolean }[] }>(`/api/goals/${encodeURIComponent(slugOrId)}/plugins`)
     .then((r) => r.plugins.flatMap(({ manifest, enabled }) => (enabled && manifest.start ? [{ plugin: manifest.id, ...manifest.start }] : [])));
 
+export interface PluginUpdate {
+  id: string;
+  title: string;
+  version: string;
+  size: number;
+  has: string;
+}
+
 /** Whether the app looks for new versions once a day, and the newer one there is. */
 export interface Updates {
   check: boolean;
   current: string;
   newer: { version: string; about: string; page: string } | null;
+  /** Newer versions of the plugins that are here, `has` being the one that is. */
+  plugins?: PluginUpdate[];
 }
 export const getUpdates = () => call<Updates>("/api/updates");
-/** Offered, and not wanted: `version 0.2.0`, or `plugin chess <goal>`. It isn't offered again. */
+/** Offered, and not wanted: `version 0.2.0`, `plugin chess <goal>` or `update chess 0.3.0`. It isn't offered again. */
 export const sayNotNow = (offer: string) => call<{ ok: true }>("/api/updates/not-now", { offer });
 export const saveUpdates = (check: boolean) => send<Updates>("PUT", "/api/updates", { check });
 export const turnPlugin = (id: string, enabled: boolean) => change(id, "PUT", { enabled });
