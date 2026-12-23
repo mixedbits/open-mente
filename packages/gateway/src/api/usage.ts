@@ -242,8 +242,8 @@ async function sendTestEstimate(ctx: UsageContext): Promise<void> {
   const body = TestEstimateBody.parse(await readJsonBody(ctx.req));
   const config = await loadConfig(ctx.home);
   const estimate = await quickEstimate(() => estimateTestMessage({ config, openrouter: ctx.deps.openrouterPrices }, body.provider, body.model));
-  // As if every job were its own: a model chosen here does them all until roles are given in Settings.
-  const withIt = estimateContext(ctx, { ...config, models: { ...config.models, primary: `${body.provider}/${body.model}`, fallbacks: [], roles: {} } });
+  // Jobs given to other models in Settings stay theirs when the main one is changed.
+  const withIt = estimateContext(ctx, { ...config, models: { ...config.models, primary: `${body.provider}/${body.model}`, fallbacks: [] } });
   const [roadmap, session] = await Promise.all([quickEstimate(() => estimatePlan(withIt)), quickEstimate(() => estimateSession(withIt))]);
   sendJson(ctx.res, 200, { estimate, roadmap, session });
 }

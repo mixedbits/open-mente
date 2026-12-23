@@ -48,7 +48,7 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     listing: "anthropic",
     suggested: [
       { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "A balance of quality and price" },
-      { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "The strongest, at about twice the price" },
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "The strongest of these, at about twice the price" },
       { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Costs next to nothing, and gets more wrong" },
     ],
     blurb: "Claude models. Strong at planning, tutoring and grading.",

@@ -1,8 +1,8 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { goalFormActions } from "./goalForm/actions.ts";
 import { deleteSection, documentProblem, rebuildNotice, saveActions } from "./goalForm/ending.tsx";
 import { gradeSection, levelSection, targetSection } from "./goalForm/level.tsx";
-import { deadlineSection, documentSection, kindSection, pageHead, startSection, timeSection, tutorSection, wantSection } from "./goalForm/sections.tsx";
+import { deadlineSection, documentSection, pageHead, startSection, timeSection, tutorSection, wantSection } from "./goalForm/sections.tsx";
 import { useGoalForm, type GoalFormProps, type GoalFormState } from "./goalForm/state.ts";
 
 /** Onboarding step 3, "New goal", and "Edit goal": what you want to learn, why, and how far. */
@@ -49,14 +49,17 @@ export function GoalForm(props: GoalFormProps) {
  */
 function MoreOptions({ form }: { form: GoalFormState }) {
   const box = useRef<HTMLDetailsElement>(null);
-  const { kind, sourceText, pdf, pdfLost, deadline, grade, namedGrade, target, targetNote, mode, noOutsideHelp } = form;
-  const isUsed = useRef(kind !== "competence" || !!sourceText || !!pdf || pdfLost || !!deadline || (!!grade && !namedGrade) || target !== "working" || !!targetNote || mode !== "relaxed" || noOutsideHelp);
+  const { error, sourceText, pdf, pdfLost, deadline, grade, namedGrade, target, targetNote, mode, noOutsideHelp } = form;
+  const isUsed = useRef(!!sourceText || !!pdf || pdfLost || !!deadline || (!!grade && !namedGrade) || target !== "working" || !!targetNote || mode !== "relaxed" || noOutsideHelp);
+  // What is wrong may be in it: a course's table that can't be read.
+  useEffect(() => {
+    if (error && box.current) box.current.open = true;
+  }, [error]);
   return (
     // A field in it that isn't right is shown when the goal is saved, rather than nothing seeming to happen.
     <details ref={box} className="advanced more-options" open={isUsed.current} onInvalidCapture={() => box.current && (box.current.open = true)}>
-      <summary>More options <span className="hint">a textbook or syllabus to start from, a course or an exam, a deadline, a grade, how far to go</span></summary>
+      <summary>More options <span className="hint">a textbook or syllabus to start from, a deadline, a grade, how far to go</span></summary>
       {documentSection(form)}
-      {kindSection(form)}
       {deadlineSection(form)}
       {gradeSection(form)}
       {targetSection(form)}

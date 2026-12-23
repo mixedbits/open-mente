@@ -165,7 +165,7 @@ describe("model roles", () => {
     config.auth.anthropic = { apiKey: { source: "store" } };
     await saveConfig(config, home);
     body = await (await fetch(`${base}/api/setup/roles`)).json();
-    expect(body.available).toContainEqual({ ref: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5", provider: "Anthropic (Claude)", recommended: true });
+    expect(body.available).toContainEqual({ ref: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5", provider: "Anthropic (Claude)", recommended: false });
   });
 
   it("saves roles, clears them, and treats the primary model as 'use primary'", async () => {

@@ -108,7 +108,7 @@ legend { padding: 0; margin-bottom: 8px; font-size: 13.5px; font-weight: 600; }
 
 /* Option rows: radio choices with a label and an explanation */
 .options { display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
-.option { display: grid; grid-template-columns: 18px 1fr; gap: 2px 12px; align-items: center; padding: 11px 14px; cursor: pointer; border-top: 1px solid var(--line); }
+.option { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 2px 12px; align-items: center; padding: 11px 14px; cursor: pointer; border-top: 1px solid var(--line); }
 .option:first-child { border-top: 0; }
 .option:hover { background: var(--surface-2); }
 .option input { position: absolute; opacity: 0; pointer-events: none; }

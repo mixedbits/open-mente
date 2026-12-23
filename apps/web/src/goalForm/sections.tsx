@@ -3,7 +3,6 @@ import { FileTextButton } from "../FileTextButton.tsx";
 import { ChosenPdfOptions } from "../PdfOptions.tsx";
 import { isScan, type ChosenPdf } from "../pdfChoice.ts";
 import { CsvCourse } from "./CsvCourse.tsx";
-import { Options } from "./Options.tsx";
 import { EXAMPLES, KINDS, PLACEHOLDER } from "./options.ts";
 import { startField } from "./level.tsx";
 import type { GoalFormState } from "./state.ts";
@@ -41,22 +40,31 @@ export function pageHead(form: GoalFormState) {
   );
 }
 
-/** A new goal's kind: what it is for. */
-export function kindSection({ kind, setKind }: GoalFormState) {
+/** A new goal's kind: what it is for. It is asked openly, since how the tutor treats graded work goes by it. */
+function kindField({ kind, setKind }: GoalFormState) {
   return (
-    <div className="section">
-      <h2>Kind of goal</h2>
-      <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
-    </div>
+    <fieldset className="field">
+      <legend>Kind of goal</legend>
+      <div className="pills" role="radiogroup">
+        {KINDS.map(({ value, label }) => (
+          <label key={value} className={`pill ${kind === value ? "selected" : ""}`}>
+            <input type="radio" name="kind" checked={kind === value} onChange={() => setKind(value)} />
+            {label}
+          </label>
+        ))}
+      </div>
+      <p className="hint">{KINDS.find((each) => each.value === kind)!.hint}{kind === "course" || kind === "exam" ? ". Add its syllabus or outline under More options" : ""}.</p>
+    </fieldset>
   );
 }
 
 /** "What you want": the goal itself, and why it matters. */
 export function wantSection(form: GoalFormState) {
-  const { editing, started, kind, statement, setStatement, namedGrade, why, setWhy } = form;
+  const { editing, started, kind, statement, setStatement, statementRef, namedGrade, why, setWhy } = form;
   return (
     <div className="section">
       <h2>What you want</h2>
+      {!editing && kindField(form)}
       {editing && (
         <p className="hint">
           Kind: <strong>{KINDS.find((k) => k.value === kind)?.label}</strong>. To change the kind, create a new goal.
@@ -69,7 +77,7 @@ export function wantSection(form: GoalFormState) {
       ) : (
         <label className="field">
           <span>Your goal</span>
-          <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
+          <input ref={statementRef} value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
           {/* Said here, where it was written, not only at the Grade menu further down. */}
           {namedGrade && <span className="hint" role="status">This will be taught and shown for {gradeLabel(namedGrade)}, from what you wrote. Not for a student in that grade? Change it under {editing ? "Grade below" : "More options"}.</span>}
         </label>
@@ -78,7 +86,7 @@ export function wantSection(form: GoalFormState) {
         <div className="goal-examples">
           <span className="hint">Or start from one of these:</span>
           {EXAMPLES[kind].map((example) => (
-            <button key={example} type="button" className="pill" onClick={() => setStatement(example)}>{example}</button>
+            <button key={example} type="button" className="pill" onClick={() => (setStatement(example), statementRef.current?.focus())}>{example}</button>
           ))}
         </div>
       )}

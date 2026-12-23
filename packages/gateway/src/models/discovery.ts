@@ -17,7 +17,7 @@ export class DiscoveryError extends Error {
 }
 
 /** Said wherever a key turns out not to work: what to do about it. */
-export const rejectedKey = (label: string): string => `${label} rejected that API key. Copy the whole key again and paste it here, or make a new one.`;
+export const rejectedKey = (label: string): string => `${label} rejected that API key. Copy the whole key again, or make a new one.`;
 
 type Fetch = typeof fetch;
 

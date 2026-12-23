@@ -963,7 +963,7 @@ try {
   log("goal form: the draft typed is kept across a reload");
   // Start from a document: a PDF read in the browser fills the field the planner reads.
   // What a goal does well without is closed until it is wanted.
-  await page.locator("details.more-options > summary").click();
+  if ((await page.locator("details.more-options").getAttribute("open")) === null) await page.locator("details.more-options > summary").click();
   if (!(science || programming || history || writing || artGoal || skill)) {
     // PF3: a scan (a page with a picture and no text) is taken too: there is only the PDF to send, and no text to choose.
     const fileInput = page.locator(".file-text input[type=file]").first();

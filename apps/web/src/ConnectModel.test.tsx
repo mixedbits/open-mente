@@ -19,8 +19,8 @@ describe("the first run", () => {
   it("asks a new goal for little, with the rest closed and named", () => {
     const html = renderToStaticMarkup(<GoalForm first weeklyHours={3} onCreated={() => {}} />);
     const [asked, more] = html.split("<details");
-    for (const field of ["Your goal", "Understand derivatives and the chain rule", "Where you&#x27;re starting", "Hours per week"]) expect(asked).toContain(field);
-    for (const field of ["Kind of goal", "Upload a PDF", "goal-deadline", "Teach this at", "How good you want to get", "How your tutor works"]) {
+    for (const field of ["Kind of goal", "Your goal", "Understand derivatives and the chain rule", "Where you&#x27;re starting", "Hours per week"]) expect(asked).toContain(field);
+    for (const field of ["Upload a PDF", "goal-deadline", "Teach this at", "How good you want to get", "How your tutor works"]) {
       expect(asked).not.toContain(field);
       expect(more).toContain(field);
     }
