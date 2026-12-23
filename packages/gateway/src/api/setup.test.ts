@@ -375,8 +375,8 @@ describe("setup API", () => {
 
 describe("friendlyModelError", () => {
   it("maps common provider failures to plain language", () => {
-    expect(friendlyModelError('401 {"type":"error","error":{"type":"authentication_error"}}', "Anthropic")).toBe("Anthropic rejected that API key.");
-    expect(friendlyModelError("Your credit balance is too low", "Anthropic")).toMatch(/out of credits/);
+    expect(friendlyModelError('401 {"type":"error","error":{"type":"authentication_error"}}', "Anthropic")).toMatch(/^Anthropic rejected that API key\. Copy the whole key/);
+    expect(friendlyModelError("Your credit balance is too low", "Anthropic")).toMatch(/has no credit.*billing/);
     expect(friendlyModelError("529 overloaded_error", "Anthropic")).toMatch(/busy/);
     expect(friendlyModelError("404 not_found_error: model: claude-nope", "Anthropic")).toMatch(/doesn't recognize/);
     expect(friendlyModelError("something else", "Anthropic")).toBe("something else");

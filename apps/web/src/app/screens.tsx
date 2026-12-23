@@ -18,7 +18,7 @@ import { onboarded, type AppState } from "./state.ts";
 import type { View } from "./views.ts";
 
 const WELCOME_STEPS = [
-  { title: "Connect a model", body: "Use an API key, or a model running on this computer." },
+  { title: "Choose your AI", body: "OpenMente is free, and the AI that teaches you is one you choose: an online one you pay for as you use it, or one on this computer. The next page shows how, and what it costs." },
   { title: "Tell us about you", body: "Your language, time zone, and when you can study each week." },
   { title: "Set your first goal", body: "What you want to learn, why, and how good you want to get. You review the plan before anything starts." },
 ];

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { View } from "./views.ts";
 
-const STEPS = ["Connect a model", "About you", "First goal"];
+const STEPS = ["Choose your AI", "About you", "First goal"];
 
 export function Brand() {
   return (

@@ -43,31 +43,53 @@ function startedLevel(form: GoalFormState) {
   );
 }
 
+/** Where the learner is starting. */
+export function startField({ start, setStart, startNote, setStartNote }: GoalFormState) {
+  return (
+    <fieldset className="field">
+      <legend>Where you're starting <em>— optional; if you skip it, the plan starts with a short review of the basics</em></legend>
+      <div className="pills" role="radiogroup">
+        {STARTS.map((s) => (
+          <label key={s.label} className={`pill ${start === s.value ? "selected" : ""}`}>
+            <input type="radio" name="start" checked={start === s.value} onChange={() => setStart(s.value)} />
+            {s.label}
+          </label>
+        ))}
+      </div>
+      {start && (
+        <input value={startNote} maxLength={500} placeholder="Anything specific? e.g. took Calc II five years ago" onChange={(e) => setStartNote(e.target.value)} />
+      )}
+    </fieldset>
+  );
+}
+
+function targetField({ target, setTarget, targetNote, setTargetNote }: GoalFormState) {
+  return (
+    <fieldset className="field">
+      <legend>How good you want to get</legend>
+      <Options name="target" value={target} options={TARGETS} onChange={setTarget} />
+      <input value={targetNote} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setTargetNote(e.target.value)} />
+    </fieldset>
+  );
+}
+
 /** The level of a goal not started yet: where you're starting, and how good you want to get. */
 function levelChoices(form: GoalFormState) {
-  const { start, setStart, startNote, setStartNote, target, setTarget, targetNote, setTargetNote } = form;
   return (
     <div className="section">
       <h2>Level</h2>
-      <fieldset className="field">
-        <legend>Where you're starting <em>— optional; if you skip it, the plan starts with a short review of the basics</em></legend>
-        <div className="pills" role="radiogroup">
-          {STARTS.map((s) => (
-            <label key={s.label} className={`pill ${start === s.value ? "selected" : ""}`}>
-              <input type="radio" name="start" checked={start === s.value} onChange={() => setStart(s.value)} />
-              {s.label}
-            </label>
-          ))}
-        </div>
-        {start && (
-          <input value={startNote} maxLength={500} placeholder="Anything specific? e.g. took Calc II five years ago" onChange={(e) => setStartNote(e.target.value)} />
-        )}
-      </fieldset>
-      <fieldset className="field">
-        <legend>How good you want to get</legend>
-        <Options name="target" value={target} options={TARGETS} onChange={setTarget} />
-        <input value={targetNote} maxLength={500} placeholder="What would prove it? e.g. read ML papers without stalling" onChange={(e) => setTargetNote(e.target.value)} />
-      </fieldset>
+      {startField(form)}
+      {targetField(form)}
+    </div>
+  );
+}
+
+/** A new goal's target, on its own. */
+export function targetSection(form: GoalFormState) {
+  return (
+    <div className="section">
+      <h2>How far</h2>
+      {targetField(form)}
     </div>
   );
 }

@@ -23,6 +23,15 @@ export const TARGETS: { value: GoalInput["targetLevel"]; label: string; hint: st
   { value: "expert", label: "Expert", hint: "Teach it and go beyond the standard material" },
 ];
 
+/** Goals to start from for who doesn't know what to ask for: each fits its kind, and says enough to plan from. */
+export const EXAMPLES: Record<GoalKind, string[]> = {
+  competence: ["Understand derivatives and the chain rule", "Learn the basics of Python", "Understand how the French Revolution began", "Play better chess openings"],
+  course: ["Pass Calculus I", "Pass Intro to Psychology"],
+  exam: ["Pass the AP Biology exam", "Pass the US citizenship test"],
+  skill: ["Write clearer emails at work", "Speak up in meetings"],
+  maintenance: ["Keep my algebra sharp", "Keep my Spanish grammar fresh"],
+};
+
 export const PLACEHOLDER: Record<GoalKind, string> = {
   competence: "Become competent at linear algebra",
   course: "Pass Intro to Art History (ARTH 101)",

@@ -4,7 +4,8 @@ import { ChosenPdfOptions } from "../PdfOptions.tsx";
 import { isScan, type ChosenPdf } from "../pdfChoice.ts";
 import { CsvCourse } from "./CsvCourse.tsx";
 import { Options } from "./Options.tsx";
-import { KINDS, PLACEHOLDER } from "./options.ts";
+import { EXAMPLES, KINDS, PLACEHOLDER } from "./options.ts";
+import { startField } from "./level.tsx";
 import type { GoalFormState } from "./state.ts";
 
 function pageTitle({ editing, first }: GoalFormState): string {
@@ -40,21 +41,26 @@ export function pageHead(form: GoalFormState) {
   );
 }
 
-/** "What you want": the kind of goal, the goal itself, and why it matters. */
+/** A new goal's kind: what it is for. */
+export function kindSection({ kind, setKind }: GoalFormState) {
+  return (
+    <div className="section">
+      <h2>Kind of goal</h2>
+      <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
+    </div>
+  );
+}
+
+/** "What you want": the goal itself, and why it matters. */
 export function wantSection(form: GoalFormState) {
-  const { editing, started, kind, setKind, statement, setStatement, namedGrade, why, setWhy } = form;
+  const { editing, started, kind, statement, setStatement, namedGrade, why, setWhy } = form;
   return (
     <div className="section">
       <h2>What you want</h2>
-      {editing ? (
+      {editing && (
         <p className="hint">
           Kind: <strong>{KINDS.find((k) => k.value === kind)?.label}</strong>. To change the kind, create a new goal.
         </p>
-      ) : (
-        <fieldset>
-          <legend>Kind of goal</legend>
-          <Options name="kind" value={kind} options={KINDS} onChange={setKind} />
-        </fieldset>
       )}
       {started ? (
         <p className="hint">
@@ -65,8 +71,16 @@ export function wantSection(form: GoalFormState) {
           <span>Your goal</span>
           <input value={statement} required maxLength={200} placeholder={PLACEHOLDER[kind]} onChange={(e) => setStatement(e.target.value)} />
           {/* Said here, where it was written, not only at the Grade menu further down. */}
-          {namedGrade && <span className="hint" role="status">This will be taught and shown for {gradeLabel(namedGrade)}, from what you wrote. Not for a student in that grade? Change it under Grade below.</span>}
+          {namedGrade && <span className="hint" role="status">This will be taught and shown for {gradeLabel(namedGrade)}, from what you wrote. Not for a student in that grade? Change it under {editing ? "Grade below" : "More options"}.</span>}
         </label>
+      )}
+      {!editing && !statement.trim() && (
+        <div className="goal-examples">
+          <span className="hint">Or start from one of these:</span>
+          {EXAMPLES[kind].map((example) => (
+            <button key={example} type="button" className="pill" onClick={() => setStatement(example)}>{example}</button>
+          ))}
+        </div>
       )}
       <label className="field">
         <span>Why it matters to you <em>optional, but it helps your tutor</em></span>
@@ -150,30 +164,63 @@ function deadlineLabel({ kind, dated }: GoalFormState): string {
   return "Final exam or course end";
 }
 
+function deadlineField(form: GoalFormState) {
+  const { editing, deadline, setDeadline, today } = form;
+  return (
+    <div className="field">
+      <label htmlFor="goal-deadline">
+        <span>{deadlineLabel(form)} <em>optional</em></span>
+      </label>
+      <div className="date-row">
+        <input id="goal-deadline" type="date" className={deadline ? "" : "unset"} value={deadline} {...(editing ? {} : { min: today })} onChange={(e) => setDeadline(e.target.value)} />
+        {deadline && <button type="button" className="btn ghost small" onClick={() => setDeadline("")}>Clear</button>}
+      </div>
+      <span className="hint">
+        {deadline ? "The plan is paced to this date." : "No date set: your finish date comes from your hours per week and the roadmap's estimate."}
+      </span>
+    </div>
+  );
+}
+
+function hoursField({ hours, setHours }: GoalFormState) {
+  return (
+    <label className="field">
+      <span>Hours per week</span>
+      <input type="number" min={0.5} max={80} step={0.5} value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
+    </label>
+  );
+}
+
 /** "Time": the deadline and the hours per week. */
 export function timeSection(form: GoalFormState) {
-  const { editing, deadline, setDeadline, hours, setHours, today } = form;
   return (
     <div className="section">
       <h2>Time</h2>
       <div className="grid-2">
-        <div className="field">
-          <label htmlFor="goal-deadline">
-            <span>{deadlineLabel(form)} <em>optional</em></span>
-          </label>
-          <div className="date-row">
-            <input id="goal-deadline" type="date" className={deadline ? "" : "unset"} value={deadline} {...(editing ? {} : { min: today })} onChange={(e) => setDeadline(e.target.value)} />
-            {deadline && <button type="button" className="btn ghost small" onClick={() => setDeadline("")}>Clear</button>}
-          </div>
-          <span className="hint">
-            {deadline ? "The plan is paced to this date." : "No date set: your finish date comes from your hours per week and the roadmap's estimate."}
-          </span>
-        </div>
-        <label className="field">
-          <span>Hours per week</span>
-          <input type="number" min={0.5} max={80} step={0.5} value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
-        </label>
+        {deadlineField(form)}
+        {hoursField(form)}
       </div>
+    </div>
+  );
+}
+
+/** A new goal's deadline, on its own. */
+export function deadlineSection(form: GoalFormState) {
+  return (
+    <div className="section">
+      <h2>Deadline</h2>
+      {deadlineField(form)}
+    </div>
+  );
+}
+
+/** What a new goal needs besides itself: where the learner starts, and how much time there is. */
+export function startSection(form: GoalFormState) {
+  return (
+    <div className="section">
+      <h2>You and your time</h2>
+      {startField(form)}
+      <div className="grid-2">{hoursField(form)}</div>
     </div>
   );
 }

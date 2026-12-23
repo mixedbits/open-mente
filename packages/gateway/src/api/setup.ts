@@ -4,7 +4,7 @@ import { TEST_MESSAGE } from "../usage/estimate.ts";
 import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig, type Config } from "../config.ts";
 import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
-import { DiscoveryError, listModels } from "../models/discovery.ts";
+import { rejectedKey, DiscoveryError, listModels } from "../models/discovery.ts";
 import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
 import { MAX_PROVIDER_ID, parseModelRef, PROVIDER_ID } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
@@ -44,10 +44,10 @@ const SaveSchema = TestSchema.extend({
 
 /** Turn raw provider errors into something a non-developer can act on. */
 export function friendlyModelError(message: string, providerLabel: string): string {
-  if (/\b401\b|authentication_error|invalid (x-)?api[- ]key|incorrect api key/i.test(message)) return `${providerLabel} rejected that API key.`;
+  if (/\b401\b|authentication_error|invalid (x-)?api[- ]key|incorrect api key/i.test(message)) return rejectedKey(providerLabel);
   if (/\b403\b|permission_error/i.test(message)) return `That API key isn't allowed to use this model.`;
   if (/\b404\b|not_found_error|model.*not found/i.test(message)) return `${providerLabel} doesn't recognize that model.`;
-  if (/credit balance|billing|insufficient_quota/i.test(message)) return `Your ${providerLabel} account is out of credits. Add credits in its billing settings.`;
+  if (/credit balance|billing|insufficient_quota/i.test(message)) return `Your ${providerLabel} account has no credit. A key works only once there is some: add a few dollars in the account's billing settings, and try again.`;
   if (/\b429\b|rate_limit/i.test(message)) return `${providerLabel} is rate-limiting this key. Wait a minute and try again.`;
   if (/\b529\b|overloaded/i.test(message)) return `${providerLabel} is busy right now. Try again in a moment.`;
   return message;
@@ -153,6 +153,8 @@ async function state(home: string) {
       kind: p.kind,
       blurb: p.blurb,
       keyUrl: p.keyUrl,
+      appUrl: p.appUrl,
+      suggested: p.suggested ?? [],
       // The address saved for it (oMLX's port is the person's choice), else its default.
       baseUrl: resolveProvider(p.id, config.models.providers)?.baseUrl ?? p.baseUrl,
       keyOptional: !!p.keyOptional,
