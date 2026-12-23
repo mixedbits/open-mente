@@ -101,37 +101,40 @@ const STYLE = `
 .chess-squares button.over { background: rgb(37 99 235 / .3); }
 .chess-held { position: fixed; pointer-events: none; z-index: 2; }
 .chess-dragging, .chess-dragging button { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
-.chess-below { box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 2px 4px; }
-.chess-below p { margin: 0; flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+.chess-below, .chess-talk { box-sizing: border-box; display: grid; gap: 8px; align-content: start; padding: 10px 2px 4px; }
+.chess-below p, .chess-talk p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.chess-say { font-size: 15px; min-height: var(--say, 0); }
+/* One row for everything that can be pressed: what goes back and forth at the left, what begins something at the right. */
+.chess-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chess-bar > .gap { flex: 1; }
+.chess-bar > .count { min-width: 3.4em; text-align: center; opacity: .75; font-size: 13px; font-variant-numeric: tabular-nums; }
+.chess-bar button { box-sizing: border-box; height: 32px; display: inline-flex; align-items: center; justify-content: center; font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 8px; padding: 0 11px; cursor: pointer; white-space: nowrap; }
+.chess-bar button.icon { width: 32px; padding: 0; }
+.chess-bar button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.chess-bar button:disabled { opacity: .35; cursor: default; background: none; }
+.chess-bar button[aria-expanded="true"] { background: color-mix(in srgb, currentColor 14%, transparent); }
+.chess-bar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chess-points { position: absolute; top: 0; left: 0; max-width: 100%; pointer-events: none; overflow: visible; }
 .chess-points path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: chess-draw .55s ease-out forwards; }
 .chess-points path.under { stroke: rgb(15 23 42 / .55); }
 @keyframes chess-draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .chess-points path { animation: none; stroke-dashoffset: 0; } }
-.chess-talk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-left: 3px solid #f59e0b; }
-.chess-talk p { flex: 1 1 100%; margin: 0; font-size: 15px; min-height: 2.9em; }
-.chess-talk span { opacity: .7; font-size: 13px; }
-.chess-talk button, .chess-below button { font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
-.chess-talk button:disabled { opacity: .4; cursor: default; }
+.chess-talk { padding: 4px 0 4px 12px; border-left: 3px solid #f59e0b; }
+.chess-hint { opacity: .7; }
 .chess [hidden] { display: none; }
-.chess-below .chess-right, .chess-below .chess-wrong { flex: 1 1 100%; padding: 8px 12px; border-left: 3px solid #16a34a; }
+.chess-below .chess-right, .chess-below .chess-wrong { font-size: 15px; padding: 8px 12px; border-left: 3px solid #16a34a; }
 .chess-below .chess-wrong { border-color: #dc2626; }
-/* The figure's own words have the width of the board, and its buttons a row under them. */
-.chess-figure > div > div { flex-wrap: wrap !important; padding-top: 10px !important; }
-.chess-figure > div > div > p { flex: 1 1 100% !important; font-size: 15px; line-height: 1.45; min-height: 2.9em; }
-.chess-figure > div > div > span { order: 1; }
-.chess-below .chess-hint { flex: 1 1 100%; opacity: .7; font-size: 13px; }
-.chess-below .chess-state { flex: 1 1 100%; font-size: 16px; font-weight: 600; }
-.chess-below .chess-trouble { flex: 1 1 100%; }
-.chess-below .chess-moves { flex: 1 1 100%; max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
-.chess-level { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; flex: 1 1 100%; padding: 4px 0; }
+.chess-below .chess-state { font-size: 15px; font-weight: 600; }
+.chess-below .chess-moves { max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
+.chess-level { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 2px 0; }
 .chess-below + .chess-level { margin: 6px 2px 0; padding: 10px 0 4px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 .chess-level[hidden] { display: none; }
 .chess-level input { flex: 1 1 140px; min-width: 0; max-width: 240px; accent-color: #2563eb; }
 .chess-level output { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
-.chess-sides { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; flex: 1 1 100%; }
+@media (max-width: 420px) { .chess-level label { flex: 1; } .chess-level input { order: 1; flex: 1 1 100%; max-width: none; } }
+.chess-sides { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; }
 .chess-sides legend { float: left; padding: 0; margin-right: 14px; }
-.chess-below button.chess-go { background: #2563eb; border-color: #2563eb; color: #fff; }
+.chess-bar button.chess-go { background: #2563eb; border-color: #2563eb; color: #fff; }
 `;
 
 function made<K extends keyof HTMLElementTagNameMap>(name: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -146,6 +149,45 @@ function button(text: string, act: () => void): HTMLButtonElement {
   element.type = "button";
   element.addEventListener("click", act);
   return element;
+}
+
+const ICONS = {
+  back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", again: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5", undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
+  close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", earlier: "M12 7v5l3.5 2M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5",
+} as const;
+
+/** A button that is a sign, and says what it does to who points at it or hears it. */
+function icon(name: keyof typeof ICONS, says: string, act: () => void): HTMLButtonElement {
+  const element = button("", act);
+  element.className = "icon";
+  element.title = says;
+  element.setAttribute("aria-label", says);
+  const space = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(space, "svg");
+  const path = document.createElementNS(space, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  element.append(svg);
+  return element;
+}
+
+/** Everything that can be pressed under a board, in one row. */
+function bar(left: readonly HTMLElement[], right: readonly HTMLElement[] = []): HTMLElement {
+  const row = made("div", "chess-bar");
+  row.append(...left, ...(right.length ? [made("span", "gap"), ...right] : []));
+  return row;
+}
+
+/** Back, where one is, and on; from the last step, again from the first. */
+function stepper(step: number, steps: number, { back, next, again }: { back: () => void; next: () => void; again: () => void }): HTMLElement[] {
+  const before = icon("back", "Back", back);
+  before.disabled = step <= 1;
+  const on = step >= steps ? icon("again", "Show again", again) : icon("next", "Next", next);
+  before.dataset["key"] = "back";
+  on.dataset["key"] = "on";
+  return [before, made("span", "count", `${Math.max(1, step)} / ${steps}`), on];
 }
 
 const sideOf = ({ turn }: Position): string => (turn === "w" ? "White" : "Black");
@@ -166,7 +208,7 @@ class ChessBoard {
   readonly #theme: "light" | "dark";
   readonly #width: number;
   readonly #whole = made("div", "chess");
-  readonly #figure = made("div", "chess-figure");
+  readonly #figure = made("div", "");
   readonly #squares = made("div", "chess-squares");
   readonly #below = made("div", "chess-below");
   readonly #said = made("p");
@@ -194,8 +236,8 @@ class ChessBoard {
   readonly #level = made("div", "chess-level");
   readonly #slider = made("input");
   #step = 0;
-  /** Whether the figure was put back where the learner left it, not playing. */
-  #still = false;
+  /** Whether the engine's rating is shown to be changed, where there is little room for it. */
+  #showsLevel = false;
   /** Whether what a pawn becomes is being asked. */
   #choosing = false;
   #legal: Move[] = [];
@@ -214,13 +256,6 @@ class ChessBoard {
     this.#below.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && this.#choosing) this.#giveUp();
     });
-    // The player's own Replay plays no further than a move when the figure was mounted standing still.
-    this.#figure.addEventListener("click", (event) => {
-      if (!this.#still || (event.target as HTMLElement).textContent !== "Replay") return;
-      event.stopPropagation();
-      this.#lesson(undefined);
-      [...this.#figure.querySelectorAll("button")].find((each) => each.textContent === "Replay")?.focus({ preventScroll: true });
-    }, { capture: true });
     const last = readKept(kept);
     const game = last && replay(last.start, last.moves);
     // A finished one is shown only where nothing else is.
@@ -249,20 +284,23 @@ class ChessBoard {
   }
 
   /**
-   * Under a question there is room for its answers from the start: a conversation scrolls as it grows, which would take the
-   * board from under the learner's hand.
+   * There is room from the start for the longest of what will stand under the board: a conversation scrolls as it grows,
+   * which would take the board from under the learner's hand.
    */
   #keepRoom(): void {
-    const { question } = this.#board;
-    if (!question) return;
+    const { question, captions } = this.#board;
     const shown = [...this.#below.childNodes];
-    const high = [["Right: Qxa8=Q#. ", question.right, "Play on from here"], ["Not Qxa8=Q#. ", question.wrong, "Try again"]].map(([start, why, act]) => {
-      this.#below.replaceChildren(made("p", "chess-right", start! + why), made("button", "", act), made("button", "", "Back to the question"));
-      return this.#below.offsetHeight;
-    });
+    const high = (words: HTMLElement, ...more: HTMLElement[]): number => {
+      this.#below.replaceChildren(words, ...more);
+      return more.length ? this.#below.offsetHeight : words.offsetHeight;
+    };
+    const say = Math.max(0, ...captions.map((caption) => high(made("p", "chess-say", caption))));
+    if (question) {
+      const row = (): HTMLElement => bar([button("Try again", () => undefined)]);
+      this.#below.style.minHeight = `${Math.max(high(made("p", "chess-right", `Right: Qxa8=Q#. ${question.right}`), row()), high(made("p", "chess-wrong", `Not Qxa8=Q#. ${question.wrong}`), row()))}px`;
+    }
     this.#below.replaceChildren(...shown);
-    this.#below.style.minHeight = `${Math.max(...high)}px`;
-    this.#below.style.alignContent = "flex-start";
+    this.#below.style.setProperty("--say", `${say}px`);
   }
 
   #sayWhere(): void {
@@ -331,10 +369,10 @@ class ChessBoard {
     this.#offered = undefined;
     this.#answer = undefined;
     this.#asked++;
-    this.#still = step !== undefined;
     this.#step = step ?? 0;
     this.#draw(this.#board.script, (result) => mount(this.#figure, result, {
       autoplay: step === undefined,
+      controls: false,
       onStep: (at) => {
         this.#step = at;
         if (this.#offered) this.#offered.start = this.#position;
@@ -464,7 +502,7 @@ class ChessBoard {
     const choices = PROMOTIONS.map((piece) => button(NAMES[piece.toUpperCase()]!, () => this.#played(fitting.find((move) => move.promotion === piece)!, moving)));
     this.#choosing = true;
     this.#said.textContent = "The pawn becomes a";
-    this.#below.replaceChildren(this.#said, ...choices, button("Cancel", () => this.#giveUp()));
+    this.#below.replaceChildren(this.#said, bar([...choices, icon("close", "Cancel", () => this.#giveUp())]));
     choices[0]!.focus({ preventScroll: true });
   }
 
@@ -519,6 +557,7 @@ class ChessBoard {
       if (!this.#game || this.#offered) return;
       this.#game.elo = this.#elo;
       this.#keep();
+      if (!this.#isBlank) this.#tell();
     });
     tell();
     this.#level.hidden = true;
@@ -532,7 +571,7 @@ class ChessBoard {
 
   /** Puts something under the board. The keyboard stays on the button it was on, or goes to the board when that is gone. */
   #fill(...shown: Node[]): void {
-    const nameIn = (element: Element | null): string => (element instanceof HTMLInputElement ? element.value : (element?.textContent ?? ""));
+    const nameIn = (element: Element | null): string => (element instanceof HTMLInputElement ? element.value : ((element as HTMLElement | null)?.dataset["key"] ?? element?.getAttribute("aria-label") ?? element?.textContent ?? ""));
     const on = this.#below.contains(document.activeElement) ? nameIn(document.activeElement) : undefined;
     this.#below.replaceChildren(...shown);
     if (on === undefined) return;
@@ -542,8 +581,8 @@ class ChessBoard {
 
   /** Offers a game from `start`, at a side and a rating to choose. The game on the board, if any, goes on until another is begun. */
   #offer(start: Position, focus: boolean): void {
-    // After an answer, the side it was given for.
-    this.#offered = { start, side: this.#game?.side ?? (this.#answer ? this.#own!.positions[0]!.turn : start.turn) };
+    // After moves of their own, the side they began with.
+    this.#offered = { start, side: this.#game?.side ?? this.#own?.positions[0]!.turn ?? start.turn };
     this.#answer = undefined;
     this.#arrange();
     this.#tell();
@@ -559,7 +598,7 @@ class ChessBoard {
       offered.note.hidden = !isKept;
       return;
     }
-    const note = made("p", "chess-hint chess-kept", "The game you are in is kept: Earlier game brings it back.");
+    const note = made("p", "chess-hint", "The game you are in is kept: Earlier game brings it back.");
     note.hidden = !isKept;
     offered.note = note;
     const sides = made("fieldset", "chess-sides");
@@ -590,8 +629,7 @@ class ChessBoard {
       sides,
       this.#level,
       note,
-      go,
-      ...(this.#isBlank && !this.#game ? [] : [cancel]),
+      bar([go, ...(this.#isBlank && !this.#game ? [] : [cancel])]),
     );
   }
 
@@ -697,6 +735,19 @@ class ChessBoard {
     this.#engine();
   }
 
+  /** In a small board the rating is a word in the row, and opens to be changed. */
+  #levelButton(): HTMLButtonElement {
+    const element = button(`${this.#game!.elo} Elo`, () => {
+      this.#showsLevel = !this.#showsLevel;
+      this.#tell();
+    });
+    element.dataset["key"] = "level";
+    element.title = "The engine's rating";
+    element.setAttribute("aria-label", `The engine's rating: ${this.#game!.elo}`);
+    element.setAttribute("aria-expanded", String(this.#showsLevel));
+    return element;
+  }
+
   /** The lines under a game: how it stands, its moves, and what can be done. */
   #tellGame(): void {
     const { side, end, thinking, trouble } = this.#game!;
@@ -710,19 +761,27 @@ class ChessBoard {
     else this.#said.textContent = `${last !== undefined ? `The engine played ${last}.` : ""}${check} Your move.`.trim();
     const moves = made("p", "chess-moves", sans.length ? written(first.fullmove, first.turn, sans) : "");
     const mine = sans.some((_, k) => positions[k]!.turn === side);
-    const again = button(end ? "Play again" : "New game", () => this.#offer(first, true));
-    this.#fill(
-      this.#said,
-      ...(sans.length ? [moves] : []),
-      ...(trouble ? [button("Try again", () => this.#engine())] : []),
-      ...(mine ? [button("Take back", () => this.#takeBack())] : []),
-      again,
-      ...(this.#others.length ? [button("Earlier game", () => this.#earlier())] : []),
-      ...(!this.#isBlank ? [button("Back to the figure", () => {
-        this.#left = end ? undefined : bare(this.#game!);
-        this.#return(this.#own!.from);
-      })] : []),
-    );
+    const newer = (): void => this.#offer(first, true);
+    const leave = (): void => {
+      this.#left = end ? undefined : bare(this.#game!);
+      this.#return(this.#own!.from);
+    };
+    const retry = trouble ? [button("Try again", () => this.#engine())] : [];
+    const row = this.#isBlank
+      ? bar([
+        ...retry,
+        ...(mine ? [button("Take back", () => this.#takeBack())] : []),
+        button(end ? "Play again" : "New game", newer),
+        ...(this.#others.length ? [button("Earlier game", () => this.#earlier())] : []),
+      ])
+      : bar([
+        ...retry,
+        ...(mine ? [icon("undo", "Take back", () => this.#takeBack())] : []),
+        icon("plus", end ? "Play again" : "New game", newer),
+        ...(this.#others.length ? [icon("earlier", "Earlier game", () => this.#earlier())] : []),
+        icon("close", "Back to the figure", leave),
+      ], [this.#levelButton()]);
+    this.#fill(this.#said, ...(sans.length ? [moves] : []), row);
     moves.scrollTop = moves.scrollHeight;
   }
 
@@ -742,7 +801,7 @@ class ChessBoard {
       this.#answer = { isRight: true, shown: true };
       this.#ownLine(true);
     };
-    this.#fill(this.#said, ...(isRight ? [button("Play on from here", () => this.#offer(this.#position, true)), button("Back to the question", again)] : [button("Try again", again), button("Show me", show)]));
+    this.#fill(this.#said, isRight ? bar([icon("again", "Back to the question", again)], [button("Play from here", () => this.#offer(this.#position, true))]) : bar([button("Try again", again), button("Show me", show)]));
   }
 
   /** A board with nothing on it but the start of a game is there to play on: no figure to come back to. */
@@ -753,8 +812,8 @@ class ChessBoard {
   /** The line under the board: a hint while the figure is shown, and the learner's own moves once they make one. */
   #tell(): void {
     this.#choosing = false;
-    this.#level.hidden = !this.#game && !this.#offered;
-    this.#said.className = this.#game ? (this.#game.trouble ? "chess-trouble" : "chess-state") : "";
+    this.#level.hidden = !this.#offered && !(this.#game && (this.#isBlank || this.#showsLevel));
+    this.#said.className = this.#game && !this.#game.trouble ? "chess-state" : "chess-say";
     // Under a game it stays where it is, also while the engine moves: a hand may be on it.
     if (!this.#offered && this.#level.parentElement !== this.#whole) this.#below.after(this.#level);
     if (this.#offered) {
@@ -771,29 +830,44 @@ class ChessBoard {
     }
     const here = this.#position;
     const playing = [
-      ...(this.#left ? [button("Go on with your game", () => this.#play(this.#left!, { focus: true, keep: true }))] : []),
-      ...(movesFrom(here).length > 0 && !endOf([here]) ? [button("Play from here", () => {
-        this.#hold();
-        this.#offer(this.#position, true);
-      })] : []),
+      ...(this.#left ? [button("Resume game", () => this.#play(this.#left!, { focus: true, keep: true }))]
+        : movesFrom(here).length > 0 && !endOf([here]) ? [button("Play from here", () => {
+          this.#hold();
+          this.#offer(this.#position, true);
+        })] : []),
     ];
     if (!this.#own) {
-      this.#below.replaceChildren(...(this.#board.positions.some((position) => movesFrom(position).length > 0) ? [made("p", "chess-hint", this.#board.question ? "Your answer: move a piece on the board." : "Move a piece to try your own idea, or play it out against the engine."), ...(this.#board.question ? [] : playing)] : []));
+      this.#tellFigure(playing);
       return;
     }
     const { positions, sans, from } = this.#own;
     const first = positions[0]!;
-    this.#said.textContent = `${sans.length ? `Your line: ${written(first.fullmove, first.turn, sans)}. ` : ""}${standing(this.#position)}`;
-    const back = button("Take back", () => {
+    this.#said.textContent = `${sans.length ? `${written(first.fullmove, first.turn, sans)}. ` : ""}${standing(this.#position)}`;
+    const back = icon("undo", "Take back", () => {
       this.#own!.positions.pop();
       this.#own!.sans.pop();
       if (this.#own!.sans.length === 0) this.#return(from);
-      else {
-        this.#ownLine(false);
-        this.#below.querySelector("button")?.focus({ preventScroll: true });
-      }
+      else this.#ownLine(false);
     });
-    this.#below.replaceChildren(this.#said, back, ...playing, button("Back to the figure", () => this.#return(from)));
+    this.#fill(this.#said, bar([back, icon("close", "Back to the figure", () => this.#return(from))], playing));
+  }
+
+  /** Under the figure as the text has it: what the step says, or what can be done where it says nothing; its steps, and a game. */
+  #tellFigure(playing: readonly HTMLElement[]): void {
+    const { captions, question, positions } = this.#board;
+    const canMove = positions.some((position) => movesFrom(position).length > 0);
+    const step = this.#step;
+    const asks = question ? "Your move: answer on the board." : "";
+    const caption = captions[step - 1] ?? "";
+    this.#said.textContent = caption || asks || (canMove ? "Move a piece to try your own idea." : "");
+    this.#said.className = caption ? "chess-say" : "chess-say chess-hint";
+    const steps = captions.length ? stepper(step, captions.length, {
+      back: () => this.#player?.back(),
+      next: () => this.#player?.next(),
+      again: () => this.#lesson(undefined),
+    }) : [];
+    const row = question ? steps : [...steps, ...playing];
+    this.#fill(this.#said, ...(caption && asks ? [made("p", "chess-hint", asks)] : []), ...(row.length ? [bar(steps, question ? [] : playing)] : []));
   }
 
   #return(step: number): void {
@@ -923,11 +997,7 @@ class Talk {
   /** Where each board that is played on stands. */
   readonly #live = new Map<string, string>();
   readonly #talk = made("div", "chess-talk");
-  readonly #caption = made("p");
-  readonly #count = made("span");
-  readonly #back = button("Back", () => this.#go(this.#step - 1));
-  readonly #next = button("Next", () => this.#go(this.#step === this.#board.points.length - 1 ? 0 : this.#step + 1));
-  #step = 0;
+  readonly #caption = made("p", "chess-say");
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(whole: HTMLElement, own: readonly HTMLElement[], board: Board) {
@@ -935,7 +1005,7 @@ class Talk {
     this.#board = board;
     this.#at = standingOf(board.positions[0]!);
     this.#caption.setAttribute("aria-live", "polite");
-    this.#talk.append(this.#caption, this.#back, this.#next, this.#count);
+    this.#talk.append(this.#caption);
     this.#talk.hidden = true;
     whole.append(this.#talk);
     openmente.onTold((told) => {
@@ -979,11 +1049,10 @@ class Talk {
 
   #show(step: number, byHand: boolean = false): void {
     const { captions, points } = this.#board;
-    this.#step = step;
     this.#caption.textContent = captions[step]!;
-    this.#count.textContent = `${step + 1} of ${points.length}`;
-    this.#back.disabled = step === 0;
-    this.#next.textContent = step === points.length - 1 ? "Show again" : "Next";
+    const on = this.#talk.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset["key"] : undefined;
+    this.#talk.replaceChildren(this.#caption, bar(stepper(step + 1, points.length, { back: () => this.#go(step - 1), next: () => this.#go(step + 1), again: () => this.#go(0) })));
+    if (on) [...this.#talk.querySelectorAll<HTMLElement>("button")].find((each) => each.dataset["key"] === on)?.focus({ preventScroll: true });
     openmente.tell({ show: points[step]!, at: this.#at, by: ME, byHand });
   }
 }
