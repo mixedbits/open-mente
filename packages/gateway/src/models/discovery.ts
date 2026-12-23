@@ -4,7 +4,7 @@ import type { ProviderInfo } from "./providers.ts";
 export interface ModelOption {
   id: string;
   label: string;
-  /** The provider's recommended default, preselected in onboarding. */
+  /** The one of the provider's models we suggest, preselected in onboarding. */
   recommended?: boolean;
 }
 
@@ -15,6 +15,9 @@ export class DiscoveryError extends Error {
     this.kind = kind;
   }
 }
+
+/** Said wherever a key turns out not to work: what to do about it. */
+export const rejectedKey = (label: string): string => `${label} rejected that API key. Copy the whole key again, or make a new one.`;
 
 type Fetch = typeof fetch;
 
@@ -28,10 +31,10 @@ async function getJson(fetchImpl: Fetch, url: string, headers: Record<string, st
   try {
     res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch {
-    throw new DiscoveryError("unreachable", `Couldn't reach ${label}. Check your connection${label.includes("on this computer") ? " and that it's running" : ""}.`);
+    throw new DiscoveryError("unreachable", label.includes("on this computer") ? `No answer from ${label}. Open it, start its server if it has one, and try again.` : `Couldn't reach ${label}. Check your internet connection, and try again.`);
   }
   if (res.status === 401 || res.status === 403) {
-    throw new DiscoveryError("auth", `${label} rejected that API key.`);
+    throw new DiscoveryError("auth", rejectedKey(label));
   }
   if (!res.ok) throw new DiscoveryError("bad_response", `${label} returned HTTP ${res.status}.`);
   try {
@@ -114,7 +117,7 @@ export async function listModels(
   // Anthropic lists newest first, which is the order people want; others get alphabetical.
   if (provider.listing !== "anthropic") chat.sort((a, b) => a.label.localeCompare(b.label));
   // The recommended model goes first so it's the preselected choice.
-  const rec = chat.findIndex((m) => m.id === provider.recommendedModel);
+  const rec = chat.findIndex((m) => m.id === provider.suggested?.[0]?.id);
   if (rec > 0) chat.unshift(...chat.splice(rec, 1));
   if (rec >= 0) chat[0] = { ...chat[0]!, recommended: true };
   return chat;
@@ -136,10 +139,10 @@ async function listAnthropicModels(provider: ProviderInfo, apiKey: string | unde
     }
   } catch (err) {
     if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-      throw new DiscoveryError("auth", `${provider.label} rejected that API key.`);
+      throw new DiscoveryError("auth", rejectedKey(provider.label));
     }
     if (err instanceof Anthropic.APIConnectionError) {
-      throw new DiscoveryError("unreachable", `Couldn't reach ${provider.label}. Check your connection.`);
+      throw new DiscoveryError("unreachable", `Couldn't reach ${provider.label}. Check your internet connection, and try again.`);
     }
     if (err instanceof Anthropic.APIError) {
       throw new DiscoveryError("bad_response", `${provider.label} returned HTTP ${err.status ?? "error"}.`);

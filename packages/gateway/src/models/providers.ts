@@ -28,8 +28,10 @@ export interface ProviderInfo {
   listing: ModelListing;
   /** Its models are listed for anyone, whatever the key: a listing doesn't show that the key works. */
   listingIgnoresKey?: true;
-  /** Preselected in onboarding when the provider lists it. */
-  recommendedModel?: string;
+  /** Where the app that runs its models is, for who doesn't have it. */
+  appUrl?: string;
+  /** Models to choose from without knowing them, the one we suggest first: it is preselected when the provider lists it. */
+  suggested?: readonly { id: string; label: string; note: string }[];
   /** Shown in onboarding under the provider name. */
   blurb: string;
 }
@@ -44,7 +46,11 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     envKey: "ANTHROPIC_API_KEY",
     keyUrl: "https://console.anthropic.com/settings/keys",
     listing: "anthropic",
-    recommendedModel: "claude-opus-5-5",
+    suggested: [
+      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "A balance of quality and price" },
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "The strongest of these, at about twice the price" },
+      { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Costs next to nothing, and gets more wrong" },
+    ],
     blurb: "Claude models. Strong at planning, tutoring and grading.",
   },
   {
@@ -87,6 +93,7 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     api: "openai-completions",
     baseUrl: "http://127.0.0.1:11434/v1",
     kind: "local",
+    appUrl: "https://ollama.com/download",
     listing: "ollama",
     blurb: "Models running on this computer. Free and private; quality depends on the model.",
   },
@@ -96,6 +103,7 @@ export const BUILT_IN_PROVIDERS: readonly ProviderInfo[] = [
     api: "openai-completions",
     baseUrl: "http://127.0.0.1:1234/v1",
     kind: "local",
+    appUrl: "https://lmstudio.ai/download",
     listing: "openai",
     blurb: "Models running on this computer through LM Studio.",
   },

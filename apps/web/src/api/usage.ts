@@ -142,7 +142,7 @@ export const getPdfChoice = (pdf: { pages: number; encrypted: boolean; textChars
   });
 export const previewEstimate = (roles: Partial<Record<Role, string | null>>) => call<{ plan: Estimate; session: Estimate }>("/api/usage/estimate", { roles });
 /** What the test message costs on a model being connected (it may not be saved yet). */
-export const testEstimate = (provider: string, model: string) => call<{ estimate: Estimate | null }>("/api/usage/test-estimate", { provider, model });
+export const testEstimate = (provider: string, model: string) => call<{ estimate: Estimate | null; roadmap: Estimate | null; session: Estimate | null }>("/api/usage/test-estimate", { provider, model });
 export const getBudget = () => call<BudgetStatus>("/api/usage/budget");
 export const saveUsageSettings = (s: { monthlyBudgetUsd?: number | null; prepareAhead?: boolean }) => send<BudgetStatus>("PUT", "/api/usage/settings", s);
 

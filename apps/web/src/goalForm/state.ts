@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ExtensionView, Goal, GoalInput, GoalKind, GoalSummary, Grade } from "../api.ts";
 import { guessRoles, readCourse, readCsvTable, type CsvRole } from "../courseCsv.ts";
 import { gradeInText } from "../gradeInText.ts";
@@ -44,6 +44,7 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
   const opening = restored ?? blank;
   const [kind, setKind] = useState<GoalKind>(editing?.kind ?? opening.kind);
   const [statement, setStatement] = useState(editing?.statement ?? opening.statement);
+  const statementRef = useRef<HTMLInputElement>(null);
   const [why, setWhy] = useState(editing?.why ?? opening.why);
   const [deadline, setDeadline] = useState(editing?.deadline ?? opening.deadline);
   const [hours, setHours] = useState(editing?.weeklyHours ?? opening.hours);
@@ -161,7 +162,7 @@ export function useGoalForm({ first, weeklyHours, learnerId = "", learnerGrade =
 
   return {
     first, learnerId, learnerGrade, editing, extension, onRaised, onProposalChanged, onCreated, onDeleted, onCancel,
-    kind, setKind, statement, setStatement, why, setWhy, deadline, setDeadline, hours, setHours,
+    kind, setKind, statement, setStatement, statementRef, why, setWhy, deadline, setDeadline, hours, setHours,
     start, setStart, startNote, setStartNote, target, setTarget, targetNote, setTargetNote,
     setGrade, setGradeTouched, namedGrade, grade, mode, setMode, noOutsideHelp, setNoOutsideHelp,
     sourceText, setSourceText, setCsvRoles, setCsvOff, csvCourse, csvFiles, setCsvFiles, csvFilesLost, busy, setBusy, pdf, setPdf, pdfChoice, reading, setReading, docProblem, setDocProblem,

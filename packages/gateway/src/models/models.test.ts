@@ -121,14 +121,14 @@ describe("listModels", () => {
       "http://127.0.0.1:11434/api/tags": { body: { models: [{ name: "qwen3:8b" }] } },
     });
     expect(await listModels(resolveProvider("anthropic")!, "k", f)).toEqual([{ id: "claude-b", label: "Claude B" }]);
-    // Anthropic keeps API order (newest first) and puts the recommended model first.
+    // Anthropic keeps API order (newest first) and puts the one we suggest first.
     const ordered = fakeFetch({
       "https://api.anthropic.com/v1/models": {
-        body: { data: [{ id: "claude-new", display_name: "New" }, { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }, { id: "claude-a", display_name: "A" }], has_more: false },
+        body: { data: [{ id: "claude-new", display_name: "New" }, { id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5" }, { id: "claude-a", display_name: "A" }], has_more: false },
       },
     });
     expect(await listModels(resolveProvider("anthropic")!, "k", ordered)).toEqual([
-      { id: "claude-opus-5-5", label: "Claude Opus 5.5", recommended: true },
+      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", recommended: true },
       { id: "claude-new", label: "New" },
       { id: "claude-a", label: "A" },
     ]);
@@ -142,7 +142,7 @@ describe("listModels", () => {
     await expect(listModels(resolveProvider("anthropic")!, "bad", f)).rejects.toMatchObject({ kind: "auth" });
     const err = await listModels(resolveProvider("lmstudio")!, undefined, f).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DiscoveryError);
-    expect((err as DiscoveryError).message).toMatch(/running/);
+    expect((err as DiscoveryError).message).toMatch(/No answer from LM Studio.*Open it/);
   });
 
   it("sends a key to oMLX, which may ask for one, but never to LM Studio", async () => {

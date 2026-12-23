@@ -6,6 +6,10 @@ export interface ProviderSummary {
   kind: "api-key" | "local";
   blurb: string;
   keyUrl?: string;
+  /** Where the app that runs its models is. */
+  appUrl?: string;
+  /** Models to choose from without knowing them, the one we suggest first. */
+  suggested: { id: string; label: string; note: string }[];
   /** A local server that may ask for a key of its own. */
   keyOptional?: boolean;
   /** Ollama: how long it keeps a model loaded after each request, as saved ("" for its own setting). Absent: not offered. */

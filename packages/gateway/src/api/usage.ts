@@ -237,12 +237,15 @@ async function sendPdfChoice(ctx: UsageContext): Promise<void> {
 
 const TestEstimateBody = z.strictObject({ provider: z.string().min(1).max(100), model: z.string().min(1).max(200) });
 
-/** POST /api/usage/test-estimate — what the test message costs on a model being connected (Connect a model). */
+/** POST /api/usage/test-estimate — what the test message costs on a model being connected, and what learning with it does: a roadmap, and a study session. */
 async function sendTestEstimate(ctx: UsageContext): Promise<void> {
   const body = TestEstimateBody.parse(await readJsonBody(ctx.req));
   const config = await loadConfig(ctx.home);
   const estimate = await quickEstimate(() => estimateTestMessage({ config, openrouter: ctx.deps.openrouterPrices }, body.provider, body.model));
-  sendJson(ctx.res, 200, { estimate });
+  // Jobs given to other models in Settings stay theirs when the main one is changed.
+  const withIt = estimateContext(ctx, { ...config, models: { ...config.models, primary: `${body.provider}/${body.model}`, fallbacks: [] } });
+  const [roadmap, session] = await Promise.all([quickEstimate(() => estimatePlan(withIt)), quickEstimate(() => estimateSession(withIt))]);
+  sendJson(ctx.res, 200, { estimate, roadmap, session });
 }
 
 /** GET /api/usage/budget — this month's spending against the budget. */
