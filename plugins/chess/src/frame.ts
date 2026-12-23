@@ -2,7 +2,8 @@ import { mount, type Player } from "figurefactory/mount";
 import { inCheck, legalMoves, type Move, nameOf, play, type Position, type Side, squareOf, START, unplayable, writeFen } from "figurefactory-chess/rules";
 import { type Board, figures, type Pointed, readBoard } from "./figure.ts";
 import { written } from "./check.ts";
-import { type End, endOf, LEAST, MOST, type Reply, replay, STEP } from "./played.ts";
+import { type End, endOf, type Ended, gameOf, GIVEN_UP, LEAST, MOST, nextOwn, type Reply, replay, STEP } from "./played.ts";
+import { counts, type Rating, ratingsOf, told as toldRating } from "./rating.ts";
 
 /**
  * The board on the page. It plays the moves the text is about, and from any point of them a learner can pick up a piece
@@ -18,11 +19,13 @@ interface Shown {
   dark: boolean;
   /** It stands in a question that counts. */
   graded: boolean;
+  /** It was opened by itself, from the goal's page: the app tells of what the tutor is asked with it open. */
+  started?: boolean;
   /** What was kept of this board, and of the board played on last. */
   kept: unknown;
   latest: unknown;
 }
-declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void; record(id: string, data: unknown): void; records(): Promise<{ id: string; at: string; data: unknown }[]>; tell(data: Told): void; onTold(hear: (data: Told | null) => void): void };
+declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void; record(id: string, data: unknown): void; records(): Promise<{ id: string; at: string; data: unknown }[]>; tell(data: Told): void; onTold(hear: (data: Told | null) => void): void; onTutor?(hear: (what: string) => void): void };
 
 /**
  * What boards say to each other on the page. The one played on says where it stands (`live`), when it changes and when
@@ -42,13 +45,9 @@ const POINTING = "#f59e0b";
 const reading = (caption: string): number => Math.min(9000, 2200 + 55 * caption.length);
 
 /** A game as it is kept. */
-interface Kept {
+interface Kept extends Ended {
   /** Its name among the games kept. */
   id: string;
-  start: string;
-  moves: string[];
-  side: Side;
-  elo: number;
   /** Of the board it was played from, when that has one. */
   title?: string;
 }
@@ -57,26 +56,33 @@ type Saved = Kept & { at?: number };
 /** How long a move stands when a game is played back, in milliseconds, and how many games are listed at first. */
 const PACE = 1500;
 const LISTED = 6;
+/** Less sure than this, a rating is only a guess, and how unsure it is helps nobody. */
+const ROUGH = 160;
 
 let last = 0;
 /** By the time it is made, so that later ones come later. */
 const newId = (): string => `${(last = Math.max(last + 1, Date.now()))}-${Math.random().toString(36).slice(2, 8)}`;
 
 function readKept(kept: unknown): Kept | undefined {
-  const { id, start, moves, side, elo, title } = (kept ?? {}) as Partial<Kept>;
+  const { id, start, moves, side, elo, title, resigned, fork, help } = (kept ?? {}) as Partial<Kept>;
   if (typeof start !== "string" || !Array.isArray(moves) || (side !== "w" && side !== "b") || typeof elo !== "number") return undefined;
-  return { ...(typeof title === "string" && title ? { title } : {}), id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
+  const counted = help && Array.isArray(help.asked) && help.asked.every((at) => typeof at === "number") && typeof help.back === "number";
+  const marks = { ...(resigned === true ? { resigned } : {}), ...(fork === true ? { fork } : {}), ...(counted ? { help: { asked: [...help.asked], back: help.back } } : {}) };
+  return { ...marks, ...(typeof title === "string" && title ? { title } : {}), id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
 }
 
 /** What is kept of a game, and nothing else of it. */
-function bare({ id, start, moves, side, elo, title }: Kept): Kept {
-  return { id, start, moves: [...moves], side, elo, ...(title ? { title } : {}) };
+function bare({ id, start, moves, side, elo, title, resigned, fork, help }: Kept): Kept {
+  return {
+    id, start, moves: [...moves], side, elo, ...(title ? { title } : {}), ...(resigned ? { resigned } : {}), ...(fork ? { fork } : {}),
+    ...(help ? { help: { asked: [...help.asked], back: help.back } } : {}),
+  };
 }
 
 /** Whether there is something in a game to come back to: it can be read, has begun and isn't over. */
-function isUnderWay({ start, moves }: Kept): boolean {
+function isUnderWay(kept: Kept): boolean {
   // Both have moved: a first move alone is nothing to go back to.
-  const game = moves.length > 1 ? replay(start, moves) : undefined;
+  const game = kept.moves.length > 1 ? gameOf(kept) : undefined;
   return game !== undefined && !game.end;
 }
 
@@ -85,7 +91,15 @@ const isGame = ({ start, moves }: Kept): boolean => moves.length > 1 && replay(s
 
 function resultOf({ side }: Kept, end: End | undefined): string {
   if (!end) return "It isn't finished.";
+  if (end.how === GIVEN_UP) return "You resigned.";
   return end.won === undefined ? `A draw: ${end.how}.` : end.won === side ? `You won, by ${end.how}.` : `The engine won, by ${end.how}.`;
+}
+
+/** What help there was in a game, in words; nothing when there was none, or nobody counted. */
+function helpOf({ help }: Kept): string {
+  if (!help) return "";
+  const parts = [[help.asked.length, "question to the tutor", "questions to the tutor"], [help.back, "move taken back", "moves taken back"]] as const;
+  return parts.flatMap(([count, one, many]) => (count ? [`${count} ${count === 1 ? one : many}`] : [])).join(", ");
 }
 
 /** The title a board was written with, from the first row of its script. */
@@ -154,9 +168,17 @@ const STYLE = `
 .chess-turns button[aria-current] { background: #2563eb; color: #fff; }
 .chess-games { padding: 14px 2px 4px; }
 .chess-games h2 { font-size: 15px; margin: 0 0 6px; }
+.chess-games h2 + .chess-rating { margin-bottom: 4px; }
+.chess-rating { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.chess-rating > div { border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 10px; padding: 10px 12px; display: grid; gap: 1px; }
+.chess-rating strong { font-size: 24px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.chess-rating small { opacity: .75; font-size: 12.5px; }
+.chess-games details { font-size: 13px; margin: 6px 0 16px; }
+.chess-games details p { margin: 6px 0 0; opacity: .85; }
+.chess-games summary { cursor: pointer; opacity: .8; }
 .chess-games ul { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
-.chess-games li { display: flex; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
-.chess-games li > div:first-child { flex: 1; min-width: 0; }
+.chess-games li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
+.chess-games li > div:first-child { flex: 1 1 150px; min-width: 0; }
 .chess-games li small { display: block; opacity: .7; font-size: 12.5px; }
 .chess-games .chess-bar { flex-wrap: nowrap; }
 .chess-games .won { color: light-dark(#15803d, #4ade80); }
@@ -188,6 +210,7 @@ const ASKS = "Your move: answer on the board.";
 const ICONS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", again: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5", undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
   close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", first: "M18 5l-7 7 7 7M7 5v14", last: "M6 5l7 7-7 7M17 5v14", play: "M8 5l11 7-11 7z", pause: "M9 5v14M15 5v14",
+  flag: "M6 21V4M6 5h11l-2.5 4L17 13H6",
   remove: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
 } as const;
 
@@ -265,6 +288,11 @@ class ChessBoard {
   #couldNotRead = false;
   /** The game whose removal is being asked about. */
   #removing = "";
+  #isStarted = false;
+  /** What the tutor was asked about and hasn't answered: which game, and for which of the learner's moves. */
+  #question: { id: string; at: number } | undefined;
+  /** Whether it is being asked if they give up. */
+  #isGivingUp = false;
   readonly #list = made("section", "chess-games");
   #listed = "";
   #showsAll = false;
@@ -288,7 +316,8 @@ class ChessBoard {
   #picked: number | undefined;
   #focused = 0;
 
-  constructor(root: HTMLElement, board: Board, { dark, kept, latest }: Shown) {
+  constructor(root: HTMLElement, board: Board, { dark, kept, latest, started }: Shown) {
+    this.#isStarted = started === true;
     this.#board = board;
     this.#theme = dark ? "dark" : "light";
     this.#width = Math.min(MOST_WIDTH, Math.max(200, root.clientWidth || MOST_WIDTH));
@@ -301,7 +330,7 @@ class ChessBoard {
       if (event.key === "Escape" && this.#choosing) this.#giveUp();
     });
     const last = readKept(kept);
-    const game = last && replay(last.start, last.moves);
+    const game = last && gameOf(last);
     // A finished one is shown only where nothing else is.
     if (game && (this.#isBlank || (!game.end && game.moves.length > 0))) this.#left = last;
     const rated = (kept ?? latest ?? {}) as { elo?: unknown };
@@ -313,6 +342,8 @@ class ChessBoard {
     this.#lesson(undefined);
     this.#keepRoom();
     this.#takeOver(kept, last);
+    // An app that is older doesn't say when the tutor helped.
+    openmente.onTutor?.((what) => (what === "asked" ? this.#asks() : this.#wasHelped()));
     if (this.#isBlank) {
       openmente.onTold((told) => {
         if (told && "who" in told) this.#sayWhere();
@@ -585,7 +616,10 @@ class ChessBoard {
     }
     const byKeyboard = this.#whole.contains(document.activeElement);
     const { from, to, promotion } = move;
+    this.#isGivingUp = false;
     this.#game?.moves.push(nameOf(from) + nameOf(to) + (promotion ?? ""));
+    // Nobody counts what the tutor is asked with this board: from here on the game says nothing of that.
+    if (this.#game && !this.#isStarted) delete this.#game.help;
     if (this.#game) this.#keep();
     this.#ownLine(moving);
     if (byKeyboard) this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
@@ -683,7 +717,7 @@ class ChessBoard {
   #begin(): void {
     const { start, side } = this.#offered!;
     const title = this.#isBlank ? "" : (figureTitle(this.#board.script) ?? "");
-    this.#set({ id: newId(), ...(title ? { title } : {}), start: writeFen(start), moves: [], side, elo: this.#elo });
+    this.#set({ id: newId(), ...(title ? { title } : {}), start: writeFen(start), moves: [], side, elo: this.#elo, ...(this.#isStarted ? { help: { asked: [], back: 0 } } : {}) });
     this.#keep();
   }
 
@@ -697,12 +731,13 @@ class ChessBoard {
 
   /** Puts a game on the board, which `replay` has read before. */
   #set(kept: Kept): void {
-    const { positions, sans, moves, end } = replay(kept.start, kept.moves)!;
+    const { positions, sans, moves, end } = gameOf(kept)!;
     this.#own = { from: this.#own?.from ?? this.#step, positions, sans };
     this.#game = { ...kept, moves, thinking: false, trouble: "", end };
     this.#left = undefined;
     this.#offered = undefined;
     this.#endReview();
+    this.#isGivingUp = false;
     this.#asked++;
     this.#setElo(kept.elo);
     this.#ownLine(false);
@@ -710,8 +745,9 @@ class ChessBoard {
 
   #keep(): void {
     const game = bare(this.#game!);
-    openmente.keep(game satisfies Saved, this.#inWords());
+    // First, since the words tell of the rating it gives.
     this.#record(game);
+    openmente.keep(game satisfies Saved, this.#inWords());
   }
 
   /** The game for the tutor. The position stands last: it is what the plugin works its facts out for. */
@@ -719,19 +755,19 @@ class ChessBoard {
     const { side, elo } = this.#game!;
     const { positions, sans } = this.#own!;
     const first = positions[0]!;
-    const end = endOf(positions);
+    const end = this.#game!.end ?? endOf(positions);
     // The end of a long game says more than its start.
     const from = Math.max(0, sans.length - 60);
     const then = positions[from]!;
     const moves = sans.length ? ` Moves${from ? " (the last of them)" : ""}: ${written(then.fullmove, then.turn, sans.slice(from), Infinity)}.` : "";
     const state = end ? (end.won === undefined ? `Drawn: ${end.how}.` : `Over by ${end.how}: the learner ${end.won === side ? "won" : "lost"}.`) : `${positions.at(-1)!.turn === side ? "The learner" : "The engine"} is to move.`;
-    return `The learner plays ${side === "w" ? "White" : "Black"} against the engine, which plays at about ${elo} Elo${from === 0 && writeFen(first) !== START ? `, from ${writeFen(first)}` : ""}.${moves} ${state} The position now: ${writeFen(positions.at(-1)!)}`;
+    return `The learner plays ${side === "w" ? "White" : "Black"} against the engine, which plays at about ${elo} Elo${from === 0 && writeFen(first) !== START ? `, from ${writeFen(first)}` : ""}.${moves} ${state}${this.#ratingInWords()} The position now: ${writeFen(positions.at(-1)!)}`;
   }
 
   /** The engine's move, when it is its turn. */
   #engine(): void {
     const game = this.#game!;
-    game.end = endOf(this.#own!.positions);
+    game.end = gameOf(game)!.end;
     game.trouble = "";
     game.thinking = !game.end && this.#position.turn !== game.side;
     const asked = ++this.#asked;
@@ -748,6 +784,7 @@ class ChessBoard {
       this.#own!.sans.push(played.san);
       game.moves.push(played.uci);
       game.end = endOf(this.#own!.positions);
+      if (game.end) this.#isGivingUp = false;
       this.#keep();
       this.#ownLine(true);
     }).catch((error: Error) => {
@@ -766,7 +803,11 @@ class ChessBoard {
     if (game.end) {
       game.id = newId();
       game.end = undefined;
+      game.fork = true;
+      delete game.resigned;
     }
+    if (game.help) game.help.back++;
+    this.#isGivingUp = false;
     do {
       positions.pop();
       sans.pop();
@@ -781,9 +822,9 @@ class ChessBoard {
 
   /** Keeps a game for good, once both have moved. One that is over is never changed. */
   #record(game: Kept): void {
-    if (game.moves.length < 2) return;
     const known = this.#games.find(({ id }) => id === game.id);
-    if (known && (known.moves.join() === game.moves.join() || replay(known.start, known.moves)?.end)) return;
+    if (game.moves.length < 2 && !known) return;
+    if (known && (JSON.stringify(bare(known)) === JSON.stringify(bare(game)) || gameOf(known)?.end)) return;
     openmente.record(game.id, bare(game));
     this.#games = [{ ...bare(game), at: new Date().toISOString() }, ...this.#games.filter((each) => each !== known)];
   }
@@ -814,7 +855,9 @@ class ChessBoard {
       this.#record(game);
       return game;
     }
-    const isAhead = known.moves.length > game.moves.length || replay(known.start, known.moves)?.end !== undefined;
+    // What is kept for good is the newer, but where this goes on from it: then the last of it couldn't be kept.
+    const goesOn = game.moves.length > known.moves.length && known.moves.every((move, k) => move === game.moves[k]);
+    const isAhead = !goesOn || gameOf(known)?.end !== undefined;
     if (!isAhead) this.#record(game);
     return isAhead ? bare(known) : game;
   }
@@ -836,7 +879,7 @@ class ChessBoard {
 
   /** Looks back at a game, from after `at` of its moves. */
   #watch(game: Kept, { at, isPlaying, keep }: { at: number; isPlaying: boolean; keep: boolean }): void {
-    const { positions, sans, end } = replay(game.start, game.moves)!;
+    const { positions, sans, end } = gameOf(game)!;
     this.#game = undefined;
     this.#left = undefined;
     this.#offered = undefined;
@@ -876,7 +919,7 @@ class ChessBoard {
     const { game, positions, sans, at, end } = this.#review!;
     const first = positions[0]!;
     const how = !end ? "that isn't finished" : end.won === undefined ? `that was drawn: ${end.how}` : `that they ${end.won === game.side ? "won" : "lost"} by ${end.how}`;
-    return `The learner is looking back at a game ${how}. They had ${game.side === "w" ? "White" : "Black"}, against the engine at about ${game.elo} Elo${writeFen(first) === START ? "" : `, from ${writeFen(first)}`}. All its moves: ${written(first.fullmove, first.turn, sans, 160)}. They have it on the board ${at === 0 ? "at its start" : `just after ${this.#turnOf(at)}, move ${at} of ${sans.length} counting both sides`}. The position now: ${writeFen(positions[at]!)}`;
+    return `The learner is looking back at a game ${how}. They had ${game.side === "w" ? "White" : "Black"}, against the engine at about ${game.elo} Elo${writeFen(first) === START ? "" : `, from ${writeFen(first)}`}. All its moves: ${written(first.fullmove, first.turn, sans, 160)}. They have it on the board ${at === 0 ? "at its start" : `just after ${this.#turnOf(at)}, move ${at} of ${sans.length} counting both sides`}.${this.#ratingInWords()} The position now: ${writeFen(positions[at]!)}`;
   }
 
   /** One move of the game looked back at, with its number. */
@@ -933,11 +976,44 @@ class ChessBoard {
     if (now) turns.scrollTop = now.offsetTop - turns.offsetTop - turns.clientHeight / 2;
   }
 
+  /** The finished games there are, the first finished first. */
+  #ratings(): { helped: Rating; alone: Rating } {
+    return ratingsOf([...this.#games].sort((a, b) => a.at.localeCompare(b.at)));
+  }
+
+  #ratingInWords(): string {
+    const { helped, alone } = this.#ratings();
+    if (helped.games === 0) return "";
+    return ` Their rating so far, a rough one on the engine's own scale, from ${helped.games} finished ${helped.games === 1 ? "game" : "games"}: ${toldRating(helped)} with your help${alone.games ? `, ${toldRating(alone)} on their own (from ${alone.games})` : ""}.`;
+  }
+
+  /** How strong the games say the learner is, by themselves and with help, and how that is come by. */
+  #yourRating(isOpen: boolean): HTMLElement[] {
+    const { helped, alone } = this.#ratings();
+    const box = made("div", "chess-rating");
+    if (helped.games === 0) {
+      box.append(made("p", "chess-hint", "Finish a game from the start, and your rating shows here."));
+      return [made("h2", "", "Your rating"), box];
+    }
+    const card = (name: string, rating: Rating, none: string): HTMLElement => {
+      const one = made("div");
+      const from = `from ${rating.games} ${rating.games === 1 ? "game" : "games"}`;
+      const sure = rating.give > ROUGH ? `a rough guess, ${from}` : `give or take ${Math.round(rating.give / 10) * 10}, ${from}`;
+      one.append(made("small", "", name), made("strong", "", rating.games ? toldRating(rating) : "Not yet"), made("small", "", rating.games ? sure : none));
+      return one;
+    };
+    box.append(card("On your own", alone, "Help wasn't counted in the games so far. Finish another."), card("With help", helped, ""));
+    const how = made("details");
+    how.open = isOpen;
+    how.append(made("summary", "", "How this is worked out"), made("p", "", "With help is what your results say, by the rating the engine played at. On your own takes off what help is worth: each question to the tutor and each move taken back counts as a move you had help with, and a win then counts as one against a weaker engine."), made("p", "", "It counts finished games from the usual start, resigned ones too. It is an estimate, on the engine's own scale: a club or a website would give you another number."));
+    return [made("h2", "", "Your rating"), box, how];
+  }
+
   /** Every game, under the board that is there to play on: to play back, go on with, or remove. */
   #tellGames(): void {
     if (!this.#isBlank) return;
     const on = this.#game?.id ?? this.#review?.game.id;
-    const listed = JSON.stringify([on, this.#showsAll, this.#removing, this.#couldNotRead, this.#games.map(({ id, moves }) => [id, moves.length])]);
+    const listed = JSON.stringify([on, this.#showsAll, this.#removing, this.#couldNotRead, this.#games.map(({ id, moves, resigned, help }) => [id, moves.length, resigned, help])]);
     if (listed === this.#listed) return;
     this.#listed = listed;
     const nameOf = (element: Element | null): string => element?.getAttribute("aria-label") ?? element?.textContent ?? "";
@@ -951,9 +1027,10 @@ class ChessBoard {
       this.#list.replaceChildren();
       return;
     }
+    const isOpen = this.#list.querySelector("details")?.open ?? false;
     const rows = made("ul");
     for (const game of this.#showsAll ? this.#games : this.#games.slice(0, LISTED)) {
-      const read = replay(game.start, game.moves);
+      const read = gameOf(game);
       if (!read) continue;
       const row = made("li");
       const what = made("div");
@@ -961,7 +1038,7 @@ class ChessBoard {
       const title = made("strong", read.end?.won === undefined ? "" : read.end.won === game.side ? "won" : "lost", result);
       const turns = Math.ceil(game.moves.length / 2);
       const day = new Date(game.at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-      what.append(title, ` against ${game.elo}${game.id === on ? " (on the board)" : ""}`, made("small", "", [`${turns} ${turns === 1 ? "move" : "moves"} as ${game.side === "w" ? "White" : "Black"}`, day, game.title].filter(Boolean).join(" · ")));
+      what.append(title, ` against ${game.elo}${game.id === on ? " (on the board)" : ""}`, made("small", "", [`${turns} ${turns === 1 ? "move" : "moves"} as ${game.side === "w" ? "White" : "Black"}`, day, helpOf(game), read.end && !counts(game) ? "not in your rating" : "", game.title].filter(Boolean).join(" · ")));
       const says = `${result} against ${game.elo}, ${day}`;
       const watch = icon("play", `Replay: ${says}`, () => {
         this.#watch(game, { at: 0, isPlaying: true, keep: true });
@@ -980,6 +1057,7 @@ class ChessBoard {
           this.#tellGames();
         }), button("Keep it", ask(""))]
         : [...(read.end || game.id === on ? [] : [button("Resume", () => void this.#resume(game))]), watch, ...(game.id === on ? [] : [icon("remove", `Remove: ${says}`, ask(game.id))])];
+      if (this.#removing === game.id && counts(game)) what.append(made("small", "", "Removed, it no longer counts in your rating."));
       row.append(what, bar(acts));
       rows.append(row);
     }
@@ -987,11 +1065,63 @@ class ChessBoard {
       this.#showsAll = !this.#showsAll;
       this.#tellGames();
     })])] : [];
-    this.#list.replaceChildren(made("h2", "", "Your games"), rows, ...more);
+    this.#list.replaceChildren(...this.#yourRating(isOpen), made("h2", "", "Your games"), rows, ...more);
     rows.scrollTop = scrolled;
     if (was === undefined || this.#list.contains(document.activeElement)) return;
     const buttons = [...this.#list.querySelectorAll<HTMLElement>("button")];
     (buttons.find((each) => nameOf(each) === (this.#removing ? "Keep it" : was)) ?? buttons[0])?.focus({ preventScroll: true });
+  }
+
+  /** The learner asks the tutor with this board open: about the move they are to make, in the game on it or looked back at. */
+  #asks(): void {
+    const game = this.#game ?? this.#review?.game;
+    this.#question = game && !gameOf(game)?.end ? { id: game.id, at: nextOwn(game.start, game.moves, game.side) } : undefined;
+  }
+
+  /** And was answered: that move isn't theirs alone, though they may have made it, or begun another game, meanwhile. */
+  #wasHelped(): void {
+    const { id, at } = this.#question ?? {};
+    this.#question = undefined;
+    if (at === undefined) return;
+    if (this.#game?.id === id) {
+      if (this.#game!.end || !this.#game!.help) return;
+      this.#game!.help.asked.push(at);
+      this.#keep();
+      return;
+    }
+    const known = this.#games.find((each) => each.id === id);
+    if (!known?.help || gameOf(known)?.end) return;
+    const changed = bare(known);
+    changed.help!.asked.push(at);
+    if (this.#review?.game.id === id) this.#review = { ...this.#review!, game: changed };
+    this.#record(changed);
+    this.#tellGames();
+  }
+
+  #resign(): void {
+    const game = this.#game!;
+    this.#isGivingUp = false;
+    this.#asked++;
+    game.resigned = true;
+    game.thinking = false;
+    game.trouble = "";
+    game.end = gameOf(game)!.end;
+    this.#keep();
+    this.#arrange();
+    this.#tell();
+  }
+
+  /** Asked once more: a game given up is lost. */
+  #tellResigning(): void {
+    const answer = (isSure: boolean) => () => {
+      if (isSure) return this.#resign();
+      this.#isGivingUp = false;
+      this.#tell();
+    };
+    this.#said.textContent = "Resign? The game then counts as lost.";
+    this.#fill(this.#said, bar([button("Resign", answer(true)), button("Keep playing", answer(false))]));
+    // Not on the button of the same name: a key held down would give the game up.
+    [...this.#below.querySelectorAll("button")].at(-1)?.focus({ preventScroll: true });
   }
 
   /** What the engine plays at: chosen as the game began, and only told from then on. */
@@ -1019,6 +1149,14 @@ class ChessBoard {
       this.#left = end || sans.length === 0 ? undefined : bare(this.#game!);
       this.#return(this.#own!.from);
     };
+    if (this.#isGivingUp && !end) {
+      this.#tellResigning();
+      return;
+    }
+    const resign = !end && mine && sans.length > 1 ? [(this.#isBlank ? button : (says: string, act: () => void) => icon("flag", says, act))("Resign", () => {
+      this.#isGivingUp = true;
+      this.#tell();
+    })] : [];
     const lookBack = (): void => this.#watch(bare(this.#game!), { at: 0, isPlaying: true, keep: true });
     const retry = trouble ? [button("Try again", () => this.#engine())] : [];
     const row = this.#isBlank
@@ -1026,12 +1164,14 @@ class ChessBoard {
         ...retry,
         ...(mine ? [button("Take back", () => this.#takeBack())] : []),
         button(end ? "Play again" : "New game", newer),
+        ...resign,
         ...(end ? [button("Replay", lookBack)] : []),
       ], [this.#rating()])
       : bar([
         ...retry,
         ...(mine ? [icon("undo", "Take back", () => this.#takeBack())] : []),
         icon("plus", end ? "Play again" : "New game", newer),
+        ...resign,
         ...(end ? [icon("again", "Replay the game", lookBack)] : []),
         icon("close", "Back to the figure", leave),
       ], [this.#rating()]);

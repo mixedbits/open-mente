@@ -7,7 +7,7 @@ import { GoalTutor } from "../GoalTutor.tsx";
 import { HomeworkModal } from "../Homework.tsx";
 import { PanelResizer, useLessonPanel } from "../LessonPanel.tsx";
 import { NotebookPane } from "../Notebooks.tsx";
-import { PluginWidget } from "../PluginWidget.tsx";
+import { IsStarted, PluginWidget } from "../PluginWidget.tsx";
 import { Sketchbook, type DrawnEntry, type SketchLink } from "../Sketchbook.tsx";
 import { WorksheetMaker } from "../Worksheets.tsx";
 
@@ -186,7 +186,9 @@ export function StartedFigure({ goal, start, onBack }: { goal: GoalSummary["goal
     <>
       <button type="button" className="btn ghost small started-back" onClick={onBack}>← {goal.statement}</button>
       <h1>{start.label}</h1>
-      <PluginWidget block={start.block} widget={readWidget(start.block)!} />
+      <IsStarted.Provider value>
+        <PluginWidget block={start.block} widget={readWidget(start.block)!} />
+      </IsStarted.Provider>
       <p className="hint">Saved as you go: leave when you like, and it is here as you left it.</p>
     </>
   );

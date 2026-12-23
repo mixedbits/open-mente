@@ -17,6 +17,9 @@ import type { PluginHost } from "./host.ts";
  * `openmente.record(id, data)` keeps something for good (a game played), or with `null` removes it, and `openmente.records()`
  * is a promise of all there are, `{ id, at, data }`, from any of the plugin's figures, the last kept first.
  *
+ * What a figure opened by itself from a goal's page (`started`) gives `openmente.onTutor(hear)` is called with `"asked"` when the learner
+ * asks the tutor something with it open, and with `"answered"` when that was answered.
+ *
  * `openmente.tell(data)` is heard by the plugin's other figures on the page, by what they gave `openmente.onTold(hear)`:
  * so a figure in the tutor's reply can point at the one the learner has open. They hear `null` when one of them is gone.
  */
@@ -24,7 +27,7 @@ const bridge = String.raw`
 const openmente = (() => {
   "use strict";
   const root = document.getElementById("figure");
-  let draw, shown, hear, drawn = false;
+  let draw, shown, hear, tutor, drawn = false;
   const say = (type, more) => parent.postMessage({ om: "widget", type, ...more }, "*");
   const size = () => { if (drawn) say("size", { height: Math.ceil(root.getBoundingClientRect().height) }); };
   const asked = new Map();
@@ -55,12 +58,16 @@ const openmente = (() => {
       else waiting?.reject(new Error(String(data.error)));
       return;
     }
+    if (data.type === "tutor") {
+      tutor?.(String(data.what));
+      return;
+    }
     if (data.type === "told") {
       hear?.(data.data);
       return;
     }
     if (data.type !== "show") return;
-    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true, graded: data.graded === true, kept: data.kept?.state ?? null, latest: data.kept?.latest ?? null };
+    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true, graded: data.graded === true, started: data.started === true, kept: data.kept?.state ?? null, latest: data.kept?.latest ?? null };
     document.documentElement.style.colorScheme = shown.dark ? "dark" : "light";
     run();
   });
@@ -72,6 +79,7 @@ const openmente = (() => {
     record(id, data) { say("record", { key: String(id), data }); },
     tell(data) { say("tell", { data }); },
     onTold(given) { hear = given; },
+    onTutor(given) { tutor = given; },
     keep(state, words = "") { say("keep", { state, words: String(words) }); },
   });
 })();

@@ -5,6 +5,7 @@ import { CostHint, useModelsChanged, MoreWith } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
+import { tellTutored } from "./PluginWidget.tsx";
 import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
 import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 
@@ -66,10 +67,12 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
     setQuestion("");
     setError(null);
     const signal = replyStop.begin();
+    tellTutored(beside, "asked");
     const savedBefore = view?.messages.length ?? 0;
     try {
       const turn = await api.askGoalTutor(slug, q, signal, setFigureStage, beside);
       setView((v) => withTurn(v, turn));
+      tellTutored(beside, "answered");
     } catch (e) {
       if (signal.aborted) showStopped(q, savedBefore);
       else {
@@ -95,6 +98,7 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
         if (!saved || !keptAfterStop(savedBefore, saved.messages)) return;
         setView((v) => (v ? { ...v, messages: saved.messages } : v));
         setStopped((s) => (s === q ? null : s));
+        tellTutored(beside, "answered");
       });
   };
   const startOver = async () => {
