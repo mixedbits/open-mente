@@ -1668,8 +1668,8 @@ somebody changed, half a download, the build for another computer.
 - **What the learner sees.** What is wrong and what to do: "This isn't an official OpenMente plugin, so it wasn't turned on. Remove it, and add plugins from Settings." There is no button to run it
   anyway: someone who was told to press it is who this is for.
 - **A fork** puts its own keys in that one file, and its build trusts its own plugins and not ours. Writing a plugin, run from a folder, works only when the app is run from its source.
-- **The keys.** The private key is the owner's, made with `packages/plugin-sdk/scripts/sign.ts` and never in a repository. The build holds two public keys, so one can be replaced. Until
-  the first is there, no downloaded plugin runs.
+- **The keys.** The private key is the owner's, made with `packages/plugin-sdk/scripts/sign.ts` and never in a repository. The build holds two public keys, so one can be replaced. `openmente-1` is
+  in use, and `openmente-2` is kept for when it is lost. A build with none runs no downloaded plugin.
 - **What it doesn't do.** It says who published a plugin, not that the plugin is good: that is our review. And it doesn't protect from a program already running as the learner, which could change
   the app itself. The catalogue (below) adds what a signature alone can't: withdrawing a version.
 
