@@ -7,18 +7,21 @@ import type { PluginHost } from "./host.ts";
  * network. The page asks for it without the launch's token, as for the app's own plane, so it holds nothing of the
  * learner's: the figure's text is handed over after it has loaded.
  *
- * A plugin's program meets the app only through `openmente.onShow(draw)`. `draw(root, { kind, block, dark })` draws into
- * `root`, whose height the frame then has; when it throws, the picture kept of the figure stays.
+ * A plugin's program meets the app only through `openmente.onShow(draw)`. `draw(root, { kind, block, dark, graded })` draws into
+ * `root`, whose height the frame then has (`graded`: it stands in a question that counts, and must not help with it); when it throws, the picture kept of the figure stays.
  *
  * A figure of a kind that `asks` can also `openmente.ask(data)`, a promise of what the plugin's `ask` answers, which
  * rejects with words for the learner; and `openmente.keep(state, words)`, which is there as `kept` the next time the
  * figure is shown, and as `latest` in the plugin's other figures. `words` is what the tutor is told of it.
+ *
+ * `openmente.tell(data)` is heard by the plugin's other figures on the page, by what they gave `openmente.onTold(hear)`:
+ * so a figure in the tutor's reply can point at the one the learner has open. They hear `null` when one of them is gone.
  */
 const bridge = String.raw`
 const openmente = (() => {
   "use strict";
   const root = document.getElementById("figure");
-  let draw, shown, drawn = false;
+  let draw, shown, hear, drawn = false;
   const say = (type, more) => parent.postMessage({ om: "widget", type, ...more }, "*");
   const size = () => { if (drawn) say("size", { height: Math.ceil(root.getBoundingClientRect().height) }); };
   const asked = new Map();
@@ -44,8 +47,12 @@ const openmente = (() => {
       else waiting?.reject(new Error(String(data.error)));
       return;
     }
+    if (data.type === "told") {
+      hear?.(data.data);
+      return;
+    }
     if (data.type !== "show") return;
-    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true, kept: data.kept?.state ?? null, latest: data.kept?.latest ?? null };
+    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true, graded: data.graded === true, kept: data.kept?.state ?? null, latest: data.kept?.latest ?? null };
     document.documentElement.style.colorScheme = shown.dark ? "dark" : "light";
     run();
   });
@@ -59,6 +66,8 @@ const openmente = (() => {
         say("ask", { id, data });
       });
     },
+    tell(data) { say("tell", { data }); },
+    onTold(given) { hear = given; },
     keep(state, words = "") { say("keep", { state, words: String(words) }); },
   });
 })();

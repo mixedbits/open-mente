@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { LuMessageCircleQuestion } from "react-icons/lu";
 import * as api from "./api.ts";
 import { ActionCost, useActionEstimates, MoreWith } from "./CostEstimate.tsx";
+import { GradedQuestion } from "./GradedQuestion.tsx";
 import { MathText } from "./MathText.tsx";
 import { selectionText } from "./selection.ts";
 import { SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, useReplyStop } from "./StopReply.tsx";
@@ -26,7 +27,7 @@ export function HomeworkBubble({ message }: { message: api.HomeworkMessage }) {
     return (
       <div className="bubble user">
         {passage && <blockquote><MathText text={passage} /></blockquote>}
-        <MathText text={question} />
+        <GradedQuestion text={question} />
       </div>
     );
   }

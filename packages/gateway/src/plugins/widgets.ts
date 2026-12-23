@@ -66,9 +66,12 @@ export function leftFigure(store: Store, learnerId: string, block: string): { st
   };
 }
 
-/** The plugin's figure the learner used last, in words, when that was after `since`. */
-export function figureInUse(store: Store, learnerId: string, plugin: string, since: Date): { title: string; words: string } | undefined {
-  return store.db.get("SELECT title, words FROM plugin_figures WHERE learner_id = ? AND plugin_id = ? AND used_at > ? AND words <> '' ORDER BY used_at DESC LIMIT 1", learnerId, plugin, since.toISOString());
+/** The plugin's figure the learner used last, in words, when that was after `since`; or how they left the one `block` is. */
+export function figureInUse(store: Store, learnerId: string, plugin: string, { since, block }: { since?: Date; block?: string | undefined }): { title: string; words: string } | undefined {
+  return store.db.get(
+    "SELECT title, words FROM plugin_figures WHERE learner_id = ? AND plugin_id = ? AND used_at > ? AND (? IS NULL OR id = ?) AND words <> '' ORDER BY used_at DESC LIMIT 1",
+    learnerId, plugin, since?.toISOString() ?? "", block === undefined ? null : keyOf(block), block === undefined ? null : keyOf(block),
+  );
 }
 
 /** A picture and its words, if that is what a plugin answered with. The page shows the picture as an image, where no script in it runs. */

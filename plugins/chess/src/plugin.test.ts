@@ -297,6 +297,34 @@ describe.runIf(hasEngine())("the engine", () => {
   });
 });
 
+describe("a board that asks, and one that points", () => {
+  const castling = `kind: chess.board\ntitle: Which way?\nposition "1r4k1/8/b7/8/8/8/8/R3K2R w KQ - 0 1"`;
+
+  it("knows every right move and what to say, and shows none of it", () => {
+    const asked = board(`${castling}\nanswer "0-0-0"\nright "Only b1 is attacked."\nwrong: Look at the a6 bishop.`);
+    expect(asked.question).toEqual({ answers: ["O-O-O"], right: "Only b1 is attacked.", wrong: "Look at the a6 bishop." });
+    expect(asked.wrong).toEqual([]);
+    expect(JSON.stringify([asked.script, still(`${castling}\nanswer "O-O-O"\nright "Only b1 is attacked."`)])).not.toMatch(/O-O-O|attacked/);
+    expect(board(`${castling}\nanswer "Kd2, 1. Kf2 or Kd1"`).question!.answers).toEqual(["Kd2", "Kf2", "Kd1"]);
+    for (const row of ['answer "O-O-O" "Kd2"', 'answer:"O-O-O Kd2"', 'answer = "O-O-O, Kd2"', "Answer: O-O-O Kd2"]) expect(board(`${castling}\n${row}`).question?.answers, row).toEqual(["O-O-O", "Kd2"]);
+    // At the end of its moves.
+    expect(board(`kind: chess.board\nmoves "f3 e5 g4"\nanswer "Qh4#"`).question!.answers).toEqual(["Qh4#"]);
+    expect(board(castling).question).toBeUndefined();
+  });
+
+  it("sends an answer that can't be played back to its writer, and asks nothing then", () => {
+    const wrong = `${castling}\nanswer "O-O"`;
+    expect(board(wrong).question).toBeUndefined();
+    expect(check(fenced(wrong))).toMatchObject({ ok: false, notes: [expect.stringContaining("its answer can't be played")] });
+    expect(check(fenced(`${castling}\nanswer "O-O-O"`))).toEqual({ ok: true });
+  });
+
+  it("says what each step points at", () => {
+    const { points } = board(`kind: chess.board\nstep "Out" moves="Nf3" arrow="f3>e5"\nstep "Mind this" mark="e4 d4" color=red`);
+    expect(points.map(({ arrows, marks }) => [arrows.map(({ from, to }) => [from, to]), marks.map(({ square, hue }) => [square, hue])])).toEqual([[[[21, 36]], []], [[], [[28, "rose"], [27, "rose"]]]]);
+  });
+});
+
 describe("a game against the engine", () => {
   const until = () => performance.now() + MOST_TIME;
 

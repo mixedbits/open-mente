@@ -31,6 +31,10 @@ export interface KindDescription {
   tasks: string[];
   /** Its figure on the page may ask the plugin something (`ask`), and is kept as the learner left it (contract 2). */
   asks?: boolean;
+  /** What a tutor and the writer of a lesson are told besides `help`: how a figure asks something that counts for nothing (contract 2). */
+  asking?: string;
+  /** What a tutor is told besides `help` while a figure of this kind is open beside it: how to point at it (contract 2). */
+  beside?: string;
 }
 
 /** A reviewed package can contribute any subset of these capabilities. */

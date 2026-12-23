@@ -179,15 +179,23 @@ describe("a plugin's figure in a text", () => {
       expect(await keptOf("e4")).toEqual({ state: { moves: 2 }, latest: { moves: 2 } });
       // Another figure of the plugin's starts from what was used last; another learner from nothing.
       expect(await keptOf("d4")).toEqual({ state: null, latest: { moves: 2 } });
-      expect(figureInUse(store, goal.learnerId, "chess", new Date(0))).toEqual({ title: "The Ruy Lopez", words: "A game,  later." });
-      expect(figureInUse(store, goal.learnerId, "chess", new Date(Date.now() + 1000))).toBeUndefined();
-      expect(figureInUse(store, "another", "chess", new Date(0))).toBeUndefined();
+      expect(figureInUse(store, goal.learnerId, "chess", {})).toEqual({ title: "The Ruy Lopez", words: "A game,  later." });
+      expect(figureInUse(store, goal.learnerId, "chess", { since: new Date(Date.now() + 1000) })).toBeUndefined();
+      expect(figureInUse(store, goal.learnerId, "chess", { block: block("d4") })).toBeUndefined();
+      expect(figureInUse(store, "another", "chess", {})).toBeUndefined();
 
       for (const refused of [{ block: "kind: chess.still", data: 1 }, { block: "kind: other.board", data: 1 }, { block: "nonsense", data: 1 }]) for (const path of ["/ask", "/keep"]) expect((await ask(path, refused)).status, JSON.stringify(refused)).toBe(404);
       for (const wrong of [{ block: block("e4") }, { block: block("e4"), data: "x".repeat(MOST_LEFT) }, { block: block("e4"), data: 1, more: 1 }]) expect((await ask("/keep", wrong)).status).toBe(400);
 
+      // A lesson left at its check holds back its own figures, and no board the tutor draws meanwhile.
+      const lesson = JSON.stringify({ lesson: { sections: [{ body: `See:\n\n\`\`\`interactive\n${block("e4")}\n\`\`\`` }], checkQuestions: [1, 2] } });
+      store.db.run("INSERT INTO sessions (id, goal_id, status, blueprint, inputs_hash, assets, progress, created_at) VALUES ('s1', ?, 'active', '{}', 'h', ?, '{\"step\":\"check\"}', ?)", goal.id, lesson, new Date().toISOString());
+      expect((await ask("/ask", { block: block("e4"), data: 1 })).status).toBe(409);
+      expect((await ask("/ask", { block: block("d4"), data: 1 })).status).toBe(200);
+      store.db.run("DELETE FROM sessions");
+
       store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES ('c1', ?, 'checkpoint', 'open', '[]', ?)", goal.id, new Date().toISOString());
-      expect(await ask("/ask", { block: block("e4"), data: 1 })).toMatchObject({ status: 409, message: expect.stringMatching(/still open.*Play it, on your goal's page/) });
+      expect(await ask("/ask", { block: block("e4"), data: 1 })).toMatchObject({ status: 409, message: expect.stringMatching(/still have open.*Play it, on your goal's page/) });
       // But for the figure that is opened by itself, which is about no question.
       expect((await ask("/ask", { block: "kind: chess.board", data: 1 })).status).toBe(200);
       // What is there already is still kept.

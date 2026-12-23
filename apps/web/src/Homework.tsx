@@ -5,6 +5,7 @@ import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
 import { HomeworkTutor } from "./HomeworkTutor.tsx";
 import { MadeProblems, MakeAssignment } from "./HomeworkMade.tsx";
+import { GradedQuestion } from "./GradedQuestion.tsx";
 import { MathText } from "./MathText.tsx";
 import { Modal } from "./Modal.tsx";
 import { AskOnPhone, PhoneAnswers, PhoneDraft, PhonePages } from "./PhoneLink.tsx";
@@ -551,7 +552,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
               <li key={`${i}:${q.label}`}>
                 <div className="homework-question">
                   <strong className="homework-number">{q.label}.</strong>
-                  <MathText text={q.prompt} />
+                  <GradedQuestion text={q.prompt} />
                 </div>
                 <WorkedAnswer
                   value={q.working}

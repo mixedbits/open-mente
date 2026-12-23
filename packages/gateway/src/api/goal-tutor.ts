@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { WIDGET_CHARS } from "@openmente/plugin-sdk";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { FigureStage } from "../draw/figure-revise.ts";
 import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
+import { withFigureOpen } from "../plugins/taking-part.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { Fields } from "../standing/fields.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -28,6 +30,8 @@ const AskSchema = z.object({
   question: z.string().trim().min(2).max(GOAL_TUTOR_CHARS),
   /** Answer as server-sent events: what is happening to a figure (D166), then the turn; else the turn whole. */
   stream: z.boolean().optional(),
+  /** The block of a plugin's figure the learner has open beside the tutor, on the goal's page. */
+  figure: z.string().max(WIDGET_CHARS).optional(),
 });
 
 /**
@@ -96,17 +100,17 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     return true;
   }
   if (one && method === "POST") {
-    const { question, stream } = AskSchema.parse(await readJsonBody(req));
+    const { question, stream, figure } = AskSchema.parse(await readJsonBody(req));
     const config = await loadConfig(home);
     if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
     if (stream) {
-      await streamGoalTutor(deps, store, goal, config, question, res);
+      await withFigureOpen(figure, () => streamGoalTutor(deps, store, goal, config, question, res));
       return true;
     }
     // Stop pressed, or the page left: the browser drops the request, and the model call stops with it.
     const abort = abortOnClose(res);
     try {
-      const turn = await withUsage({ goalId: goal.id }, () => askGoalTutor({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, question));
+      const turn = await withFigureOpen(figure, () => withUsage({ goalId: goal.id }, () => askGoalTutor({ streamer: deps.streamer, config, signal: abort.signal, openrouter: deps.openrouterPrices }, store, goal, question)));
       sendJson(res, 200, { messages: [turn.asked, turn.reply] });
     } catch (err) {
       // No one is waiting for an answer, and nothing was kept.

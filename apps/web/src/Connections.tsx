@@ -4,6 +4,7 @@ import type { ConnectionsState, Estimate, LinkQuestion } from "./api.ts";
 import { EstimateNote } from "./FeatureUsage.tsx";
 import { MadeLine } from "./HowMade.tsx";
 import { ActionCost, useActionEstimates } from "./CostEstimate.tsx";
+import { GradedQuestion } from "./GradedQuestion.tsx";
 import { MathText } from "./MathText.tsx";
 
 const pct = (s: number) => `${Math.round(s * 100)}%`;
@@ -88,7 +89,7 @@ export function Connections() {
         {open ? (
           <div className="connection open">
             <p><Pair c={open} /></p>
-            <MathText text={open.question} className="question" />
+            <GradedQuestion text={open.question} className="question" />
             <MadeLine target={{ kind: "connection", id: open.id, what: "question" }} />
             <textarea rows={6} value={response} maxLength={6000} aria-label="Your answer" placeholder="Explain the connection in your own words…" onChange={(e) => setResponse(e.target.value)} />
             <div className="actions">

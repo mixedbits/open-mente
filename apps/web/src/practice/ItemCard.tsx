@@ -1,3 +1,4 @@
+import { GradedQuestion } from "../GradedQuestion.tsx";
 import { MathText } from "../MathText.tsx";
 import { answerInput, phoneDraft } from "./answerInput.tsx";
 import { ArtImage } from "./ArtImage.tsx";
@@ -22,7 +23,7 @@ export function ItemCard(props: ItemCardProps) {
     <article className={`item panel ${resultClass(card)}`}>
       {cardHead(card)}
       <ArtImage item={item} />
-      <MathText text={item.prompt} />
+      <GradedQuestion text={item.prompt} />
 
       {answerInput(card)}
       {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}

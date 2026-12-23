@@ -6,6 +6,8 @@ An official plugin. It isn't in the app's download. In a goal about chess:
   any point the learner can pick up a piece and go on with a line of their own, by hand, touch or keyboard, and then come back.
 - **Games against the engine**, from any board or from the start, as either side and at a rating the learner chooses, from 600 (moves by chance) to
   3400. A game is saved after every move, and the tutor knows how it stands. The scale is the engine's own (`scripts/ratings.ts` measures it).
+- **The tutor points.** With a game open, the steps of a board it writes about that position are drawn on the learner's own board.
+- **Boards that ask.** With `answer "O-O-O"`, `right "why"` and `wrong "a hint"`, a board says at once whether the learner's move is right.
 - **The rules check what models write.** Every board is played out, and so is a line in the text from move 1
   (`1. e4 e5 2. Nf3`), from the start of a game or a position the text shows. A move that can't be played goes back to the
   model, with what could be. Where the start is only a guess

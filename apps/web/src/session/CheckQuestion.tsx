@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "../api.ts";
 import type { CheckResult } from "../api.ts";
 import { ActionCost, useActionEstimates } from "../CostEstimate.tsx";
-import { MathText } from "../MathText.tsx";
+import { GradedQuestion } from "../GradedQuestion.tsx";
 import { AskOnPhone, PhoneDraft, usePhotoSubmitted } from "../PhoneLink.tsx";
 import { ProblemTools } from "../ProblemTools.tsx";
 import { WorkedAnswer } from "../WorkedAnswer.tsx";
@@ -106,7 +106,7 @@ export function CheckQuestion({ sessionId, index, question, problem = false, opt
           <ProblemTools parts={{ prompt: question, options }} onAsk={onAsk} />
         </span>
       </div>
-      <MathText text={question} />
+      <GradedQuestion text={question} />
       {answerBox()}
       {!(options && result) && !(formulas && !options) && <PhoneDraft k={`check:${index}`} current={answer} onUse={setAnswer} {...(options ? { describe: (t: string) => options[Number(t)] ?? t } : { photoGradable: true })} />}
       <div className="actions">

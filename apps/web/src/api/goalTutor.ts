@@ -32,9 +32,9 @@ export const goalTutor = (slug: string) => call<GoalTutorView>(goalTutorPath(slu
  * `signal` stops it (Stop pressed): the gateway stops the model, and keeps nothing. With `onFigure`, the turn is
  * streamed, so the page hears when the reply's figure is drawn and then checked (D166); else it comes whole.
  */
-export async function askGoalTutor(slug: string, question: string, signal?: AbortSignal, onFigure?: (stage: FigureStage) => void): Promise<GoalMessage[]> {
-  if (!onFigure) return call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question }, signal).then((r) => r.messages);
-  const res = await fetch(goalTutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question, stream: true }), ...(signal ? { signal } : {}) });
+export async function askGoalTutor(slug: string, question: string, signal?: AbortSignal, onFigure?: (stage: FigureStage) => void, /** The figure open beside the tutor. */ figure?: string): Promise<GoalMessage[]> {
+  if (!onFigure) return call<{ messages: GoalMessage[] }>(goalTutorPath(slug), { question, figure }, signal).then((r) => r.messages);
+  const res = await fetch(goalTutorPath(slug), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question, stream: true, figure }), ...(signal ? { signal } : {}) });
   let messages: GoalMessage[] | null = null;
   let failed: string | null = null;
   await readEvents(res, (name, data) => {

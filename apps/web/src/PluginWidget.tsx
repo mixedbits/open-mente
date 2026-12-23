@@ -1,5 +1,5 @@
 import { pluginName, readWidget, widgetNote, type Widget, type WidgetView } from "@openmente/plugin-sdk";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { askWidget, getWidget, keepWidget } from "./api.ts";
 
 /**
@@ -25,21 +25,29 @@ export function PluginWidget({ block, widget }: { block: string; widget: Widget 
 const HEIGHT = { least: 40, most: 1600 };
 
 /** What a frame said, if it is something a frame may say: how high it is, that it couldn't draw, or what it asks or keeps. */
-export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | "failed" | null {
+export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | "failed" | null {
   const { om, type, height, id, data: asked, state, words } = (data ?? {}) as Record<string, unknown>;
   if (om !== "widget") return null;
   if (type === "failed") return "failed";
   if (type === "ask" && typeof id === "number") return { ask: id, data: asked ?? null };
+  if (type === "tell") return { tell: asked ?? null };
   if (type === "keep" && typeof words === "string") return { keep: state ?? null, words };
   if (type !== "size" || typeof height !== "number" || !Number.isFinite(height)) return null;
   return { height: Math.min(HEIGHT.most, Math.max(HEIGHT.least, Math.ceil(height))) };
 }
+
+/** Whether the text a figure stands in is a question that counts: its frame is told, and gives nothing of the answer away. */
+export const InGradedQuestion = createContext(false);
+
+/** The frames on the page, by their plugin: what one tells, the others of the same plugin hear, and nobody else. */
+const frames = new Map<Window, string>();
 
 /**
  * The plugin's own page for a figure, sealed: it is handed the figure's text and how it was left, and says how high it is.
  * What it asks goes to its own plugin alone, by way of the app, which may refuse.
  */
 function PluginFrame({ block, view, height, onHeight, onKept }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void; onKept: (wasKept: boolean) => void }) {
+  const graded = useContext(InGradedQuestion);
   const frame = useRef<HTMLIFrameElement>(null);
   const keeping = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
@@ -54,16 +62,23 @@ function PluginFrame({ block, view, height, onHeight, onKept }: { block: string;
         const keep = () => keepWidget(block, said.keep, said.words);
         keeping.current = keeping.current.then(() => keep().catch(() => new Promise((again) => setTimeout(again, 2000)).then(keep))).then(() => onKept(true), () => onKept(false));
       }
-      else {
+      else if ("tell" in said) {
+        for (const [other, plugin] of frames) if (plugin === view.plugin && other !== event.source) other.postMessage({ om: "widget", type: "told", data: said.tell }, "*");
+      } else {
         const answer = (more: object) => frame.current?.contentWindow?.postMessage({ om: "widget", type: "answer", id: said.ask, ...more }, "*");
         askWidget(block, said.data).then((answered) => answer({ answer: answered }), (error: Error) => answer({ error: error.message }));
       }
     };
+    const own = frame.current?.contentWindow;
+    if (own) frames.set(own, view.plugin);
     window.addEventListener("message", hear);
-    return () => window.removeEventListener("message", hear);
-  }, [block, onHeight, onKept]);
+    return () => {
+      if (own && frames.delete(own)) for (const [other, plugin] of frames) if (plugin === view.plugin) other.postMessage({ om: "widget", type: "told", data: null }, "*");
+      window.removeEventListener("message", hear);
+    };
+  }, [block, view.plugin, onHeight, onKept]);
   const show = () => frame.current?.contentWindow?.postMessage({
-    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept,
+    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded,
   }, "*");
   return (
     <iframe

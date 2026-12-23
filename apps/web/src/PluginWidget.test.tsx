@@ -37,6 +37,7 @@ describe("a plugin's figure on the page", () => {
     expect(readFrameMessage({ om: "widget", type: "failed" })).toBe("failed");
     expect(readFrameMessage({ om: "widget", type: "ask", id: 2, data: { elo: 1200 } })).toEqual({ ask: 2, data: { elo: 1200 } });
     expect(readFrameMessage({ om: "widget", type: "keep", state: [1], words: "A game." })).toEqual({ keep: [1], words: "A game." });
+    expect(readFrameMessage({ om: "widget", type: "tell", data: { at: 1 } })).toEqual({ tell: { at: 1 } });
     for (const other of [{ om: "widget", type: "ask", id: "2" }, { om: "widget", type: "keep", state: 1 }, null, "size", { type: "size", height: 3 }, { om: "widget", type: "size", height: "3" }, { om: "widget", type: "size", height: NaN }, { om: "plane", type: "state" }]) expect(readFrameMessage(other)).toBeNull();
   });
 
