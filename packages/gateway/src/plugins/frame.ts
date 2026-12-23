@@ -17,6 +17,8 @@ import type { PluginHost } from "./host.ts";
  * `openmente.record(id, data)` keeps something for good (a game played), or with `null` removes it, and `openmente.records()`
  * is a promise of all there are, `{ id, at, data }`, from any of the plugin's figures, the last kept first.
  *
+ * What a figure gives `openmente.onHelped(hear)` is called when the tutor has answered a question asked with it open.
+ *
  * `openmente.tell(data)` is heard by the plugin's other figures on the page, by what they gave `openmente.onTold(hear)`:
  * so a figure in the tutor's reply can point at the one the learner has open. They hear `null` when one of them is gone.
  */
@@ -24,7 +26,7 @@ const bridge = String.raw`
 const openmente = (() => {
   "use strict";
   const root = document.getElementById("figure");
-  let draw, shown, hear, drawn = false;
+  let draw, shown, hear, helped, drawn = false;
   const say = (type, more) => parent.postMessage({ om: "widget", type, ...more }, "*");
   const size = () => { if (drawn) say("size", { height: Math.ceil(root.getBoundingClientRect().height) }); };
   const asked = new Map();
@@ -55,6 +57,10 @@ const openmente = (() => {
       else waiting?.reject(new Error(String(data.error)));
       return;
     }
+    if (data.type === "helped") {
+      helped?.();
+      return;
+    }
     if (data.type === "told") {
       hear?.(data.data);
       return;
@@ -72,6 +78,7 @@ const openmente = (() => {
     record(id, data) { say("record", { key: String(id), data }); },
     tell(data) { say("tell", { data }); },
     onTold(given) { hear = given; },
+    onHelped(given) { helped = given; },
     keep(state, words = "") { say("keep", { state, words: String(words) }); },
   });
 })();

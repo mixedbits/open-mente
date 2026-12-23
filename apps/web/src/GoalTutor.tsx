@@ -5,6 +5,7 @@ import { CostHint, useModelsChanged, MoreWith } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
 import { InlineText, MathText } from "./MathText.tsx";
+import { TUTOR_HELPED } from "./PluginWidget.tsx";
 import { ToLatest, useLatestMessage } from "./chatScroll.tsx";
 import { keptAfterStop, SendOrStop, sendsOnEnter, stopOnEscape, submitLikeItsButton, StoppedNote, StopStatus, useReplyStop } from "./StopReply.tsx";
 
@@ -70,6 +71,7 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
     try {
       const turn = await api.askGoalTutor(slug, q, signal, setFigureStage, beside);
       setView((v) => withTurn(v, turn));
+      if (beside !== undefined) window.dispatchEvent(new CustomEvent(TUTOR_HELPED, { detail: beside }));
     } catch (e) {
       if (signal.aborted) showStopped(q, savedBefore);
       else {

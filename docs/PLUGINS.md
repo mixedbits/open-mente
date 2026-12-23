@@ -22,6 +22,7 @@ in a fork, with keys of its own).
 | **Open from a goal's page** | `start` | **Play chess** |
 | **Let the tutor see** what the learner is doing | `openmente.keep(state, words)` | advise on the game that is open |
 | **Let the tutor point** at the learner's figure | `beside`, `openmente.tell` | draw arrows on their own board |
+| **Know when the tutor helped** | `openmente.onHelped` | rate the learner on their own, and with help |
 | **Keep things for good** | `openmente.record`, `records` | keep every game, with playback |
 
 Each is optional. Start with `facts` or one figure.
@@ -174,6 +175,7 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 | `ask(data)` | A promise of the worker's answer to `ask`. It rejects with the app's words to show the learner: it is refused, or the worker failed |
 | `keep(state, words)` | Keeps this figure as it is now: there as `kept` when it is shown again, and as `latest` in the plugin's other figures. `words` is what the tutor is told: 2,000 characters, and over 4,000 nothing is kept |
 | `record(id, data)`, `records()` | Keeps something for good, or removes it with `null`; a promise of all there are, the last kept first. An `id` is letters, digits, `-` and `_`, at most 40 |
+| `onHelped(hear)` | Called when the tutor has answered a question asked with this figure open: what the learner does next isn't all their own |
 | `tell(data)`, `onTold(hear)` | What one figure says, the plugin's other figures on the page hear. They hear `null` when one of them is gone |
 
 `ask`, `keep`, `record` and `records` need `"asks": true` on the kind.

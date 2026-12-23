@@ -8,6 +8,9 @@ export const MOST = 3400;
 export const STEP = 50;
 const MOST_MOVES = 800;
 
+/** How a game ended that the learner gave up. */
+export const GIVEN_UP = "resignation";
+
 export type Reply = { move: string } | { move: null; why: string };
 
 export interface Game {
@@ -37,6 +40,27 @@ export function replay(start: string, moves: readonly unknown[]): Game | undefin
     game.sans.push(played.san);
   }
   return { ...game, end: endOf(game.positions) };
+}
+
+/** A game as it is kept, as far as its end and what it says of the learner go. */
+export interface Ended {
+  start: string;
+  moves: string[];
+  /** The learner's. */
+  side: Side;
+  elo: number;
+  /** They gave it up. */
+  resigned?: true;
+  /** It was gone on with from a game that was over: a second try, which says nothing of how strong they are. */
+  fork?: true;
+  /** After how many moves they asked the tutor, and how often they took one back; not there when nobody counted. */
+  help?: { asked: number[]; back: number };
+}
+
+/** A kept game played again, over also when it was given up. */
+export function gameOf({ start, moves, side, resigned }: Ended): Game | undefined {
+  const game = replay(start, moves);
+  return game && !game.end && resigned ? { ...game, end: { won: side === "w" ? "b" : "w", how: GIVEN_UP } } : game;
 }
 
 /** Where a side can't mate whatever is played: bare kings, or one knight or bishop beside them. */

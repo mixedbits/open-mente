@@ -41,6 +41,9 @@ export function readFrameMessage(data: unknown): { height: number } | { ask: num
 /** Whether the text a figure stands in is a question that counts: its frame is told, and gives nothing of the answer away. */
 export const InGradedQuestion = createContext(false);
 
+/** Told on the window when the tutor has answered a question asked with a figure open beside it: `detail` is its block. */
+export const TUTOR_HELPED = "openmente-tutor-helped";
+
 /** The frames on the page, by their plugin: what one tells, the others of the same plugin hear, and nobody else. */
 const frames = new Map<Window, string>();
 
@@ -90,8 +93,13 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     };
     const own = frame.current?.contentWindow;
     if (own) frames.set(own, view.plugin);
+    const helped = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === block) frame.current?.contentWindow?.postMessage({ om: "widget", type: "helped" }, "*");
+    };
     window.addEventListener("message", hear);
+    window.addEventListener(TUTOR_HELPED, helped);
     return () => {
+      window.removeEventListener(TUTOR_HELPED, helped);
       if (own && frames.delete(own)) for (const [other, plugin] of frames) if (plugin === view.plugin) other.postMessage({ om: "widget", type: "told", data: null }, "*");
       window.removeEventListener("message", hear);
     };

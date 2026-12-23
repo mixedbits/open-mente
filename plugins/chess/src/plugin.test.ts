@@ -10,7 +10,8 @@ import { bestLines, hasEngine, MOST_TIME } from "./engine.ts";
 import { type Board, figures, readBoard } from "./figure.ts";
 import { after, inCheck, legalMoves, play, readFen, START } from "figurefactory-chess/rules";
 import { careless, reply } from "./game.ts";
-import { LEAST, MOST, replay } from "./played.ts";
+import { type Ended, gameOf, LEAST, MOST, replay } from "./played.ts";
+import { ratingsOf } from "./rating.ts";
 import { linesIn, playLine, startPosition, writeFen } from "./lines.ts";
 import { LINES } from "./openings.ts";
 import { NOT_PINNED, pinsIn, reaching, seen } from "./sees.ts";
@@ -337,6 +338,43 @@ it("writes a whole game down when asked, and says when it leaves some out", () =
   const moves = Array.from({ length: 40 }, (_, k) => ["Nf3", "Nf6", "Ng1", "Ng8"][k % 4]!);
   expect(written(1, "w", moves, Infinity)).toContain("20. Ng1 Ng8");
   expect(written(1, "w", moves)).toMatch(/8\. Ng1 Ng8 …$/);
+});
+
+describe("the learner's rating", () => {
+  const FOOL = ["f2f3", "e7e5", "g2g4", "d8h4"];
+  const SCHOLAR = ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"];
+  const game = (won: boolean, more: Partial<Ended> = {}): Ended => ({ start: START, moves: won ? SCHOLAR : FOOL, side: "w", elo: 1100, help: { asked: [], back: 0 }, ...more });
+  const many = (count: number, each: (k: number) => Ended) => ratingsOf(Array.from({ length: count }, (_, k) => each(k)));
+
+  it("goes to where half the games are won, and gets surer", () => {
+    const { helped, alone } = many(30, (k) => game(k % 2 === 0));
+    expect(Math.abs(helped.rating - 1100)).toBeLessThan(40);
+    expect(alone).toEqual(helped);
+    expect(helped.give).toBeLessThan(ratingsOf([game(true)]).helped.give);
+    expect(helped.games).toBe(30);
+    expect(ratingsOf([])).toMatchObject({ helped: { games: 0 }, alone: { games: 0 } });
+  });
+
+  it("is lower on their own the more help they had, and the same with help", () => {
+    const [none, some, more, back] = [{ asked: [], back: 0 }, { asked: [0], back: 0 }, { asked: [0, 2], back: 0 }, { asked: [0], back: 1 }].map((help) => many(20, (k) => game(k % 2 === 0, k % 2 === 0 ? { help } : {})));
+    expect(new Set([none, some, more, back].map((each) => each!.helped.rating)).size).toBe(1);
+    expect(none!.alone.rating).toBeGreaterThan(some!.alone.rating);
+    expect(some!.alone.rating).toBeGreaterThan(more!.alone.rating);
+    expect(back!.alone.rating).toBe(more!.alone.rating);
+    // Two questions about one move are help with one move.
+    expect(many(1, () => game(true, { help: { asked: [2, 2], back: 0 } })).alone.rating).toBe(many(1, () => game(true, { help: { asked: [2], back: 0 } })).alone.rating);
+  });
+
+  it("goes by finished games from the usual start, given up ones among them, and by none gone on with", () => {
+    const { help: _help, ...before } = game(true);
+    expect(ratingsOf([before])).toMatchObject({ helped: { games: 1 }, alone: { games: 0 } });
+    for (const not of [game(true, { fork: true }), game(true, { moves: ["e2e4", "e7e5"] }), game(true, { start: "7k/8/6K1/8/8/8/8/R7 w - - 0 1", moves: ["a1a8"] }), game(true, { moves: ["e2e5"] })]) expect(ratingsOf([not]).helped.games).toBe(0);
+    const resigned = game(true, { moves: ["e2e4", "e7e5"], resigned: true });
+    expect(ratingsOf([resigned]).helped.rating).toBeLessThan(800);
+    expect(gameOf(resigned)!.end).toEqual({ won: "b", how: "resignation" });
+    // Over on the board, it can't be given up.
+    expect(gameOf(game(true, { resigned: true }))!.end!.how).toBe("checkmate");
+  });
 });
 
 describe("a game against the engine", () => {
