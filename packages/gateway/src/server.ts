@@ -5,6 +5,7 @@ import type { PluginShelf } from "./plugins/shelf.ts";
 import { sendPlaneFrame } from "./plugins/plane-frame.ts";
 import { handleUpdates } from "./api/updates.ts";
 import type { PluginCatalogue } from "./plugins/catalogue.ts";
+import type { UpdateChoices } from "./plugins/choices.ts";
 import { sendPluginFrame } from "./plugins/frame.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { handlePhone } from "./api/phone.ts";
@@ -53,6 +54,7 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
   /** The plugins on this computer, to be removed from it. */
   pluginShelf?: PluginShelf;
   pluginCatalogue?: PluginCatalogue;
+  updateChoices?: UpdateChoices;
   /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */
   phone?: import("./phone/phone.ts").PhoneLinks;
   /** The launch's token (D152): every `/api` request must carry it. */
@@ -168,8 +170,8 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       return;
     }
     if (await handlePlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, req, res, url.pathname)) return;
-    if (await handleGoalPlugins(opts.store, opts.plugins, opts.pluginCatalogue, req, res, url.pathname)) return;
-    if (await handleUpdates(opts.home, opts.pluginCatalogue, VERSION, req, res, url.pathname)) return;
+    if (await handleGoalPlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, opts.updateChoices, req, res, url.pathname)) return;
+    if (await handleUpdates(opts.updateChoices, opts.pluginCatalogue, VERSION, req, res, url.pathname)) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;
     if (await handlePractice(opts, req, res, url.pathname)) return;
     if (await handleWorksheets(opts, req, res, url.pathname)) return;

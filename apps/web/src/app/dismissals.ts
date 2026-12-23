@@ -46,27 +46,3 @@ export function writeDismissals(dismissals: Dismissals, to: DismissalStorage | n
     // Storage full or unavailable: the toast just comes back next time.
   }
 }
-
-const NOT_NOW = "openmente.notNow";
-
-/** What was offered once and answered with Not now (a plugin for a goal, a version of the app): kept on this computer, so it isn't offered again. */
-export function isNotNow(offer: string, from: DismissalStorage | null = storage()): boolean {
-  return notNow(from).includes(offer);
-}
-
-export function sayNotNow(offer: string, to: DismissalStorage | null = storage()): void {
-  try {
-    to?.setItem(NOT_NOW, JSON.stringify([...notNow(to).filter((each) => each !== offer), offer].slice(-200)));
-  } catch {
-    // It is offered again next time.
-  }
-}
-
-function notNow(from: DismissalStorage | null): string[] {
-  try {
-    const parsed: unknown = JSON.parse(from?.getItem(NOT_NOW) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((each) => typeof each === "string") : [];
-  } catch {
-    return [];
-  }
-}

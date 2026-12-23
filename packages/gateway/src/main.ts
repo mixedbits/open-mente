@@ -1,6 +1,7 @@
 // First: every outbound request goes through the gate (D151), before any other module is loaded.
 import "./net/gate-on.ts";
 import { PluginCatalogue } from "./plugins/catalogue.ts";
+import { UpdateChoices } from "./plugins/choices.ts";
 import { DailyLook } from "./plugins/daily.ts";
 import { PluginHost } from "./plugins/host.ts";
 import { PluginShelf } from "./plugins/shelf.ts";
@@ -125,6 +126,8 @@ const onModelsChanged = () => {
   planBuildsFor(store).cancelAll();
   preparer.cancelAll();
   lessonQueue.modelsChanged();
+  // The first model chosen is the end of setting up: what fits the first goal can be suggested on its page.
+  void dailyLook.look();
 };
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
 const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
@@ -147,13 +150,14 @@ const plugins = new PluginHost();
 setPlugins({ store, host: plugins });
 // Plugins being written run from a folder, unsigned: never in the shipped app, which is compiled with Bun.
 const writing = "Bun" in globalThis ? [] : (process.env.OPENMENTE_PLUGINS ?? "").split(delimiter).filter(Boolean);
-// What there is to add is asked for only when the learner opens the plugins' page.
+// What there is to add is asked for when the learner opens the plugins' page, and by the daily look (below).
 const pluginCatalogue = new PluginCatalogue(join(home, "plugins"));
+const updateChoices = new UpdateChoices(home);
 const pluginShelf = new PluginShelf(join(home, "plugins"), plugins, { writing, catalogue: pluginCatalogue });
 // Checking every file of a large plugin takes a moment: the app doesn't wait for it.
 void pluginShelf.load();
 const server = createGateway({
-  plugins, pluginShelf, pluginCatalogue, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+  plugins, pluginShelf, pluginCatalogue, updateChoices, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 setGatewayHost(`127.0.0.1:${bound}`);
@@ -172,11 +176,8 @@ store.pruneWorksheets(shownInPractice, ({ goalId, code }) => {
 // Reminders go to the desktop shell as OPENMENTE_NOTIFY lines on stdout (shown as native notifications).
 const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
 reminders.start();
-// New versions of the app and its plugins, looked for once a day unless that is turned off; and not before the learner has set it up, and been told.
-const dailyLook = new DailyLook({ catalogue: pluginCatalogue, shelf: pluginShelf, wanted: async () => {
-  const { updates, models } = await loadConfig(home);
-  return updates.check && models.primary !== undefined;
-} });
+// New versions of the app and its plugins, looked for once a day unless that is turned off, and not before the app is set up.
+const dailyLook = new DailyLook({ catalogue: pluginCatalogue, shelf: pluginShelf, choices: updateChoices, isSetUp: async () => (await loadConfig(home)).models.primary !== undefined });
 dailyLook.start();
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
 // The theme chosen in Settings, for the desktop shell to set its window to; again whenever it is changed.

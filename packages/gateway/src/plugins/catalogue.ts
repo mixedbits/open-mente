@@ -1,5 +1,5 @@
 import { createHash, sign, verify } from "node:crypto";
-import { lstat, mkdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { PLUGIN_CONTRACT } from "@openmente/plugin-sdk";
@@ -68,7 +68,14 @@ export interface Offer {
   release: Release;
 }
 
-export class CatalogueError extends Error {}
+export class CatalogueError extends Error {
+  /** Nothing answered at all, as without the internet: worth trying again soon. */
+  readonly isUnanswered: boolean;
+  constructor(message: string, { isUnanswered = false }: { isUnanswered?: boolean } = {}) {
+    super(message);
+    this.isUnanswered = isUnanswered;
+  }
+}
 
 export function signCatalogue(catalogue: Catalogue, privateKey: string, keyName: string): Buffer {
   const text = Buffer.from(JSON.stringify(catalogueSchema.parse(catalogue)));
@@ -149,29 +156,18 @@ export class PluginCatalogue {
     const file = await this.#download(LIST_AT, MOST_LIST, LIST_TIME, "The list of plugins couldn't be fetched. Check that this computer is online, and try again.");
     const list = readCatalogue(file, this.#keys);
     if (this.#list && list.number < this.#list.number) throw new CatalogueError("The list of plugins that came is older than the one here, so it wasn't used.");
-    const isNew = this.#list?.number !== list.number;
+    if (this.#list?.number === list.number) return false;
     // Gone by from now on, though it can't be kept: what it withdraws must stop, also on a full disk.
     this.#list = list;
-    try {
-      if (isNew) await keep(this.#folder, file);
-      // When it was fetched, also for one that is as it was.
-      const now = new Date(this.#now());
-      await utimes(join(this.#folder, LIST_FILE), now, now);
-    } catch (error) {
-      console.error(`[plugins] the list couldn't be kept: ${(error as Error).message}`);
-    }
-    return isNew;
+    await keep(this.#folder, file).catch((error: unknown) => console.error(`[plugins] the list couldn't be kept: ${(error as Error).message}`));
+    return true;
   }
 
-  /** When the list was last fetched, in ms; 0 when it never was. */
-  async fetchedAt(): Promise<number> {
-    return (await stat(join(this.#folder, LIST_FILE)).catch(() => undefined))?.mtimeMs ?? 0;
-  }
-
-  /** The newest OpenMente, when that is newer than `current`. */
+  /** The newest OpenMente, when that is newer than `current`; to a trial version (`0.2.0-beta.1`), the one it was a trial of is. */
   newerApp(current: string): { version: string; about: string } | null {
     const app = this.#list?.app;
-    return app && byVersion(app.version, current) < 0 ? app : null;
+    const order = app ? byVersion(app.version, current) : 0;
+    return app && (order < 0 || (order === 0 && current.includes("-"))) ? app : null;
   }
 
   get outOfDate(): boolean {
@@ -204,8 +200,10 @@ export class PluginCatalogue {
   async #download(at: string, most: number, time: number, failed: string): Promise<Buffer> {
     const chunks: Uint8Array[] = [];
     let length = 0;
+    let isUnanswered = true;
     try {
       const response = await this.#fetch(RELEASES + at, { signal: AbortSignal.timeout(time), headers: { accept: "application/octet-stream" } });
+      isUnanswered = false;
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
       for await (const chunk of response.body) {
         length += chunk.byteLength;
@@ -214,7 +212,7 @@ export class PluginCatalogue {
       }
     } catch (error) {
       console.error(`[plugins] ${at}: ${(error as Error).message}`);
-      throw new CatalogueError(failed);
+      throw new CatalogueError(failed, { isUnanswered });
     }
     return Buffer.concat(chunks);
   }

@@ -1,23 +1,31 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { loadConfig, updateConfig } from "../config.ts";
 import type { PluginCatalogue } from "../plugins/catalogue.ts";
+import type { UpdateChoices } from "../plugins/choices.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 /** Where a version's notes and installer are. */
 const RELEASE_PAGE = "https://github.com/mixedbits/open-mente/releases/tag/v";
 
-/** Whether the app looks for new versions once a day, and the newer one there is, from the list as it was last fetched. */
-export async function handleUpdates(home: string | undefined, catalogue: PluginCatalogue | undefined, current: string, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  if (path !== "/api/updates") return false;
-  if (req.method !== "GET" && req.method !== "PUT") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
-  let { check } = (await loadConfig(home)).updates;
-  if (req.method === "PUT") {
-    const wanted = z.strictObject({ check: z.boolean() }).parse(await readJsonBody(req, 200));
-    check = (await updateConfig((now) => ({ ...now, updates: wanted }), home)).updates.check;
+/**
+ * Whether the app looks for new versions once a day, and the newer one there is, from the list as it was last fetched, until
+ * it is dismissed. `not-now`: what was offered and isn't wanted, a version of the app or a plugin for a goal.
+ */
+export async function handleUpdates(choices: UpdateChoices | undefined, catalogue: PluginCatalogue | undefined, current: string, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  if (path !== "/api/updates" && path !== "/api/updates/not-now") return false;
+  if (!choices) throw new HttpError(503, "updates_unavailable", "New versions can't be looked for here.");
+  if (path === "/api/updates/not-now") {
+    if (req.method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+    const { offer } = z.strictObject({ offer: z.string().regex(/^(?:version [\d.]{5,20}|plugin [a-z0-9-]{1,48} [\w-]{1,80})$/) }).parse(await readJsonBody(req, 400));
+    await choices.sayNotNow(offer);
+    sendJson(res, 200, { ok: true });
+    return true;
   }
+  if (req.method === "PUT") await choices.change(z.strictObject({ check: z.boolean() }).parse(await readJsonBody(req, 200)));
+  else if (req.method !== "GET") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  const { check, notNow } = await choices.read();
   await catalogue?.read();
   const newer = catalogue?.newerApp(current);
-  sendJson(res, 200, { check, current, newer: newer ? { ...newer, page: RELEASE_PAGE + newer.version } : null });
+  sendJson(res, 200, { check, current, newer: newer && !notNow.includes(`version ${newer.version}`) ? { ...newer, page: RELEASE_PAGE + newer.version } : null });
   return true;
 }

@@ -1,23 +1,22 @@
 import { useEffect, useState } from "react";
 import * as api from "../api.ts";
 import { appLink } from "../links.ts";
-import { isNotNow, sayNotNow } from "./dismissals.ts";
 
 /** How often a page left open sees whether there is a new version, which the gateway looks for once a day. */
 const LOOKS = 6 * 60 * 60_000;
 
-/** That there is a newer OpenMente, once for each version: where to read about it and get it. */
+/** That there is a newer OpenMente, until it is dismissed: where to read about it and get it. */
 export function NewVersion() {
   const [newer, setNewer] = useState<api.Updates["newer"]>(null);
   useEffect(() => {
-    const look = () => void api.getUpdates().then(({ newer: found }) => setNewer(found && !isNotNow(`version ${found.version}`) ? found : null), () => undefined);
+    const look = () => void api.getUpdates().then(({ newer: found }) => setNewer(found), () => undefined);
     look();
     const timer = setInterval(look, LOOKS);
     return () => clearInterval(timer);
   }, []);
   if (!newer) return null;
   return <NewVersionNote newer={newer} onDismiss={() => {
-    sayNotNow(`version ${newer.version}`);
+    void api.sayNotNow(`version ${newer.version}`).catch(() => undefined);
     setNewer(null);
   }} />;
 }

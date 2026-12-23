@@ -61,6 +61,10 @@ export class PluginShelf {
     return this.#writing.has(id);
   }
 
+  isAdding(id: string): boolean {
+    return this.#adding.has(id);
+  }
+
   /** Until what is on the shelf is known: before that, "no plugins" would be a wrong answer. */
   get ready(): Promise<void> {
     return this.#loading;

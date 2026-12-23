@@ -1,4 +1,6 @@
 import type { PluginCatalogue } from "./catalogue.ts";
+import { CatalogueError } from "./catalogue.ts";
+import type { UpdateChoices } from "./choices.ts";
 import type { PluginShelf } from "./shelf.ts";
 
 /**
@@ -12,18 +14,24 @@ const LOOKS = 60 * 60_000;
 /** After the start, which has enough to do. */
 const FIRST = 15_000;
 
+export interface DailyLookOptions {
+  catalogue: PluginCatalogue;
+  shelf: PluginShelf;
+  choices: UpdateChoices;
+  /** Whether the app is set up: until then the learner hasn't been told. */
+  isSetUp: () => Promise<boolean>;
+  now?: () => number;
+}
+
 export class DailyLook {
-  readonly #catalogue: PluginCatalogue;
-  readonly #shelf: PluginShelf;
-  readonly #wanted: () => Promise<boolean>;
+  readonly #options: DailyLookOptions;
   readonly #now: () => number;
   #timers: NodeJS.Timeout[] = [];
+  #looking: Promise<boolean> | undefined;
 
-  constructor({ catalogue, shelf, wanted, now = Date.now }: { catalogue: PluginCatalogue; shelf: PluginShelf; wanted: () => Promise<boolean>; now?: () => number }) {
-    this.#catalogue = catalogue;
-    this.#shelf = shelf;
-    this.#wanted = wanted;
-    this.#now = now;
+  constructor(options: DailyLookOptions) {
+    this.#options = options;
+    this.#now = options.now ?? Date.now;
   }
 
   start(): void {
@@ -36,14 +44,25 @@ export class DailyLook {
     for (const timer of this.#timers) clearTimeout(timer);
   }
 
-  /** Whether it asked. Offline, or with the list out of reach, it says nothing: it looks again in an hour. */
-  async look(): Promise<boolean> {
+  /** Looks, when it is time. Whether it asked. */
+  look(): Promise<boolean> {
+    return (this.#looking ??= this.#look().finally(() => (this.#looking = undefined)));
+  }
+
+  async #look(): Promise<boolean> {
+    const { catalogue, shelf, choices, isSetUp } = this.#options;
     try {
-      if (!this.#catalogue.published || !(await this.#wanted())) return false;
-      const since = this.#now() - (await this.#catalogue.fetchedAt());
+      const { check, lookedAt } = await choices.read();
+      if (!catalogue.published || !check || !(await isSetUp())) return false;
+      const since = this.#now() - lookedAt;
       // Well below 0, the computer's clock was set back: better asked once more than not for long.
       if (since > -LOOKS && since < DAY) return false;
-      await this.#shelf.refresh();
+      // Any answer is enough for a day, a useless one too. Only with none at all, as offline, is it asked again in an hour.
+      const wasAnswered = await shelf.refresh().then(() => true, (error: unknown) => {
+        console.error(`[updates] ${(error as Error).message}`);
+        return !(error instanceof CatalogueError && error.isUnanswered);
+      });
+      if (wasAnswered) await choices.change({ lookedAt: this.#now() });
       return true;
     } catch (error) {
       console.error(`[updates] ${(error as Error).message}`);

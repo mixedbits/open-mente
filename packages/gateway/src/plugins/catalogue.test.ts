@@ -12,6 +12,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { pack, unpack } from "./archive.ts";
 import { type Catalogue, type CatalogueOptions, LIST_AT, LIST_FILE, PluginCatalogue, readCatalogue, RELEASES, signCatalogue } from "./catalogue.ts";
+import { UpdateChoices } from "./choices.ts";
 import { DailyLook } from "./daily.ts";
 import { PluginHost } from "./host.ts";
 import { PluginShelf } from "./shelf.ts";
@@ -397,10 +398,10 @@ describe("an archive", () => {
 });
 
 describe("the daily look", () => {
-  const daily = (made: ReturnType<typeof computer>, { wanted = true, now = Date.now } = {}) => new DailyLook({ ...made, wanted: async () => wanted, now });
+  const daily = (made: ReturnType<typeof computer>, { isSetUp = true, now = Date.now, home = join(folder, "..") } = {}) => new DailyLook({ ...made, choices: new UpdateChoices(home), isSetUp: async () => isSetUp, now });
   const HOUR = 60 * 60_000;
 
-  it("asks once a day, whatever the list says, and again in an hour when it couldn't", async () => {
+  it("asks once a day, whatever the list says, also after the app was started again", async () => {
     await publish(web, keyFiles.ours, "k-1", [built("1.0.0")]);
     let at = Date.now();
     const now = () => at;
@@ -411,19 +412,36 @@ describe("the daily look", () => {
     expect(await look.look()).toBe(false);
     at += 2 * HOUR;
     // The same list as yesterday counts as looked at too.
-    expect([await look.look(), await look.look()]).toEqual([true, false]);
+    expect([await look.look(), await look.look(), await daily(computer({ now }), { now }).look()]).toEqual([true, false, false]);
     // The clock set back a year doesn't stop it until then.
     at -= 365 * 24 * HOUR;
     expect([await look.look(), await look.look()]).toEqual([true, false]);
     at += 25 * HOUR;
     rmSync(web, { recursive: true });
     asked = [];
-    expect([await look.look(), await look.look(), asked.length]).toEqual([false, false, 2]);
+    // A useless answer is one too: GitHub isn't asked every hour.
+    expect([await look.look(), await look.look(), asked.length]).toEqual([true, false, 1]);
   });
 
-  it("asks nothing when it is turned off, or by a build with no publisher", async () => {
+  it("asks again in an hour when nothing answered, and no more often when it can't write down that it did", async () => {
     await publish(web, keyFiles.ours, "k-1", [built("1.0.0")]);
-    expect(await daily(computer(), { wanted: false }).look()).toBe(false);
+    let isOnline = false;
+    const made = computer({ fetch: ((...given) => (isOnline ? fetchFromWeb(...given) : Promise.reject(new Error("offline")))) as typeof fetch });
+    // A file where its folder should be: nothing can be kept there.
+    const nowhere = join(base, `nowhere${count}`);
+    writeFileSync(nowhere, "");
+    const look = daily(made, { home: nowhere });
+    expect([await look.look(), await look.look(), asked.length]).toEqual([true, true, 0]);
+    isOnline = true;
+    expect([await look.look(), await look.look(), asked.length]).toEqual([true, false, 1]);
+  });
+
+  it("asks nothing when it is turned off, before the app is set up, or by a build with no publisher", async () => {
+    await publish(web, keyFiles.ours, "k-1", [built("1.0.0")]);
+    expect(await daily(computer(), { isSetUp: false }).look()).toBe(false);
+    const home = mkdtempSync(join(base, "off"));
+    await new UpdateChoices(home).change({ check: false });
+    expect(await daily(computer(), { home }).look()).toBe(false);
     expect(await daily(computer({ keys: {} })).look()).toBe(false);
     expect(asked).toEqual([]);
   });
@@ -438,10 +456,11 @@ describe("the daily look", () => {
     expect(await daily(made, { now: () => Date.now() + 25 * HOUR }).look()).toBe(true);
     expect(host.list()).toEqual([]);
     expect(["0.9.0", "0.10.0", "1.0.0"].map((version) => made.catalogue.newerApp(version)?.version)).toEqual(["0.10.0", undefined, undefined]);
-    // What it says of the app stays when a plugin is published, and never goes back.
+    // What it says of the app stays when a plugin is published.
     await publish(web, keyFiles.ours, "k-1", [built("1.1.0")]);
     expect(readCatalogue(readFileSync(join(web, LIST_FILE)), keys).app?.version).toBe("0.10.0");
-    await expect(publish(web, keyFiles.ours, "k-1", [], [], { app: { version: "0.9.0", about: "x" } })).rejects.toThrow("newer");
+    // To who tried it out, the version it was a trial of is newer.
+    expect(["0.10.0-beta.1", "0.11.0-beta.1"].map((version) => made.catalogue.newerApp(version)?.version)).toEqual(["0.10.0", undefined]);
   });
 });
 

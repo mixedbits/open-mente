@@ -46,7 +46,6 @@ export async function publish(out: string, keyFile: string, keyName: string, fol
   if (!existsSync(at) && !isFirst) throw new Error(`${out} has no ${LIST_FILE}: put the published one there, or say --first if there never was one`);
   const before: Omit<Catalogue, "until"> = existsSync(at) ? readCatalogue(readFileSync(at), { ...keys, [keyName]: publicKeyOf(privateKey) }) : { number: 0, plugins: [], withdrawn: [] };
   const list: Catalogue = { ...before, number: before.number + 1, until: new Date(now + LASTS).toISOString(), ...(app ? { app } : {}) };
-  if (app && before.app && byVersion(app.version, before.app.version) > 0) throw new Error(`the list tells of OpenMente ${before.app.version} already, which is newer`);
   for (const folder of folders) {
     await signAndCheck(folder, keyFile, keyName);
     const { manifest, version, platforms } = JSON.parse(readFileSync(join(folder, "plugin.json"), "utf8")) as { manifest: PluginManifest; version: string; platforms?: string[] };
@@ -88,11 +87,17 @@ if (import.meta.main) {
   if (!out || !keyFile || !keyName || (folders.length + withdraw.length === 0 && !version) || (appAt >= 0 && !about)) {
     console.error("publish.ts <out folder> <key file> <key name> <plugin folder>... [--withdraw <id>@<version>]... [--first] [--app <version> <what it brings>]");
     process.exitCode = 2;
+  } else if (version && version !== (JSON.parse(readFileSync(new URL("../../../apps/desktop/src-tauri/tauri.conf.json", import.meta.url), "utf8")) as { version: string }).version) {
+    console.error(`--app ${version} isn't the version of this checkout: publish from the commit that was released`);
+    process.exitCode = 1;
+  } else if (about !== undefined && (!/[a-z]{2}.* /i.test(about) || about.startsWith("--") || existsSync(about))) {
+    console.error(`--app needs a sentence for the learner after the version, and "${about}" doesn't look like one`);
+    process.exitCode = 1;
   } else if (!Object.hasOwn(OFFICIAL_KEYS, keyName) || OFFICIAL_KEYS[keyName] !== publicKeyOf(readFileSync(keyFile, "utf8"))) {
     console.error(`official-keys.ts doesn't have this key as "${keyName}": the app would refuse what it signs`);
     process.exitCode = 1;
   } else {
     const list = await publish(out, keyFile, keyName, folders, { withdraw, isFirst, ...(version && about ? { app: { version, about } } : {}) });
-    console.log(`List ${list.number}, good until ${list.until.slice(0, 10)}: ${list.plugins.map(({ id, releases }) => `${id} ${releases.map(({ version }) => version).join(", ")}`).join("; ")}`);
+    console.log(`List ${list.number}, good until ${list.until.slice(0, 10)}: ${list.plugins.map(({ id, releases }) => `${id} ${releases.map(({ version }) => version).join(", ")}`).join("; ")}${list.app ? `. Tells of OpenMente ${list.app.version}: "${list.app.about}"` : ""}`);
   }
 }
