@@ -9,7 +9,9 @@ import { facts as factsUntil } from "./facts.ts";
 import { bestLines, hasEngine, MOST_TIME } from "./engine.ts";
 import { type Board, figures, readBoard } from "./figure.ts";
 import { after, inCheck, legalMoves, play, readFen, START } from "figurefactory-chess/rules";
-import { careless, reply } from "./game.ts";
+import { reply } from "./game.ts";
+import { levelAt, lookFor } from "./levels.ts";
+import { pick, type Seen, type Skill } from "./pick.ts";
 import { type Ended, gameOf, LEAST, MOST, nextOwn, replay } from "./played.ts";
 import { ratingsOf } from "./rating.ts";
 import { linesIn, playLine, startPosition, writeFen } from "./lines.ts";
@@ -298,6 +300,45 @@ describe.runIf(hasEngine())("the engine", () => {
   });
 });
 
+describe("which move a player makes", () => {
+  const seen: Seen = new Map([
+    // Near at hand the pawn is there to be had; further on it costs a rook.
+    [1, [{ move: "a1a7", score: 400 }, { move: "e1e2", score: 0 }, { move: "e1d1", score: -100 }]],
+    [6, [{ move: "e1e2", score: 0 }, { move: "e1d1", score: -50 }, { move: "a1a7", score: -2000 }]],
+  ]);
+  const legal = ["a1a7", "e1e2", "e1d1", "a1a2"];
+  const clear: Skill = { sight: 1, haze: 0, missed: 0, most: 99_999, careless: 0 };
+  const often = (skill: Skill, count = 400): Record<string, number> => {
+    const made: Record<string, number> = {};
+    for (let k = 0; k < count; k++) {
+      const move = pick(seen, legal, skill);
+      made[move] = (made[move] ?? 0) + 1;
+    }
+    return made;
+  };
+
+  it("is the best they see, as far as they look", () => {
+    expect(often(clear)).toEqual({ a1a7: 400 });
+    expect(often({ ...clear, sight: 12 })).toEqual({ e1e2: 400 });
+  });
+
+  it("gives away no more than they would, also where they don't see it", () => {
+    expect(often({ ...clear, most: 500 })).toEqual({ e1e2: 400 });
+    const hazy = often({ ...clear, haze: 5000, most: 500 });
+    expect(hazy["a1a7"]).toBeUndefined();
+    // One the engine doesn't list costs more than those it does, and nobody knows how much.
+    expect(hazy["a1a2"]).toBeUndefined();
+    expect(hazy["e1d1"]).toBeGreaterThan(100);
+    expect(often({ ...clear, haze: 5000 })["a1a2"]).toBeGreaterThan(20);
+  });
+
+  it("is any there is when nothing is seen, and always a legal one", () => {
+    expect(legal).toContain(pick(new Map(), legal, clear));
+    expect(pick(seen, legal, { ...clear, careless: 1 }, () => 0.999)).toBe("a1a2");
+    for (const chance of [0, 0.5, 0.999999]) expect(legal).toContain(pick(seen, legal, { ...clear, haze: 100, missed: 1 }, () => chance));
+  });
+});
+
 describe("a board that asks, and one that points", () => {
   const castling = `kind: chess.board\ntitle: Which way?\nposition "1r4k1/8/b7/8/8/8/8/R3K2R w KQ - 0 1"`;
 
@@ -412,8 +453,13 @@ describe("a game against the engine", () => {
     expect(replay(START, [...shuffle, ...shuffle])!.end?.how).toContain("three times");
   });
 
-  it("is played at the rating asked for: by chance alone at the least, by the engine alone from 1000", async () => {
-    expect([LEAST, 700, 850, 1000, MOST].map(careless)).toEqual([1, 0.87, 0.5, 0, 0]);
+  it("is played at the rating asked for: by chance alone at the least, and better at every step from there", async () => {
+    const levels = Array.from({ length: (MOST - LEAST) / 50 + 1 }, (_, k) => levelAt(LEAST + 50 * k));
+    expect(levels[0]!.careless).toBe(1);
+    expect(levels.at(-1)).toMatchObject({ haze: 0, missed: 0, most: 0, careless: 0 });
+    for (const name of ["missed", "careless", "most"] as const) levels.slice(3).forEach((level, k) => k && expect(level[name], name).toBeLessThanOrEqual(levels[k + 2]![name]));
+    levels.forEach((level, k) => k && expect(level.sight).toBeGreaterThanOrEqual(levels[k - 1]!.sight));
+    for (const level of levels) expect(lookFor(level).depth).toBeGreaterThanOrEqual(1);
     // By chance: any legal move, with no engine asked.
     expect(await reply({ start: START, moves: ["e2e4"], elo: LEAST }, 0, () => 0)).toEqual(hasEngine() ? { move: expect.stringMatching(/^[a-h][1-8][a-h][1-8]$/) } : { move: null, why: expect.any(String) });
     for (const wrong of [null, {}, { start: START, moves: [], elo: 0 }, { start: START, moves: [], elo: 9000 }, { start: START, moves: [], elo: "1200" }, { start: START, moves: ["a1a8"], elo: 1200 }, { start: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", moves: [], elo: 1200 }]) await expect(reply(wrong, until()), JSON.stringify(wrong)).rejects.toThrow();
