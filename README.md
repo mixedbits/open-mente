@@ -292,6 +292,8 @@ each reminder, which the shell shows as a notification.
 
 A build of your own (`pnpm dist`) isn't signed. The first time you open it, right-click the app → **Open**.
 
+To make the app good at a subject of its own, as the chess plugin does, see [Writing a plugin](docs/PLUGINS.md).
+
 ## License
 
 Copyright 2026 MixedBits, LLC. OpenMente is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).

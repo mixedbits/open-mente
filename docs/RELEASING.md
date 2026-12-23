@@ -30,7 +30,7 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 1. **Choose** the version, and set it where it is written: `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml` and `Cargo.lock`, `packages/gateway/src/server.ts` and
    the `package.json` of the gateway, the web app and the desktop app. One PR, merged.
 2. **Test** on that commit: every test; the installer opened on a Mac with a copy of real data from the version before; a first start with none.
-   If the plugins' contract changed (`PLUGIN_CONTRACT`), the new app turns off every plugin made for the old one: have a new version of each ready, to publish with it.
+   If the plugins' contract changed (`PLUGIN_CONTRACT`), keep the one before in `PLUGIN_CONTRACTS`, and the plugins people have go on working. One that needs the new contract is offered to the new app only.
 3. **Build, sign and have Apple check it**, from the private signing repository: `openmente.sh <checkout> --send`.
 4. **Write the notes** from [the template](../.github/release-templates/app.md).
 5. **Make a draft release** with the tag on that commit and the files. Read it through, download the installer from it and open it.
