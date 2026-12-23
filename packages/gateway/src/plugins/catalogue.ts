@@ -13,9 +13,13 @@ import { publicKey } from "./official.ts";
  * once withdrawn stays so, and an older list can't be passed off as the newest (its number only goes up).
  */
 
-/** Where this build's plugins are published: a release of the repository, whose files are replaced as there are new ones. */
-export const PUBLISHED_AT = "https://github.com/mixedbits/open-mente/releases/download/plugins/";
+/** Where this build's plugins are published: the repository's releases (`docs/RELEASING.md`). */
+export const RELEASES = "https://github.com/mixedbits/open-mente/releases/download/";
 export const LIST_FILE = "catalogue";
+/** The list has a release of its own, in which it is replaced each time. */
+export const LIST_AT = `plugins/${LIST_FILE}`;
+/** Each version of a plugin has one too, which stays as it is. */
+export const archiveAt = (plugin: string, { version, file }: Pick<Release, "version" | "file">): string => `${plugin}-v${version}/${file}`;
 
 /** What is signed starts with this, so that no other signature is ever one for a list. */
 const SIGNED = "openmente-plugin-catalogue-v1\n";
@@ -140,7 +144,7 @@ export class PluginCatalogue {
   async #refresh(): Promise<boolean> {
     if (!this.published) return false;
     await this.read();
-    const file = await this.#download(LIST_FILE, MOST_LIST, LIST_TIME, "The list of plugins couldn't be fetched. Check that this computer is online, and try again.");
+    const file = await this.#download(LIST_AT, MOST_LIST, LIST_TIME, "The list of plugins couldn't be fetched. Check that this computer is online, and try again.");
     const list = readCatalogue(file, this.#keys);
     if (this.#list && list.number < this.#list.number) throw new CatalogueError("The list of plugins that came is older than the one here, so it wasn't used.");
     if (this.#list?.number === list.number) return false;
@@ -169,18 +173,19 @@ export class PluginCatalogue {
   }
 
   /** A version's archive, only when it is the very file the list names. */
-  async archive({ file, size, sha256 }: Release): Promise<Buffer> {
-    const bytes = await this.#download(file, size, ARCHIVE_TIME, "The plugin couldn't be downloaded. Check that this computer is online, and try again.");
+  async archive({ id: plugin, release }: Pick<Offer, "id" | "release">): Promise<Buffer> {
+    const { size, sha256 } = release;
+    const bytes = await this.#download(archiveAt(plugin, release), size, ARCHIVE_TIME, "The plugin couldn't be downloaded. Check that this computer is online, and try again.");
     if (bytes.length !== size || createHash("sha256").update(bytes).digest("hex") !== sha256) throw new CatalogueError("What was downloaded isn't the plugin that was published, so it wasn't added. Try again in a while.");
     return bytes;
   }
 
   /** A published file; given up as soon as it is larger than it should be. */
-  async #download(name: string, most: number, time: number, failed: string): Promise<Buffer> {
+  async #download(at: string, most: number, time: number, failed: string): Promise<Buffer> {
     const chunks: Uint8Array[] = [];
     let length = 0;
     try {
-      const response = await this.#fetch(PUBLISHED_AT + name, { signal: AbortSignal.timeout(time), headers: { accept: "application/octet-stream" } });
+      const response = await this.#fetch(RELEASES + at, { signal: AbortSignal.timeout(time), headers: { accept: "application/octet-stream" } });
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
       for await (const chunk of response.body) {
         length += chunk.byteLength;
@@ -188,7 +193,7 @@ export class PluginCatalogue {
         chunks.push(chunk);
       }
     } catch (error) {
-      console.error(`[plugins] ${name}: ${(error as Error).message}`);
+      console.error(`[plugins] ${at}: ${(error as Error).message}`);
       throw new CatalogueError(failed);
     }
     return Buffer.concat(chunks);

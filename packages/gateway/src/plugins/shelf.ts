@@ -142,7 +142,7 @@ export class PluginShelf {
   async #add(offer: Offer, isRemoved: () => boolean): Promise<void> {
     const { catalogue } = this.#options;
     if (!catalogue) throw new CatalogueError("Plugins can't be added here.");
-    const archive = await catalogue.archive(offer.release);
+    const archive = await catalogue.archive(offer);
     await this.#inTurn(async () => {
       if (isRemoved()) throw new CatalogueError("The plugin was removed while it was being added, so it wasn't.");
       const before = this.#host.versionOf(offer.id);
