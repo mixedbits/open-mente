@@ -11,7 +11,7 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { pack, unpack } from "./archive.ts";
-import { type Catalogue, type CatalogueOptions, LIST_FILE, PluginCatalogue, PUBLISHED_AT, readCatalogue, signCatalogue } from "./catalogue.ts";
+import { type Catalogue, type CatalogueOptions, LIST_AT, LIST_FILE, PluginCatalogue, readCatalogue, RELEASES, signCatalogue } from "./catalogue.ts";
 import { PluginHost } from "./host.ts";
 import { PluginShelf } from "./shelf.ts";
 
@@ -52,7 +52,9 @@ function built(version: string, more: object = {}, id = "chess"): string {
 }
 const fetchFromWeb = (async (url: string | URL | Request) => {
   asked.push(String(url));
-  const file = join(web, String(url).slice(PUBLISHED_AT.length));
+  // Each file is looked for only in the release it belongs to.
+  const [release, name = ""] = String(url).slice(RELEASES.length).split("/");
+  const file = join(web, release === "plugins" ? LIST_FILE : name.startsWith(release!.replace("-v", "-")) && name !== LIST_FILE ? name : "nowhere");
   return existsSync(file) ? new Response(readFileSync(file)) : new Response("no", { status: 404 });
 }) as typeof fetch;
 function computer(options: CatalogueOptions = {}) {
@@ -78,7 +80,7 @@ describe("a plugin from the published list", () => {
     expect(offer).toMatchObject({ id: "chess", title: "Chess", about: "Boards, 1.0.0.", version: "1.0.0", size: statSync(join(web, "chess-1.0.0.tar.gz")).size });
     await Promise.all([shelf.add(offer!), shelf.add(offer!)]);
     // Asked for twice, it was downloaded once.
-    expect(asked).toEqual([PUBLISHED_AT + LIST_FILE, `${PUBLISHED_AT}chess-1.0.0.tar.gz`]);
+    expect(asked).toEqual([RELEASES + LIST_AT, `${RELEASES}chess-v1.0.0/chess-1.0.0.tar.gz`]);
     expect(host.versionOf("chess")).toBe("1.0.0");
     expect(await host.call("chess", { method: "read", kind: "board", text: "text: e4" })).toEqual({ text: "e4" });
     // What is a program can be run, and what isn't can't.
@@ -239,7 +241,7 @@ describe("several things at once", () => {
     await publish(web, keyFiles.ours, "k-1", [], ["chess@1.0.0"]);
     asked = [];
     await Promise.all([shelf.load(), shelf.refresh(), shelf.load(), shelf.refresh(), shelf.load()]);
-    expect([host.list(), shelf.refused().length, asked]).toEqual([[], 1, [PUBLISHED_AT + LIST_FILE]]);
+    expect([host.list(), shelf.refused().length, asked]).toEqual([[], 1, [RELEASES + LIST_AT]]);
   });
 
   it("removed while its update is on its way, it stays removed", async () => {

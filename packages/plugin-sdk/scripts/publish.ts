@@ -3,10 +3,10 @@
  *
  *   node packages/plugin-sdk/scripts/publish.ts <out folder> <key file> <key name> <plugin folder>... [--withdraw <id>@<version>]... [--first]
  *
- * <out folder> has the `catalogue` that is published now, taken from the release (`PUBLISHED_AT` in
- * `packages/gateway/src/plugins/catalogue.ts`); with none, `--first` says that there never was one. A plugin folder is what
- * its build makes. What is written there is then put in the release: the archives first, and `catalogue` last, since it
- * names them. Nothing is sent anywhere from here.
+ * <out folder> has the `catalogue` that is published now, taken from the release
+ * `plugins`; with none, `--first` says that there never was one. A plugin folder is what
+ * its build makes. Each archive written there then goes in a release of its own (`chess-v0.1.0`), and `catalogue` last, in
+ * `plugins`, since it names them (`docs/RELEASING.md`). Nothing is sent anywhere from here.
  */
 import { createHash, createPublicKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

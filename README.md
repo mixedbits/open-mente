@@ -135,7 +135,7 @@ The Usage page shows what you've spent by day, goal, learner, job and model. Set
 
 Your study lives on your machine: a SQLite database with readable Markdown files beside it, holding your goals, plans, progress and a daily journal. No account, no telemetry, no update check.
 
-What goes out: your prompts (and a photo of handwritten work, or the PDF a goal is built from, if you send one) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on your computer, no prompt leaves it.
+What goes out: your prompts (and a photo of handwritten work, or the PDF a goal is built from, if you send one) to the model provider you picked; the names of artworks a lesson shows, looked up at Wikipedia, Wikimedia Commons, the Art Institute of Chicago and the Met; the pages you ask it to save from a link; and, if you use OpenRouter or OpenAI, a download of OpenRouter's public model list. When every model you use runs on your computer, no prompt leaves it. Opening **Settings → Plugins** fetches the list of plugins from this repository's releases on GitHub, and adding one downloads it from there; nothing about you is sent.
 
 **Any subject. Any age. Your computer, with the AI you choose.**
 
@@ -289,7 +289,8 @@ each reminder, which the shell shows as a notification.
 
 ### Unsigned builds on macOS
 
-`pnpm dist` builds are not code-signed yet. The first time you open one, right-click the app → **Open**.
+The installers on the [releases](https://github.com/mixedbits/open-mente/releases) page are signed by MixedBits, LLC and checked by Apple. One you build yourself with `pnpm dist` isn't: the first time
+you open it, right-click the app → **Open**.
 
 ## License
 
