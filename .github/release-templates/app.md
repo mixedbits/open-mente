@@ -26,7 +26,7 @@
 
 | Your computer | Download |
 |---|---|
-| Mac with Apple silicon (M1 or later), macOS 11 or later | `OpenMente_0.0.0_arm64.dmg` |
+| Mac with Apple silicon (M1 or later), macOS 13 or later | `OpenMente_0.0.0_arm64.dmg` |
 
 Open the file and drag OpenMente to Applications. To update, quit OpenMente first and replace the one that is there. The app is signed by MixedBits, LLC and checked by Apple.
 There is no version for Intel Macs, Windows or Linux yet; it can be [run from source](https://github.com/mixedbits/open-mente#readme).

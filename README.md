@@ -217,8 +217,9 @@ flowchart TB
   the subject allows: math answers are recomputed with SymPy and programs are run, in a sandbox. Mastery is computed by code from
   graded answers, never by a model.
 - **Your data stays here.** The database and the readable files are on your disk. What goes out: your prompts, to the model
-  provider you chose, unless every model is local; the artwork lookups and the pages you save from a link; and, if you use
-  OpenRouter or OpenAI, a request for OpenRouter's public model list.
+  provider you chose, unless every model is local; the artwork lookups and the pages you save from a link; if you use
+  OpenRouter or OpenAI, a request for OpenRouter's public model list; and, when you open Settings → Plugins or add one,
+  requests to GitHub for the plugin list and the plugin.
 
 ## Layout
 
@@ -289,8 +290,7 @@ each reminder, which the shell shows as a notification.
 
 ### Unsigned builds on macOS
 
-The installers on the [releases](https://github.com/mixedbits/open-mente/releases) page are signed by MixedBits, LLC and checked by Apple. One you build yourself with `pnpm dist` isn't: the first time
-you open it, right-click the app → **Open**.
+A build of your own (`pnpm dist`) isn't signed. The first time you open it, right-click the app → **Open**.
 
 ## License
 

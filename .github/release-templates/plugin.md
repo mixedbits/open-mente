@@ -19,7 +19,7 @@
 
 | | |
 |---|---|
-| OpenMente | 0.0.0 or later |
+| OpenMente | 0.0.0 or later, until a release of it says that it needs a newer plugin |
 | Computers | Mac with Apple silicon |
 | Download | 00 MB |
 

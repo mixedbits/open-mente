@@ -19,7 +19,7 @@ People read the first two. The third is for the app: its one file is replaced ea
 - **MINOR:** something new. Before 1.0, also anything that changes how an existing thing works.
 - **MAJOR:** 1.0 is when we ask people who don't know us to rely on it. After it, a change that needs something of the learner.
 
-A version is never published twice with other files: a mistake is fixed with a new version. A trial version is `v0.2.0-beta.1`, marked as a pre-release.
+A version is never published twice with other files: a mistake is fixed with a new version. A trial version of the app is `v0.2.0-beta.1`, marked as a pre-release.
 
 ## When
 
@@ -27,9 +27,10 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 
 ## Releasing the app
 
-1. **Choose** the version, and set it where it is written: `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml`, `packages/gateway/src/server.ts` and
+1. **Choose** the version, and set it where it is written: `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml` and `Cargo.lock`, `packages/gateway/src/server.ts` and
    the `package.json` of the gateway, the web app and the desktop app. One PR, merged.
 2. **Test** on that commit: every test; the installer opened on a Mac with a copy of real data from the version before; a first start with none.
+   If the plugins' contract changed (`PLUGIN_CONTRACT`), the new app turns off every plugin made for the old one: have a new version of each ready, to publish with it.
 3. **Build, sign and have Apple check it**, from the private signing repository: `openmente.sh <checkout> --send`.
 4. **Write the notes** from [the template](../.github/release-templates/app.md).
 5. **Make a draft release** with the tag on that commit and the files. Read it through, download the installer from it and open it.
@@ -43,6 +44,10 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 4. **Sign, pack and list**: `packages/plugin-sdk/scripts/publish.ts`, starting from the published `catalogue`.
 5. **Publish its release** with notes from [the template](../.github/release-templates/plugin.md), not marked Latest. The app doesn't offer it yet.
 6. **Replace `catalogue`** in the `plugins` release. From then on the app offers it. Add it in the app to see that it does.
+   GitHub deletes the old file before it takes the new one, so for a moment there is none: the app then says that the list couldn't be fetched, and goes by the one it has. Keep
+   the old file until the new one answers at its address.
+
+The list is good for a year (`publish.ts` prints until when). Publish it again before then, even with nothing new, or nobody can add or update a plugin.
 
 ## When something is wrong
 
@@ -50,7 +55,8 @@ When there is something worth having, not by the calendar. A fix for lost work, 
   so that an older one can't open it, so "go back to the last version" is never the advice: a fix is.
 - **A plugin:** withdraw the version (`publish.ts … --withdraw chess@0.1.0`) and replace `catalogue`. The app stops running it the next time the plugins' page is opened,
   and goes back to the version before if it has it. Then a new PATCH.
-- **A signing key lost or known to someone else:** sign with the second key, and release an app that has a new pair.
+- **A plugin signing key lost or known to someone else:** give every plugin a new version signed with the second key, and publish the list with that key too. Then release an app
+  whose keys are the second one and a new one. In that order: an app takes only what its own keys signed.
 
 ## What the notes say
 
