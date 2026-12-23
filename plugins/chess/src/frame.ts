@@ -49,6 +49,8 @@ interface Kept {
   moves: string[];
   side: Side;
   elo: number;
+  /** Of the board it was played from, when that has one. */
+  title?: string;
 }
 /** How a board is kept: its game, and when that is being looked back at, after how many moves. */
 type Saved = Kept & { at?: number };
@@ -58,17 +60,17 @@ const LISTED = 6;
 
 let last = 0;
 /** By the time it is made, so that later ones come later. */
-const newId = (): string => String((last = Math.max(last + 1, Date.now())));
+const newId = (): string => `${(last = Math.max(last + 1, Date.now()))}-${Math.random().toString(36).slice(2, 8)}`;
 
 function readKept(kept: unknown): Kept | undefined {
-  const { id, start, moves, side, elo } = (kept ?? {}) as Partial<Kept>;
+  const { id, start, moves, side, elo, title } = (kept ?? {}) as Partial<Kept>;
   if (typeof start !== "string" || !Array.isArray(moves) || (side !== "w" && side !== "b") || typeof elo !== "number") return undefined;
-  return { id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
+  return { ...(typeof title === "string" && title ? { title } : {}), id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
 }
 
 /** What is kept of a game, and nothing else of it. */
-function bare({ id, start, moves, side, elo }: Kept): Kept {
-  return { id, start, moves, side, elo };
+function bare({ id, start, moves, side, elo, title }: Kept): Kept {
+  return { id, start, moves: [...moves], side, elo, ...(title ? { title } : {}) };
 }
 
 /** Whether there is something in a game to come back to: it can be read, has begun and isn't over. */
@@ -262,7 +264,10 @@ class ChessBoard {
   #review: { game: Kept; positions: Position[]; sans: string[]; end: End | undefined; at: number; isPlaying: boolean } | undefined;
   #pace: ReturnType<typeof setTimeout> | undefined;
   /** Every game there is, the last first, where they are listed; and what the list shows now, so as not to make it again. */
-  #games: (Kept & { at: string; title: string })[] = [];
+  #games: (Kept & { at: string })[] = [];
+  #couldNotRead = false;
+  /** The game whose removal is being asked about. */
+  #removing = "";
   readonly #list = made("section", "chess-games");
   #listed = "";
   #showsAll = false;
@@ -312,6 +317,7 @@ class ChessBoard {
     root.replaceChildren(this.#whole);
     this.#lesson(undefined);
     this.#keepRoom();
+    this.#takeOver(kept, last);
     if (this.#isBlank) {
       openmente.onTold((told) => {
         if (told && "who" in told) this.#sayWhere();
@@ -322,10 +328,14 @@ class ChessBoard {
     if (!this.#isBlank) return;
     // As it was kept, so not kept again: that would make it the board used last.
     const at = (kept as Saved | null)?.at;
-    if (this.#left && typeof at === "number") this.#watch(this.#left, { at, isPlaying: false, keep: false });
-    else if (this.#left) this.#play(this.#left, { focus: false, keep: false });
+    const here = this.#left;
+    if (here && typeof at === "number") this.#watch(here, { at, isPlaying: false, keep: false });
+    else if (here) this.#set(here);
     else this.#offer(this.#position, false);
-    void this.#readGames(kept, last);
+    // The engine moves only once it is known that the game didn't go on elsewhere.
+    void this.#readGames().then(() => {
+      if (here && this.#game?.id === here.id && this.#game.moves.length === here.moves.length) this.#play(this.#newest(here), { focus: false, keep: false });
+    });
   }
 
   /**
@@ -602,7 +612,8 @@ class ChessBoard {
     });
     // From its next move on. Kept when the hand lets go, not at every step on the way.
     this.#slider.addEventListener("change", () => {
-      if (!this.#game || this.#offered) return;
+      // A game that is over was played at what it was played at: this is for the next.
+      if (!this.#game || this.#game.end || this.#offered) return;
       this.#game.elo = this.#elo;
       this.#keep();
       if (!this.#isBlank && !this.#choosing) this.#tell();
@@ -685,7 +696,8 @@ class ChessBoard {
   /** Begins the game that is offered. */
   #begin(): void {
     const { start, side } = this.#offered!;
-    this.#set({ id: newId(), start: writeFen(start), moves: [], side, elo: this.#elo });
+    const title = this.#isBlank ? "" : (figureTitle(this.#board.script) ?? "");
+    this.#set({ id: newId(), ...(title ? { title } : {}), start: writeFen(start), moves: [], side, elo: this.#elo });
     this.#keep();
   }
 
@@ -764,6 +776,11 @@ class ChessBoard {
   #takeBack(): void {
     const { positions, sans } = this.#own!;
     const game = this.#game!;
+    // What is over stays as it was: this goes on as a game of its own.
+    if (game.end) {
+      game.id = newId();
+      game.end = undefined;
+    }
     do {
       positions.pop();
       sans.pop();
@@ -776,40 +793,66 @@ class ChessBoard {
     this.#engine();
   }
 
-  /** Keeps a game for good, once both have moved. */
+  /** Keeps a game for good, once both have moved. One that is over is never changed. */
   #record(game: Kept): void {
     if (game.moves.length < 2) return;
-    const title = this.#isBlank ? "" : (figureTitle(this.#board.script) ?? "");
-    openmente.record(game.id, { ...bare(game), title });
     const known = this.#games.find(({ id }) => id === game.id);
-    if (known) Object.assign(known, bare(game));
-    else this.#games.unshift({ ...bare(game), at: new Date().toISOString(), title });
+    if (known && (known.moves.join() === game.moves.join() || replay(known.start, known.moves)?.end)) return;
+    openmente.record(game.id, bare(game));
+    this.#games = [{ ...bare(game), at: new Date().toISOString() }, ...this.#games.filter((each) => each !== known)];
   }
 
-  /** The games there are, and those that were kept before games were. */
-  async #readGames(kept: unknown, last: Kept | undefined): Promise<void> {
-    const found = await openmente.records().catch(() => []);
-    this.#games = found.flatMap(({ id, at, data }) => {
-      const game = readKept(data);
-      return game ? [{ ...game, id, at, title: String((data as { title?: unknown }).title ?? "") }] : [];
-    });
-    if (last && !(kept as Partial<Kept>).id) {
-      const { others } = kept as { others?: unknown };
-      for (const each of Array.isArray(others) ? others : []) {
-        const game = readKept(each);
-        if (game && isGame(game)) this.#record(game);
-      }
-      if (isGame(last)) this.#record(last);
-      const now = this.#game ?? last;
-      if (now.id === last.id) openmente.keep(bare(now), this.#game ? this.#inWords() : "");
+  /** The games there are. What was played here meanwhile is newer than what the answer says of it. */
+  async #readGames(): Promise<void> {
+    const before = new Set(this.#games);
+    try {
+      const found = await openmente.records();
+      const here = this.#games.filter((game) => !before.has(game) || !found.some(({ id }) => id === game.id));
+      const known = new Set(here.map(({ id }) => id));
+      this.#games = [...here, ...found.flatMap(({ id, at, data }) => {
+        const game = known.has(id) ? undefined : readKept(data);
+        return game ? [{ ...game, id, at }] : [];
+      })];
+      this.#couldNotRead = false;
+    } catch {
+      this.#couldNotRead = true;
     }
+    this.#listed = "";
     this.#tellGames();
+  }
+
+  /** A game as it stands now: it may have gone on, or ended, on another board. */
+  #newest(game: Kept): Kept {
+    const known = this.#games.find(({ id }) => id === game.id);
+    if (!known) {
+      this.#record(game);
+      return game;
+    }
+    const isAhead = known.moves.length > game.moves.length || replay(known.start, known.moves)?.end !== undefined;
+    if (!isAhead) this.#record(game);
+    return isAhead ? bare(known) : game;
+  }
+
+  async #resume(game: Kept): Promise<void> {
+    const asked = ++this.#asked;
+    await this.#readGames();
+    if (asked === this.#asked) this.#play(this.#newest(game), { focus: true, keep: true });
+  }
+
+  /** What a board kept before games were: its game, and those begun before it. */
+  #takeOver(kept: unknown, last: Kept | undefined): void {
+    const { id, others } = (kept ?? {}) as { id?: unknown; others?: unknown };
+    if (id !== undefined || (!last && !others)) return;
+    const games = [...(Array.isArray(others) ? others : []).flatMap((each) => readKept(each) ?? []), ...(last ? [last] : [])].filter(isGame);
+    for (const game of games) this.#record(game);
+    openmente.keep(last ? bare(last) : { elo: this.#elo }, "");
   }
 
   /** Looks back at a game, from after `at` of its moves. */
   #watch(game: Kept, { at, isPlaying, keep }: { at: number; isPlaying: boolean; keep: boolean }): void {
     const { positions, sans, end } = replay(game.start, game.moves)!;
     this.#game = undefined;
+    this.#left = undefined;
     this.#offered = undefined;
     this.#answer = undefined;
     this.#asked++;
@@ -884,13 +927,17 @@ class ChessBoard {
       this.#turnTo(isLast ? 0 : at + 1, { byHand: false });
     });
     run.dataset["key"] = "run";
-    const goOn = !end && isLast ? [button("Resume", () => this.#play(game, { focus: true, keep: true }))]
+    const goOn = !end && isLast ? [button("Resume", () => void this.#resume(game))]
       : endOf([positions[at]!]) ? []
       : [this.#isBlank ? button("Play from here", () => this.#offer(this.#position, true)) : icon("plus", "Play from here", () => this.#offer(this.#position, true))];
     const close = icon("close", this.#isBlank ? "Close this game" : "Back to the figure", () => {
       const { from } = this.#own!;
+      if (!this.#isBlank && !end) this.#left = game;
       this.#return(from);
-      if (this.#isBlank) this.#offer(this.#position, true);
+      if (!this.#isBlank) return;
+      // Closed, it isn't what the board opens with next.
+      openmente.keep({ elo: this.#elo }, "");
+      this.#offer(this.#position, true);
     });
     this.#fill(this.#said, turns, bar([
       step("first", "To the start", 0, at === 0), step("back", "Back", at - 1, at === 0), run,
@@ -904,9 +951,16 @@ class ChessBoard {
   #tellGames(): void {
     if (!this.#isBlank) return;
     const on = this.#game?.id ?? this.#review?.game.id;
-    const listed = JSON.stringify([on, this.#showsAll, this.#games.map(({ id, moves }) => [id, moves.length])]);
+    const listed = JSON.stringify([on, this.#showsAll, this.#removing, this.#couldNotRead, this.#games.map(({ id, moves }) => [id, moves.length])]);
     if (listed === this.#listed) return;
     this.#listed = listed;
+    const nameOf = (element: Element | null): string => element?.getAttribute("aria-label") ?? element?.textContent ?? "";
+    const was = this.#list.contains(document.activeElement) ? nameOf(document.activeElement) : undefined;
+    const scrolled = this.#list.querySelector("ul")?.scrollTop ?? 0;
+    if (this.#couldNotRead) {
+      this.#list.replaceChildren(made("h2", "", "Your games"), made("p", "chess-hint", "Your games are kept, but couldn't be read just now."), bar([button("Try again", () => void this.#readGames())]));
+      return;
+    }
     if (this.#games.length === 0) {
       this.#list.replaceChildren();
       return;
@@ -923,22 +977,24 @@ class ChessBoard {
       const day = new Date(game.at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
       what.append(title, ` against ${game.elo}${game.id === on ? " (on the board)" : ""}`, made("small", "", [`${turns} ${turns === 1 ? "move" : "moves"} as ${game.side === "w" ? "White" : "Black"}`, day, game.title].filter(Boolean).join(" · ")));
       const says = `${result} against ${game.elo}, ${day}`;
-      const watch = icon("play", `Replay: ${says}`, () => this.#watch(game, { at: 0, isPlaying: true, keep: true }));
-      const remove = icon("remove", `Remove: ${says}`, () => {
-        // Asked once more, in its own place: a game is gone for good.
-        const sure = button("Remove it", () => {
+      const watch = icon("play", `Replay: ${says}`, () => {
+        this.#watch(game, { at: 0, isPlaying: true, keep: true });
+        this.#below.querySelector<HTMLElement>('[data-key="run"]')?.focus({ preventScroll: true });
+      });
+      const ask = (id: string) => () => {
+        this.#removing = id;
+        this.#tellGames();
+      };
+      // Asked once more, in its own place: a game is gone for good.
+      const acts = this.#removing === game.id
+        ? [button("Remove it", () => {
+          this.#removing = "";
           this.#games = this.#games.filter(({ id }) => id !== game.id);
           openmente.record(game.id, null);
           this.#tellGames();
-        });
-        const no = button("Keep", () => {
-          this.#listed = "";
-          this.#tellGames();
-        });
-        row.lastElementChild!.replaceWith(bar([sure, no]));
-        no.focus({ preventScroll: true });
-      });
-      row.append(what, bar([...(read.end || game.id === on ? [] : [button("Resume", () => this.#play(game, { focus: true, keep: true }))]), watch, ...(game.id === on ? [] : [remove])]));
+        }), button("Keep it", ask(""))]
+        : [...(read.end || game.id === on ? [] : [button("Resume", () => void this.#resume(game))]), watch, ...(game.id === on ? [] : [icon("remove", `Remove: ${says}`, ask(game.id))])];
+      row.append(what, bar(acts));
       rows.append(row);
     }
     const more = this.#games.length > LISTED ? [bar([button(this.#showsAll ? "Show fewer" : `Show all ${this.#games.length}`, () => {
@@ -946,6 +1002,10 @@ class ChessBoard {
       this.#tellGames();
     })])] : [];
     this.#list.replaceChildren(made("h2", "", "Your games"), rows, ...more);
+    rows.scrollTop = scrolled;
+    if (was === undefined || this.#list.contains(document.activeElement)) return;
+    const buttons = [...this.#list.querySelectorAll<HTMLElement>("button")];
+    (buttons.find((each) => nameOf(each) === (this.#removing ? "Keep it" : was)) ?? buttons[0])?.focus({ preventScroll: true });
   }
 
   /** In a small board the rating is a word in the row, and opens to be changed. */
@@ -1054,7 +1114,7 @@ class ChessBoard {
     };
     const canPlay = movesFrom(here).length > 0 && !endOf([here]);
     const playing = this.#left
-      ? [button("Resume", () => this.#play(this.#left!, { focus: true, keep: true })), ...(canPlay ? [icon("plus", "Play a new game from here", begin)] : [])]
+      ? [button("Resume", () => void this.#resume(this.#left!)), ...(canPlay ? [icon("plus", "Play a new game from here", begin)] : [])]
       : canPlay ? [button("Play from here", begin)] : [];
     if (!this.#own) {
       this.#tellFigure(playing);

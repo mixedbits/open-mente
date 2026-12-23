@@ -1595,7 +1595,7 @@ export const MIGRATIONS: readonly string[] = [
     plugin_id  TEXT NOT NULL,
     id         TEXT NOT NULL,
     data       TEXT NOT NULL,
-    made_at    TEXT NOT NULL,
+    kept_at    TEXT NOT NULL,
     PRIMARY KEY (learner_id, plugin_id, id)
   );
   `,

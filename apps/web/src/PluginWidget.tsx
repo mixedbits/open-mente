@@ -1,5 +1,5 @@
 import { pluginName, readWidget, widgetNote, type Widget, type WidgetView } from "@openmente/plugin-sdk";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { askWidget, getWidget, keepWidget, recordWidget, widgetRecords } from "./api.ts";
 
 /**
@@ -51,18 +51,34 @@ const frames = new Map<Window, string>();
 function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void; onKept: (wasKept: boolean) => void; onStuck: (isStuck: boolean) => void }) {
   const graded = useContext(InGradedQuestion);
   const frame = useRef<HTMLIFrameElement>(null);
+  // A page that says nothing after it has loaded isn't the plugin's: its files changed under the app, or are gone.
+  const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** What waits to be kept: the last there is of each thing, tried again until it is, so that a slip loses nothing. */
+  const waiting = useRef(new Map<string, () => Promise<unknown>>());
   const keeping = useRef<Promise<unknown>>(Promise.resolve());
+  const keepAll = useCallback((tries = 30): Promise<unknown> => (keeping.current = keeping.current.then(async () => {
+    for (const [what, keep] of [...waiting.current]) {
+      const wasKept = await keep().then(() => true, () => false);
+      if (wasKept && waiting.current.get(what) === keep) waiting.current.delete(what);
+    }
+    onKept(waiting.current.size === 0);
+    if (waiting.current.size > 0 && tries > 0) setTimeout(() => void keepAll(tries - 1), 4000);
+  })), [onKept]);
   useEffect(() => {
     const hear = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== "null") return;
       const said = readFrameMessage(event.data);
       if (said === null) return;
-      if (said === "failed") onHeight(null);
+      if (said === "failed") {
+        // It is there, and says that it can't draw this: nothing a new start would mend.
+        clearTimeout(quiet.current);
+        onHeight(null);
+      }
       else if ("height" in said) onHeight(said.height);
       // In the order they come, so that what is kept is how it was left last.
       else if ("keep" in said || "record" in said) {
-        const keep = () => ("keep" in said ? keepWidget(block, said.keep, said.words) : recordWidget(block, said.record, said.data));
-        keeping.current = keeping.current.then(() => keep().catch(() => new Promise((again) => setTimeout(again, 2000)).then(keep))).then(() => onKept(true), () => onKept(false));
+        waiting.current.set("keep" in said ? "" : said.record, () => ("keep" in said ? keepWidget(block, said.keep, said.words) : recordWidget(block, said.record, said.data)));
+        void keepAll();
       }
       else if ("tell" in said) {
         for (const [other, plugin] of frames) if (plugin === view.plugin && other !== event.source) other.postMessage({ om: "widget", type: "told", data: said.tell }, "*");
@@ -79,9 +95,7 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
       if (own && frames.delete(own)) for (const [other, plugin] of frames) if (plugin === view.plugin) other.postMessage({ om: "widget", type: "told", data: null }, "*");
       window.removeEventListener("message", hear);
     };
-  }, [block, view.plugin, onHeight, onKept]);
-  // A page that says nothing after it has loaded isn't the plugin's: its files changed under the app, or are gone.
-  const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
+  }, [block, view.plugin, onHeight, keepAll]);
   useEffect(() => () => clearTimeout(quiet.current), []);
   useEffect(() => {
     if (height === null) return;
@@ -128,7 +142,7 @@ export function WidgetFigure({ view, block, waiting = false }: { view: WidgetVie
       {/* As an image, nothing in the picture runs and nothing outside it is fetched. */}
       {framed && <PluginFrame block={block} view={view} height={height} onHeight={setHeight} onKept={setIsKept} onStuck={setIsStuck} />}
       {isStuck && !drawn && <p className="error-text" role="alert">This is only a picture: the {name} plugin was changed while the app was open, or couldn't start. Quit OpenMente and open it again. What you did here is kept.</p>}
-      {!isKept && <p className="error-text" role="alert">What you do here can't be saved just now. It is tried again with your next move or change.</p>}
+      {!isKept && <p className="error-text" role="alert">What you do here can't be saved just now. It is tried again every few seconds: leave this page open.</p>}
       {svg && !drawn && <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={words} onError={() => setBroken(svg)} />}
       {!svg && !drawn && <p className="plugin-widget-title">{title || `A figure made with the ${name} plugin`}</p>}
       {(note || (svg && title && !drawn)) && (

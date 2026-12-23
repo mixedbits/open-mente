@@ -5,6 +5,8 @@ import { byVersion } from "../plugins/catalogue.ts";
 import type { UpdateChoices } from "../plugins/choices.ts";
 import type { PluginHost } from "../plugins/host.ts";
 import type { PluginShelf } from "../plugins/shelf.ts";
+import { pluginIsOff } from "../plugins/widgets.ts";
+import type { Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 /** Where a version's notes and installer are. */
@@ -15,7 +17,7 @@ const RELEASE_PAGE = "https://github.com/mixedbits/open-mente/releases/tag/v";
  * it is dismissed; the same for the plugins that are here, none of which is ever updated without being asked. `not-now`: what
  * was offered and isn't wanted, a version of the app, a plugin for a goal, or a version of a plugin.
  */
-export async function handleUpdates(choices: UpdateChoices | undefined, catalogue: PluginCatalogue | undefined, plugins: { host?: PluginHost | undefined; shelf?: PluginShelf | undefined }, current: string, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+export async function handleUpdates(choices: UpdateChoices | undefined, catalogue: PluginCatalogue | undefined, plugins: { store?: Store | undefined; host?: PluginHost | undefined; shelf?: PluginShelf | undefined }, current: string, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   if (path !== "/api/updates" && path !== "/api/updates/not-now") return false;
   if (!choices) throw new HttpError(503, "updates_unavailable", "New versions can't be looked for here.");
   if (path === "/api/updates/not-now") {
@@ -33,7 +35,7 @@ export async function handleUpdates(choices: UpdateChoices | undefined, catalogu
   await plugins.shelf?.ready;
   const updates = (catalogue?.offers() ?? []).flatMap(({ id, title, version, size }) => {
     const has = plugins.host?.versionOf(id);
-    return has && !plugins.shelf?.isBeingWritten(id) && byVersion(version, has) < 0 && !notNow.includes(`update ${id} ${version}`) ? [{ id, title, version, size, has }] : [];
+    return has && !(plugins.store && pluginIsOff(plugins.store, id)) && !plugins.shelf?.isBeingWritten(id) && byVersion(version, has) < 0 && !notNow.includes(`update ${id} ${version}`) ? [{ id, title, version, size, has }] : [];
   });
   sendJson(res, 200, { check, current, plugins: updates, newer: newer && !notNow.includes(`version ${newer.version}`) ? { ...newer, page: RELEASE_PAGE + newer.version } : null });
   return true;

@@ -59,7 +59,12 @@ const change = async (id: string, method: "PUT" | "DELETE", body: object): Promi
 export const listPlugins = () => call<PluginList>("/api/plugins");
 /** Fetches the published list, and answers with everything as it is then. */
 export const findPlugins = () => call<PluginList>("/api/plugin-offers", {});
-export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {});
+/** Told on the window when a plugin was put in, wherever that was. */
+export const PLUGIN_ADDED = "openmente-plugin-added";
+export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {}).then((list) => {
+  window.dispatchEvent(new Event(PLUGIN_ADDED));
+  return list;
+});
 /** The plugins there are to add that fit a goal, from the list as it was last fetched. */
 export const suggestedPlugins = (slugOrId: string) => call<{ suggested: (PluginOffer & { adding: boolean })[] }>(`/api/goals/${encodeURIComponent(slugOrId)}/plugins`).then((r) => r.suggested);
 

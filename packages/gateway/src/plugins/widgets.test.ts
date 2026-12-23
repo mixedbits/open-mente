@@ -188,8 +188,10 @@ describe("a plugin's figure in a text", () => {
       const records = async () => ((await ask("/records", { block: block("d4"), data: null })) as unknown as { records: { id: string; data: unknown }[] }).records.map(({ id, data }) => [id, data]);
       await ask("/record", { block: block("e4"), id: "1", data: { moves: 1 } });
       await ask("/record", { block: block("d4"), id: "2", data: { moves: 9 } });
+      expect((await records()).map(([id]) => id).sort()).toEqual(["1", "2"]);
+      await new Promise((done) => setTimeout(done, 5));
       await ask("/record", { block: block("e4"), id: "1", data: { moves: 2 } });
-      expect(await records()).toEqual([["2", { moves: 9 }], ["1", { moves: 2 }]]);
+      expect(await records()).toEqual([["1", { moves: 2 }], ["2", { moves: 9 }]]);
       expect(recordsOf(store, "another", "chess")).toEqual([]);
       await ask("/record", { block: block("e4"), id: "2", data: null });
       expect(await records()).toEqual([["1", { moves: 2 }]]);

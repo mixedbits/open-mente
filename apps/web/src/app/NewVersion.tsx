@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../api.ts";
 import { appLink } from "../links.ts";
 import { megabytes } from "../PluginSettings.tsx";
@@ -10,14 +10,20 @@ const LOOKS = 6 * 60 * 60_000;
 export function NewVersion() {
   const [newer, setNewer] = useState<api.Updates["newer"]>(null);
   const [updates, setUpdates] = useState<api.PluginUpdate[]>([]);
+  /** Those being updated from here, whose note says how that went. */
+  const under = useRef(new Set<string>());
   useEffect(() => {
     const look = () => void api.getUpdates().then(({ newer: found, plugins = [] }) => {
       setNewer(found);
-      setUpdates(plugins);
+      setUpdates((now) => [...now.filter(({ id }) => under.current.has(id)), ...plugins.filter(({ id }) => !under.current.has(id))]);
     }, () => undefined);
     look();
     const timer = setInterval(look, LOOKS);
-    return () => clearInterval(timer);
+    window.addEventListener(api.PLUGIN_ADDED, look);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(api.PLUGIN_ADDED, look);
+    };
   }, []);
   return (
     <>
@@ -26,8 +32,12 @@ export function NewVersion() {
         setNewer(null);
       }} />}
       {updates.map((update) => (
-        <PluginUpdateNote key={`${update.id} ${update.version}`} update={update} onUpdate={() => api.addPlugin(update.id)} onClose={(wasUpdated) => {
+        <PluginUpdateNote key={`${update.id} ${update.version}`} update={update} onUpdate={() => {
+          under.current.add(update.id);
+          return api.addPlugin(update.id);
+        }} onClose={(wasUpdated) => {
           if (!wasUpdated) void api.sayNotNow(`update ${update.id} ${update.version}`).catch(() => undefined);
+          under.current.delete(update.id);
           setUpdates((all) => all.filter((each) => each !== update));
         }} />
       ))}

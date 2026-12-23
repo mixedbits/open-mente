@@ -15,7 +15,7 @@ import type { PluginHost } from "./host.ts";
  * figure is shown, and as `latest` in the plugin's other figures. `words` is what the tutor is told of it.
  *
  * `openmente.record(id, data)` keeps something for good (a game played), or with `null` removes it, and `openmente.records()`
- * is a promise of all there are, `{ id, at, data }`, from any of the plugin's figures, the last made first.
+ * is a promise of all there are, `{ id, at, data }`, from any of the plugin's figures, the last kept first.
  *
  * `openmente.tell(data)` is heard by the plugin's other figures on the page, by what they gave `openmente.onTold(hear)`:
  * so a figure in the tutor's reply can point at the one the learner has open. They hear `null` when one of them is gone.
