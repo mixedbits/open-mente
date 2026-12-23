@@ -102,6 +102,8 @@ Run the app with it, from this repository's root. Its folder needs no signature 
 OPENMENTE_PLUGINS="/path/to/scales" pnpm dev
 ```
 
+`plugin.json` is read as the app starts: start it again after a change there.
+
 It is then in **Settings → Plugins**, and on in goals whose text holds one of its `subjects`. A model shows its figure by writing this block; `title`
 is the app's to read, the other rows are the plugin's own:
 
@@ -127,14 +129,16 @@ kind of call doesn't build until it says what plugins may do there.
 | Practice, a lesson's check, checkpoints | `practice` | guidance, tools, figures, checks |
 | A field's exam | `standing` | guidance, tools, figures, checks |
 | Every tutor | `tutor` | guidance, facts, tools, figures, checks |
+| A tutor's answer from sources, or its own drawing put right | `tutor` | less: see the list |
 | Grading, a second opinion | `grade` | facts, tools, checks |
 | Saying what went wrong in an answer | `grade` | guidance, facts, tools, checks |
 | Judging whether help was given on graded work | `grade` | facts |
+| Putting the learner's record in words | `standing` | guidance, facts |
 | Reading handwriting or a photographed page | `read` | guidance only: what the learner wrote stays as they wrote it |
 | Changing a document in research | `research` | guidance, facts, tools, checks |
 | Finding sources | `research` | guidance, checks |
 
-A figure is shown wherever a model's text is shown in blocks. In print and in notes it is its words, and with the plugin off or gone, its picture.
+A figure is shown wherever a model's text is shown in blocks. With the plugin off or gone, its picture is; in print and in notes, its title, and that it is an interactive figure.
 
 ## What the worker is asked
 
@@ -143,31 +147,33 @@ Every request has an `id` and a `method`; the reply is `{ id, result }`, or `{ i
 
 | `method` | Given | Answers |
 |---|---|---|
-| `facts` | `place`, `subject`, `text`: the end of what the model is asked | a small object, or `null` when it has nothing to say |
-| `check` | `place`, `text`: what the model wrote, as its reader will see it | `{ ok: true }`, or `{ ok: false, notes: ["Nf6 can't be played by White."] }` |
-| `tool` | `name`, `args` | whatever the model needs |
+| `facts` | `place`, `subject` (the first of the plugin's own), `text`: the last 12,000 characters of what the model is asked | a small object, or `null` when it has nothing to say |
+| `check` | `place`, `text`: what the model wrote, as its reader will see it (over 40,000 characters isn't checked) | `{ ok: true }`, or `{ ok: false, notes: ["Nf6 can't be played by White."] }`: up to 5, of 300 characters |
+| `tool` | `name`, `args`: every one that was declared | whatever the model needs, in 2,400 characters. A model may ask three times in one answer |
 | `read` | `kind`, `text`: a figure's block | a description of it, or `null` when it can't be read |
-| `still` | `kind`, `description`: what `read` answered | `{ svg, words }` |
+| `still` | `kind`, `description`: what `read` answered | `{ svg, words }`: the SVG with its `xmlns`, and words that aren't empty |
 | `ask` | `kind`, `data`: what its figure asks | whatever the figure needs |
 | `grade` | `kind`, `description`, `task`, `answer` | *(not used by the app yet: a plugin's own graded tasks aren't built)* |
 
 - **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them. Past that the app goes on
   without it. Three failures in a row and it is left alone for five minutes.
 - **A check sends a text back to be written again, once.** So a note that is itself wrong costs a right text: when the code isn't sure, say nothing. A tutor's reply is
-  read as it comes, and isn't rewritten.
+  read as it comes and isn't written again: the notes stand under it, for the learner to read ("Checked by the Chess plugin: …").
+- **What goes wrong is answered in `result`.** An `error` is a failure: the learner is told only that the plugin didn't answer. What it writes to its error output isn't kept.
 - **Facts are read as data.** Say what is so, briefly, and what it is about: the text may hold more than one thing.
 - **It may bring a program of its own** (chess's engine), for each system. `platforms` in `plugin.json` says which it runs on.
 
 ## What the figure's page can do
 
-Its program (`frame`) is one script. It runs in a sealed frame and meets the app only through `openmente`:
+Its program (`frame`) is one script. It runs in a sealed frame, once `read` and `still` have answered for that figure, and meets the app only through `openmente`. Images and fonts can't be loaded there, not even
+from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1,600 pixels.
 
 | | |
 |---|---|
 | `onShow(draw)` | `draw(root, { kind, block, dark, graded, kept, latest })` draws into `root`. When it throws, the figure's picture stays |
-| `ask(data)` | A promise of the worker's answer to `ask`. It rejects with words to show the learner |
-| `keep(state, words)` | Keeps this figure as it is now: there as `kept` when it is shown again, and as `latest` in the plugin's other figures. `words` is what the tutor is told |
-| `record(id, data)`, `records()` | Keeps something for good, or removes it with `null`; a promise of all there are, the last kept first |
+| `ask(data)` | A promise of the worker's answer to `ask`. It rejects with the app's words to show the learner: it is refused, or the worker failed |
+| `keep(state, words)` | Keeps this figure as it is now: there as `kept` when it is shown again, and as `latest` in the plugin's other figures. `words` is what the tutor is told: 2,000 characters, and over 4,000 nothing is kept |
+| `record(id, data)`, `records()` | Keeps something for good, or removes it with `null`; a promise of all there are, the last kept first. An `id` is letters, digits, `-` and `_`, at most 40 |
 | `tell(data)`, `onTold(hear)` | What one figure says, the plugin's other figures on the page hear. They hear `null` when one of them is gone |
 
 `ask`, `keep`, `record` and `records` need `"asks": true` on the kind.
@@ -180,19 +186,22 @@ Its program (`frame`) is one script. It runs in a sealed frame and meets the app
 ## With the tutor
 
 - **What the learner has open.** `start` puts a button on the goal's page: `{ "label": "Play chess", "block": "kind: chess.board\ntitle: …" }`. While it is open the tutor is told
-  the figure's `words`, with what the worker's `facts` says of them, and that "what next?" is about it. Any other figure they used is told of for an hour.
+  the figure's `words`, with what the worker's `facts` says of them, and that "what next?" is about it. With none open, it is told of the plugin's figure they used last, for an hour.
   So write `words` as you would tell a coach who can't see the screen: who the learner is in it, how it stands, and last what they look at now.
 - **Pointing.** `beside`, on the kind, tells the tutor how to point at the open figure. Chess has it write an ordinary board with the same position; that board finds the open one with `tell`,
   and has its arrows drawn there.
-- **Asking.** `asking`, on the kind, tells tutors and the writers of lessons how a figure asks something that counts for nothing. Whoever writes graded questions is never told.
-- **While a graded question is open** that the plugin could answer, a tutor gets no facts and no tool that `givesAnswer`, and `ask` is refused, but for the figure in `start`.
+- **Asking.** `asking`, on the kind, tells tutors and the writers of lessons how a figure asks something that counts for nothing. Those who write practice, checks and exams aren't told. A lesson's writer is, and writes that lesson's own check too: so say in it that it is never for a graded question, and heed `graded` in the figure's page, which is what holds.
+- **While a graded question is open** that the plugin could answer:
+  - a tutor gets no facts, no checks and no tool that `givesAnswer`; guidance, figures and other tools stay. A lesson the learner asks for meanwhile gets no facts and no such tool, and is still checked.
+  - `ask` is refused, with the reason. A lesson left at its check holds back that lesson's own figures only.
+  - The figure in `start` goes on working, and the tutor is told of it: it is about no question. But not in help with the graded work itself.
 
 ## Its manifest
 
 | Field | Most | |
 |---|---|---|
 | `contract` | | `2`. The app also runs `1`, which has no `asks`, `asking`, `beside` or `start` |
-| `id` | 48 | lower-case letters, digits and `-`. It is in every lesson that uses a figure of it: never change it |
+| `id` | 48 | lower-case letters, digits and `-`, a letter first (so are the names of kinds and tools). It is in every lesson that uses a figure of it: never change it |
 | `title` | 80 | |
 | `subjects` | 12 of 60 | it is on for a goal whose text holds one of them |
 | `about` | 240 | for the learner, in Settings |
@@ -201,8 +210,8 @@ Its program (`frame`) is one script. It runs in a sealed frame and meets the app
 | `kinds` | 8 | `name`, `help` (800), `tasks` (`[]`), `asks`, `asking` (900), `beside` (900) |
 | `start` | | `label` (24) and `block` |
 
-A model reads `help`: name the rows, give one example of each, and say what never to do. What all plugins add to one call that doesn't change from call to call is at most 4,000 characters;
-the learner pays for each. Facts: 2,000. A message to or from the worker: 64 KB. A frame's program: 2 MB. A figure's block: 4,000 characters. A still: 60,000. What `keep` or `record` keeps: 40,000 each, and 1,000 records.
+A model reads `help`: name the rows, give one example of each, and say what never to do. What all plugins add to one call that doesn't change from call to call is at most 4,000 characters, and the list of tools 2,800 more;
+the learner pays for each. Facts: 2,000. A line or facts that don't fit are left out whole, not cut. At most three plugins take part in a call. A message to or from the worker: 64 KB. A frame's program: 2 MB. A figure's block: 4,000 characters. A still: 60,000. What `keep` or `record` keeps: 40,000 each, and 1,000 records.
 
 ## Before it is published
 
