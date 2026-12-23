@@ -19,10 +19,26 @@ export interface PluginView {
   failing: boolean;
 }
 
+/** A plugin there is to add, or a newer version of one that is here. */
+export interface PluginOffer {
+  id: string;
+  title: string;
+  about: string;
+  subjects: string[];
+  version: string;
+  /** What is downloaded, in bytes. */
+  size: number;
+  update: boolean;
+}
+
 export interface PluginList {
   plugins: PluginView[];
   /** What was found where plugins are kept and isn't an official one, whole and unchanged: never run. */
   refused: { id: string; name: string; message: string }[];
+  /** From the published list, as it was last fetched. */
+  offers: PluginOffer[];
+  /** Why nothing can be added now, said when the list was fetched. */
+  note?: string | null;
 }
 
 const change = async (id: string, method: "PUT" | "DELETE", body: object): Promise<PluginList> => {
@@ -33,5 +49,8 @@ const change = async (id: string, method: "PUT" | "DELETE", body: object): Promi
 };
 
 export const listPlugins = () => call<PluginList>("/api/plugins");
+/** Fetches the published list, and answers with everything as it is then. */
+export const findPlugins = () => call<PluginList>("/api/plugin-offers", {});
+export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {});
 export const turnPlugin = (id: string, enabled: boolean) => change(id, "PUT", { enabled });
 export const removePlugin = (id: string) => change(id, "DELETE", {});

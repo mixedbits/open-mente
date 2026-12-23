@@ -1,6 +1,9 @@
-import { lstat, readdir, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pluginName, type PluginManifest } from "@openmente/plugin-sdk";
+import { unpackInto } from "./archive.ts";
+import { byVersion, CatalogueError, type Offer, type PluginCatalogue } from "./catalogue.ts";
 import { manifestSchema, type PluginHost } from "./host.ts";
 import { DESCRIPTION, officialPlugin, REFUSED, type CheckOptions, type Refusal } from "./official.ts";
 
@@ -21,14 +24,12 @@ export interface RefusedPlugin {
 export interface ShelfOptions extends CheckOptions {
   /** Folders of plugins being written, run without a signature: only when the app is run from its source. */
   writing?: readonly string[];
+  /** The published list: a version it withdraws isn't run. */
+  catalogue?: PluginCatalogue;
 }
 
-/** Newest first, number by number. */
-function byVersion(a: string, b: string): number {
-  const [x, y] = [a, b].map((version) => version.split(".").map((part) => Number.parseInt(part, 10) || 0));
-  for (let k = 0; k < 3; k++) if ((x![k] ?? 0) !== (y![k] ?? 0)) return (y![k] ?? 0) - (x![k] ?? 0);
-  return 0;
-}
+/** How the folder of one being added is called, which is never looked in. */
+const ADDING = ".adding-";
 
 export class PluginShelf {
   readonly #folder: string;
@@ -37,6 +38,13 @@ export class PluginShelf {
   #refused: RefusedPlugin[] = [];
   readonly #writing = new Set<string>();
   #loading: Promise<void> = Promise.resolve();
+  /** What is done with the plugins' files, one thing after another: each finds them as the last one left them. */
+  #turn: Promise<unknown> = Promise.resolve();
+  /** The plugins being added, so that one asked for twice is added once; and whether one was removed meanwhile. */
+  readonly #adding = new Map<string, { done: Promise<void>; removed: boolean }>();
+  /** Where each plugin that runs is, so that one that hasn't changed is left running. */
+  readonly #at = new Map<string, string>();
+  #refreshing: Promise<void> | undefined;
 
   constructor(folder: string, host: PluginHost, options: ShelfOptions = {}) {
     this.#folder = resolve(folder);
@@ -60,8 +68,21 @@ export class PluginShelf {
 
   /** Puts what is on the shelf into the host. It never throws: a plugin that can't be read is refused, and the app starts. */
   load(): Promise<void> {
-    this.#loading = this.#load().catch((error: unknown) => console.error(`[plugins] they couldn't be read: ${(error as Error).message}`));
+    this.#loading = this.#inTurn(() => this.#load()).catch((error: unknown) => console.error(`[plugins] they couldn't be read: ${(error as Error).message}`));
     return this.#loading;
+  }
+
+  #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.#turn.then(work);
+    this.#turn = done.catch(() => undefined);
+    return done;
+  }
+
+  /** Fetches the published list, and goes by it: a version it withdraws stops. Throws, in words for the learner, when it can't be had. */
+  refresh(): Promise<void> {
+    return (this.#refreshing ??= (async () => {
+      if (await this.#options.catalogue?.refresh()) await this.load();
+    })().finally(() => (this.#refreshing = undefined)));
   }
 
   /** The plugins' folder, if it is one: a link to another place is nothing of the app's, to run from or to delete in. */
@@ -70,11 +91,19 @@ export class PluginShelf {
   }
 
   async #load(): Promise<void> {
-    this.#refused = [];
-    for (const id of (await this.#here()) ? await foldersIn(this.#folder) : []) {
+    await this.#options.catalogue?.read();
+    const isHere = await this.#here();
+    // Left by an app that was closed while it added one.
+    for (const name of isHere ? await readdir(this.#folder) : []) if (name.startsWith(ADDING)) await rm(join(this.#folder, name), { recursive: true, force: true }).catch(() => undefined);
+    const refused: RefusedPlugin[] = [];
+    for (const id of isHere ? await foldersIn(this.#folder) : []) {
       const refusal = await this.#take(id);
-      if (refusal) this.#refused.push({ id, name: pluginName(id), ...refusal });
+      if (!refusal) continue;
+      refused.push({ id, name: pluginName(id), ...refusal });
+      // It ran until now, when its version was withdrawn meanwhile.
+      if (this.#at.delete(id)) this.#host.remove(id);
     }
+    this.#refused = refused;
     for (const folder of this.#options.writing ?? []) await this.#takeWritten(folder);
   }
 
@@ -82,9 +111,15 @@ export class PluginShelf {
     const versions = (await foldersIn(join(this.#folder, id))).sort(byVersion);
     let first: Refusal | null = null;
     for (const version of versions) {
+      if (this.#options.catalogue?.isWithdrawn(id, version)) {
+        first ??= "withdrawn";
+        continue;
+      }
       const checked = await officialPlugin(join(this.#folder, id, version), this.#options);
       if (checked.ok && checked.plugin.manifest.id === id && checked.version === version) {
-        this.#host.install(checked.plugin);
+        // Put in again, one that hasn't changed would break off what it is being asked.
+        if (this.#at.get(id) !== checked.plugin.worker || this.#host.versionOf(id) !== version) this.#host.install(checked.plugin);
+        this.#at.set(id, checked.plugin.worker);
         return null;
       }
       // Whole, but put where another belongs: as good as changed.
@@ -92,6 +127,65 @@ export class PluginShelf {
     }
     const reason = first ?? "unofficial";
     return { reason, message: REFUSED[reason] };
+  }
+
+  /** Downloads a plugin, or a newer version of one, and runs it from then on. Throws, in words for the learner, when it can't. */
+  add(offer: Offer): Promise<void> {
+    const under = this.#adding.get(offer.id);
+    if (under) return under.done;
+    const adding = { done: Promise.resolve(), removed: false };
+    adding.done = this.#add(offer, () => adding.removed).finally(() => this.#adding.delete(offer.id));
+    this.#adding.set(offer.id, adding);
+    return adding.done;
+  }
+
+  async #add(offer: Offer, isRemoved: () => boolean): Promise<void> {
+    const { catalogue } = this.#options;
+    if (!catalogue) throw new CatalogueError("Plugins can't be added here.");
+    const archive = await catalogue.archive(offer.release);
+    await this.#inTurn(async () => {
+      if (isRemoved()) throw new CatalogueError("The plugin was removed while it was being added, so it wasn't.");
+      const before = this.#host.versionOf(offer.id);
+      await this.#put(offer, archive);
+      await this.#load();
+      if (this.#host.versionOf(offer.id) !== offer.version && !this.#writing.has(offer.id)) throw new CatalogueError("The plugin was added, but couldn't be turned on.");
+      await this.#forgetOld(offer, before);
+    });
+  }
+
+  async #put({ id, version }: Offer, archive: Buffer): Promise<void> {
+    const isLinked = (): CatalogueError => new CatalogueError("The folder plugins are kept in is a link to another place, so nothing was added to it.");
+    // Made whole and checked under a name that is never looked at, and only then put in its place.
+    const made = join(this.#folder, ADDING + randomUUID());
+    const versions = join(this.#folder, id);
+    try {
+      await mkdir(this.#folder, { recursive: true });
+      if (!(await this.#here())) throw isLinked();
+      await unpackInto(archive, made);
+      const checked = await officialPlugin(made, this.#options);
+      if (!checked.ok) throw new CatalogueError(checked.message);
+      if (checked.plugin.manifest.id !== id || checked.version !== version) throw new CatalogueError(REFUSED.changed);
+      await mkdir(versions, { recursive: true });
+      if (!(await lstat(versions)).isDirectory()) throw isLinked();
+      await rm(join(versions, version), { recursive: true, force: true });
+      await rename(made, join(versions, version));
+    } catch (error) {
+      if (error instanceof CatalogueError) throw error;
+      console.error(`[plugins] ${id} ${version} couldn't be added: ${(error as Error).message}`);
+      throw new CatalogueError("The plugin couldn't be put on this computer, so nothing was changed. Check that there is room on its disk.");
+    } finally {
+      await rm(made, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /** Deletes the versions there is no going back to: all but the new one, and the one that ran before it or else the newest that may run. */
+  async #forgetOld({ id, version }: Offer, before: string): Promise<void> {
+    const others = (await foldersIn(join(this.#folder, id))).filter((each) => each !== version).sort(byVersion);
+    const back = others.includes(before) ? before : others.find((each) => !this.#options.catalogue?.isWithdrawn(id, each));
+    for (const old of others) {
+      if (old === back) continue;
+      await rm(join(this.#folder, id, old), { recursive: true, force: true }).catch((error: unknown) => console.error(`[plugins] ${id} ${old} couldn't be deleted: ${(error as Error).message}`));
+    }
   }
 
   async #takeWritten(folder: string): Promise<void> {
@@ -107,12 +201,18 @@ export class PluginShelf {
   }
 
   /** Takes a plugin, or what was refused, off this computer. What it drew stays; a folder of its writer's is only let go of. */
-  async remove(id: string): Promise<boolean> {
-    await this.ready;
+  remove(id: string): Promise<boolean> {
+    const adding = this.#adding.get(id);
+    if (adding) adding.removed = true;
+    return this.#inTurn(async () => (await this.#remove(id)) || adding !== undefined);
+  }
+
+  async #remove(id: string): Promise<boolean> {
     // Only what was found here by this name: a name is never made into a path otherwise.
     const was = this.#host.list().find((plugin) => plugin.id === id)?.title ?? this.#refused.find((plugin) => plugin.id === id)?.name;
     if (was === undefined) return false;
     this.#host.remove(id);
+    this.#at.delete(id);
     this.#refused = this.#refused.filter((plugin) => plugin.id !== id);
     if (this.#writing.delete(id)) return true;
     try {

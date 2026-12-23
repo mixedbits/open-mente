@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { WIDGET_CHARS } from "@openmente/plugin-sdk";
 import type { PluginManifest } from "@openmente/plugin-sdk";
+import { CatalogueError, byVersion, type PluginCatalogue } from "../plugins/catalogue.ts";
 import type { PluginHost } from "../plugins/host.ts";
 import type { PluginShelf } from "../plugins/shelf.ts";
 import { pluginIsOff, setPluginOff, widgetView } from "../plugins/widgets.ts";
@@ -28,9 +29,10 @@ function partsOf({ guidance, facts, checks, tools, kinds }: PluginManifest): str
 }
 
 /** The plugins that are here, each on or off for everything, and how a figure of one is shown. */
-export async function handlePlugins(store: Store | undefined, host: PluginHost | undefined, shelf: PluginShelf | undefined, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+export async function handlePlugins(store: Store | undefined, host: PluginHost | undefined, shelf: PluginShelf | undefined, catalogue: PluginCatalogue | undefined, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const id = nameIn(/^\/api\/plugins\/([^/]{1,600})$/.exec(path)?.[1]);
-  if (path !== "/api/plugins" && path !== "/api/widget" && !id) return false;
+  const added = nameIn(/^\/api\/plugins\/([^/]{1,600})\/add$/.exec(path)?.[1]);
+  if (!["/api/plugins", "/api/plugin-offers", "/api/widget"].includes(path) && !id && !added) return false;
   if (!store || !host) throw new HttpError(503, "plugins_unavailable", "Plugins aren't available.");
   await shelf?.ready;
   const list = () => ({
@@ -45,8 +47,33 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
       failing: host.resting(plugin.id),
     })),
     refused: (shelf?.refused() ?? []).map(({ id: folder, name, message }) => ({ id: folder, name, message })),
+    // Not here yet, or here in an older version. One being written is its writer's to change.
+    offers: (catalogue?.offers() ?? []).filter((offer) => !shelf?.isBeingWritten(offer.id) && (!host.versionOf(offer.id) || byVersion(offer.version, host.versionOf(offer.id)) < 0))
+      .map(({ release: _release, ...offer }) => ({ ...offer, update: host.versionOf(offer.id) !== "" })),
   });
+  /** What the learner is told when the list or a plugin can't be had. */
+  const inWords = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work;
+    } catch (error) {
+      if (error instanceof CatalogueError) throw new HttpError(502, "plugin_unavailable", error.message);
+      throw error;
+    }
+  };
   if (path === "/api/plugins" && req.method === "GET") {
+    sendJson(res, 200, list());
+    return true;
+  }
+  if (path === "/api/plugin-offers" && req.method === "POST") {
+    if (shelf) await inWords(shelf.refresh());
+    const note = catalogue?.outOfDate ? "The list of plugins is too old to go by, so none can be added now. If this computer's date is right, try again in a few days." : null;
+    sendJson(res, 200, { ...list(), note });
+    return true;
+  }
+  if (added && req.method === "POST") {
+    const offer = catalogue?.offers().find((each) => each.id === added);
+    if (!offer || !shelf) throw new HttpError(404, "not_found", "That plugin isn't in the list any more. Open this page again.");
+    await inWords(shelf.add(offer));
     sendJson(res, 200, list());
     return true;
   }

@@ -25,7 +25,7 @@ export const DESCRIPTION = "plugin.json";
 export const SIGNATURE = "plugin.sig";
 
 /** What a system leaves in a folder somebody has looked into. Nothing of a plugin reads them, so they change nothing. */
-const LEFT_BY_SYSTEMS = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+export const LEFT_BY_SYSTEMS = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
 /**
  * A file every plugin has, saying nothing. Bun reads the nearest `tsconfig.json` at or above a program to find what it
@@ -53,13 +53,14 @@ const descriptionSchema = z.strictObject({
   files: z.record(NAME, z.strictObject({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.int().min(0).max(MOST_BYTES) })),
 });
 
-export type Refusal = "unofficial" | "changed" | "newer_app" | "other_computer";
+export type Refusal = "unofficial" | "changed" | "newer_app" | "other_computer" | "withdrawn";
 
 export const REFUSED: Readonly<Record<Refusal, string>> = {
   unofficial: "This isn't an official OpenMente plugin, so it wasn't turned on. Remove it, and add plugins from Settings.",
   changed: "This plugin's files aren't the ones that were published, so it wasn't turned on. Remove it and add it again.",
   newer_app: "This plugin was made for another version of OpenMente. Update the app, or the plugin.",
   other_computer: "This plugin was made for another kind of computer. Remove it and add it again.",
+  withdrawn: "The version of this plugin that was here was withdrawn by its publisher, so it was turned off. If there is another version, you can add it below.",
 };
 
 export type Checked =
@@ -76,7 +77,7 @@ export interface CheckOptions {
   platform?: string;
 }
 
-function publicKey(raw: string): KeyObject {
+export function publicKey(raw: string): KeyObject {
   return createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: Buffer.from(raw, "base64").toString("base64url") }, format: "jwk" });
 }
 

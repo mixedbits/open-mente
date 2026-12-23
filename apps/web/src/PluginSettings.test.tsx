@@ -5,7 +5,7 @@ import { SettingsTabs } from "./app/SettingsTabs.tsx";
 import { PluginRows } from "./PluginSettings.tsx";
 
 const chess = { id: "chess", title: "Chess", about: "Boards to play on.", subjects: ["chess", "strategy"], parts: ["interactive figures", "how a subject is taught", "checks on what the models write"], version: "1.0.0", enabled: true, failing: false };
-const rows = (list: Partial<PluginList>) => renderToStaticMarkup(<PluginRows list={{ plugins: [], refused: [], ...list }} busy={false} onTurn={() => {}} onRemove={() => {}} />);
+const rows = (list: Partial<PluginList>) => renderToStaticMarkup(<PluginRows list={{ plugins: [], refused: [], offers: [], ...list }} busy={false} onAdd={() => {}} onTurn={() => {}} onRemove={() => {}} />);
 
 describe("Settings → Plugins", () => {
   it("is one of the settings' tabs", () => {
@@ -29,5 +29,16 @@ describe("Settings → Plugins", () => {
     expect(html).toContain('aria-label="Remove Fake"');
     expect(html).not.toContain("switch");
     expect(rows({})).toContain("You have no plugins");
+  });
+
+  it("offers what there is to add with its size, and a newer version beside what is here", () => {
+    const offer = { id: "chess", title: "Chess", about: "Boards to play on.", subjects: ["chess"], version: "1.1.0", size: 31_400_000, update: false };
+    const html = rows({ offers: [offer] });
+    for (const said of ["Plugins you can add", "version 1.1.0 · 31 MB", 'aria-label="Add Chess"']) expect(html).toContain(said);
+    expect(html).not.toContain("You have no plugins");
+    const newer = rows({ plugins: [chess], offers: [{ ...offer, update: true }] });
+    expect(newer).toContain('aria-label="Update Chess"');
+    expect(newer).toContain("Version 1.1.0, 31 MB");
+    expect(newer).not.toContain("Plugins you can add");
   });
 });

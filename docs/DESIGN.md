@@ -1695,17 +1695,19 @@ plugins first and its own use later:
 - **Not in the download.** The app ships with none. A plugin with an engine can be as large as the app is.
 - **When setting up:** after the first goal, a page suggests the plugins that fit it, and lists the others, each with what it does
   and its size. Nothing is chosen for the learner, and the step can be skipped.
-- **Any time:** **Settings → Plugins** has the catalogue, what is installed, its version and size, **Add**, **Update**, **Remove** and a
-  switch. A goal made later in a plugin's subject offers it. An app already in use takes one with no restart, and lessons
-  written before stay as they are; **Build it again** writes one with the plugin.
-- **The catalogue** is a list we publish and sign: each plugin's versions, the contract version each needs, and a file for each
-  platform with its hash. The app holds the public key, and a second one to move to if the first is lost. The list carries a number
-  that only goes up and a date it ends, so an old one can't be passed off as new, and it can withdraw a version, which the app then
-  stops running. A file that doesn't match is thrown away; hashes are checked again each time a plugin starts. An archive is
-  unpacked only into its own folder: no links, no paths out of it, a limit on its size.
-- **Fetched** when the page is opened (the list) and when **Add** is pressed (a file): a new reason in `net/egress.ts` that reaches
-  only the catalogue's hosts. (Files on a GitHub release are sent on to another host, which the gate refuses today: that host is
-  named too, or the files are kept elsewhere.)
+- **Any time** (built, PG4c): **Settings → Plugins** has what is installed, its version, **Remove** and a switch, and from the catalogue what there is to
+  **Add**, with its size, and **Update** where there is a newer one. An app already in use takes one with no restart, and lessons written before stay as they are;
+  **Build it again** writes one with the plugin. A goal made later in a plugin's subject offers it (planned).
+- **The catalogue** (built, PG4c; `plugins/catalogue.ts`) is one file we publish and sign with the keys that sign plugins (`official-keys.ts`; two, to move to the second if the first is lost): each
+  plugin's versions, the contract and the systems each is for, and its archive with size and hash. Its number only goes up and it has a date it ends, a year on, so an old one
+  can't be passed off as new; the last one is kept beside the plugins. It can withdraw a version, which the app then stops running, going back to the version before if that is here. A withdrawal is
+  learned of when the page is opened, not before. A build with no key asks for nothing.
+- **An archive** (`plugins/archive.ts`) is a gzipped tar the app opens itself: plain files with plain names, each once, or the whole is refused before anything is written. It is unpacked under a name
+  that is never looked at, checked there as an official plugin is each time it starts, and only then put in its place. The version that ran before is kept, or else the newest that isn't withdrawn. What is done with the files is done one thing after another, and one removed while it is being added stays removed.
+- **Fetched** when the page is opened (the list) and when **Add** is pressed (a file): a reason of its own in `net/egress.ts`, `plugins`, which reaches this project's releases on GitHub and the
+  one host GitHub keeps their files on. GitHub learns that this computer asked, and nothing else.
+- **Publishing** (`packages/plugin-sdk/scripts/publish.ts`): signs each plugin, packs it and writes the next list into a folder, whose files are put in the release named `plugins` by hand, the list last. It goes on from
+  the list that is out, signed with either key, and refuses other files under a version that is out, two for one system, a withdrawn version, and a key the build doesn't have.
 - **From a folder, for writing one:** only when the app is run from its source.
 - **Its files** (built, PG4b) are in a folder of their own beside the app's data, `plugins/<id>/<version>`, so an update that fails leaves the old one: the newest version that is whole is run. A folder under
   another plugin's name is refused.
