@@ -1,6 +1,6 @@
 import { createFigures } from "figurefactory";
 import { chess } from "figurefactory-chess";
-import { type Move, play, type Position } from "figurefactory-chess/rules";
+import { play, type Position } from "figurefactory-chess/rules";
 
 /** A board as it is written in a text (an `interactive` block's rows), and as FigureFactory draws it. */
 
@@ -13,7 +13,7 @@ const COLON = new RegExp(`^(${ROWS})\\s*:\\s*(.*)$`, "i");
 const ONE_VALUE = new Set(["position", "moves", "arrow", "mark", "squares", "subtitle", "caption"]);
 
 /** Rows that ask the learner for a move. They are the plugin's own: FigureFactory never sees them. */
-const ASKING = /^(answer|right|wrong)\s*:?\s+(.+)$/i;
+const ASKING = /^(answer|right|wrong)(?:\s*[:=]\s*|\s+|(?="))(.+)$/i;
 
 function quoted(text: string): string {
   return `"${text.replaceAll('"', "'")}"`;
@@ -55,7 +55,7 @@ export interface Board {
   view: "w" | "b";
   /** What its steps say. */
   captions: string[];
-  /** What each step points at: its arrows, its moves among them, and its squares. */
+  /** What each step points at: its arrows and its squares. */
   points: Pointed[];
   /** The move asked for at the last position, when one is. */
   question: Question | undefined;
@@ -77,7 +77,7 @@ export interface Question {
 
 /** What the add-on reads of a figure. The versions are pinned to each other, so its shape is known. */
 interface Read {
-  game: { positions: Position[]; moves: { san: string; move: Move }[] };
+  game: { positions: Position[]; moves: { san: string }[] };
   steps: (Pointed & { caption: string; moves: [from: number, to: number] })[];
   view: "w" | "b";
 }
@@ -92,9 +92,7 @@ export function readBoard(block: string): Board | { wrong: string[] } {
   const { game, steps, view } = spec.data as Read;
   const played = [0, ...steps.map(({ moves }) => moves[1])];
   const { question, wrong } = questionIn(block, game.positions[played.at(-1)!]!);
-  const points = steps.map(({ moves: [from, to], arrows, marks }) => ({
-    arrows: [...game.moves.slice(from, to).map(({ move }) => ({ from: move.from, to: move.to, hue: undefined })), ...arrows], marks,
-  }));
+  const points = steps.map(({ arrows, marks }) => ({ arrows, marks }));
   return { points, question, script, positions: played.map((count) => game.positions[count]!), sans: game.moves.map(({ san }) => san), played, view, captions: steps.map(({ caption }) => caption), wrong: [...result.mustFix.map(plain), ...wrong] };
 }
 
@@ -104,7 +102,7 @@ function questionIn(block: string, position: Position): { question: Question | u
     const [, name, value] = ASKING.exec(line.trim()) ?? [];
     return name === undefined ? [] : [[name.toLowerCase(), value!.trim().replace(/^"(.*)"$/, "$1").trim()] as const];
   }));
-  const written = rows.get("answer");
+  const written = rows.get("answer")?.replaceAll('"', " ").trim();
   if (!written) return { question: undefined, wrong: [] };
   const played = written.split(/[\s,;|]+/).filter((word) => word !== "" && !/^(?:or|\d+\.+)$/i.test(word)).map((word) => play(position, word.replace(/^\d+\.+/, "")));
   const wrong = played.flatMap((each) => (each.ok ? [] : [`its answer can't be played: ${each.error}`]));

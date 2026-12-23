@@ -1,5 +1,5 @@
 import { pluginName, readWidget, widgetNote, type Widget, type WidgetView } from "@openmente/plugin-sdk";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { askWidget, getWidget, keepWidget } from "./api.ts";
 
 /**
@@ -36,6 +36,9 @@ export function readFrameMessage(data: unknown): { height: number } | { ask: num
   return { height: Math.min(HEIGHT.most, Math.max(HEIGHT.least, Math.ceil(height))) };
 }
 
+/** Whether the text a figure stands in is a question that counts: its frame is told, and gives nothing of the answer away. */
+export const InGradedQuestion = createContext(false);
+
 /** The frames on the page, by their plugin: what one tells, the others of the same plugin hear, and nobody else. */
 const frames = new Map<Window, string>();
 
@@ -44,6 +47,7 @@ const frames = new Map<Window, string>();
  * What it asks goes to its own plugin alone, by way of the app, which may refuse.
  */
 function PluginFrame({ block, view, height, onHeight, onKept }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void; onKept: (wasKept: boolean) => void }) {
+  const graded = useContext(InGradedQuestion);
   const frame = useRef<HTMLIFrameElement>(null);
   const keeping = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
@@ -74,7 +78,7 @@ function PluginFrame({ block, view, height, onHeight, onKept }: { block: string;
     };
   }, [block, view.plugin, onHeight, onKept]);
   const show = () => frame.current?.contentWindow?.postMessage({
-    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept,
+    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded,
   }, "*");
   return (
     <iframe

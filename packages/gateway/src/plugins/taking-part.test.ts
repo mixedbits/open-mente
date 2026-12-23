@@ -136,7 +136,7 @@ describe("a call with a plugin on", () => {
 
   it("tells the tutor what is open beside it, whatever its age and though a lesson's check is open, but not in graded work", async () => {
     const block = "kind: chess.board\ntitle: A game";
-    host.install({ manifest: { ...manifest, contract: 2, kinds: [{ name: "board", help: "Rows: moves.", tasks: [], asks: true, beside: "Point at their board." }], start: { label: "Play", block } }, worker });
+    host.install({ manifest: { ...manifest, contract: 2, kinds: [{ name: "board", help: "Rows: moves.", tasks: [], asks: true, beside: "Point at their board.", asking: "Ask on the board." }], start: { label: "Play", block } }, worker });
     const { learnerId } = store.getGoal(chess);
     keepFigure(store, learnerId, block, { state: 1, words: "The learner plays White." });
     store.db.run("UPDATE plugin_figures SET used_at = ?", new Date(Date.now() - 48 * 3_600_000).toISOString());
@@ -148,6 +148,9 @@ describe("a call with a plugin on", () => {
     expect(beside.told).toContain("open beside this conversation, and is using it now");
     expect(beside.told).toContain("Point at their board.");
     expect((await asked(undefined)).told).not.toContain("Point at");
+    // Who writes questions that count isn't told how a figure says its own answer.
+    for (const purpose of ["tutor", "lesson"] as const) expect((await asked(undefined, purpose)).told).toContain("Ask on the board.");
+    for (const purpose of ["practice", "checks", "standing"] as const) expect((await asked(undefined, purpose)).told, purpose).not.toContain("Ask on");
     expect(beside.facts).toContain("as it stands now");
     expect(beside.facts).toContain("plays White");
     // What the plugin makes of the game, and not of an older board in the conversation.

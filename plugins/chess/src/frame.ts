@@ -16,6 +16,8 @@ interface Shown {
   kind: string;
   block: string;
   dark: boolean;
+  /** It stands in a question that counts. */
+  graded: boolean;
   /** What was kept of this board, and of the board played on last. */
   kept: unknown;
   latest: unknown;
@@ -26,7 +28,10 @@ declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => voi
  * What boards say to each other on the page. The one played on says where it stands (`live`), when it changes and when
  * asked (`who`); a board in a reply about just that position points at it (`show`) and has none of its own to look at.
  */
-type Told = { who: true } | { live: string } | { show: Pointed; at: string; by: string };
+type Told = { who: true } | { live: string; by: string } | { show: Pointed; at: string; by: string; byHand: boolean };
+
+/** A name for this board among those on the page; one made later comes later. */
+const ME = `${Date.now()} ${Math.random().toString(36).slice(2)}`;
 
 /** Where the pieces stand and who is to move: what makes two boards the same. */
 const standingOf = (position: Position): string => writeFen(position).split(" ").slice(0, 2).join(" ");
@@ -231,7 +236,7 @@ class ChessBoard {
         if (told && "who" in told) this.#sayWhere();
         else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) this.#point(told.show);
       });
-    } else if (board.points.some(({ arrows, marks }) => arrows.length + marks.length > 0) && !board.question) new Talk(this.#whole, [this.#holder, this.#below], board);
+    } else if (board.sans.length === 0 && board.points.some(({ arrows, marks }) => arrows.length + marks.length > 0) && !board.question) new Talk(this.#whole, [this.#holder, this.#below], board);
     // Opened to play: straight to the game that was left, or to a new one.
     if (!this.#isBlank) return;
     // As it was kept, so not kept again: that would make it the board used last.
@@ -258,7 +263,7 @@ class ChessBoard {
 
   #sayWhere(): void {
     // While a game is only offered, what is on the board isn't one.
-    openmente.tell({ live: this.#offered ? "" : standingOf(this.#position) });
+    openmente.tell({ live: this.#offered ? "" : standingOf(this.#position), by: ME });
   }
 
   /** Draws arrows and rings over the board, one after another, as a hand would. They go with the next move. */
@@ -476,7 +481,7 @@ class ChessBoard {
     this.#focused = move.to;
     this.#answer = undefined;
     const { question } = this.#board;
-    if (question && !this.#game && this.#own.sans.length === 1 && this.#own.from === this.#board.positions.length - 1) {
+    if (question && !this.#game && this.#own.sans.length === 1 && writeFen(position) === writeFen(this.#board.positions.at(-1)!)) {
       const isRight = question.answers.includes(played.san);
       this.#answer = { isRight, shown: false };
       const others = this.#others.length ? { others: this.#others } : {};
@@ -738,7 +743,7 @@ class ChessBoard {
 
   /** A board with nothing on it but the start of a game is there to play on: no figure to come back to. */
   get #isBlank(): boolean {
-    return this.#board.positions.length === 1 && writeFen(this.#board.positions[0]!) === START;
+    return !this.#board.question && this.#board.positions.length === 1 && writeFen(this.#board.positions[0]!) === START;
   }
 
   /** The line under the board: a hint while the figure is shown, and the learner's own moves once they make one. */
@@ -911,7 +916,8 @@ class Talk {
   readonly #own: readonly HTMLElement[];
   readonly #board: Board;
   readonly #at: string;
-  readonly #by = Math.random().toString(36).slice(2);
+  /** Where each board that is played on stands. */
+  readonly #live = new Map<string, string>();
   readonly #talk = made("div", "chess-talk");
   readonly #caption = made("p");
   readonly #count = made("span");
@@ -930,16 +936,25 @@ class Talk {
     whole.append(this.#talk);
     openmente.onTold((told) => {
       if (told === null) {
-        this.#pointAt(false);
-        openmente.tell({ who: true });
-      } else if ("live" in told) this.#pointAt(told.live === this.#at);
-      // Another reply is pointing now.
-      else if ("show" in told && told.by !== this.#by) clearTimeout(this.#timer);
+        // One of them is gone, and which isn't said: those still there say so.
+        this.#live.clear();
+        this.#ask();
+      } else if ("live" in told) {
+        this.#live.set(told.by, told.live);
+        this.#look();
+      } else if ("show" in told && (told.byHand || told.by > ME)) clearTimeout(this.#timer);
     });
-    openmente.tell({ who: true });
+    this.#ask();
   }
 
-  #pointAt(isLive: boolean): void {
+  #ask(): void {
+    openmente.tell({ who: true });
+    // Time for an answer, before it is taken that there is none.
+    setTimeout(() => this.#look(), 300);
+  }
+
+  #look(): void {
+    const isLive = [...this.#live.values()].includes(this.#at);
     if (isLive === !this.#talk.hidden) return;
     this.#talk.hidden = !isLive;
     for (const element of this.#own) element.hidden = isLive;
@@ -950,7 +965,7 @@ class Talk {
   /** By hand: it stays there. */
   #go(step: number): void {
     clearTimeout(this.#timer);
-    this.#show(step);
+    this.#show(step, true);
   }
 
   #say(step: number): void {
@@ -958,19 +973,20 @@ class Talk {
     if (step < this.#board.points.length - 1) this.#timer = setTimeout(() => this.#say(step + 1), reading(this.#board.captions[step]!));
   }
 
-  #show(step: number): void {
+  #show(step: number, byHand: boolean = false): void {
     const { captions, points } = this.#board;
     this.#step = step;
     this.#caption.textContent = captions[step]!;
     this.#count.textContent = `${step + 1} of ${points.length}`;
     this.#back.disabled = step === 0;
     this.#next.textContent = step === points.length - 1 ? "Show again" : "Next";
-    openmente.tell({ show: points[step]!, at: this.#at, by: this.#by });
+    openmente.tell({ show: points[step]!, at: this.#at, by: ME, byHand });
   }
 }
 
 openmente.onShow((root, shown) => {
   const board = readBoard(shown.block);
   if (!("script" in board)) throw new Error(board.wrong.join(" "));
-  new ChessBoard(root, board, shown);
+  // A question that counts is answered elsewhere, and says nothing of its answer here.
+  new ChessBoard(root, shown.graded ? { ...board, question: undefined } : board, shown);
 });

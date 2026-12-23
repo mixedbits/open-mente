@@ -13,7 +13,7 @@ const tool = z.strictObject({
   arguments: z.record(identifier, z.enum(["number", "string", "boolean"])).refine((fields) => Object.keys(fields).length <= 12),
   givesAnswer: z.boolean(),
 });
-const kind = z.strictObject({ name: identifier, help: z.string().min(1).max(1300), tasks: z.array(identifier).max(8), asks: z.boolean().optional(), beside: z.string().min(1).max(900).optional() });
+const kind = z.strictObject({ name: identifier, help: z.string().min(1).max(800), tasks: z.array(identifier).max(8), asks: z.boolean().optional(), asking: z.string().min(1).max(900).optional(), beside: z.string().min(1).max(900).optional() });
 export const manifestSchema = z.strictObject({
   contract: z.literal(PLUGIN_CONTRACTS),
   id: identifier,
@@ -28,7 +28,7 @@ export const manifestSchema = z.strictObject({
   start: z.strictObject({ label: z.string().min(1).max(24), block: z.string().max(WIDGET_CHARS) }).optional(),
 }).refine((manifest) => [manifest.tools, manifest.kinds].every((entries) =>
   !entries || new Set(entries.map((entry) => entry.name)).size === entries.length,
-)).refine(({ contract, kinds, start }) => contract >= 2 || (!start && !kinds?.some((each) => each.asks !== undefined || each.beside !== undefined)))
+)).refine(({ contract, kinds, start }) => contract >= 2 || (!start && !kinds?.some((each) => each.asks !== undefined || each.beside !== undefined || each.asking !== undefined)))
   .refine(({ id, kinds, start }) => {
     const shown = start && readWidget(start.block);
     return !start || (shown?.plugin === id && kinds?.some(({ name }) => name === shown.kind) === true);

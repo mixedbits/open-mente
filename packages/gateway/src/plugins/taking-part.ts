@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Context } from "@openclaw/ai";
 import { fencedBlocks, textParts } from "@openmente/sketch/fences";
-import { PLANE_HELP, readPlane, readWidget, type PluginManifest } from "@openmente/plugin-sdk";
+import { PLANE_HELP, readPlane, readWidget, type PluginManifest, type PluginPlace } from "@openmente/plugin-sdk";
 import { recordCodeStep } from "../models/build-record.ts";
 import type { Store } from "../state/store.ts";
 import { currentUsageScope, type Purpose } from "../usage/scope.ts";
@@ -125,10 +125,12 @@ function quoted(text: string): string {
 }
 
 /** What a model is told of a plugin's figures: how each is written, and that it is only one way to show something. */
-function kindsHelp(manifest: PluginManifest): string[] {
+function kindsHelp(manifest: PluginManifest, place: PluginPlace): string[] {
+  // Whoever writes questions that count isn't told of figures that say their own answer.
+  const mayAsk = place === "tutor" || place === "lesson";
   return (manifest.kinds ?? []).map((kind) =>
     kind.name === "plane" ? `An interactive figure goes in an \`interactive\` fence. ${PLANE_HELP}`
-      : `You can show figures of the ${manifest.title} plugin, though no images: show one where the text is about what it shows, rather than have the learner picture it. It stands between paragraphs of a text the learner reads (in JSON, in a field of Markdown such as a section's "body", or as a sentence of its own), as an \`interactive\` fence: first the row "kind: ${manifest.id}.${kind.name}", then "title: " with what it shows, then its own rows. The learner sees only the figure: never write about the fence. ${kind.help}`);
+      : `You can show figures of the ${manifest.title} plugin, though no images: show one where the text is about what it shows, rather than have the learner picture it. It stands between paragraphs of a text the learner reads (in JSON, in a field of Markdown such as a section's "body", or as a sentence of its own), as an \`interactive\` fence: first the row "kind: ${manifest.id}.${kind.name}", then "title: " with what it shows, then its own rows. The learner sees only the figure: never write about the fence. ${kind.help}${mayAsk && kind.asking ? ` ${kind.asking}` : ""}`);
 }
 
 /** What the call was asked: the last message's text, for a plugin to find in it what it knows about. */
@@ -184,7 +186,7 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
   for (const manifest of manifests) {
     const lines = [
       ...(allowed("guidance") && manifest.guidance ? [`How to teach it, from the ${manifest.title} plugin: ${quoted(manifest.guidance)}`] : []),
-      ...(allowed("kinds") ? kindsHelp(manifest) : []),
+      ...(allowed("kinds") ? kindsHelp(manifest, place) : []),
     ];
     if (inUse.get(manifest.id)?.isOpen) {
       const kind = readWidget(besideIt.getStore()!)!.kind;
@@ -330,12 +332,12 @@ const ESTIMATED_ROUNDS = 1;
  */
 export function pluginEstimate(goalId: string | undefined, purpose: Purpose): { calls: number; chars: number } | null {
   const manifests = goalId === "any" ? here?.host.list().filter(({ id }) => !pluginIsOff(here!.store, id)).slice(0, MOST_PLUGINS) ?? [] : pluginsOn(goalId);
-  const { may } = MODEL_PLACES[purpose];
+  const { may, place } = MODEL_PLACES[purpose];
   if (manifests.length === 0 || may.length === 0) return null;
   const tools = may.includes("tools") ? toolScope(here!.host, manifests, false) : null;
   // A tutor's reply is read as it comes, and isn't written again.
   const rewritten = may.includes("checks") && !READ_BY_LEARNER.has(purpose) && manifests.some((manifest) => manifest.checks);
-  const standing = manifests.reduce((sum, manifest) => sum + (may.includes("guidance") ? (manifest.guidance?.length ?? 0) : 0) + (may.includes("kinds") ? kindsHelp(manifest).join("").length : 0), 0);
+  const standing = manifests.reduce((sum, manifest) => sum + (may.includes("guidance") ? (manifest.guidance?.length ?? 0) : 0) + (may.includes("kinds") ? kindsHelp(manifest, place).join("").length : 0), 0);
   const facts = may.includes("facts") ? 600 * manifests.filter((manifest) => manifest.facts).length : 0;
   return {
     calls: (tools ? ESTIMATED_ROUNDS : 0) + (rewritten ? 1 : 0),
