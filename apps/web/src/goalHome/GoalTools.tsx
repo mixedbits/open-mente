@@ -40,17 +40,18 @@ export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean) {
   // What plugins have to open from here (a game of chess).
   const [starts, setStarts] = useState<api.PluginStart[]>([]);
   const [started, setStarted] = useState<api.PluginStart | null>(null);
+  const [pluginsAdded, setPluginsAdded] = useState(0);
+  useEffect(() => setStarted(null), [goal.slug]);
   useEffect(() => {
     if (!hasTutor) return;
     let live = true;
     setStarts([]);
-    setStarted(null);
     api.pluginStarts(goal.slug).then((found) => live && setStarts(found), () => undefined);
     return () => {
       live = false;
     };
-  }, [goal.slug, hasTutor]);
-  return { starts, started, setStarted, homeworkOpen, setHomeworkOpen, tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
+  }, [goal.slug, hasTutor, pluginsAdded]);
+  return { pluginAdded: () => setPluginsAdded((n) => n + 1), starts, started, setStarted, homeworkOpen, setHomeworkOpen, tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
 }
 
 type Tools = ReturnType<typeof useGoalTools>;

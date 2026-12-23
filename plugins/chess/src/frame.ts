@@ -29,11 +29,25 @@ interface Kept {
   side: Side;
   elo: number;
 }
+/** With it, the games begun on this board before and not finished, the last first: a new game never takes one away. */
+type Saved = Kept & { others?: Kept[] };
+const MOST_OTHERS = 4;
 
 function readKept(kept: unknown): Kept | undefined {
   const { start, moves, side, elo } = (kept ?? {}) as Partial<Kept>;
   if (typeof start !== "string" || !Array.isArray(moves) || (side !== "w" && side !== "b") || typeof elo !== "number") return undefined;
   return { start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
+}
+
+/** What is kept of a game, and nothing else of it. */
+function bare({ start, moves, side, elo }: Kept): Kept {
+  return { start, moves, side, elo };
+}
+
+/** Whether there is something in a game to come back to: it can be read, has begun and isn't over. */
+function isUnderWay({ start, moves }: Kept): boolean {
+  const game = moves.length > 0 ? replay(start, moves) : undefined;
+  return game !== undefined && !game.end;
 }
 
 /** Where a learner who has never played starts: it loses often to someone who knows how the pieces move. */
@@ -126,6 +140,9 @@ class ChessBoard {
   #game: (Kept & { thinking: boolean; trouble: string; end: End | undefined }) | undefined;
   /** The game to go on with, while it isn't on the board. */
   #left: Kept | undefined;
+  #others: Kept[] = [];
+  /** The side being chosen for a game that isn't begun yet, and where it would start. */
+  #offered: { start: Position; side: Side } | undefined;
   /** Counts what was asked of the engine: an answer to anything but the last is too late. */
   #asked = 0;
   #elo = FIRST_ELO;
@@ -161,7 +178,10 @@ class ChessBoard {
     }, { capture: true });
     const last = readKept(kept);
     const game = last && replay(last.start, last.moves);
-    if (game && !game.end) this.#left = last;
+    // A finished one is shown only where nothing else is.
+    if (game && (!game.end || this.#isBlank)) this.#left = last;
+    const { others } = (kept ?? {}) as Saved;
+    this.#others = (Array.isArray(others) ? others : []).flatMap((each) => readKept(each) ?? []).filter(isUnderWay).slice(0, MOST_OTHERS);
     this.#elo = (last ?? readKept(latest))?.elo ?? FIRST_ELO;
     this.#makeLevel();
     const holder = made("div", "chess-board");
@@ -171,7 +191,8 @@ class ChessBoard {
     this.#lesson(undefined);
     // Opened to play: straight to the game that was left, or to a new one.
     if (!this.#isBlank) return;
-    if (this.#left) this.#play(this.#left, false);
+    // As it was kept, so not kept again: that would make it the board used last.
+    if (this.#left) this.#play(this.#left, { focus: false, keep: false });
     else this.#offer(this.#position, false);
   }
 
@@ -188,6 +209,7 @@ class ChessBoard {
   #lesson(step: number | undefined): void {
     this.#own = undefined;
     this.#game = undefined;
+    this.#offered = undefined;
     this.#asked++;
     this.#still = step !== undefined;
     this.#step = step ?? 0;
@@ -195,6 +217,7 @@ class ChessBoard {
       autoplay: step === undefined,
       onStep: (at) => {
         this.#step = at;
+        if (this.#offered) this.#offered.start = this.#position;
         this.#arrange();
         this.#tell();
       },
@@ -261,7 +284,9 @@ class ChessBoard {
   #arrange(): void {
     this.#picked = undefined;
     // In a game, only the learner's own pieces, when it is their turn.
-    this.#legal = this.#game && (this.#game.end || this.#position.turn !== this.#game.side) ? [] : movesFrom(this.#position);
+    // While one is offered, the first move begins it; but not over a game that is still on the board.
+    const side = this.#game?.side ?? this.#offered?.side ?? this.#position.turn;
+    this.#legal = this.#game?.end || (this.#game && this.#offered) || this.#position.turn !== side ? [] : movesFrom(this.#position);
     this.#show();
   }
 
@@ -326,6 +351,7 @@ class ChessBoard {
   }
 
   #played(move: Move, moving: boolean): void {
+    if (this.#offered) this.#begin();
     const position = this.#position;
     const played = play(position, nameOf(move.from) + nameOf(move.to) + (move.promotion ?? ""));
     if (!played.ok) return;
@@ -357,7 +383,7 @@ class ChessBoard {
     });
     // From its next move on. Kept when the hand lets go, not at every step on the way.
     this.#slider.addEventListener("change", () => {
-      if (!this.#game) return;
+      if (!this.#game || this.#offered) return;
       this.#game.elo = this.#elo;
       this.#keep();
     });
@@ -366,57 +392,104 @@ class ChessBoard {
     this.#level.append(label, this.#slider, said);
   }
 
-  /** Asks for a side and a rating, for a game from `start`. */
+  #setElo(elo: number): void {
+    this.#slider.value = String(elo);
+    this.#slider.dispatchEvent(new Event("input"));
+  }
+
+  /** Puts something under the board. The keyboard stays on the button it was on, or goes to the board when that is gone. */
+  #fill(...shown: Node[]): void {
+    const nameIn = (element: Element | null): string => (element instanceof HTMLInputElement ? element.value : (element?.textContent ?? ""));
+    const on = this.#below.contains(document.activeElement) ? nameIn(document.activeElement) : undefined;
+    this.#below.replaceChildren(...shown);
+    if (on === undefined) return;
+    const same = [...this.#below.querySelectorAll("button, input")].find((each) => nameIn(each) === on);
+    ((same as HTMLElement | undefined) ?? this.#buttons.get(this.#focused))?.focus({ preventScroll: true });
+  }
+
+  /** Offers a game from `start`, at a side and a rating to choose. The game on the board, if any, goes on until another is begun. */
   #offer(start: Position, focus: boolean): void {
-    this.#choosing = false;
+    this.#offered = { start, side: this.#game?.side ?? start.turn };
+    this.#arrange();
+    this.#tell();
+    if (focus) this.#below.querySelector<HTMLElement>("input:checked")?.focus({ preventScroll: true });
+  }
+
+  #tellOffer(): void {
+    const offered = this.#offered!;
     const sides = made("fieldset", "chess-sides");
     sides.append(made("legend", "", "You play"));
-    let side = start.turn;
     for (const [value, name] of [["w", "White"], ["b", "Black"]] as const) {
       const label = made("label", "", ` ${name}`);
       const input = made("input");
-      Object.assign(input, { type: "radio", name: "chess-side", value, checked: value === side });
-      input.addEventListener("change", () => (side = value));
+      Object.assign(input, { type: "radio", name: "chess-side", value, checked: value === offered.side });
+      input.addEventListener("change", () => {
+        offered.side = value;
+        this.#arrange();
+      });
       label.prepend(input);
       sides.append(label);
     }
-    const go = button("Start the game", () => this.#play({ start: writeFen(start), moves: [], side, elo: this.#elo }));
-    go.className = "chess-go";
-    // What was asked of the engine before is no longer waited for; given up, it is asked again.
-    this.#asked++;
-    const cancel = button("Cancel", () => {
-      if (this.#game) this.#engine();
-      else this.#giveUp();
+    const go = button("Start the game", () => {
+      this.#begin();
+      this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
+      this.#engine();
     });
-    this.#level.hidden = false;
-    this.#below.replaceChildren(sides, go, ...(this.#isBlank && !this.#game ? [] : [cancel]));
-    if (focus) go.focus({ preventScroll: true });
+    go.className = "chess-go";
+    const cancel = button("Cancel", () => {
+      this.#offered = undefined;
+      if (this.#game) this.#setElo(this.#game.elo);
+      this.#giveUp();
+    });
+    const now = this.#game ?? this.#left;
+    this.#fill(
+      sides,
+      ...(now && isUnderWay(now) ? [made("p", "chess-hint", "The game you are in is kept: Earlier game brings it back.")] : []),
+      go,
+      ...(this.#isBlank && !this.#game ? [] : [cancel]),
+    );
   }
 
-  /** Puts a game on the board, new or as it was left, and goes on with it. */
-  #play(kept: Kept, focus: boolean = true): void {
-    const read = replay(kept.start, kept.moves);
-    if (!read) {
-      // Kept by another version, or no game at all: there is nothing to go on with.
-      this.#left = undefined;
-      this.#return(this.#step);
-      return;
-    }
-    this.#own = { from: this.#own?.from ?? this.#step, positions: read.positions, sans: read.sans };
-    this.#game = { ...kept, moves: read.moves, thinking: false, trouble: "", end: read.end };
-    this.#left = undefined;
-    this.#elo = kept.elo;
-    this.#slider.value = String(kept.elo);
-    this.#slider.dispatchEvent(new Event("input"));
+  /** Begins the game that is offered. */
+  #begin(): void {
+    const { start, side } = this.#offered!;
+    const now = this.#game ?? this.#left;
+    if (now && isUnderWay(now)) this.#others = [bare(now), ...this.#others].slice(0, MOST_OTHERS);
+    this.#set({ start: writeFen(start), moves: [], side, elo: this.#elo });
     this.#keep();
-    this.#ownLine(false);
+  }
+
+  /** The game before this one, which in turn waits behind the others. */
+  #earlier(): void {
+    const [next, ...rest] = this.#others;
+    const now = this.#game!;
+    this.#others = isUnderWay(now) ? [...rest, bare(now)] : rest;
+    this.#play(next!, { focus: true, keep: true });
+  }
+
+  /** Goes on with a game as it was left. */
+  #play(kept: Kept, { focus, keep }: { focus: boolean; keep: boolean }): void {
+    this.#set(kept);
+    if (keep) this.#keep();
     if (focus) this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
     this.#engine();
   }
 
+  /** Puts a game on the board, which `replay` has read before. */
+  #set(kept: Kept): void {
+    const { positions, sans, moves, end } = replay(kept.start, kept.moves)!;
+    this.#own = { from: this.#own?.from ?? this.#step, positions, sans };
+    this.#game = { ...kept, moves, thinking: false, trouble: "", end };
+    this.#left = undefined;
+    this.#offered = undefined;
+    this.#asked++;
+    this.#setElo(kept.elo);
+    this.#ownLine(false);
+  }
+
   #keep(): void {
-    const { start, moves, side, elo } = this.#game!;
-    openmente.keep({ start, moves, side, elo }, this.#inWords());
+    const others = this.#others.length ? { others: this.#others } : {};
+    openmente.keep({ ...bare(this.#game!), ...others } satisfies Saved, this.#inWords());
   }
 
   /** The game for the tutor. The position stands last: it is what the plugin works its facts out for. */
@@ -493,14 +566,14 @@ class ChessBoard {
     const moves = made("p", "chess-moves", sans.length ? written(first.fullmove, first.turn, sans) : "");
     const mine = sans.some((_, k) => positions[k]!.turn === side);
     const again = button(end ? "Play again" : "New game", () => this.#offer(first, true));
-    this.#below.replaceChildren(
+    this.#fill(
       this.#said,
       ...(trouble ? [button("Try again", () => this.#engine())] : []),
       ...(mine ? [button("Take back", () => this.#takeBack())] : []),
       again,
+      ...(this.#others.length ? [button("Earlier game", () => this.#earlier())] : []),
       ...(!this.#isBlank ? [button("Back to the figure", () => {
-        const { start, moves: played, elo } = this.#game!;
-        this.#left = end ? undefined : { start, moves: played, side, elo };
+        this.#left = end ? undefined : bare(this.#game!);
         this.#return(this.#own!.from);
       })] : []),
       ...(sans.length ? [moves] : []),
@@ -516,14 +589,18 @@ class ChessBoard {
   /** The line under the board: a hint while the figure is shown, and the learner's own moves once they make one. */
   #tell(): void {
     this.#choosing = false;
-    this.#level.hidden = !this.#game;
+    this.#level.hidden = !this.#game && !this.#offered;
+    if (this.#offered) {
+      this.#tellOffer();
+      return;
+    }
     if (this.#game) {
       this.#tellGame();
       return;
     }
     const here = this.#position;
     const playing = [
-      ...(this.#left ? [button("Go on with your game", () => this.#play(this.#left!))] : []),
+      ...(this.#left ? [button("Go on with your game", () => this.#play(this.#left!, { focus: true, keep: true }))] : []),
       ...(movesFrom(here).length > 0 && !endOf([here]) ? [button("Play from here", () => {
         this.#hold();
         this.#offer(this.#position, true);

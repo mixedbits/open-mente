@@ -99,7 +99,7 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     }
     if (!mayAnswerLearner(store, learner.id, manifest)) throw new HttpError(409, "graded_open", "You have a graded question open that this could answer. Finish it first, then come back.");
     const answer = await host.call(manifest.id, { method: "ask", kind: widget!.kind, data }, undefined, true).catch(() => {
-      throw new HttpError(502, "plugin_failed", `The ${manifest.title} plugin didn't answer. Try again.`);
+      throw new HttpError(502, "plugin_failed", host.resting(manifest.id) ? `The ${manifest.title} plugin failed several times in a row, so it is left alone for five minutes. Try again after that.` : `The ${manifest.title} plugin didn't answer. Try again.`);
     });
     sendJson(res, 200, { answer });
     return true;

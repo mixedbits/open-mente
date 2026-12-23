@@ -153,7 +153,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {/* The goal's tutor is where every tutor is (D88): a tool in the strip down the right edge, its conversation in the panel docked beside it. */}
       {strip}
       <GoalHeader summary={summary} onEdit={onEdit} onOpenGoal={onOpenGoal} openRedo={roadmapRedo.openRedo} />
-      {!goal.space && <PluginSuggestion goalId={goal.id} />}
+      {!goal.space && <PluginSuggestion goalId={goal.id} onAdded={tools.pluginAdded} />}
       {summary.extension && <ExtensionPanel goal={goal} extension={summary.extension} onEdit={onEdit} />}
 
       {/* A goal you already have may be this topic (D96): offered before a new roadmap is built for it. Nothing is spent. */}

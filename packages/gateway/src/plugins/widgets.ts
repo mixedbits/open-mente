@@ -45,7 +45,7 @@ export function setPluginOff(store: Store, id: string, off: boolean): void {
 }
 
 /** The most a figure keeps of how it was left, in characters of JSON. */
-export const MOST_LEFT = 16_000;
+export const MOST_LEFT = 40_000;
 
 /** Keeps a figure as the learner left it, for the next time it is shown, with what the tutor may be told of it. */
 export function keepFigure(store: Store, learnerId: string, block: string, { state, words }: { state: Data; words: string }): void {
