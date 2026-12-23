@@ -19,6 +19,7 @@ import { GoalHeader } from "./goalHome/GoalHeader.tsx";
 import { GoalStats } from "./goalHome/GoalStats.tsx";
 import { GoalTools, useGoalTools } from "./goalHome/GoalTools.tsx";
 import { MilestoneSection } from "./goalHome/MilestoneSection.tsx";
+import { PluginSuggestion } from "./goalHome/PluginSuggestion.tsx";
 import { ExtensionPanel, MissedNudge } from "./goalHome/Notices.tsx";
 import { PlanFacts, useRebuild } from "./goalHome/PlanFacts.tsx";
 import { RedoDialog, useRoadmapRedo } from "./goalHome/RedoDialog.tsx";
@@ -140,6 +141,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
       {/* The goal's tutor is where every tutor is (D88): a tool in the strip down the right edge, its conversation in the panel docked beside it. */}
       {hasTutor && <GoalTools goal={goal} tools={tools} sheetConcepts={sheetConcepts} homework={plan?.status === "approved" && !goal.space ? concepts.map((c) => ({ id: c.id, title: c.title })) : []} onWorksheet={onWorksheet} onChanged={onChanged} onQueued={worksheetQueued} onReadLesson={onReadLesson} />}
       <GoalHeader summary={summary} onEdit={onEdit} onOpenGoal={onOpenGoal} openRedo={roadmapRedo.openRedo} />
+      {!goal.space && <PluginSuggestion goalId={goal.id} />}
       {summary.extension && <ExtensionPanel goal={goal} extension={summary.extension} onEdit={onEdit} />}
 
       {/* A goal you already have may be this topic (D96): offered before a new roadmap is built for it. Nothing is spent. */}

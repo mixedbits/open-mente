@@ -8,6 +8,7 @@ import type { AssessmentStart } from "./Assessment.tsx";
 import { appActions } from "./app/actions.ts";
 import { alerts } from "./app/alerts.tsx";
 import { AppShell } from "./app/AppShell.tsx";
+import { NewVersion } from "./app/NewVersion.tsx";
 import { keepSessionGoal, sessionGoal } from "./app/asked.ts";
 import { Onboarding, onboardingStep } from "./app/Onboarding.tsx";
 import { screenFor } from "./app/screens.tsx";
@@ -89,6 +90,7 @@ export function App() {
         {toasts(app, actions)}
         <div className="page">
           {errors}
+          <NewVersion />
           {isSettings(view) && <SettingsTabs view={view} learner={profile?.name?.trim() || "Your profile"} onView={setView} />}
           {content}
         </div>

@@ -1,6 +1,7 @@
 // First: every outbound request goes through the gate (D151), before any other module is loaded.
 import "./net/gate-on.ts";
 import { PluginCatalogue } from "./plugins/catalogue.ts";
+import { DailyLook } from "./plugins/daily.ts";
 import { PluginHost } from "./plugins/host.ts";
 import { PluginShelf } from "./plugins/shelf.ts";
 import { setPlugins } from "./plugins/taking-part.ts";
@@ -171,6 +172,12 @@ store.pruneWorksheets(shownInPractice, ({ goalId, code }) => {
 // Reminders go to the desktop shell as OPENMENTE_NOTIFY lines on stdout (shown as native notifications).
 const reminders = new Reminders({ store, config: () => loadConfig(home), notify: (r) => process.stdout.write(notifyLine(r)) });
 reminders.start();
+// New versions of the app and its plugins, looked for once a day unless that is turned off; and not before the learner has set it up, and been told.
+const dailyLook = new DailyLook({ catalogue: pluginCatalogue, shelf: pluginShelf, wanted: async () => {
+  const { updates, models } = await loadConfig(home);
+  return updates.check && models.primary !== undefined;
+} });
+dailyLook.start();
 process.stdout.write(`OPENMENTE_READY ${JSON.stringify({ port: bound, version: VERSION })}\n`);
 // The theme chosen in Settings, for the desktop shell to set its window to; again whenever it is changed.
 sendThemesTo((line) => process.stdout.write(line));
@@ -187,6 +194,7 @@ function shutdown(reason: string): void {
     scheduler.stop();
     lessonQueue.stop();
     reminders.stop();
+    dailyLook.stop();
     void verifier.close();
     void ledger.flush().finally(() => {
       store.close();

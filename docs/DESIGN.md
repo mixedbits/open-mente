@@ -224,6 +224,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D175 | 2026-12-22 | The app runs official plugins only; plugins may take part at every model call and wherever its text is shown, as a layer over what is stored; one can be turned off or removed and nothing breaks (PG3b, PG4a built in part, PG4b; extends D174) | Asked for: the base app should be able "to check if the plugin is valid, meaning like it's an official plugin", so that people who "accidentally download something incorrectly" are protected, while a fork can do its own thing; plugins "able to target anywhere an LLM is used and anywhere the output of an LLM is rendered", with control of it, interspersed; backwards compatible, "removed, turned on and off, and then not break things". So: a signature over the hash of every file, checked against keys in the build, which a fork replaces; a list of every place, kept whole by the compiler and a test; and what a plugin adds to a text kept apart from it, and a still picture saved for each of its figures. §13i. |
 | D176 | 2026-12-22 | Official plugins live in this repository, in `plugins/` (CH1; replaces D174's repository for each) | Asked for: "let's put official plugins in the main repo". The contract, the host and a plugin change together in one pull request, and are tested together. They stay add-ons: the app imports none, its download holds none, and each is built, signed and published on its own. A stranger's plugin, if ever (PG6), lives elsewhere. §13i. |
 | D177 | 2026-12-22 | Three kinds of release on this repository: the app (`v0.1.0`, always Latest), each plugin version (`chess-v0.1.0`), and the signed plugin list (`plugins`, one file replaced each time) ([Releasing](RELEASING.md)) | Asked for: a release strategy and a template for GitHub, before the first plugin is out. The app was to fetch everything from one release, where no version could have notes of its own. Each version of anything stays as it was published; a mistake is a new version, and a bad plugin version is withdrawn by the list. Nothing is published without the owner saying so for that release. |
+| D178 | 2026-12-22 | Once a day the app fetches the signed list from GitHub, which also says what the newest version of the app is; on unless turned off in Settings, and not before the app is set up (PG4d, DS3a; changes "no update check") | Asked for: 0.2.0 "with plugin suggestions and update notices", after 0.1.0 went out with no way to tell anyone of a fix. One request serves the notice, the suggestions and withdrawals, and is signed, where GitHub's own answer about releases isn't. GitHub learns that a computer asked, nothing else: no version, no id, no plugin. The setup page and the README say so. The app tells, with a link; it installs nothing by itself. |
 
 ## 4. Architecture
 
@@ -1694,18 +1695,17 @@ plugins first and its own use later:
 ### Getting a plugin
 
 - **Not in the download.** The app ships with none. A plugin with an engine can be as large as the app is.
-- **When setting up:** after the first goal, a page suggests the plugins that fit it, and lists the others, each with what it does
-  and its size. Nothing is chosen for the learner, and the step can be skipped.
+- **When setting up** (built, PG4d): the first goal's page offers the plugins that fit it, each with what it does and its size. Nothing is chosen for the learner.
 - **Any time** (built, PG4c): **Settings → Plugins** has what is installed, its version, **Remove** and a switch, and from the catalogue what there is to
   **Add**, with its size, and **Update** where there is a newer one. An app already in use takes one with no restart, and lessons written before stay as they are;
-  **Build it again** writes one with the plugin. A goal made later in a plugin's subject offers it (planned).
+  **Build it again** writes one with the plugin. A goal whose words name a plugin's subject offers it on its page (PG4d), with **Not now**, which is kept for that goal.
 - **The catalogue** (built, PG4c; `plugins/catalogue.ts`) is one file we publish and sign with the keys that sign plugins (`official-keys.ts`; two, to move to the second if the first is lost): each
   plugin's versions, the contract and the systems each is for, and its archive with size and hash. Its number only goes up and it has a date it ends, a year on, so an old one
   can't be passed off as new; the last one is kept beside the plugins. It can withdraw a version, which the app then stops running, going back to the version before if that is here. A withdrawal is
-  learned of when the page is opened, not before. A build with no key asks for nothing.
+  learned of by the daily look, or when the page is opened. A build with no key asks for nothing.
 - **An archive** (`plugins/archive.ts`) is a gzipped tar the app opens itself: plain files with plain names, each once, or the whole is refused before anything is written. It is unpacked under a name
   that is never looked at, checked there as an official plugin is each time it starts, and only then put in its place. The version that ran before is kept, or else the newest that isn't withdrawn. What is done with the files is done one thing after another, and one removed while it is being added stays removed.
-- **Fetched** when the page is opened (the list) and when **Add** is pressed (a file): a reason of its own in `net/egress.ts`, `plugins`, which reaches this project's releases on GitHub and the
+- **Fetched** once a day while the app is open, unless that is turned off (`plugins/daily.ts`, D178), when the page is opened (the list) and when **Add** is pressed (a file): a reason of its own in `net/egress.ts`, `plugins`, which reaches this project's releases on GitHub and the
   one host GitHub keeps their files on. GitHub learns that this computer asked, and nothing else.
 - **Publishing** (`packages/plugin-sdk/scripts/publish.ts`): signs each plugin, packs it and writes the next list into a folder. Each version's archives go in a release of their own (`chess-v0.1.0`), with notes, and the list last, in the release `plugins`, by hand ([Releasing](RELEASING.md)). It goes on from
   the list that is out, signed with either key, and refuses other files under a version that is out, two for one system, a withdrawn version, and a key the build doesn't have.
@@ -1815,7 +1815,6 @@ Evidence is from tasks. A game played out is practice: it is kept, and counts fo
 
 ### Open
 
-- Suggested plugins when setting up: shown after the first goal is typed, when the app knows what fits. Recommended, rather than before it.
 - On the phone and on paper: the still picture with a typed answer (a move as text). Dragging on the phone later. Recommended.
 
 ## 13j. Prompts you can see and change (planned; D137)

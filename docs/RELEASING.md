@@ -35,6 +35,8 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 4. **Write the notes** from [the template](../.github/release-templates/app.md).
 5. **Make a draft release** with the tag on that commit and the files. Read it through, download the installer from it and open it.
 6. **Publish**, marked Latest. The owner does this, or says so for that release.
+7. **Tell the apps that are out there**, once the release is public: `publish.ts … --app 0.2.0 "What it brings, in a sentence."`, starting from the published `catalogue`, and replace `catalogue` in
+   the `plugins` release. Each app learns of it within a day. (0.1.0 doesn't look: people who have it have to be told another way.)
 
 ## Releasing a plugin
 

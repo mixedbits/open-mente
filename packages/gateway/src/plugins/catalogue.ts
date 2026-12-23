@@ -1,5 +1,5 @@
 import { createHash, sign, verify } from "node:crypto";
-import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { PLUGIN_CONTRACT } from "@openmente/plugin-sdk";
@@ -51,6 +51,8 @@ export const catalogueSchema = z.object({
     releases: z.array(releaseSchema).max(200),
   })).max(200),
   withdrawn: z.array(z.object({ id, version })).max(2000),
+  /** The newest OpenMente itself, and what it brings in a sentence: one request tells of both. */
+  app: z.object({ version, about: z.string().max(200) }).optional(),
 });
 export type Catalogue = z.infer<typeof catalogueSchema>;
 export type Release = z.infer<typeof releaseSchema>;
@@ -147,11 +149,29 @@ export class PluginCatalogue {
     const file = await this.#download(LIST_AT, MOST_LIST, LIST_TIME, "The list of plugins couldn't be fetched. Check that this computer is online, and try again.");
     const list = readCatalogue(file, this.#keys);
     if (this.#list && list.number < this.#list.number) throw new CatalogueError("The list of plugins that came is older than the one here, so it wasn't used.");
-    if (this.#list?.number === list.number) return false;
+    const isNew = this.#list?.number !== list.number;
     // Gone by from now on, though it can't be kept: what it withdraws must stop, also on a full disk.
     this.#list = list;
-    await keep(this.#folder, file).catch((error: unknown) => console.error(`[plugins] the list couldn't be kept: ${(error as Error).message}`));
-    return true;
+    try {
+      if (isNew) await keep(this.#folder, file);
+      // When it was fetched, also for one that is as it was.
+      const now = new Date(this.#now());
+      await utimes(join(this.#folder, LIST_FILE), now, now);
+    } catch (error) {
+      console.error(`[plugins] the list couldn't be kept: ${(error as Error).message}`);
+    }
+    return isNew;
+  }
+
+  /** When the list was last fetched, in ms; 0 when it never was. */
+  async fetchedAt(): Promise<number> {
+    return (await stat(join(this.#folder, LIST_FILE)).catch(() => undefined))?.mtimeMs ?? 0;
+  }
+
+  /** The newest OpenMente, when that is newer than `current`. */
+  newerApp(current: string): { version: string; about: string } | null {
+    const app = this.#list?.app;
+    return app && byVersion(app.version, current) < 0 ? app : null;
   }
 
   get outOfDate(): boolean {

@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { pluginsForGoal, setGoalPlugin, type PluginHost } from "../plugins/host.ts";
+import type { PluginCatalogue } from "../plugins/catalogue.ts";
+import { matches, pluginsForGoal, setGoalPlugin, type PluginHost } from "../plugins/host.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 export async function handleGoalPlugins(
-  store: Store | undefined, host: PluginHost | undefined, req: IncomingMessage, res: ServerResponse, path: string,
+  store: Store | undefined, host: PluginHost | undefined, catalogue: PluginCatalogue | undefined, req: IncomingMessage, res: ServerResponse, path: string,
 ): Promise<boolean> {
   const match = /^\/api\/goals\/([a-zA-Z0-9-]+)\/plugins(?:\/([a-z][a-z0-9-]{0,47}))?$/.exec(path);
   if (!match) return false;
@@ -14,7 +15,10 @@ export async function handleGoalPlugins(
   try {
     if (store.getGoal(goal!).learnerId !== store.currentLearner()?.id) throw new HttpError(404, "not_found", "That goal isn't here.");
     if (req.method === "GET" && !id) {
-      sendJson(res, 200, { plugins: pluginsForGoal(store, host, goal!) });
+      // What there is to add that fits this goal, from the list as it was last fetched: nothing is asked of the web here.
+      const here = new Set(host.list().map((plugin) => plugin.id));
+      const suggested = (catalogue?.offers() ?? []).filter((offer) => !here.has(offer.id) && matches(offer, store.getGoal(goal!).statement)).map(({ release: _release, ...offer }) => ({ ...offer, update: false }));
+      sendJson(res, 200, { plugins: pluginsForGoal(store, host, goal!), suggested });
       return true;
     }
     if (req.method === "PUT" && id) {

@@ -235,7 +235,7 @@ function workerReply(worker: string, id: number, input: string, signal?: AbortSi
   });
 }
 
-export function matches(manifest: PluginManifest, subject: string): boolean {
+export function matches(manifest: Pick<PluginManifest, "subjects">, subject: string): boolean {
   const normal = (text: string) => " " + text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   return manifest.subjects.some((name) => normal(subject).includes(normal(name)));
 }

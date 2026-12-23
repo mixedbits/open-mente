@@ -134,7 +134,7 @@ function AddButton({ offer, busy, adding, onAdd }: { offer: api.PluginOffer; bus
   );
 }
 
-function megabytes(bytes: number): string {
+export function megabytes(bytes: number): string {
   return bytes < 950_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${Math.round(bytes / 1_000_000)} MB`;
 }
 
