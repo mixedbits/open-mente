@@ -8,7 +8,7 @@ import { currentUsageScope, type Purpose } from "../usage/scope.ts";
 import { matches, pluginsForGoal, type PluginHost } from "./host.ts";
 import { PLUGIN_RESULT_CHARS, PLUGIN_STEPS, toolScope, type ToolScope } from "./model-tools.ts";
 import { MODEL_PLACES, type PluginPart } from "./places.ts";
-import { pluginIsOff, widgetView } from "./widgets.ts";
+import { figureInUse, pluginIsOff, widgetView } from "./widgets.ts";
 
 /**
  * How plugins take part in a model's call (DESIGN §13i). Every call goes through `streamWithFallback`, which asks here
@@ -32,6 +32,8 @@ const MOST_FACTS_CHARS = 2000;
 /** The most of a request, and of a reply, that a plugin is given to read. */
 const MOST_ASKED_CHARS = 12_000;
 const MOST_CHECKED_CHARS = 40_000;
+/** How long after the learner used a figure the tutor is told how it stands. */
+const IN_USE = 60 * 60_000;
 
 const guarded = new AsyncLocalStorage<boolean>();
 /** The reply is about work that counts: whatever could answer it is kept out, for the whole of `task`. */
@@ -88,6 +90,11 @@ function couldAnswerOpenWork(store: Store, learnerId: string, manifests: readonl
   const ids = new Set(manifests.map(({ id }) => id));
   return openGradedGoals(store, learnerId).some((goalId) => pluginsOn(goalId).some(({ id }) => ids.has(id))) ||
     openExams(store, learnerId).some((subject) => manifests.some((manifest) => matches(manifest, subject)));
+}
+
+/** Whether a plugin's figure may answer what the learner asks it by using it: not while a graded question it could answer is open. */
+export function mayAnswerLearner(store: Store, learnerId: string, manifest: PluginManifest): boolean {
+  return !couldAnswerOpenWork(store, learnerId, [manifest]);
 }
 
 /** The plugins that are on for a goal; none when there is no goal, or anything about them can't be read. */
@@ -161,16 +168,27 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
       standing.push(line);
     }
   }
-  const facts = !allowed("facts") ? [] : (await Promise.all(manifests.filter((manifest) => manifest.facts).map(async (manifest) => {
+  const workedOut = async (manifest: PluginManifest, about: string): Promise<string> => {
+    if (!manifest.facts) return "";
     try {
-      const found = await host.call(manifest.id, { method: "facts", place, subject: manifest.subjects[0]!, text: askedText(context) }, signal, urgent);
+      const found = await host.call(manifest.id, { method: "facts", place, subject: manifest.subjects[0]!, text: about }, signal, urgent);
       const text = found === null ? "" : JSON.stringify(found);
       return text === "" || text === "{}" || text.length > MOST_FACTS_CHARS ? "" : `Worked out by the ${manifest.title} plugin's code: ${quoted(text)}`;
     } catch {
       signal?.throwIfAborted();
       return "";
     }
-  }))).filter((line) => line !== "");
+  };
+  /** What the learner is doing in a figure of the plugin's (a game they play), which they may ask about without saying so. */
+  const inUse = async (manifest: PluginManifest): Promise<string[]> => {
+    const figure = purpose === "tutor" ? figureInUse(store, store.getGoal(goalId!).learnerId, manifest.id, new Date(Date.now() - IN_USE)) : undefined;
+    if (!figure) return [];
+    return [`What the learner did last in a figure of the ${manifest.title} plugin${figure.title ? `, ${quoted(figure.title)}` : ""}; only of use when they ask about it: ${quoted(figure.words)}`, await workedOut(manifest, figure.words)];
+  };
+  const facts = !allowed("facts") ? [] : (await Promise.all(manifests.map(async (manifest) => {
+    const [asked, used] = await Promise.all([workedOut(manifest, askedText(context)), inUse(manifest)]);
+    return [asked, ...used];
+  }))).flat().filter((line) => line !== "");
   const tools = allowed("tools") ? toolScope(host, manifests, closed) : null;
   const checks = allowed("checks") ? manifests.filter((manifest) => manifest.checks) : [];
   if (standing.length + facts.length === 0 && !tools && checks.length === 0) return null;

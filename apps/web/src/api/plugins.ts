@@ -1,8 +1,13 @@
-import type { WidgetView } from "@openmente/plugin-sdk";
+import type { PluginManifest, WidgetView } from "@openmente/plugin-sdk";
 import { ApiError, call, send } from "./http.ts";
 
 /** How a plugin's figure is shown now; null when the text isn't one. */
 export const getWidget = (block: string) => call<{ widget: WidgetView | null }>("/api/widget", { block }).then((r) => r.widget);
+
+/** What a figure asks its plugin; the answer is in the plugin's own form. */
+export const askWidget = (block: string, data: unknown) => call<{ answer: unknown }>("/api/widget/ask", { block, data }).then((r) => r.answer);
+/** Keeps a figure as the learner left it, and what the tutor may be told of it. */
+export const keepWidget = (block: string, data: unknown, words: string) => call<{ ok: true }>("/api/widget/keep", { block, data, words });
 
 /** A plugin on this computer, as Settings lists it. */
 export interface PluginView {
@@ -54,6 +59,18 @@ export const findPlugins = () => call<PluginList>("/api/plugin-offers", {});
 export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {});
 /** The plugins there are to add that fit a goal, from the list as it was last fetched. */
 export const suggestedPlugins = (slugOrId: string) => call<{ suggested: (PluginOffer & { adding: boolean })[] }>(`/api/goals/${encodeURIComponent(slugOrId)}/plugins`).then((r) => r.suggested);
+
+/** A plugin's figure to open from a goal's page: its button's label, and its block. */
+export interface PluginStart {
+  plugin: string;
+  label: string;
+  block: string;
+}
+
+/** The figures to open from a goal's page, of the plugins that are on for it. */
+export const pluginStarts = (slugOrId: string) =>
+  call<{ plugins: { manifest: PluginManifest; enabled: boolean }[] }>(`/api/goals/${encodeURIComponent(slugOrId)}/plugins`)
+    .then((r) => r.plugins.flatMap(({ manifest, enabled }) => (enabled && manifest.start ? [{ plugin: manifest.id, ...manifest.start }] : [])));
 
 /** Whether the app looks for new versions once a day, and the newer one there is. */
 export interface Updates {

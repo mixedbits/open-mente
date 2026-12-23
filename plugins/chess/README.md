@@ -4,6 +4,8 @@ An official plugin. It isn't in the app's download. In a goal about chess:
 
 - **Boards** in lessons and in the tutor's replies. A board plays the moves the text is about, with arrows and marks. From
   any point the learner can pick up a piece and go on with a line of their own, by hand, touch or keyboard, and then come back.
+- **Games against the engine**, from any board or from the start, as either side and at a rating the learner chooses, from 600 (moves by chance) to
+  3400. A game is saved after every move, and the tutor knows how it stands. The scale is the engine's own (`scripts/ratings.ts` measures it).
 - **The rules check what models write.** Every board is played out, and so is a line in the text from move 1
   (`1. e4 e5 2. Nf3`), from the start of a game or a position the text shows. A move that can't be played goes back to the
   model, with what could be. Where the start is only a guess
@@ -36,6 +38,7 @@ It is then in **Settings → Plugins**.
 | `src/worker.ts`, `src/answer.ts` | The program the app asks: facts, checks, a figure's still picture |
 | `src/frame.ts` | The board on the page, in the app's sealed frame |
 | `src/figure.ts` | A board as it is written, read and drawn |
+| `src/game.ts`, `src/played.ts` | The engine's move at a rating; a game, and when it is over |
 | `src/lines.ts`, `src/check.ts`, `src/facts.ts` | Finding the chess in a text, and what the rules say of it |
 | `src/engine.ts`, `src/judge.ts`, `src/gains.ts` | Asking the engine; what it says in words; what a line is said to win |
 | `src/sees.ts`, `src/claims.ts`, `src/openings.ts` | What attacks, defends and pins what; claims of a pin; openings by name |

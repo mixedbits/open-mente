@@ -10,7 +10,8 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { readMarkdown } from "../worksheet/markdown.ts";
 import { PluginHost, pluginsForGoal, setGoalPlugin } from "./host.ts";
-import { keptWidget, setPluginOff, widgetView } from "./widgets.ts";
+import { setPlugins } from "./taking-part.ts";
+import { figureInUse, keptWidget, MOST_LEFT, setPluginOff, widgetView } from "./widgets.ts";
 
 const manifest: PluginManifest = { contract: 1, id: "chess", title: "Chess", subjects: ["chess"], kinds: [{ name: "board", help: "A board.", tasks: [] }] };
 const newStore = () => new Store(statePath(mkdtempSync(join(tmpdir(), "om-widgets-"))));
@@ -151,6 +152,48 @@ describe("a plugin's figure in a text", () => {
       expect((await ask("POST", "/api/widget", { block: "a".repeat(5000) })).status).toBe(400);
       expect((await fetch(`${address}/api/plugins`, { headers: { "x-openmente-token": "another" } })).status).toBe(403);
     } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("asks its own plugin, and is kept as the learner left it, but for a graded question that is open", async () => {
+    const store = newStore();
+    const playing: PluginManifest = { ...manifest, contract: 2, kinds: [{ name: "board", help: "A board.", tasks: [], asks: true }, { name: "still", help: "A picture.", tasks: [] }] };
+    const host = new PluginHost([{ manifest: playing, worker, frame: { file: worker } }]);
+    const server = createGateway({ token: TEST_TOKEN, store, plugins: host } as Parameters<typeof createGateway>[0]);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/widget`;
+    const ask = async (path: string, body: unknown) => {
+      const res = await fetch(address + path, { method: "POST", headers: { "x-openmente-token": TEST_TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: res.status, ...((await res.json()) as object) } as { status: number; answer?: unknown; message?: string; widget?: { kept?: unknown } };
+    };
+    const keptOf = async (text: string) => (await ask("", { block: block(text) })).widget?.kept;
+    try {
+      setPlugins({ store, host });
+      const goal = store.createGoal({ kind: "course", statement: "Learn chess", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+      expect(await ask("/ask", { block: block("e4"), data: { moves: ["e2e4"] } })).toEqual({ status: 200, answer: { asked: { moves: ["e2e4"] } } });
+      expect(await ask("/ask", { block: block("e4"), data: "crash" })).toMatchObject({ status: 502, message: "The Chess plugin didn't answer. Try again." });
+      expect(await keptOf("e4")).toEqual({ state: null, latest: null });
+      await ask("/keep", { block: block("e4"), data: { moves: 1 }, words: "A game." });
+      await ask("/keep", { block: block("e4"), data: { moves: 2 }, words: "A game,\u0000 later." });
+      expect(await keptOf("e4")).toEqual({ state: { moves: 2 }, latest: { moves: 2 } });
+      // Another figure of the plugin's starts from what was used last; another learner from nothing.
+      expect(await keptOf("d4")).toEqual({ state: null, latest: { moves: 2 } });
+      expect(figureInUse(store, goal.learnerId, "chess", new Date(0))).toEqual({ title: "The Ruy Lopez", words: "A game,  later." });
+      expect(figureInUse(store, goal.learnerId, "chess", new Date(Date.now() + 1000))).toBeUndefined();
+      expect(figureInUse(store, "another", "chess", new Date(0))).toBeUndefined();
+
+      for (const refused of [{ block: "kind: chess.still", data: 1 }, { block: "kind: other.board", data: 1 }, { block: "nonsense", data: 1 }]) for (const path of ["/ask", "/keep"]) expect((await ask(path, refused)).status, JSON.stringify(refused)).toBe(404);
+      for (const wrong of [{ block: block("e4") }, { block: block("e4"), data: "x".repeat(MOST_LEFT) }, { block: block("e4"), data: 1, more: 1 }]) expect((await ask("/keep", wrong)).status).toBe(400);
+
+      store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES ('c1', ?, 'checkpoint', 'open', '[]', ?)", goal.id, new Date().toISOString());
+      expect(await ask("/ask", { block: block("e4"), data: 1 })).toMatchObject({ status: 409, message: expect.stringContaining("graded question open") });
+      // What is there already is still kept.
+      expect((await ask("/keep", { block: block("e4"), data: 3 })).status).toBe(200);
+      setPluginOff(store, "chess", true);
+      expect((await ask("/ask", { block: block("e4"), data: 1 })).status).toBe(404);
+    } finally {
+      setPlugins(undefined);
       await new Promise((resolve) => server.close(resolve));
     }
   });

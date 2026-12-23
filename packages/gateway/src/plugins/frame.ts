@@ -9,6 +9,10 @@ import type { PluginHost } from "./host.ts";
  *
  * A plugin's program meets the app only through `openmente.onShow(draw)`. `draw(root, { kind, block, dark })` draws into
  * `root`, whose height the frame then has; when it throws, the picture kept of the figure stays.
+ *
+ * A figure of a kind that `asks` can also `openmente.ask(data)`, a promise of what the plugin's `ask` answers, which
+ * rejects with words for the learner; and `openmente.keep(state, words)`, which is there as `kept` the next time the
+ * figure is shown, and as `latest` in the plugin's other figures. `words` is what the tutor is told of it.
  */
 const bridge = String.raw`
 const openmente = (() => {
@@ -17,6 +21,8 @@ const openmente = (() => {
   let draw, shown, drawn = false;
   const say = (type, more) => parent.postMessage({ om: "widget", type, ...more }, "*");
   const size = () => { if (drawn) say("size", { height: Math.ceil(root.getBoundingClientRect().height) }); };
+  const asked = new Map();
+  let next = 1;
   const run = () => {
     if (!draw || !shown) return;
     try {
@@ -30,13 +36,31 @@ const openmente = (() => {
     }
   };
   addEventListener("message", ({ source, data }) => {
-    if (source !== parent || data?.om !== "widget" || data.type !== "show") return;
-    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true };
+    if (source !== parent || data?.om !== "widget") return;
+    if (data.type === "answer") {
+      const waiting = asked.get(data.id);
+      asked.delete(data.id);
+      if (data.error === undefined) waiting?.resolve(data.answer);
+      else waiting?.reject(new Error(String(data.error)));
+      return;
+    }
+    if (data.type !== "show") return;
+    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true, kept: data.kept?.state ?? null, latest: data.kept?.latest ?? null };
     document.documentElement.style.colorScheme = shown.dark ? "dark" : "light";
     run();
   });
   new ResizeObserver(size).observe(root);
-  return Object.freeze({ onShow(given) { draw = given; run(); } });
+  return Object.freeze({
+    onShow(given) { draw = given; run(); },
+    ask(data) {
+      return new Promise((resolve, reject) => {
+        const id = next++;
+        asked.set(id, { resolve, reject });
+        say("ask", { id, data });
+      });
+    },
+    keep(state, words = "") { say("keep", { state, words: String(words) }); },
+  });
 })();
 `;
 

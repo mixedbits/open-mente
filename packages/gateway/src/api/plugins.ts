@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { WIDGET_CHARS } from "@openmente/plugin-sdk";
+import { readWidget, WIDGET_CHARS, type Data } from "@openmente/plugin-sdk";
 import type { PluginManifest } from "@openmente/plugin-sdk";
 import { CatalogueError, byVersion, type PluginCatalogue } from "../plugins/catalogue.ts";
-import type { PluginHost } from "../plugins/host.ts";
+import { validData, type PluginHost } from "../plugins/host.ts";
 import type { PluginShelf } from "../plugins/shelf.ts";
-import { pluginIsOff, setPluginOff, widgetView } from "../plugins/widgets.ts";
+import { mayAnswerLearner } from "../plugins/taking-part.ts";
+import { keepFigure, leftFigure, MOST_LEFT, pluginIsOff, setPluginOff, widgetView } from "../plugins/widgets.ts";
 import type { Store } from "../state/store.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
@@ -32,7 +33,7 @@ function partsOf({ guidance, facts, checks, tools, kinds }: PluginManifest): str
 export async function handlePlugins(store: Store | undefined, host: PluginHost | undefined, shelf: PluginShelf | undefined, catalogue: PluginCatalogue | undefined, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const id = nameIn(/^\/api\/plugins\/([^/]{1,600})$/.exec(path)?.[1]);
   const added = nameIn(/^\/api\/plugins\/([^/]{1,600})\/add$/.exec(path)?.[1]);
-  if (!["/api/plugins", "/api/plugin-offers", "/api/widget"].includes(path) && !id && !added) return false;
+  if (!["/api/plugins", "/api/plugin-offers", "/api/widget", "/api/widget/ask", "/api/widget/keep"].includes(path) && !id && !added) return false;
   if (!store || !host) throw new HttpError(503, "plugins_unavailable", "Plugins aren't available.");
   await shelf?.ready;
   const list = () => ({
@@ -79,7 +80,28 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
   }
   if (path === "/api/widget" && req.method === "POST") {
     const { block } = z.strictObject({ block: z.string().max(WIDGET_CHARS) }).parse(await readJsonBody(req, 4 * WIDGET_CHARS + 100));
-    sendJson(res, 200, { widget: await widgetView(store, host, block) });
+    const widget = await widgetView(store, host, block);
+    const learner = store.currentLearner();
+    sendJson(res, 200, { widget: widget?.frame && learner ? { ...widget, kept: leftFigure(store, learner.id, block) } : widget });
+    return true;
+  }
+  if ((path === "/api/widget/ask" || path === "/api/widget/keep") && req.method === "POST") {
+    const { block, data, words } = z.strictObject({ block: z.string().max(WIDGET_CHARS), data: z.custom<Data>((value) => value !== undefined && validData(value) && JSON.stringify(value).length <= MOST_LEFT), words: z.string().max(4000).default("") })
+      .parse(await readJsonBody(req, 4 * (WIDGET_CHARS + MOST_LEFT + 4000) + 100));
+    const widget = readWidget(block);
+    const manifest = widget && host.list().find((plugin) => plugin.id === widget.plugin);
+    const learner = store.currentLearner();
+    if (!learner || !manifest?.kinds?.some((kind) => kind.name === widget?.kind && kind.asks) || pluginIsOff(store, manifest.id)) throw new HttpError(404, "not_found", "The plugin this figure needs isn't on.");
+    if (path === "/api/widget/keep") {
+      keepFigure(store, learner.id, block, { state: data, words });
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+    if (!mayAnswerLearner(store, learner.id, manifest)) throw new HttpError(409, "graded_open", "You have a graded question open that this could answer. Finish it first, then come back.");
+    const answer = await host.call(manifest.id, { method: "ask", kind: widget!.kind, data }, undefined, true).catch(() => {
+      throw new HttpError(502, "plugin_failed", host.resting(manifest.id) ? `The ${manifest.title} plugin failed several times in a row, so it is left alone for five minutes. Try again after that.` : `The ${manifest.title} plugin didn't answer. Try again.`);
+    });
+    sendJson(res, 200, { answer });
     return true;
   }
   if (id && req.method === "PUT") {

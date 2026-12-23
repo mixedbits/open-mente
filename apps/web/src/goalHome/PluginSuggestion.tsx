@@ -3,7 +3,7 @@ import * as api from "../api.ts";
 import { megabytes } from "../PluginSettings.tsx";
 
 /** A plugin that fits this goal and isn't here: offered once, with what it does and its size. Nothing is added unasked. */
-export function PluginSuggestion({ goalId }: { goalId: string }) {
+export function PluginSuggestion({ goalId, onAdded }: { goalId: string; onAdded: () => void }) {
   const [offers, setOffers] = useState<(api.PluginOffer & { adding: boolean })[]>([]);
   useEffect(() => {
     let gone = false;
@@ -16,7 +16,7 @@ export function PluginSuggestion({ goalId }: { goalId: string }) {
   }, [goalId]);
   const [offer] = offers;
   if (!offer) return null;
-  return <SuggestionPanel key={offer.id} offer={offer} isAdding={offer.adding} onAdd={() => api.addPlugin(offer.id)} onClose={(wasAdded) => {
+  return <SuggestionPanel key={offer.id} offer={offer} isAdding={offer.adding} onAdd={() => api.addPlugin(offer.id).then(onAdded)} onClose={(wasAdded) => {
     if (!wasAdded) void api.sayNotNow(`plugin ${offer.id} ${goalId}`).catch(() => undefined);
     setOffers(offers.slice(1));
   }} />;

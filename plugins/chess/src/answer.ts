@@ -4,10 +4,11 @@ import { checkGains } from "./gains.ts";
 import { MOST_TIME } from "./engine.ts";
 import { facts } from "./facts.ts";
 import { figures, readBoard } from "./figure.ts";
+import { reply } from "./game.ts";
 import { written } from "./check.ts";
 
 /** What the app asks this plugin: what its `plugin.json` says it does. */
-export type Request = Asked<"facts", "text"> | Asked<"check", "text"> | Asked<"read", "text"> | Asked<"still", "description">;
+export type Request = Asked<"facts", "text"> | Asked<"check", "text"> | Asked<"read", "text"> | Asked<"still", "description"> | Asked<"ask", "data">;
 type Asked<Method extends PluginRequest["method"], What extends string> = Pick<Extract<PluginRequest, { method: Method }>, "method" | (What & keyof Extract<PluginRequest, { method: Method }>)>;
 
 /** The width a still picture is drawn for. */
@@ -21,6 +22,7 @@ export async function answer(request: Request, until: number = performance.now()
     case "check": return checkGains(request.text, check(request.text), until);
     // The block itself is the description: it is all the page needs too, and is read again there.
     case "read": return "script" in readBoard(request.text) ? { block: request.text } : null;
+    case "ask": return reply(request.data, until);
     case "still": return still(String((request.description as { block?: unknown }).block));
   }
 }

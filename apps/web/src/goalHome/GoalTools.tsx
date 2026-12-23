@@ -1,11 +1,13 @@
+import { readWidget } from "@openmente/plugin-sdk";
 import { useEffect, useState } from "react";
-import { LuBackpack, LuBookImage, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
+import { LuBackpack, LuBookImage, LuGamepad2, LuClipboardList, LuMessageCircleQuestion, LuNotebookPen } from "react-icons/lu";
 import * as api from "../api.ts";
 import type { GoalSummary } from "../api.ts";
 import { GoalTutor } from "../GoalTutor.tsx";
 import { HomeworkModal } from "../Homework.tsx";
 import { PanelResizer, useLessonPanel } from "../LessonPanel.tsx";
 import { NotebookPane } from "../Notebooks.tsx";
+import { PluginWidget } from "../PluginWidget.tsx";
 import { Sketchbook, type DrawnEntry, type SketchLink } from "../Sketchbook.tsx";
 import { WorksheetMaker } from "../Worksheets.tsx";
 
@@ -35,7 +37,21 @@ export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean) {
   const [sheetsRead, setSheetsRead] = useState(0);
   const [makingSheet, setMakingSheet] = useState(false);
   const [homeworkOpen, setHomeworkOpen] = useState(false);
-  return { homeworkOpen, setHomeworkOpen, tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
+  // What plugins have to open from here (a game of chess).
+  const [starts, setStarts] = useState<api.PluginStart[]>([]);
+  const [started, setStarted] = useState<api.PluginStart | null>(null);
+  const [pluginsAdded, setPluginsAdded] = useState(0);
+  useEffect(() => setStarted(null), [goal.slug]);
+  useEffect(() => {
+    if (!hasTutor) return;
+    let live = true;
+    setStarts([]);
+    api.pluginStarts(goal.slug).then((found) => live && setStarts(found), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [goal.slug, hasTutor, pluginsAdded]);
+  return { pluginAdded: () => setPluginsAdded((n) => n + 1), starts, started, setStarted, homeworkOpen, setHomeworkOpen, tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
 }
 
 type Tools = ReturnType<typeof useGoalTools>;
@@ -98,6 +114,12 @@ function ToolRail({ tools, sheetConcepts, homework }: { tools: Tools; sheetConce
           <span>Homework</span>
         </button>
       )}
+      {tools.starts.map((start) => (
+        <button key={start.plugin} type="button" className={tools.started?.plugin === start.plugin ? "active" : ""} aria-current={tools.started?.plugin === start.plugin ? "page" : undefined} onClick={() => tools.setStarted(start)}>
+          <LuGamepad2 aria-hidden="true" />
+          <span>{start.label}</span>
+        </button>
+      ))}
     </nav>
   );
 }
@@ -152,6 +174,21 @@ function SketchbookDrawer({ goal, tools, onReadLesson }: { goal: GoalSummary["go
         <Sketchbook slug={goal.slug} linkTo={linkTo} />
       </div>
     </aside>
+  );
+}
+
+/**
+ * A plugin's figure on a page of its own (a game of chess), in place of the goal's: a dialog could be closed by a slip of
+ * the hand, and would cover the tutor, who can be asked about it beside it.
+ */
+export function StartedFigure({ goal, start, onBack }: { goal: GoalSummary["goal"]; start: api.PluginStart; onBack: () => void }) {
+  return (
+    <>
+      <button type="button" className="btn ghost small started-back" onClick={onBack}>← {goal.statement}</button>
+      <h1>{start.label}</h1>
+      <PluginWidget block={start.block} widget={readWidget(start.block)!} />
+      <p className="hint">Saved as you go: leave when you like, and it is here as you left it.</p>
+    </>
   );
 }
 
