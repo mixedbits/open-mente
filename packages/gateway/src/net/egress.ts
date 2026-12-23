@@ -12,6 +12,7 @@ import { webFetch, type Fetch } from "../library/safe-fetch.ts";
  *   request only (a route hands down its request: `learnerLinkFetch`);
  * - `art`: the museums' and Wikipedia's APIs and their image hosts;
  * - `prices`: OpenRouter's list of prices;
+ * - `plugins`: the published list of plugins, and a plugin the learner adds, from this project's own releases;
  * - `phone`: this gateway's own routes, which grade what a phone sends.
  *
  * A request without a reason, or to a host its reason doesn't allow, is refused and written to the log. Model text
@@ -21,7 +22,7 @@ import { webFetch, type Fetch } from "../library/safe-fetch.ts";
  * `model_provider` request, so it reaches the providers' hosts and nothing else.
  */
 
-export type EgressReason = "model_provider" | "learner_link" | "art" | "prices" | "phone";
+export type EgressReason = "model_provider" | "learner_link" | "art" | "prices" | "plugins" | "phone";
 
 /** The reasons asked for by name: a learner's link goes through `learnerLinkFetch` instead. */
 export type FixedReason = Exclude<EgressReason, "learner_link">;
@@ -54,6 +55,9 @@ export const ART_HOSTS: ReadonlySet<string> = new Set([
 
 export const PRICE_HOSTS: ReadonlySet<string> = new Set(["openrouter.ai"]);
 
+/** Where plugins are published, and where it sends on a request for one of its files. */
+export const PLUGIN_HOSTS = { releases: "github.com", files: "release-assets.githubusercontent.com" } as const;
+
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -83,7 +87,7 @@ function urlOf(input: string | URL | Request): URL | null {
 const originOf = (address: string): string | null => (URL.canParse(address) ? new URL(address).origin : null);
 
 const isFixedReason = (reason: unknown): reason is FixedReason =>
-  reason === "model_provider" || reason === "art" || reason === "prices" || reason === "phone";
+  reason === "model_provider" || reason === "art" || reason === "prices" || reason === "plugins" || reason === "phone";
 
 const httpsOrigins = (hosts: ReadonlySet<string>) => [...hosts].map((host) => `https://${host}`);
 
@@ -91,6 +95,7 @@ const httpsOrigins = (hosts: ReadonlySet<string>) => [...hosts].map((host) => `h
 async function allowedOrigins(reason: FixedReason): Promise<Set<string>> {
   if (reason === "art") return new Set(httpsOrigins(ART_HOSTS));
   if (reason === "prices") return new Set(httpsOrigins(PRICE_HOSTS));
+  if (reason === "plugins") return new Set(httpsOrigins(new Set(Object.values(PLUGIN_HOSTS))));
   if (reason === "phone") return new Set(gatewayHost ? [`http://${gatewayHost}`] : []);
   return new Set([...(await providerOrigins()), ...(learnerProviderOrigins.getStore() ?? [])]);
 }
@@ -120,7 +125,7 @@ function methodOf(input: string | URL | Request, init: RequestInit | undefined):
 
 /**
  * The request, following redirects only on the same host and to an allowed origin (so never from https to http): a
- * host on the list can't send the gateway to another. A redirect of a request with a body, or one asked for with
+ * host on the list can't send the gateway to another (but for a plugin's file, from its release to where the files are). A redirect of a request with a body, or one asked for with
  * `redirect: "manual"`, is handed back as it is; one the caller refused (`redirect: "error"`) is refused.
  */
 async function fetchOnSameHost(reason: FixedReason, input: string | URL | Request, url: URL, init: RequestInit | undefined, origins: Set<string>): Promise<Response> {
@@ -130,7 +135,8 @@ async function fetchOnSameHost(reason: FixedReason, input: string | URL | Reques
   for (let hop = 0; hop < MAX_REDIRECTS; hop++) {
     const next = redirectTarget(res, at);
     if (!next) return res;
-    if (next.host !== at.host) refuse(reason, next, `a redirect from ${at.host} to another host`);
+    const toPluginFile = reason === "plugins" && at.host === PLUGIN_HOSTS.releases && next.host === PLUGIN_HOSTS.files;
+    if (next.host !== at.host && !toPluginFile) refuse(reason, next, `a redirect from ${at.host} to another host`);
     checkOrigin(reason, next, origins);
     if (init?.redirect === "error") refuse(reason, next, "a redirect the request didn't allow");
     const method = methodOf(input, init);

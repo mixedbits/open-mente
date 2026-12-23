@@ -54,6 +54,16 @@ afterEach(() => {
 });
 
 describe("the gate", () => {
+  it("follows a plugin's file from its release to where the files are, and nowhere else", async () => {
+    const [release, file] = ["https://github.com/o/r/releases/download/plugins/", "https://release-assets.githubusercontent.com/x?sig=1"];
+    await loadGate({ [`${release}list`]: `->${file}`, [file]: "the list", [`${release}away`]: "->https://attacker.example/x", [`${release}plain`]: "->http://release-assets.githubusercontent.com/x", "https://release-assets.githubusercontent.com/back": "->https://github.com/x" });
+    expect(await (await egress.gatedFetch("plugins", `${release}list`)).text()).toBe("the list");
+    for (const address of [`${release}away`, `${release}plain`, "https://release-assets.githubusercontent.com/back", "https://api.github.com/x", "https://github.com.attacker.example/x"]) await expect(egress.gatedFetch("plugins", address), address).rejects.toBeInstanceOf(egress.EgressRefused);
+    expect(asked.some((address) => address.includes("attacker") || address.startsWith("http:"))).toBe(false);
+    // The other reasons are as they were.
+    await expect(egress.gatedFetch("model_provider", `${release}list`)).rejects.toBeInstanceOf(egress.EgressRefused);
+  });
+
   it("refuses a host its reason doesn't allow, and says so in the log", async () => {
     await loadGate({ "https://api.artic.edu/api/v1/artworks/search?q=x": "{}" });
     await expect(egress.gatedFetch("art", "https://attacker.example/steal?k=1")).rejects.toBeInstanceOf(egress.EgressRefused);

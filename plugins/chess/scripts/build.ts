@@ -1,5 +1,5 @@
 /** Builds the plugin's folder, `dist`: what OpenMente runs, and what is signed to publish it. */
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { build } from "esbuild";
 
@@ -14,5 +14,7 @@ const platform = `${process.platform}-${process.arch}`;
 if (existsSync(`engine/${platform}`)) {
   mkdirSync("dist/engine");
   for (const file of [platform, "arasan.nnue", "LICENSE"]) cpSync(`engine/${file}`, `dist/engine/${file}`, { recursive: true });
+  const description = JSON.parse(readFileSync("dist/plugin.json", "utf8")) as object;
+  writeFileSync("dist/plugin.json", `${JSON.stringify({ ...description, platforms: [platform] }, null, 2)}\n`);
 }
 writeFileSync("dist/tsconfig.json", "{}\n");

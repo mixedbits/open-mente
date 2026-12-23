@@ -1,5 +1,6 @@
 // First: every outbound request goes through the gate (D151), before any other module is loaded.
 import "./net/gate-on.ts";
+import { PluginCatalogue } from "./plugins/catalogue.ts";
 import { PluginHost } from "./plugins/host.ts";
 import { PluginShelf } from "./plugins/shelf.ts";
 import { setPlugins } from "./plugins/taking-part.ts";
@@ -145,11 +146,13 @@ const plugins = new PluginHost();
 setPlugins({ store, host: plugins });
 // Plugins being written run from a folder, unsigned: never in the shipped app, which is compiled with Bun.
 const writing = "Bun" in globalThis ? [] : (process.env.OPENMENTE_PLUGINS ?? "").split(delimiter).filter(Boolean);
-const pluginShelf = new PluginShelf(join(home, "plugins"), plugins, { writing });
+// What there is to add is asked for only when the learner opens the plugins' page.
+const pluginCatalogue = new PluginCatalogue(join(home, "plugins"));
+const pluginShelf = new PluginShelf(join(home, "plugins"), plugins, { writing, catalogue: pluginCatalogue });
 // Checking every file of a large plugin takes a moment: the app doesn't wait for it.
 void pluginShelf.load();
 const server = createGateway({
-  plugins, pluginShelf, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+  plugins, pluginShelf, pluginCatalogue, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 setGatewayHost(`127.0.0.1:${bound}`);

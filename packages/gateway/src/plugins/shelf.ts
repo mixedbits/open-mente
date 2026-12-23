@@ -1,6 +1,9 @@
-import { lstat, readdir, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pluginName, type PluginManifest } from "@openmente/plugin-sdk";
+import { unpackInto } from "./archive.ts";
+import { byVersion, CatalogueError, type Offer, type PluginCatalogue } from "./catalogue.ts";
 import { manifestSchema, type PluginHost } from "./host.ts";
 import { DESCRIPTION, officialPlugin, REFUSED, type CheckOptions, type Refusal } from "./official.ts";
 
@@ -21,13 +24,8 @@ export interface RefusedPlugin {
 export interface ShelfOptions extends CheckOptions {
   /** Folders of plugins being written, run without a signature: only when the app is run from its source. */
   writing?: readonly string[];
-}
-
-/** Newest first, number by number. */
-function byVersion(a: string, b: string): number {
-  const [x, y] = [a, b].map((version) => version.split(".").map((part) => Number.parseInt(part, 10) || 0));
-  for (let k = 0; k < 3; k++) if ((x![k] ?? 0) !== (y![k] ?? 0)) return (y![k] ?? 0) - (x![k] ?? 0);
-  return 0;
+  /** The published list: a version it withdraws isn't run. */
+  catalogue?: PluginCatalogue;
 }
 
 export class PluginShelf {
@@ -37,6 +35,8 @@ export class PluginShelf {
   #refused: RefusedPlugin[] = [];
   readonly #writing = new Set<string>();
   #loading: Promise<void> = Promise.resolve();
+  /** The plugins being added, so that one asked for twice is added once. */
+  readonly #adding = new Map<string, Promise<void>>();
 
   constructor(folder: string, host: PluginHost, options: ShelfOptions = {}) {
     this.#folder = resolve(folder);
@@ -70,10 +70,14 @@ export class PluginShelf {
   }
 
   async #load(): Promise<void> {
+    await this.#options.catalogue?.read();
     this.#refused = [];
     for (const id of (await this.#here()) ? await foldersIn(this.#folder) : []) {
       const refusal = await this.#take(id);
-      if (refusal) this.#refused.push({ id, name: pluginName(id), ...refusal });
+      if (!refusal) continue;
+      this.#refused.push({ id, name: pluginName(id), ...refusal });
+      // It ran until now, when its version was withdrawn meanwhile.
+      this.#host.remove(id);
     }
     for (const folder of this.#options.writing ?? []) await this.#takeWritten(folder);
   }
@@ -82,6 +86,10 @@ export class PluginShelf {
     const versions = (await foldersIn(join(this.#folder, id))).sort(byVersion);
     let first: Refusal | null = null;
     for (const version of versions) {
+      if (this.#options.catalogue?.isWithdrawn(id, version)) {
+        first ??= "withdrawn";
+        continue;
+      }
       const checked = await officialPlugin(join(this.#folder, id, version), this.#options);
       if (checked.ok && checked.plugin.manifest.id === id && checked.version === version) {
         this.#host.install(checked.plugin);
@@ -92,6 +100,46 @@ export class PluginShelf {
     }
     const reason = first ?? "unofficial";
     return { reason, message: REFUSED[reason] };
+  }
+
+  /** Downloads a plugin, or a newer version of one, and runs it from then on. Throws, in words for the learner, when it can't. */
+  add(offer: Offer): Promise<void> {
+    const under = this.#adding.get(offer.id);
+    if (under) return under;
+    const made = this.#add(offer).finally(() => this.#adding.delete(offer.id));
+    this.#adding.set(offer.id, made);
+    return made;
+  }
+
+  async #add({ id, version, release }: Offer): Promise<void> {
+    const { catalogue } = this.#options;
+    if (!catalogue) throw new CatalogueError("Plugins can't be added here.");
+    await this.ready;
+    const archive = await catalogue.archive(release);
+    await mkdir(this.#folder, { recursive: true });
+    if (!(await this.#here())) throw new CatalogueError("The folder plugins are kept in is a link to another place, so nothing was added to it.");
+    // Made whole and checked under a name that is never looked at, and only then put in its place.
+    const made = join(this.#folder, `.adding-${randomUUID()}`);
+    try {
+      await unpackInto(archive, made);
+      const checked = await officialPlugin(made, this.#options);
+      if (!checked.ok) throw new CatalogueError(checked.message);
+      if (checked.plugin.manifest.id !== id || checked.version !== version) throw new CatalogueError(REFUSED.changed);
+      const versions = join(this.#folder, id);
+      await mkdir(versions, { recursive: true });
+      await rm(join(versions, version), { recursive: true, force: true });
+      await rename(made, join(versions, version));
+    } catch (error) {
+      if (error instanceof CatalogueError) throw error;
+      console.error(`[plugins] ${id} ${version} couldn't be added: ${(error as Error).message}`);
+      throw new CatalogueError("The plugin couldn't be put on this computer, so nothing was changed. Check that there is room on its disk.");
+    } finally {
+      await rm(made, { recursive: true, force: true });
+    }
+    await this.load();
+    if (this.#host.versionOf(id) !== version && !this.#writing.has(id)) throw new CatalogueError("The plugin was added, but couldn't be turned on.");
+    // The one before stays, to go back to if this one is withdrawn or damaged; those before it go.
+    for (const old of (await foldersIn(join(this.#folder, id))).sort(byVersion).slice(2)) await rm(join(this.#folder, id, old), { recursive: true, force: true });
   }
 
   async #takeWritten(folder: string): Promise<void> {
