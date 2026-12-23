@@ -60,6 +60,8 @@ export interface WidgetView {
   words: string;
   /** Whether the plugin has a page of its own to run it in; its picture stands there until that has drawn. */
   frame: boolean;
+  /** What its frame kept when the learner last used this figure, and when they last used any figure of the plugin's. */
+  kept?: { state: unknown; latest: unknown };
 }
 
 /** What stands under a figure whose plugin isn't drawing it. */

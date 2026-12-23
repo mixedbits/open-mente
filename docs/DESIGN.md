@@ -225,6 +225,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D176 | 2026-12-22 | Official plugins live in this repository, in `plugins/` (CH1; replaces D174's repository for each) | Asked for: "let's put official plugins in the main repo". The contract, the host and a plugin change together in one pull request, and are tested together. They stay add-ons: the app imports none, its download holds none, and each is built, signed and published on its own. A stranger's plugin, if ever (PG6), lives elsewhere. §13i. |
 | D177 | 2026-12-22 | Three kinds of release on this repository: the app (`v0.1.0`, always Latest), each plugin version (`chess-v0.1.0`), and the signed plugin list (`plugins`, one file replaced each time) ([Releasing](RELEASING.md)) | Asked for: a release strategy and a template for GitHub, before the first plugin is out. The app was to fetch everything from one release, where no version could have notes of its own. Each version of anything stays as it was published; a mistake is a new version, and a bad plugin version is withdrawn by the list. Nothing is published without the owner saying so for that release. |
 | D178 | 2026-12-22 | Once a day the app fetches the signed list from GitHub, which also says what the newest version of the app is; on unless turned off in Settings, and not before the app is set up (PG4d, DS3a; changes "no update check") | Asked for: 0.2.0 "with plugin suggestions and update notices", after 0.1.0 went out with no way to tell anyone of a fix. One request serves the notice, the suggestions and withdrawals, and is signed, where GitHub's own answer about releases isn't. GitHub learns that a computer asked, nothing else: no version, no id, no plugin. Any answer is enough for a day; only with none, as offline, is it asked again in an hour. The setup page, Settings and the README say so, and the notes of 0.2.0 have to, for who comes from 0.1.0. What was chosen and dismissed is in a file of its own (`updates.json`), so that an older app can still read the settings. The app tells, with a link; it installs nothing by itself. |
+| D179 | 2026-12-23 | A plugin's figure may ask its own plugin something and is kept as the learner left it; a plugin may give a goal's page one figure to open; the contract is 2, and plugins written for 1 still run (CH3a) | Asked for: chess to play, where "the user can choose the elo rating". So: **Play from here** under every board and **Play chess** on a chess goal's page, against the engine at 600 to 3400, changed at any time. A game is on a page of its own and not in a dialog ("i might accidentally close it and lose the game"), is saved after every move, and has the tutor beside it, who is told how it stands. While a graded question the plugin could answer is open the engine doesn't play: it could be asked for the answer that way. A game counts for nothing (§13i). |
 
 ## 4. Architecture
 
@@ -1727,8 +1728,12 @@ Downloaded code is not run inside the gateway, ours included: a mistake in a plu
 - **On the page,** its part runs in a sealed frame: scripts on, no access to the app's page, no network (built, PG1; `plugins/frame.ts`,
   `PluginWidget.tsx`). `frame` in `plugin.json` names one script of at most 2 MB, checked against its signed hash each time it is sent (one being written, from a folder, has none). It is handed the figure's
   text and whether the page is dark, through `openmente.onShow((root, { kind, block, dark }) => …)`, which the app puts in the frame, so a plugin needs nothing of ours to
-  be written. The frame says how high it is, or that it couldn't draw, and nothing else yet. The kept picture stands in its place until it has drawn. A page open when the system goes from light to dark keeps its figures' colours until it is loaded again: drawing them again would lose what the learner did. What a learner did in
-  it reaches the tutor with a figure's questions (CH3).
+  be written. The frame says how high it is, or that it couldn't draw. The kept picture stands in its place until it has drawn. A page open when the system goes from light to dark keeps its figures' colours until it is loaded again: drawing them again would lose what the learner did.
+  - **A figure of a kind that `asks`** (contract 2, D179) can also ask its plugin something, in the plugin's own form: `openmente.ask(data)` goes by the page and the app (`/api/widget/ask`) to the
+    plugin's `ask`, and no further. The app refuses while a graded question the plugin could answer is open, in any goal, and says so in words the figure shows.
+  - **It is kept as the learner left it:** `openmente.keep(state, words)`, by learner and the figure's own text (`plugin_figures`). The next time it is shown it has it as `kept`, and
+    the plugin's other figures have the last one's as `latest` (the rating last chosen). `words` is for the tutor, who is told them for an hour, with what the plugin's facts say of them, and never while such a question is open.
+  - **`start`** in the manifest is a figure to open from a goal's page: a tool in the strip at the right, on a page of its own with the tutor beside it. Not a dialog, which could be closed by a slip.
 - **A program of its own** (a chess engine) is named in the manifest, one file a platform, with its hash. The plugin's process starts
   it, with limits on its time and memory.
 - **What this doesn't do by itself:** a process of its own isn't a sandbox. Its code runs as the learner, so it could read their files, the
@@ -1784,13 +1789,15 @@ It uses every part of the contract, so it is what the contract is shaped by. Che
 - **The engine** is [Arasan](https://github.com/jdart1/arasan-chess), MIT for its source, network and opening book. It speaks UCI, gives several best lines
   (`MultiPV`), and can play weaker, from about 1000 Elo (`UCI_Elo`). Built from our fork of its source, a program under 1 MB a platform
   and one network of 35 MB for all, kept in this repository (`plugins/chess/engine`; asked for). Its numbers aren't pawns, so a reader gets moves and what they win, never a score.
-  Not settled: how a beginner under 1000 is given a fair game.
+  **Ratings** go from 600 to 3400. The engine's own scale starts at 1000; under it some of its moves are any legal move at all. How many comes from games it played against itself
+  (`plugins/chess/scripts/ratings.ts`): only such moves is about 400 points under 1000, so nothing is offered below 600. From 1000 to 2200 its steps of 200 came out between 108 and 398 points
+  (60 games each). The scale is the engine's: no games against rated people were played, so the page says "about", and what a rating is like in a word is a guess.
 - **Rules without the engine.** Legal moves come from the add-on's rules, at once. The engine judges and plays.
 
 | | What the learner gets |
 |---|---|
 | A lesson | A board that plays the moves the text is about, with arrows; the learner can try their own from any point |
-| **Play it out** | From a position (king and pawn against king), against the engine at a level, with what to aim for. The tutor sees the game |
+| **Play it out** | From a position (king and pawn against king) or the start of a game, against the engine at a rating they choose. The tutor sees the game (built, CH3a) |
 | Practice and checks | Find the move, find the mate, is this won or drawn. The key is the engine's, and a question is kept only when one answer is clearly best |
 | The tutor | Knows the position on the board and the moves played; asks the engine before it says who is better; can set up a position to show |
 | Planning | A path for the learner's level, from how the pieces move to endgames and plans |

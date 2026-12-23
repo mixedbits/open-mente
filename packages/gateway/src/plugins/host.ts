@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
 import { z } from "zod";
-import { PLUGIN_CONTRACT, PLUGIN_MESSAGE_BYTES, type Data, type PluginManifest, type PluginRequest } from "@openmente/plugin-sdk";
+import { PLUGIN_CONTRACTS, PLUGIN_MESSAGE_BYTES, readWidget, WIDGET_CHARS, type Data, type PluginManifest, type PluginRequest } from "@openmente/plugin-sdk";
 import type { Store } from "../state/store.ts";
 
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/).refine((name) => !Object.hasOwn(Object.prototype, name));
@@ -13,9 +13,9 @@ const tool = z.strictObject({
   arguments: z.record(identifier, z.enum(["number", "string", "boolean"])).refine((fields) => Object.keys(fields).length <= 12),
   givesAnswer: z.boolean(),
 });
-const kind = z.strictObject({ name: identifier, help: z.string().min(1).max(800), tasks: z.array(identifier).max(8) });
+const kind = z.strictObject({ name: identifier, help: z.string().min(1).max(800), tasks: z.array(identifier).max(8), asks: z.boolean().optional() });
 export const manifestSchema = z.strictObject({
-  contract: z.literal(PLUGIN_CONTRACT),
+  contract: z.literal(PLUGIN_CONTRACTS),
   id: identifier,
   title: z.string().min(1).max(80),
   subjects: z.array(z.string().min(1).max(60)).min(1).max(12),
@@ -25,9 +25,14 @@ export const manifestSchema = z.strictObject({
   checks: z.boolean().optional(),
   tools: z.array(tool).max(8).optional(),
   kinds: z.array(kind).max(8).optional(),
+  start: z.strictObject({ label: z.string().min(1).max(24), block: z.string().max(WIDGET_CHARS) }).optional(),
 }).refine((manifest) => [manifest.tools, manifest.kinds].every((entries) =>
   !entries || new Set(entries.map((entry) => entry.name)).size === entries.length,
-));
+)).refine(({ contract, kinds, start }) => contract >= 2 || (!start && !kinds?.some((each) => each.asks !== undefined)))
+  .refine(({ id, kinds, start }) => {
+    const shown = start && readWidget(start.block);
+    return !start || (shown?.plugin === id && kinds?.some(({ name }) => name === shown.kind) === true);
+  });
 
 export type ReviewedPlugin = {
   manifest: PluginManifest;
@@ -172,6 +177,7 @@ function allows(manifest: PluginManifest, operation: PluginOperation): boolean {
     case "check": return manifest.checks === true;
     case "read":
     case "still": return manifest.kinds?.some((kind) => kind.name === operation.kind) ?? false;
+    case "ask": return manifest.kinds?.some((kind) => kind.name === operation.kind && kind.asks) ?? false;
     case "grade": return manifest.kinds?.some((kind) => kind.name === operation.kind && kind.tasks.includes(operation.task)) ?? false;
     case "tool": {
       const fields = manifest.tools?.find((item) => item.name === operation.name)?.arguments;

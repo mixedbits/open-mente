@@ -35,7 +35,9 @@ describe("a plugin's figure on the page", () => {
     expect(readFrameMessage({ om: "widget", type: "size", height: 312.2 })).toEqual({ height: 313 });
     expect(readFrameMessage({ om: "widget", type: "size", height: 1e9 })).toEqual({ height: 1600 });
     expect(readFrameMessage({ om: "widget", type: "failed" })).toBe("failed");
-    for (const other of [null, "size", { type: "size", height: 3 }, { om: "widget", type: "size", height: "3" }, { om: "widget", type: "size", height: NaN }, { om: "plane", type: "state" }]) expect(readFrameMessage(other)).toBeNull();
+    expect(readFrameMessage({ om: "widget", type: "ask", id: 2, data: { elo: 1200 } })).toEqual({ ask: 2, data: { elo: 1200 } });
+    expect(readFrameMessage({ om: "widget", type: "keep", state: [1], words: "A game." })).toEqual({ keep: [1], words: "A game." });
+    for (const other of [{ om: "widget", type: "ask", id: "2" }, { om: "widget", type: "keep", state: 1 }, null, "size", { type: "size", height: 3 }, { om: "widget", type: "size", height: "3" }, { om: "widget", type: "size", height: NaN }, { om: "plane", type: "state" }]) expect(readFrameMessage(other)).toBeNull();
   });
 
   it("stands between the paragraphs round it, and never shows the block's own text", () => {

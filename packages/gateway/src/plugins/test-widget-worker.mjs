@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const request = JSON.parse(readFileSync(0, "utf8"));
 const said = request.method === "read" ? /^\s*text\s*:\s*(.+?)\s*$/m.exec(request.text)?.[1] : request.description?.text;
 const answers = {
+  ask: () => (request.data === "crash" ? process.exit(1) : { asked: request.data }),
   read: () => (said === "unreadable" ? null : { text: said ?? "" }),
   still: () => {
     if (said === "crash") process.exit(1);

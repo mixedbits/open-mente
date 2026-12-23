@@ -12,7 +12,7 @@
 import { createHash, createPublicKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PLUGIN_CONTRACT, type PluginManifest } from "../src/index.ts";
+import type { PluginManifest } from "../src/index.ts";
 import { packFolder } from "../../gateway/src/plugins/archive.ts";
 import { byVersion, type Catalogue, LIST_FILE, readCatalogue, signCatalogue } from "../../gateway/src/plugins/catalogue.ts";
 import { OFFICIAL_KEYS } from "../../gateway/src/plugins/official-keys.ts";
@@ -63,7 +63,7 @@ export async function publish(out: string, keyFile: string, keyName: string, fol
     writeFileSync(join(out, file), archive);
     list.plugins = [...list.plugins.filter((each) => each.id !== id), {
       ...plugin, ...(newest ? { title, about, subjects } : {}),
-      releases: [...plugin.releases.filter((each) => each.file !== file), { version, contract: PLUGIN_CONTRACT, ...(platforms ? { platforms } : {}), file, size: archive.length, sha256 }],
+      releases: [...plugin.releases.filter((each) => each.file !== file), { version, contract: manifest.contract, ...(platforms ? { platforms } : {}), file, size: archive.length, sha256 }],
     }];
   }
   for (const each of withdraw) {

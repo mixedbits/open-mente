@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { pluginName, readWidget, type WidgetView } from "@openmente/plugin-sdk";
+import { pluginName, readWidget, type Data, type WidgetView } from "@openmente/plugin-sdk";
 import type { Store } from "../state/store.ts";
 import type { PluginHost } from "./host.ts";
 
@@ -42,6 +42,33 @@ export function pluginIsOff(store: Store, id: string): boolean {
 export function setPluginOff(store: Store, id: string, off: boolean): void {
   if (off) store.db.run("INSERT INTO plugins_off (plugin_id) VALUES (?) ON CONFLICT(plugin_id) DO NOTHING", id);
   else store.db.run("DELETE FROM plugins_off WHERE plugin_id = ?", id);
+}
+
+/** The most a figure keeps of how it was left, in characters of JSON. */
+export const MOST_LEFT = 16_000;
+
+/** Keeps a figure as the learner left it, for the next time it is shown, with what the tutor may be told of it. */
+export function keepFigure(store: Store, learnerId: string, block: string, { state, words }: { state: Data; words: string }): void {
+  const { plugin, title } = readWidget(block)!;
+  store.db.run(
+    `INSERT INTO plugin_figures (learner_id, id, plugin_id, title, state, words, used_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(learner_id, id) DO UPDATE SET state = excluded.state, words = excluded.words, used_at = excluded.used_at`,
+    learnerId, keyOf(block), plugin, title, JSON.stringify(state), words.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, " ").trim().slice(0, MOST_WORDS), new Date().toISOString(),
+  );
+}
+
+/** How the learner left this figure, and the plugin's figure they used last; null for each there isn't. */
+export function leftFigure(store: Store, learnerId: string, block: string): { state: unknown; latest: unknown } {
+  const read = (row: { state: string } | undefined): unknown => (row ? JSON.parse(row.state) : null);
+  return {
+    state: read(store.db.get("SELECT state FROM plugin_figures WHERE learner_id = ? AND id = ?", learnerId, keyOf(block))),
+    latest: read(store.db.get("SELECT state FROM plugin_figures WHERE learner_id = ? AND plugin_id = ? ORDER BY used_at DESC LIMIT 1", learnerId, readWidget(block)!.plugin)),
+  };
+}
+
+/** The plugin's figure the learner used last, in words, when that was after `since`. */
+export function figureInUse(store: Store, learnerId: string, plugin: string, since: Date): { title: string; words: string } | undefined {
+  return store.db.get("SELECT title, words FROM plugin_figures WHERE learner_id = ? AND plugin_id = ? AND used_at > ? AND words <> '' ORDER BY used_at DESC LIMIT 1", learnerId, plugin, since.toISOString());
 }
 
 /** A picture and its words, if that is what a plugin answered with. The page shows the picture as an image, where no script in it runs. */

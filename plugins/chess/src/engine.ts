@@ -31,12 +31,19 @@ export interface Line {
   score: { cp: number } | { mate: number };
 }
 
+/** What is asked of the engine: options beside the usual, each position as UCI writes it, and how long to look at each. */
+interface Asked {
+  options?: readonly string[];
+  positions: readonly string[];
+  go: string;
+}
+
 /**
- * The best line from each position, or nothing for one it had no time for. With no engine for this computer, or one that
- * fails, there is nothing for any: what the engine adds is never needed.
+ * The engine's answer to each position, or nothing for one it had no time for. With no engine for this computer, or one
+ * that fails, there is nothing for any.
  */
-export async function bestLines(positions: readonly Position[], time: number): Promise<(Line | undefined)[]> {
-  const found: (Line | undefined)[] = positions.map(() => undefined);
+async function ask({ options = [], positions, go }: Asked, time: number): Promise<({ line: Line | undefined; move: string } | undefined)[]> {
+  const found: ({ line: Line | undefined; move: string } | undefined)[] = positions.map(() => undefined);
   const here = files();
   if (!here || positions.length === 0 || time <= 0) return found;
   let engine: ChildProcessByStdio<Writable, Readable, null>;
@@ -57,10 +64,10 @@ export async function bestLines(positions: readonly Position[], time: number): P
     };
     const timer = setTimeout(done, time);
     const say = (...lines: string[]): void => void engine.stdin.write(`${lines.join("\n")}\n`);
-    const ask = (): void => {
+    const next = (): void => {
       if (at >= positions.length) return done();
       last = undefined;
-      say(`position fen ${writeFen(positions[at]!)}`, `go depth ${DEPTH}`);
+      say(`position ${positions[at]!}`, go);
     };
     engine.on("error", done);
     engine.on("close", done);
@@ -72,16 +79,35 @@ export async function bestLines(positions: readonly Position[], time: number): P
       for (const line of lines) {
         if (line.startsWith("uciok")) {
           // From its own folder: it reads an address only up to a space.
-          say("setoption name NNUE file value ../arasan.nnue", "setoption name OwnBook value false", "setoption name Hash value 16", "setoption name Threads value 1", "isready");
-        } else if (line.startsWith("readyok")) ask();
+          say("setoption name NNUE file value ../arasan.nnue", "setoption name OwnBook value false", "setoption name Hash value 16", "setoption name Threads value 1", ...options, "isready");
+        } else if (line.startsWith("readyok")) next();
         else if (line.startsWith("bestmove")) {
-          found[at++] = last;
-          ask();
+          found[at++] = { line: last, move: line.split(/\s+/)[1] ?? "" };
+          next();
         } else last = readLine(line) ?? last;
       }
     });
     say("uci");
   });
+}
+
+/** The best line from each position, or nothing for one there was no time for: what the engine adds is never needed. */
+export async function bestLines(positions: readonly Position[], time: number): Promise<(Line | undefined)[]> {
+  const found = await ask({ positions: positions.map((position) => `fen ${writeFen(position)}`), go: `go depth ${DEPTH}` }, time);
+  return found.map((each) => each?.line);
+}
+
+/** The engine's own scale starts here; what it plays below is made weaker by us (`game.ts`). */
+export const LEAST_ELO = 1000;
+/** How long it thinks over a move, in milliseconds. A weak one looks less far and is only made to wait. */
+const MOVE_TIME = 600;
+
+/** The engine's move in a game, played at about a rating, as from and to; nothing when it had no answer. */
+export async function moveAt(elo: number, start: string, moves: readonly string[], time: number, moveTime: number = MOVE_TIME): Promise<string | undefined> {
+  const options = ["setoption name UCI_LimitStrength value true", `setoption name UCI_Elo value ${Math.max(LEAST_ELO, elo)}`];
+  // With the moves before it, so that it knows what was repeated.
+  const [found] = await ask({ options, positions: [`fen ${start}${moves.length ? ` moves ${moves.join(" ")}` : ""}`], go: `go movetime ${moveTime}` }, time);
+  return found?.move;
 }
 
 function readLine(line: string): Line | undefined {

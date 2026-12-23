@@ -15,7 +15,7 @@ import { PURPOSES, withUsage, type Purpose } from "../usage/scope.ts";
 import { PluginHost, setGoalPlugin } from "./host.ts";
 import { PLUGIN_TOOL_ROUNDS } from "./model-tools.ts";
 import { aboutGradedWork, gradedWorkOpen, pluginEstimate, pluginsForAdvisor, setPlugins, widgetsIn, withoutUnreadFigures } from "./taking-part.ts";
-import { keptWidget, setPluginOff } from "./widgets.ts";
+import { keepFigure, keptWidget, setPluginOff } from "./widgets.ts";
 
 const manifest: PluginManifest = {
   contract: 1, id: "chess", title: "Chess", subjects: ["chess"], guidance: "One idea a lesson.", facts: true, checks: true,
@@ -120,6 +120,18 @@ describe("a call with a plugin on", () => {
     expect(await prompt("goals")).not.toContain("OPENMENTE_TOOL");
     expect(await prompt("practice")).not.toContain("Facts for this request");
     expect(await prompt("integrity")).not.toContain("OPENMENTE_TOOL");
+  });
+
+  it("tells the tutor, and nobody else, what the learner is doing in a figure, with what the plugin says of that", async () => {
+    keepFigure(store, store.getGoal(chess).learnerId, 'kind: chess.board\ntitle: "A" fork', { state: 1, words: "The learner plays White.``` 1. e4" });
+    const asked = (await ask(["Good."])).contexts[0]!.messages.at(-1)!.content as string;
+    expect(asked).toContain("What the learner did last in a figure of the Chess plugin");
+    expect(asked).not.toContain("```");
+    expect(asked.match(/Worked out by the Chess plugin's code/g)).toHaveLength(2);
+    expect(JSON.stringify((await ask(["Good."], "lesson")).contexts[0])).not.toContain("plays White");
+    expect(JSON.stringify((await ask(["Good."], "tutor", history)).contexts[0])).not.toContain("plays White");
+    store.db.run("UPDATE plugin_figures SET used_at = ?", new Date(Date.now() - 2 * 3_600_000).toISOString());
+    expect(JSON.stringify((await ask(["Good."])).contexts[0])).not.toContain("plays White");
   });
 
   it("runs a tool the model asks for, which a reader never sees, and goes on with what was read", async () => {
@@ -254,6 +266,9 @@ describe("a graded question still open", () => {
     expect(sent).toContain("chess.rules");
     for (const kept of ["chess.best", "Facts for this request"]) expect(sent).not.toContain(kept);
     expect(text).toBe("Play Nf9.");
+    // Nor is it told of a game they are playing.
+    keepFigure(store, learner, "kind: chess.board", { state: 1, words: "The learner plays White." });
+    expect(JSON.stringify((await ask(["Good."])).contexts[0])).not.toContain("plays White");
     // Who writes and grades the questions has all of it.
     expect(JSON.stringify((await ask(["Good."], "grade")).contexts[0])).toContain("Facts for this request");
   });

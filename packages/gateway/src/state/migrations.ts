@@ -1574,4 +1574,18 @@ export const MIGRATIONS: readonly string[] = [
     made_at     TEXT NOT NULL
   );
   `,
+  // How a learner left a plugin's figure (a game of chess half played): what its frame keeps, in the plugin's own form, and
+  // in words for the tutor. By the figure's own text, as its picture is.
+  `
+  CREATE TABLE plugin_figures (
+    learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+    id         TEXT NOT NULL,
+    plugin_id  TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    state      TEXT NOT NULL,
+    words      TEXT NOT NULL,
+    used_at    TEXT NOT NULL,
+    PRIMARY KEY (learner_id, id)
+  );
+  `,
 ];

@@ -2,7 +2,7 @@ import { createHash, sign, verify } from "node:crypto";
 import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { PLUGIN_CONTRACT } from "@openmente/plugin-sdk";
+import { PLUGIN_CONTRACTS } from "@openmente/plugin-sdk";
 import { egressFetch } from "../net/egress.ts";
 import { OFFICIAL_KEYS } from "./official-keys.ts";
 import { publicKey } from "./official.ts";
@@ -182,7 +182,7 @@ export class PluginCatalogue {
   offers(): Offer[] {
     if (this.outOfDate) return [];
     return (this.#list?.plugins ?? []).flatMap(({ releases, ...plugin }) => {
-      const release = releases.filter((each) => each.contract === PLUGIN_CONTRACT && (!each.platforms || each.platforms.includes(this.#platform)) && !this.isWithdrawn(plugin.id, each.version))
+      const release = releases.filter((each) => PLUGIN_CONTRACTS.some((contract) => contract === each.contract) && (!each.platforms || each.platforms.includes(this.#platform)) && !this.isWithdrawn(plugin.id, each.version))
         .sort((a, b) => byVersion(a.version, b.version))[0];
       return release ? [{ ...plugin, version: release.version, size: release.size, release }] : [];
     });

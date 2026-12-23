@@ -4,7 +4,13 @@ export * from "./widget.ts";
 
 /** Data that can cross the plugin process boundary. */
 export type Data = null | boolean | number | string | Data[] | { [key: string]: Data };
-export const PLUGIN_CONTRACT = 1;
+/**
+ * What a plugin and the app may ask of each other, by number. 2 adds figures that ask their plugin something and are kept
+ * as they were left (`KindDescription.asks`), and one to start from a goal's page (`PluginManifest.start`).
+ */
+export const PLUGIN_CONTRACT = 2;
+/** Those the app runs: a plugin written for an earlier one is as good as it was. */
+export const PLUGIN_CONTRACTS = [1, 2] as const;
 export const PLUGIN_MESSAGE_BYTES = 64 * 1024;
 export const INTERACTIVE_CHARS = 4000;
 
@@ -23,11 +29,13 @@ export interface KindDescription {
   name: string;
   help: string;
   tasks: string[];
+  /** Its figure on the page may ask the plugin something (`ask`), and is kept as the learner left it (contract 2). */
+  asks?: boolean;
 }
 
 /** A reviewed package can contribute any subset of these capabilities. */
 export interface PluginManifest {
-  contract: typeof PLUGIN_CONTRACT;
+  contract: (typeof PLUGIN_CONTRACTS)[number];
   id: string;
   title: string;
   subjects: string[];
@@ -38,6 +46,8 @@ export interface PluginManifest {
   checks?: boolean;
   tools?: ToolDescription[];
   kinds?: KindDescription[];
+  /** A figure the learner can open from the page of a goal it is on for: a short name for the button, and the figure's block (contract 2). */
+  start?: { label: string; block: string };
 }
 
 export type PluginRequest =
@@ -49,7 +59,9 @@ export type PluginRequest =
   | { id: number; method: "read"; kind: string; text: string }
   /** The figure as a picture that stands on its own, and in words: `{ svg, words }`. Kept, and shown when the plugin isn't there. */
   | { id: number; method: "still"; kind: string; description: Data }
-  | { id: number; method: "grade"; kind: string; description: Data; task: string; answer: Data };
+  | { id: number; method: "grade"; kind: string; description: Data; task: string; answer: Data }
+  /** What its figure on the page asks, in the plugin's own form; the learner is waiting. */
+  | { id: number; method: "ask"; kind: string; data: Data };
 
 export type PluginReply = { id: number; result: Data } | { id: number; error: string };
 export type PluginHandler = (request: PluginRequest) => Data | Promise<Data>;

@@ -1,19 +1,49 @@
 import { mount, type Player } from "figurefactory/mount";
-import { inCheck, legalMoves, type Move, nameOf, play, type Position, squareOf, unplayable, writeFen } from "figurefactory-chess/rules";
+import { inCheck, legalMoves, type Move, nameOf, play, type Position, type Side, squareOf, START, unplayable, writeFen } from "figurefactory-chess/rules";
 import { type Board, figures, readBoard } from "./figure.ts";
 import { written } from "./check.ts";
+import { type End, endOf, LEAST, MOST, type Reply, replay, STEP } from "./played.ts";
 
 /**
  * The board on the page. It plays the moves the text is about, and from any point of them a learner can pick up a piece
  * and go on with their own, both sides, then come back. By hand, by touch or by keyboard; only legal moves are played.
+ *
+ * From any point they can also play it out against the engine, as either side and at a rating they choose, which they can
+ * change as they play. A game is kept as it stands, to go on with when the board is shown again.
  */
 
 interface Shown {
   kind: string;
   block: string;
   dark: boolean;
+  /** What was kept of this board, and of the board played on last. */
+  kept: unknown;
+  latest: unknown;
 }
-declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void };
+declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void };
+
+/** A game as it is kept. */
+interface Kept {
+  start: string;
+  moves: string[];
+  side: Side;
+  elo: number;
+}
+
+function readKept(kept: unknown): Kept | undefined {
+  const { start, moves, side, elo } = (kept ?? {}) as Partial<Kept>;
+  if (typeof start !== "string" || !Array.isArray(moves) || (side !== "w" && side !== "b") || typeof elo !== "number") return undefined;
+  return { start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
+}
+
+/** Where a learner who has never played starts: it loses often to someone who knows how the pieces move. */
+const FIRST_ELO = 800;
+
+/** What a rating is like to play, roughly: it is the engine's own scale, not measured against people. */
+function level(elo: number): string {
+  if (elo < 700) return "moves almost at random";
+  return ([[1000, "beginner"], [1400, "casual player"], [1800, "club player"], [2200, "strong club player"], [2500, "master"], [2800, "grandmaster"]] as const).find(([below]) => elo < below)?.[1] ?? "stronger than any person";
+}
 
 /** The widest a board is drawn: the add-on's largest squares, with the names beside them. */
 const MOST_WIDTH = 548;
@@ -41,6 +71,14 @@ const STYLE = `
 .chess-below p { margin: 0; flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
 .chess-below button { font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
 .chess-hint { opacity: .7; font-size: 13px; }
+.chess-below .chess-moves { flex: 1 1 100%; max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
+.chess-level { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 2px 0; }
+.chess-level[hidden] { display: none; }
+.chess-level input { flex: 1 1 140px; min-width: 0; max-width: 260px; accent-color: #2563eb; }
+.chess-level output { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
+.chess-sides { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; flex: 1 1 100%; }
+.chess-sides legend { float: left; padding: 0; margin-right: 14px; }
+.chess-below button.chess-go { background: #2563eb; border-color: #2563eb; color: #fff; }
 `;
 
 function made<K extends keyof HTMLElementTagNameMap>(name: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -84,6 +122,15 @@ class ChessBoard {
   #id = 0;
   /** The learner's own line, from where they left the figure's; nothing while the figure's is shown. */
   #own: { from: number; positions: Position[]; sans: string[] } | undefined;
+  /** The game against the engine that line is, when it is one: what is kept of it, and what the engine is doing. */
+  #game: (Kept & { thinking: boolean; trouble: string; end: End | undefined }) | undefined;
+  /** The game to go on with, while it isn't on the board. */
+  #left: Kept | undefined;
+  /** Counts what was asked of the engine: an answer to anything but the last is too late. */
+  #asked = 0;
+  #elo = FIRST_ELO;
+  readonly #level = made("div", "chess-level");
+  readonly #slider = made("input");
   #step = 0;
   /** Whether the figure was put back where the learner left it, not playing. */
   #still = false;
@@ -93,7 +140,7 @@ class ChessBoard {
   #picked: number | undefined;
   #focused = 0;
 
-  constructor(root: HTMLElement, board: Board, dark: boolean) {
+  constructor(root: HTMLElement, board: Board, { dark, kept, latest }: Shown) {
     this.#board = board;
     this.#theme = dark ? "dark" : "light";
     this.#width = Math.min(MOST_WIDTH, Math.max(200, root.clientWidth || MOST_WIDTH));
@@ -112,11 +159,25 @@ class ChessBoard {
       this.#lesson(undefined);
       [...this.#figure.querySelectorAll("button")].find((each) => each.textContent === "Replay")?.focus({ preventScroll: true });
     }, { capture: true });
+    const last = readKept(kept);
+    const game = last && replay(last.start, last.moves);
+    if (game && !game.end) this.#left = last;
+    this.#elo = (last ?? readKept(latest))?.elo ?? FIRST_ELO;
+    this.#makeLevel();
     const holder = made("div", "chess-board");
     holder.append(this.#figure, this.#squares);
-    this.#whole.append(made("style", "", STYLE), holder, this.#below);
+    this.#whole.append(made("style", "", STYLE), holder, this.#level, this.#below);
     root.replaceChildren(this.#whole);
     this.#lesson(undefined);
+    // Opened to play: straight to the game that was left, or to a new one.
+    if (!this.#isBlank) return;
+    if (this.#left) this.#play(this.#left, false);
+    else this.#offer(this.#position, false);
+  }
+
+  /** Whose side the board is seen from: in a game, the learner's. */
+  get #view(): Side {
+    return this.#game?.side ?? this.#board.view;
   }
 
   get #position(): Position {
@@ -126,6 +187,8 @@ class ChessBoard {
   /** The figure as the text has it, playing; or as it stood at `step`, when the learner comes back to it. */
   #lesson(step: number | undefined): void {
     this.#own = undefined;
+    this.#game = undefined;
+    this.#asked++;
     this.#still = step !== undefined;
     this.#step = step ?? 0;
     this.#draw(this.#board.script, (result) => mount(this.#figure, result, {
@@ -145,8 +208,8 @@ class ChessBoard {
   #ownLine(moving: boolean): void {
     const { positions, sans } = this.#own!;
     const last = sans.at(-1);
-    const rows = this.#board.script.split("\n").filter((row, k) => k === 0 || /^squares\b/.test(row));
-    if (this.#board.view === "b") rows.push("view black");
+    const rows = this.#board.script.split("\n").filter((row, k) => k === 0 || (!this.#game && /^squares\b/.test(row)));
+    if (this.#view === "b") rows.push("view black");
     rows.push(`position "${writeFen(last === undefined ? positions.at(-1)! : positions.at(-2)!)}"`);
     if (last !== undefined) rows.push(`moves "${last}"`);
     this.#draw(rows.join("\n"), (result) => mount(this.#figure, result, { autoplay: false, controls: false }));
@@ -173,7 +236,10 @@ class ChessBoard {
     this.#squares.style.width = `${width}px`;
     this.#squares.style.aspectRatio = `${width} / ${height}`;
     const shown = Object.entries(places ?? {}).map(([name, box]) => ({ square: squareOf(name)!, box })).sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
-    if (this.#buttons.size === 0) {
+    // A figure of a part of the board has fewer squares than a game on it.
+    if (shown.length !== this.#buttons.size) {
+      this.#buttons.clear();
+      this.#squares.replaceChildren();
       for (const { square } of shown) {
         const element = button("", () => this.#choose(square, true));
         element.dataset["square"] = String(square);
@@ -194,7 +260,8 @@ class ChessBoard {
   /** What each square is now: whose piece stands on it, whether it can be picked up, whether what is held can go there. */
   #arrange(): void {
     this.#picked = undefined;
-    this.#legal = movesFrom(this.#position);
+    // In a game, only the learner's own pieces, when it is their turn.
+    this.#legal = this.#game && (this.#game.end || this.#position.turn !== this.#game.side) ? [] : movesFrom(this.#position);
     this.#show();
   }
 
@@ -267,15 +334,203 @@ class ChessBoard {
     this.#own.sans.push(played.san);
     this.#focused = move.to;
     const byKeyboard = this.#whole.contains(document.activeElement);
+    const { from, to, promotion } = move;
+    this.#game?.moves.push(nameOf(from) + nameOf(to) + (promotion ?? ""));
+    if (this.#game) this.#keep();
     this.#ownLine(moving);
     if (byKeyboard) this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
+    if (this.#game) this.#engine();
+  }
+
+  #makeLevel(): void {
+    const label = made("label", "", "The engine's rating (Elo)");
+    const said = made("output");
+    Object.assign(this.#slider, { type: "range", id: "chess-elo", min: String(LEAST), max: String(MOST), step: String(STEP), value: String(this.#elo) });
+    label.htmlFor = "chess-elo";
+    const tell = (): void => {
+      said.textContent = `${this.#elo}, ${level(this.#elo)}`;
+      this.#slider.setAttribute("aria-valuetext", said.textContent);
+    };
+    this.#slider.addEventListener("input", () => {
+      this.#elo = Number(this.#slider.value);
+      tell();
+    });
+    // From its next move on. Kept when the hand lets go, not at every step on the way.
+    this.#slider.addEventListener("change", () => {
+      if (!this.#game) return;
+      this.#game.elo = this.#elo;
+      this.#keep();
+    });
+    tell();
+    this.#level.hidden = true;
+    this.#level.append(label, this.#slider, said);
+  }
+
+  /** Asks for a side and a rating, for a game from `start`. */
+  #offer(start: Position, focus: boolean): void {
+    this.#choosing = false;
+    const sides = made("fieldset", "chess-sides");
+    sides.append(made("legend", "", "You play"));
+    let side = start.turn;
+    for (const [value, name] of [["w", "White"], ["b", "Black"]] as const) {
+      const label = made("label", "", ` ${name}`);
+      const input = made("input");
+      Object.assign(input, { type: "radio", name: "chess-side", value, checked: value === side });
+      input.addEventListener("change", () => (side = value));
+      label.prepend(input);
+      sides.append(label);
+    }
+    const go = button("Start the game", () => this.#play({ start: writeFen(start), moves: [], side, elo: this.#elo }));
+    go.className = "chess-go";
+    // What was asked of the engine before is no longer waited for; given up, it is asked again.
+    this.#asked++;
+    const cancel = button("Cancel", () => {
+      if (this.#game) this.#engine();
+      else this.#giveUp();
+    });
+    this.#level.hidden = false;
+    this.#below.replaceChildren(sides, go, ...(this.#isBlank && !this.#game ? [] : [cancel]));
+    if (focus) go.focus({ preventScroll: true });
+  }
+
+  /** Puts a game on the board, new or as it was left, and goes on with it. */
+  #play(kept: Kept, focus: boolean = true): void {
+    const read = replay(kept.start, kept.moves);
+    if (!read) {
+      // Kept by another version, or no game at all: there is nothing to go on with.
+      this.#left = undefined;
+      this.#return(this.#step);
+      return;
+    }
+    this.#own = { from: this.#own?.from ?? this.#step, positions: read.positions, sans: read.sans };
+    this.#game = { ...kept, moves: read.moves, thinking: false, trouble: "", end: read.end };
+    this.#left = undefined;
+    this.#elo = kept.elo;
+    this.#slider.value = String(kept.elo);
+    this.#slider.dispatchEvent(new Event("input"));
+    this.#keep();
+    this.#ownLine(false);
+    if (focus) this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
+    this.#engine();
+  }
+
+  #keep(): void {
+    const { start, moves, side, elo } = this.#game!;
+    openmente.keep({ start, moves, side, elo }, this.#inWords());
+  }
+
+  /** The game for the tutor. The position stands last: it is what the plugin works its facts out for. */
+  #inWords(): string {
+    const { side, elo } = this.#game!;
+    const { positions, sans } = this.#own!;
+    const first = positions[0]!;
+    const end = endOf(positions);
+    // The end of a long game says more than its start.
+    const from = Math.max(0, sans.length - 60);
+    const then = positions[from]!;
+    const moves = sans.length ? ` Moves${from ? " (the last of them)" : ""}: ${written(then.fullmove, then.turn, sans.slice(from))}.` : "";
+    const state = end ? (end.won === undefined ? `Drawn: ${end.how}.` : `Over by ${end.how}: the learner ${end.won === side ? "won" : "lost"}.`) : `${positions.at(-1)!.turn === side ? "The learner" : "The engine"} is to move.`;
+    return `The learner plays ${side === "w" ? "White" : "Black"} against the engine, which plays at about ${elo} Elo${from === 0 && writeFen(first) !== START ? `, from ${writeFen(first)}` : ""}.${moves} ${state} The position now: ${writeFen(positions.at(-1)!)}`;
+  }
+
+  /** The engine's move, when it is its turn. */
+  #engine(): void {
+    const game = this.#game!;
+    game.end = endOf(this.#own!.positions);
+    game.trouble = "";
+    game.thinking = !game.end && this.#position.turn !== game.side;
+    const asked = ++this.#asked;
+    this.#tell();
+    if (!game.thinking) return;
+    const { start, moves, elo } = game;
+    openmente.ask({ start, moves, elo }).then((answer) => {
+      if (asked !== this.#asked) return;
+      game.thinking = false;
+      const { move, why } = answer as { move: Reply["move"]; why?: string };
+      const played = move === null ? undefined : play(this.#position, move);
+      if (!played?.ok) throw new Error(why ?? "The engine didn't answer.");
+      this.#own!.positions.push(played.position);
+      this.#own!.sans.push(played.san);
+      game.moves.push(played.uci);
+      game.end = endOf(this.#own!.positions);
+      this.#keep();
+      this.#ownLine(true);
+    }).catch((error: Error) => {
+      if (asked !== this.#asked) return;
+      game.thinking = false;
+      game.trouble = error.message;
+      this.#tell();
+    });
+  }
+
+  /** Back to the learner's last choice: their move is undone, and the engine's answer to it. */
+  #takeBack(): void {
+    const { positions, sans } = this.#own!;
+    const game = this.#game!;
+    do {
+      positions.pop();
+      sans.pop();
+      game.moves.pop();
+    } while (positions.at(-1)!.turn !== game.side && sans.length > 0);
+    this.#asked++;
+    this.#keep();
+    this.#ownLine(false);
+    this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
+    this.#engine();
+  }
+
+  /** The lines under a game: how it stands, its moves, and what can be done. */
+  #tellGame(): void {
+    const { side, end, thinking, trouble } = this.#game!;
+    const { positions, sans } = this.#own!;
+    const first = positions[0]!;
+    const last = sans.at(-1);
+    const check = !end && inCheck(this.#position) ? " Check." : "";
+    if (end) this.#said.textContent = end.won === undefined ? `A draw: ${end.how}.` : end.won === side ? `You won, by ${end.how}.` : `The engine won, by ${end.how}.`;
+    else if (trouble) this.#said.textContent = trouble;
+    else if (thinking) this.#said.textContent = `The engine is thinking…${check}`;
+    else this.#said.textContent = `${last !== undefined ? `The engine played ${last}.` : ""}${check} Your move.`.trim();
+    const moves = made("p", "chess-moves", sans.length ? written(first.fullmove, first.turn, sans) : "");
+    const mine = sans.some((_, k) => positions[k]!.turn === side);
+    const again = button(end ? "Play again" : "New game", () => this.#offer(first, true));
+    this.#below.replaceChildren(
+      this.#said,
+      ...(trouble ? [button("Try again", () => this.#engine())] : []),
+      ...(mine ? [button("Take back", () => this.#takeBack())] : []),
+      again,
+      ...(!this.#isBlank ? [button("Back to the figure", () => {
+        const { start, moves: played, elo } = this.#game!;
+        this.#left = end ? undefined : { start, moves: played, side, elo };
+        this.#return(this.#own!.from);
+      })] : []),
+      ...(sans.length ? [moves] : []),
+    );
+    moves.scrollTop = moves.scrollHeight;
+  }
+
+  /** A board with nothing on it but the start of a game is there to play on: no figure to come back to. */
+  get #isBlank(): boolean {
+    return this.#board.positions.length === 1 && writeFen(this.#board.positions[0]!) === START;
   }
 
   /** The line under the board: a hint while the figure is shown, and the learner's own moves once they make one. */
   #tell(): void {
     this.#choosing = false;
+    this.#level.hidden = !this.#game;
+    if (this.#game) {
+      this.#tellGame();
+      return;
+    }
+    const here = this.#position;
+    const playing = [
+      ...(this.#left ? [button("Go on with your game", () => this.#play(this.#left!))] : []),
+      ...(movesFrom(here).length > 0 && !endOf([here]) ? [button("Play from here", () => {
+        this.#hold();
+        this.#offer(this.#position, true);
+      })] : []),
+    ];
     if (!this.#own) {
-      this.#below.replaceChildren(...(this.#board.positions.some((position) => movesFrom(position).length > 0) ? [made("p", "chess-hint", "Move a piece to try a line of your own.")] : []));
+      this.#below.replaceChildren(...(this.#board.positions.some((position) => movesFrom(position).length > 0) ? [made("p", "chess-hint", "Move a piece to try a line of your own, or play against the engine."), ...playing] : []));
       return;
     }
     const { positions, sans, from } = this.#own;
@@ -290,7 +545,7 @@ class ChessBoard {
         this.#below.querySelector("button")?.focus({ preventScroll: true });
       }
     });
-    this.#below.replaceChildren(this.#said, back, button("Back to the figure", () => this.#return(from)));
+    this.#below.replaceChildren(this.#said, back, ...playing, button("Back to the figure", () => this.#return(from)));
   }
 
   #return(step: number): void {
@@ -309,7 +564,7 @@ class ChessBoard {
     const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
     if (!way) return;
     event.preventDefault();
-    const seen = this.#board.view === "w" ? 1 : -1;
+    const seen = this.#view === "w" ? 1 : -1;
     const [file, rank] = [(this.#focused & 7) + seen * way[0]!, (this.#focused >> 3) + seen * way[1]!];
     const next = file < 0 || file > 7 || rank < 0 || rank > 7 ? undefined : this.#buttons.get(8 * rank + file);
     if (!next) return;
@@ -409,8 +664,8 @@ class ChessBoard {
   }
 }
 
-openmente.onShow((root, { block, dark }) => {
-  const board = readBoard(block);
+openmente.onShow((root, shown) => {
+  const board = readBoard(shown.block);
   if (!("script" in board)) throw new Error(board.wrong.join(" "));
-  new ChessBoard(root, board, dark);
+  new ChessBoard(root, board, shown);
 });

@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { PLUGIN_CONTRACT, type PluginManifest } from "@openmente/plugin-sdk";
+import { PLUGIN_CONTRACTS, type PluginManifest } from "@openmente/plugin-sdk";
 import { manifestSchema, MOST_FRAME, type ReviewedPlugin } from "./host.ts";
 import { OFFICIAL_KEYS } from "./official-keys.ts";
 
@@ -134,7 +134,7 @@ export async function checkOfficial(given: string, options: CheckOptions = {}): 
     const written = descriptionSchema.safeParse(JSON.parse(description.toString("utf8")));
     if (!written.success) return refuse("newer_app");
     const { version, platforms, worker, frame, files } = written.data;
-    if ((written.data.manifest as { contract?: unknown } | null)?.contract !== PLUGIN_CONTRACT) return refuse("newer_app");
+    if (!PLUGIN_CONTRACTS.some((contract) => contract === (written.data.manifest as { contract?: unknown } | null)?.contract)) return refuse("newer_app");
     const manifest = manifestSchema.safeParse(written.data.manifest);
     if (!manifest.success) return refuse("newer_app");
     if (platforms !== undefined && !platforms.includes(platform)) return refuse("other_computer");

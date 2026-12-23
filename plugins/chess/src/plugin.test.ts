@@ -8,7 +8,9 @@ import { check, written } from "./check.ts";
 import { facts as factsUntil } from "./facts.ts";
 import { bestLines, hasEngine, MOST_TIME } from "./engine.ts";
 import { type Board, figures, readBoard } from "./figure.ts";
-import { after, inCheck, legalMoves, readFen, START } from "figurefactory-chess/rules";
+import { after, inCheck, legalMoves, play, readFen, START } from "figurefactory-chess/rules";
+import { careless, reply } from "./game.ts";
+import { LEAST, MOST, replay } from "./played.ts";
 import { linesIn, playLine, startPosition, writeFen } from "./lines.ts";
 import { LINES } from "./openings.ts";
 import { NOT_PINNED, pinsIn, reaching, seen } from "./sees.ts";
@@ -292,6 +294,43 @@ describe.runIf(hasEngine())("the engine", () => {
   it("gives nothing rather than keep anyone waiting", async () => {
     expect(await bestLines([startPosition()], 1)).toEqual([undefined]);
     expect(await bestLines([], 1000)).toEqual([]);
+  });
+});
+
+describe("a game against the engine", () => {
+  const until = () => performance.now() + MOST_TIME;
+
+  it("is played again from its moves, and none that can't be played", () => {
+    expect(replay(START, ["e2e4", "e7e5"])).toMatchObject({ sans: ["e4", "e5"], moves: ["e2e4", "e7e5"], end: undefined });
+    for (const [start, moves] of [[START, ["e2e5"]], [START, [7]], ["x", []], ["8/8/8/8/8/8/8/8 w - - 0 1", []], [START, Array(900).fill("e2e4")]] as const) expect(replay(start, moves)).toBeUndefined();
+  });
+
+  it("is over by the rules", () => {
+    expect(replay(START, ["f3", "e5", "g4", "Qh4"])!.end).toEqual({ won: "b", how: "checkmate" });
+    const end = (fen: string, moves: string[] = []) => replay(fen, moves)!.end;
+    expect(end("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")).toEqual({ won: undefined, how: "stalemate" });
+    expect(end("8/8/4k3/8/8/4KN2/8/8 w - - 0 1")?.how).toContain("too few");
+    for (const goesOn of ["8/8/4k3/8/8/4KP2/8/8 w - - 0 1", "8/8/4k3/4n3/8/4KN2/8/8 w - - 0 1", "8/8/4k3/8/8/4KR2/8/8 w - - 99 90"]) expect(end(goesOn), goesOn).toBeUndefined();
+    expect(end("8/8/4k3/8/8/4KR2/8/8 w - - 99 90", ["f3f4"])?.how).toContain("50 moves");
+    const shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"];
+    expect(replay(START, [...shuffle, ...shuffle.slice(0, 3)])!.end).toBeUndefined();
+    expect(replay(START, [...shuffle, ...shuffle])!.end?.how).toContain("three times");
+  });
+
+  it("is played at the rating asked for: by chance alone at the least, by the engine alone from 1000", async () => {
+    expect([LEAST, 700, 850, 1000, MOST].map(careless)).toEqual([1, 0.87, 0.5, 0, 0]);
+    // By chance: any legal move, with no engine asked.
+    expect(await reply({ start: START, moves: ["e2e4"], elo: LEAST }, 0, () => 0)).toEqual(hasEngine() ? { move: expect.stringMatching(/^[a-h][1-8][a-h][1-8]$/) } : { move: null, why: expect.any(String) });
+    for (const wrong of [null, {}, { start: START, moves: [], elo: 0 }, { start: START, moves: [], elo: 9000 }, { start: START, moves: [], elo: "1200" }, { start: START, moves: ["a1a8"], elo: 1200 }, { start: "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", moves: [], elo: 1200 }]) await expect(reply(wrong, until()), JSON.stringify(wrong)).rejects.toThrow();
+  });
+
+  it.runIf(hasEngine())("is played well by a strong engine, in time, from any position and through the plugin's own door", async () => {
+    const started = performance.now();
+    // Mate in one, at the end of the moves before it.
+    expect(await answer({ method: "ask", data: { start: START, moves: ["f2f3", "e7e5", "g2g4"], elo: MOST } }, until())).toEqual({ move: "d8h4" });
+    expect(performance.now() - started).toBeLessThan(MOST_TIME);
+    const { move } = (await reply({ start: "4k3/P7/4K3/8/8/8/8/8 w - - 0 1", moves: [], elo: 2000 }, until())) as { move: string };
+    expect(play("4k3/P7/4K3/8/8/8/8/8 w - - 0 1", move).ok).toBe(true);
   });
 });
 

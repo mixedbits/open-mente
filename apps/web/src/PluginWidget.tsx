@@ -1,6 +1,6 @@
 import { pluginName, readWidget, widgetNote, type Widget, type WidgetView } from "@openmente/plugin-sdk";
 import { useEffect, useRef, useState } from "react";
-import { getWidget } from "./api.ts";
+import { askWidget, getWidget, keepWidget } from "./api.ts";
 
 /**
  * A plugin's figure in a text. When its plugin is off, gone or can't draw it, what stands here is the picture kept of
@@ -24,29 +24,43 @@ export function PluginWidget({ block, widget }: { block: string; widget: Widget 
 /** The least and the most a frame is high: one that says it is a mile long doesn't push the lesson away. */
 const HEIGHT = { least: 40, most: 1600 };
 
-/** What a frame said, if it is something a frame may say: how high it is, or that it couldn't draw. */
-export function readFrameMessage(data: unknown): { height: number } | "failed" | null {
-  const { om, type, height } = (data ?? {}) as Record<string, unknown>;
+/** What a frame said, if it is something a frame may say: how high it is, that it couldn't draw, or what it asks or keeps. */
+export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | "failed" | null {
+  const { om, type, height, id, data: asked, state, words } = (data ?? {}) as Record<string, unknown>;
   if (om !== "widget") return null;
   if (type === "failed") return "failed";
+  if (type === "ask" && typeof id === "number") return { ask: id, data: asked ?? null };
+  if (type === "keep" && typeof words === "string") return { keep: state ?? null, words };
   if (type !== "size" || typeof height !== "number" || !Number.isFinite(height)) return null;
   return { height: Math.min(HEIGHT.most, Math.max(HEIGHT.least, Math.ceil(height))) };
 }
 
-/** The plugin's own page for a figure, sealed: it is handed the figure's text and says how high it is, and nothing else. */
+/**
+ * The plugin's own page for a figure, sealed: it is handed the figure's text and how it was left, and says how high it is.
+ * What it asks goes to its own plugin alone, by way of the app, which may refuse.
+ */
 function PluginFrame({ block, view, height, onHeight }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const keeping = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     const hear = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== "null") return;
       const said = readFrameMessage(event.data);
-      if (said) onHeight(said === "failed" ? null : said.height);
+      if (said === null) return;
+      if (said === "failed") onHeight(null);
+      else if ("height" in said) onHeight(said.height);
+      // In the order they come, so that what is kept is how it was left last.
+      else if ("keep" in said) keeping.current = keeping.current.then(() => keepWidget(block, said.keep, said.words)).catch(() => undefined);
+      else {
+        const answer = (more: object) => frame.current?.contentWindow?.postMessage({ om: "widget", type: "answer", id: said.ask, ...more }, "*");
+        askWidget(block, said.data).then((answered) => answer({ answer: answered }), (error: Error) => answer({ error: error.message }));
+      }
     };
     window.addEventListener("message", hear);
     return () => window.removeEventListener("message", hear);
-  }, [onHeight]);
+  }, [block, onHeight]);
   const show = () => frame.current?.contentWindow?.postMessage({
-    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches,
+    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept,
   }, "*");
   return (
     <iframe
