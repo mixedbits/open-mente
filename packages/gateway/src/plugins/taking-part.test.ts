@@ -112,6 +112,19 @@ describe("a call with a plugin on", () => {
     expect(sent.map(({ text: part }) => part.slice(0, 16))).toEqual(["A long document.", "And a question.", "\n\nFacts for this"]);
   });
 
+  it("leaves it to the tutor whether an answer needs a figure, after all the plugin says, and a lesson as it was", async () => {
+    // However much the plugin says of its figures, the app's words are there.
+    host.install({ manifest: { ...manifest, guidance: "Show it. ".repeat(66), kinds: [1, 2, 3].map((n) => ({ name: `board${n}`, help: "Rows. ".repeat(130), tasks: [] })) }, worker });
+    const told = async (purpose: Purpose) => (await ask(["Good."], purpose)).contexts[0]!.systemPrompt!;
+    const tutor = await told("tutor");
+    expect(tutor).toContain("Answer in words alone when words answer it");
+    expect(tutor.indexOf("Decide for each reply")).toBeGreaterThan(tutor.lastIndexOf("Rows. "));
+    expect(tutor).not.toContain("rather than have the learner picture it");
+    const lesson = await told("lesson");
+    expect(lesson).toContain("rather than have the learner picture it");
+    expect(lesson).not.toContain("Decide for each reply");
+  });
+
   it("gives each purpose the parts it may have and no other", async () => {
     const prompt = async (purpose: Purpose) => JSON.stringify((await ask(["Good."], purpose)).contexts[0]);
     expect(await prompt("grade")).not.toContain("One idea");
@@ -147,7 +160,9 @@ describe("a call with a plugin on", () => {
     const beside = await asked(block);
     expect(beside.told).toContain("open beside this conversation, and is using it now");
     expect(beside.told).toContain("Point at their board.");
-    expect((await asked(undefined)).told).not.toContain("Point at");
+    expect((await asked(undefined)).told).not.toMatch(/point at/i);
+    // A question in general is still answered in words with a game open.
+    expect(beside.told).toContain("A general question is still answered in words, with no figure");
     // Who writes questions that count isn't told how a figure says its own answer.
     for (const purpose of ["tutor", "lesson"] as const) expect((await asked(undefined, purpose)).told).toContain("Ask on the board.");
     for (const purpose of ["practice", "checks", "standing"] as const) expect((await asked(undefined, purpose)).told, purpose).not.toContain("Ask on");

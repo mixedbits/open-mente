@@ -9,7 +9,8 @@ describe("the figure rule in a text tutor's instructions", () => {
   it("carries the figures brief and the rules a figure keeps, and nothing of the sketch language", () => {
     expect(FIGURE_RULE).toContain(FIGURES_BRIEF);
     expect(FIGURE_RULE).toContain('language is "figure"');
-    expect(FIGURE_RULE).toContain("one figure a reply unless asked for more");
+    expect(FIGURE_RULE).toContain("answer in words when words answer it");
+    expect(FIGURE_RULE).toContain("One figure a reply unless asked for more");
     expect(FIGURE_RULE).toContain("never works out, shows or hints at the answer");
     // The dedicated paths come first where they fit (D161, until FE6).
     expect(FIGURE_RULE).toContain("Vectors, graph and geometry blocks are for math only");

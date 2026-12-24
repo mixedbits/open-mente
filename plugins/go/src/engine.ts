@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { positionBlock } from "./board.ts";
 import { current, ended, group, other, play, turn, type Game } from "./rules.ts";
 
 export const root = join(import.meta.dirname, import.meta.dirname.endsWith("/src") ? "../engine" : "engine");
@@ -73,6 +74,8 @@ export async function analyse(g: Game, visits = 48, until = 1650): Promise<Candi
     child.stdin?.on("error", () => {}).end(JSON.stringify(query(g, visits)) + "\n");
   });
 }
+/** The app leaves facts out that are longer than 2,000 characters. */
+const MOST_FACTS = 1900;
 export async function facts(g: Game) {
   const stones = current(g),
     seen = new Set<string>(),
@@ -84,7 +87,7 @@ export async function facts(g: Game) {
     if (liberties.size <= 2) groups.push(side + " " + p + " liberties " + [...liberties].join(" "));
   }
   const lines = await analyse(g);
-  return {
+  const known = {
     size: g.size,
     turn: turn(g),
     rules: g.rules,
@@ -95,4 +98,7 @@ export async function facts(g: Game) {
     groups: groups.slice(0, 10),
     ...(lines.length ? { estimatesForSideToMove: lines.slice(0, 3) } : {}),
   };
+  // Which stones stand where, so that nobody has to play a whole game through in their head to know.
+  const told = { position: positionBlock(g).replaceAll("\n", "|"), ...known };
+  return JSON.stringify(told).length <= MOST_FACTS ? told : known;
 }

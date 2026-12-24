@@ -28,7 +28,7 @@
         ],
         "asks": true,
         "help": "Go board. Optional rows, one per line. size: 9 (or 13 or 19), black: C4 D3 E3 F4 D5, white: D4 E4, turn: black, moves: E5 PASS, mark: E5 (up to 16 points). Use rules: positional (positional superko, default) or simple (simple ko), komi: 7.5 or handicap: 2 (supply the black setup stones, White first).",
-        "beside": "Point at their board while you talk: repeat the position now as a board with the same rows (size, turn, black and white stones, or its moves) and add mark: D4 E5 with the points you mean. They light up on the learner's own board; no second board is shown. Do this in nearly every answer about the position, with your words before it. Never in a question that is graded.",
+        "beside": "Point at their board while you talk: write a board with the rows of \"position\" in the facts just as they are (| parts them), never the game's moves, and add mark: D4 E5 with the points you mean. They light up on the learner's own board; no second board is shown. Do this in nearly every answer about the position, with your words before it. Never in a question that is graded.",
         "asking": "For ungraded lesson or tutor practice only, end at the position to solve and add one row. Use ask: capture D4 for an enemy group in atari, ask: escape D4 for a friendly group in atari that can gain a second liberty, or ask: best for a clear continuation. Never include solutions, hint marks or these rows in graded work. The worker checks the move and may decline uncertain comparisons."
       }
     ],
