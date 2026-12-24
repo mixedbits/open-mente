@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { gradePoint, planeWords, readPlane, type PluginManifest } from "@openmente/plugin-sdk";
@@ -76,6 +79,19 @@ describe("a plugin that is slow or broken", () => {
     host.install({ manifest, worker });
     expect(await Promise.all(Array.from({ length: 6 }, () => host.call("fixture", facts)))).toHaveLength(6);
   });
+});
+
+describe("how long a plugin may take", () => {
+  it("is longer for what its figure asks: the learner made a move and waits", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "om-slow-"));
+    const slow = join(folder, "worker.mjs");
+    writeFileSync(slow, 'let text = "";\nfor await (const more of process.stdin) text += more;\nsetTimeout(() => console.log(JSON.stringify({ id: JSON.parse(text).id, result: "moved" })), 2400);\n');
+    const host = new PluginHost([{ manifest: { contract: 2, id: "slow", title: "Slow", subjects: ["slow"], facts: true, kinds: [{ name: "board", help: "A board.", tasks: [], asks: true }] }, worker: slow }]);
+    const [move, facts] = await Promise.allSettled([host.call("slow", { method: "ask", kind: "board", data: null }), host.call("slow", { method: "facts", place: "tutor", subject: "slow", text: "" })]);
+    expect(move).toEqual({ status: "fulfilled", value: "moved" });
+    expect(facts.status).toBe("rejected");
+    rmSync(folder, { recursive: true });
+  }, 10_000);
 });
 
 describe("the built-in plane", () => {
