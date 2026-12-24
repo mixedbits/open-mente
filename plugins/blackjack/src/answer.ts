@@ -1,3 +1,4 @@
+import { practice } from "./practice.ts";
 import { facts } from "./strategy.ts";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { cardsOnly, table } from "./table.ts";
@@ -26,6 +27,8 @@ export function answer(request: PluginRequest) {
         const frame = table(block).frames[step];
         return frame ? facts(frame) : null;
       }
+      case "ask":
+        return practice(request.data);
       case "read":
         table(request.text);
         return { block: request.text };
@@ -51,13 +54,13 @@ export function answer(request: PluginRequest) {
               if (count && Number(count[1]) !== f.hiLoFromZero) notes.push("Hi-Lo from zero is " + f.hiLoFromZero + ".");
               if (basic && f.basicStrategy.length && !f.basicStrategy.includes(basic[1]!.toLowerCase()))
                 notes.push("Basic strategy here is " + f.basicStrategy.join(" or ") + ".");
-              if (notes.length >= 6) break;
+              if (notes.length >= 5) break;
             }
           } catch (error) {
             notes.push("Blackjack. " + (error as Error).message);
           }
         }
-        return notes.length ? { ok: false, notes } : { ok: true };
+        return notes.length ? { ok: false, notes: notes.slice(0, 5) } : { ok: true };
       }
     }
   } catch {

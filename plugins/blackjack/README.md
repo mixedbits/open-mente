@@ -53,3 +53,12 @@ that step's visible cards, totals, available actions, and the Hi-Lo count starti
 The basic strategy calculation compares expected chip returns using independent rank draws under these table rules.
 It does not estimate shoe composition or recommend bet sizes. For one table in a reply, individual lines such as
 `Player total: 11`, `Hi-Lo: +3` and `Basic strategy: double` refer to the last recorded step and are checked locally.
+
+## Play
+
+**Play blackjack** deals a shuffled six-deck practice shoe. Each new hand starts at 10 chips. **Play from here**
+uses the visible decision and a fresh shoe without the visible cards. Future cards in the lesson do not carry over.
+The dealer has a reserved hole card. The worker reveals it when all player hands finish and draws only if needed.
+**Show hints** displays basic strategy and the running shoe count. The count resets on a fresh shoe, including
+when fewer than 52 cards remain before a new deal. Every decision saves the shoe and hands locally.
+Only visible cards, hand results and the exposed count go to the tutor. **Return to lesson** leaves the practice hand.
