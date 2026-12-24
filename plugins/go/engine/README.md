@@ -14,7 +14,7 @@ cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release -DUSE_BACKEND=EIGEN \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$PWD=."
 cmake --build build -j4
 strip build/katago
-codesign --force --sign - build/katago
+codesign --force --sign - build/katago   # enough to run it on the same computer
 ```
 
 The one here is signed by MixedBits, LLC and accepted by Apple (notarized), so it runs on other people's Macs. macOS asks Apple about it the first
