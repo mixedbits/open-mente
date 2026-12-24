@@ -13,7 +13,7 @@ import { timeFit } from "../planner/timefit.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
-import { withFigure } from "./tutor.ts";
+import { archiveConversation, archivedConversations, archivedMessages, goalMessages, withFigure } from "./tutor.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
@@ -40,6 +40,8 @@ let goal: Goal;
 let prompts: string[];
 let systems: string[];
 let replies: unknown[];
+/** Something that happens while the tutor answers. */
+let onReply: (() => void) | undefined;
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
 const titles = () => store.milestones(goal.id).map((m) => `${m.title}: ${m.conceptIds.map((c) => store.concepts(goal.id).find((x) => x.id === c)!.title).join(", ")}`);
@@ -62,6 +64,7 @@ beforeEach(async () => {
         prompts.push(typeof content === "string" ? content : content.map((c) => (c as { text?: string }).text ?? "").join(""));
         systems.push(ctx.systemPrompt ?? "");
         // A test can queue the reply's whole text as a string.
+        onReply?.();
         const reply = replies.shift() ?? { reply: "Nothing queued." };
         yield { type: "text_delta", delta: typeof reply === "string" ? reply : "```json\n" + JSON.stringify(reply) + "\n```" };
         yield { type: "done", reason: "stop" };
@@ -300,6 +303,26 @@ describe("the tutor on a goal's page (D94)", () => {
     expect((await send("DELETE", other)).archived).toEqual([]);
     expect((await send("GET", other)).status).toBe(404);
     expect((await send("POST", other)).status).toBe(404);
+  });
+
+  it("keeps a turn with the conversation it was asked in, and starts over only the one that was shown (AR1)", async () => {
+    replies.push({ reply: "One.", changes: [] });
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "First?" })).json();
+    // Put away from another window while the tutor answers.
+    onReply = () => archiveConversation(store, goal.id);
+    replies.push({ reply: "Two.", changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Second?" });
+    onReply = undefined;
+    expect(goalMessages(store, goal.id)).toEqual([]);
+    const { at, questions } = archivedConversations(store, goal.id)[0]!;
+    expect(questions).toBe(2);
+    expect(archivedMessages(store, goal.id, at).at(-1)!.text).toBe("Two.");
+
+    replies.push({ reply: "Three.", changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Third?" });
+    const stale = await fetch(`${base}/api/goals/${goal.slug}/tutor`, { method: "DELETE", headers: json, body: JSON.stringify({ shown: messages[1].id }) });
+    expect(stale.status).toBe(409);
+    expect(goalMessages(store, goal.id)).toHaveLength(2);
   });
 });
 

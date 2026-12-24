@@ -57,7 +57,8 @@ export async function askGoalTutor(slug: string, question: string, signal?: Abor
 }
 /** Apply the changes a reply proposed, or put them aside. No model is called. */
 export const settleRoadmapProposal = (slug: string, messageId: number, what: "apply" | "discard") => call<{ message: GoalMessage }>(`${goalTutorPath(slug)}/${messageId}/${what}`, {}).then((r) => r.message);
-export const clearGoalTutor = (slug: string) => sendAs<{ messages: GoalMessage[] }>("DELETE", goalTutorPath(slug), {}).then((r) => r.messages);
+/** `shown`: the last message there is on the page, so that another conversation, begun in another window, isn't what is deleted. */
+export const clearGoalTutor = (slug: string, shown: number | undefined) => sendAs<{ messages: GoalMessage[] }>("DELETE", goalTutorPath(slug), { shown }).then((r) => r.messages);
 
 type Conversations = Pick<GoalTutorView, "messages" | "archived">;
 const archivePath = (slug: string, at: string) => `${goalTutorPath(slug)}/archive/${encodeURIComponent(at)}`;

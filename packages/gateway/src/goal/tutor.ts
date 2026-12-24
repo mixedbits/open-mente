@@ -57,7 +57,11 @@ export function goalMessages(store: Store, goalId: string): GoalMessage[] {
   return store.db.all<Row>(`${SELECT} WHERE goal_id = ? AND archived_at IS NULL ORDER BY id`, goalId).map(message);
 }
 
-export function clearGoalMessages(store: Store, goalId: string): void {
+/** `shown`: the last message on the page that asks. When it isn't in the conversation going on, that is one the learner didn't see. */
+export function clearGoalMessages(store: Store, goalId: string, shown?: number): void {
+  if (shown !== undefined && !store.db.get("SELECT 1 FROM goal_messages WHERE goal_id = ? AND archived_at IS NULL AND id = ?", goalId, shown)) {
+    throw new StateError("conflict", "The conversation changed in another window, so nothing was deleted. Open this page again.");
+  }
   store.db.run("DELETE FROM goal_messages WHERE goal_id = ? AND archived_at IS NULL", goalId);
 }
 
@@ -106,8 +110,8 @@ export function deleteArchived(store: Store, goalId: string, at: string): void {
   store.db.run("DELETE FROM goal_messages WHERE goal_id = ? AND archived_at = ?", goalId, at);
 }
 
-function add(store: Store, goalId: string, role: "user" | "tutor", text: string, data: Data | null, now: string): GoalMessage {
-  const { lastInsertRowid } = store.db.run("INSERT INTO goal_messages (goal_id, role, text, data, created_at) VALUES (?, ?, ?, ?, ?)", goalId, role, text, data ? JSON.stringify(data) : null, now);
+function add(store: Store, goalId: string, role: "user" | "tutor", text: string, data: Data | null, now: string, archivedAt: string | null): GoalMessage {
+  const { lastInsertRowid } = store.db.run("INSERT INTO goal_messages (goal_id, role, text, data, created_at, archived_at) VALUES (?, ?, ?, ?, ?, ?)", goalId, role, text, data ? JSON.stringify(data) : null, now, archivedAt);
   // Its sketches go in the Sketchbook too, which keeps them when the conversation is cleared (SK10).
   if (role === "tutor") keepGoalSketches(store, goalId, Number(lastInsertRowid), now, text);
   return message(store.db.get<Row>(`${SELECT} WHERE id = ?`, Number(lastInsertRowid))!);
@@ -343,10 +347,14 @@ export async function askGoalTutor(deps: LookDeps & { onFigure?: (stage: FigureS
   // Stopped (Stop pressed, or the page left) after the model finished: nothing is kept.
   if (deps.signal?.aborted) throw new CancelledError();
   const at = now().toISOString();
-  return store.db.tx(() => ({
-    asked: add(store, goal.id, "user", asked, null, at),
-    reply: add(store, goal.id, "tutor", shown, proposal ? { proposal } : couldNot ? { couldNot } : null, at),
-  }));
+  return store.db.tx(() => {
+    // Kept with the conversation it was asked in, which another window may have put away meanwhile.
+    const archivedAt = store.db.get<{ archived_at: string | null }>("SELECT archived_at FROM goal_messages WHERE id = ?", before.at(-1)?.id ?? -1)?.archived_at ?? null;
+    return {
+      asked: add(store, goal.id, "user", asked, null, at, archivedAt),
+      reply: add(store, goal.id, "tutor", shown, proposal ? { proposal } : couldNot ? { couldNot } : null, at, archivedAt),
+    };
+  });
 }
 
 /**

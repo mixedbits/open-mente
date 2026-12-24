@@ -107,7 +107,7 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
   };
   const startOver = async () => {
     try {
-      await api.clearGoalTutor(slug);
+      await api.clearGoalTutor(slug, view?.messages.at(-1)?.id);
     } catch (e) {
       setError((e as Error).message);
       return;
@@ -150,7 +150,11 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
   if (showsEarlier) {
     return (
       <div className="goal-tutor">
-        <EarlierConversations slug={slug} archived={archived} busy={waiting !== null} onChange={(now) => setView((v) => (v ? { ...v, ...now } : v))} onClose={() => setShowsEarlier(false)} />
+        <EarlierConversations slug={slug} archived={archived} busy={waiting !== null} onDeleted={(left) => setView((v) => (v ? { ...v, archived: left } : v))} onContinued={(now) => {
+          setView((v) => (v ? { ...v, ...now } : v));
+          setStopped(null);
+          setError(null);
+        }} onClose={() => setShowsEarlier(false)} />
       </div>
     );
   }

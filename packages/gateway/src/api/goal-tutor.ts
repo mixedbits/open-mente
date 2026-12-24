@@ -53,7 +53,7 @@ export async function handleGoalTutor(deps: GoalTutorDeps, req: IncomingMessage,
 async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/tutor$/.exec(path);
   const settle = /^\/api\/goals\/([A-Za-z0-9-]+)\/tutor\/(\d+)\/(apply|discard)$/.exec(path);
-  const archive = /^\/api\/goals\/([A-Za-z0-9-]+)\/tutor\/archive(?:\/([0-9TZ:.%A-]{20,40}))?$/.exec(path);
+  const archive = /^\/api\/goals\/([A-Za-z0-9-]+)\/tutor\/archive(?:\/((?:[0-9TZ.-]|:|%3A){20,40}))?$/.exec(path);
   if (!one && !settle && !archive) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "The tutor isn't available.");
@@ -109,7 +109,8 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     return true;
   }
   if (one && method === "DELETE") {
-    clearGoalMessages(store, goal.id);
+    const { shown } = z.object({ shown: z.number().int().optional() }).parse(await readJsonBody(req));
+    clearGoalMessages(store, goal.id, shown);
     sendJson(res, 200, { messages: [] });
     return true;
   }
