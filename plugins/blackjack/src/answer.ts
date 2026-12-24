@@ -1,3 +1,4 @@
+import { facts } from "./strategy.ts";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { cardsOnly, table } from "./table.ts";
 
@@ -8,6 +9,23 @@ function blocks(text: string) {
 export function answer(request: PluginRequest) {
   try {
     switch (request.method) {
+      case "facts": {
+        const context = /Blackjack\[([^\]]+)\]/.exec(request.text)?.[1];
+        const text = context?.replaceAll("|", "\n") ?? blocks(request.text).at(-1);
+        return text ? facts(table(text).frames.at(!context && request.place === "tutor" ? 0 : -1)!) : null;
+      }
+      case "tool": {
+        const { block, step } = request.args;
+        if (
+          request.name !== "inspect" ||
+          typeof block !== "string" ||
+          typeof step !== "number" ||
+          !Number.isSafeInteger(step)
+        )
+          return null;
+        const frame = table(block).frames[step];
+        return frame ? facts(frame) : null;
+      }
       case "read":
         table(request.text);
         return { block: request.text };
@@ -17,9 +35,24 @@ export function answer(request: PluginRequest) {
       }
       case "check": {
         const notes: string[] = [];
-        for (const block of blocks(request.text)) {
+        const deals = blocks(request.text);
+        for (const block of deals) {
           try {
-            table(block);
+            const t = table(block);
+            if (deals.length !== 1 || !request.text.includes("```")) continue;
+            const f = facts(t.frames.at(-1)!);
+            for (const raw of request.text.split(/\r?\n/)) {
+              const line = raw.trim().replace(/\.$/, "");
+              const hand = /^player total:\s*(\d+)$/i.exec(line);
+              const count = /^hi-lo:\s*([+-]?\d+)$/i.exec(line);
+              const basic = /^basic strategy:\s*(hit|stand|split|double|surrender)$/i.exec(line);
+              if (hand && f.hands.length === 1 && Number(hand[1]) !== f.hands[0]!.value)
+                notes.push("Player total is " + f.hands[0]!.value + ".");
+              if (count && Number(count[1]) !== f.hiLoFromZero) notes.push("Hi-Lo from zero is " + f.hiLoFromZero + ".");
+              if (basic && f.basicStrategy.length && !f.basicStrategy.includes(basic[1]!.toLowerCase()))
+                notes.push("Basic strategy here is " + f.basicStrategy.join(" or ") + ".");
+              if (notes.length >= 6) break;
+            }
           } catch (error) {
             notes.push("Blackjack. " + (error as Error).message);
           }
