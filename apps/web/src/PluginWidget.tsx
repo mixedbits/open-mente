@@ -65,6 +65,8 @@ export const IsStarted = createContext(false);
 
 /** The frames on the page, by their plugin: what one tells, the others of the same plugin hear, and nobody else. */
 const frames = new Map<Window, string>();
+/** The plugins with a figure opened by itself on the page: one of theirs in a reply may show itself there instead. */
+const startedOnes = new Map<Window, string>();
 
 /**
  * The plugin's own page for a figure, sealed: it is handed the figure's text and how it was left, and says how high it is.
@@ -122,6 +124,7 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     };
     const own = frame.current?.contentWindow;
     if (own) frames.set(own, view.plugin);
+    if (own && started) startedOnes.set(own, view.plugin);
     const helped = (event: Event) => {
       const { block: about, what } = (event as CustomEvent<{ block: string; what: string }>).detail;
       if (started && about === block) frame.current?.contentWindow?.postMessage({ om: "widget", type: "tutor", what }, "*");
@@ -130,6 +133,7 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     window.addEventListener(TUTOR, helped);
     return () => {
       window.removeEventListener(TUTOR, helped);
+      if (own) startedOnes.delete(own);
       if (own && frames.delete(own)) for (const [other, plugin] of frames) if (plugin === view.plugin) other.postMessage({ om: "widget", type: "told", data: null }, "*");
       window.removeEventListener("message", hear);
     };
@@ -173,6 +177,9 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
   );
 }
 
+/** How long a figure has to draw itself before its picture stands in, where the picture would only flash, in milliseconds. */
+const FIRST = 1500;
+
 export function WidgetFigure({ view, block, waiting = false }: { view: WidgetView; block?: string; waiting?: boolean }) {
   // A picture the browser can't read is no picture: the card stands in for it.
   const [broken, setBroken] = useState<string | null>(null);
@@ -181,8 +188,17 @@ export function WidgetFigure({ view, block, waiting = false }: { view: WidgetVie
   const [isStuck, setIsStuck] = useState(false);
   const { words, title, name } = view;
   const framed = view.frame && block !== undefined;
+  const isStarted = useContext(IsStarted);
+  const [isNew, setIsNew] = useState(true);
+  useEffect(() => {
+    if (!framed) return;
+    const timer = setTimeout(() => setIsNew(false), FIRST);
+    return () => clearTimeout(timer);
+  }, [framed]);
   const drawn = framed && height !== null;
-  const svg = view.svg === broken ? null : view.svg;
+  // Beside one opened by itself, the picture isn't put there first: what is drawn may be words about that one, and it would only flash.
+  const isAwaited = (waiting || framed) && isNew && !drawn && !isStarted && [...startedOnes.values()].includes(view.plugin);
+  const svg = view.svg === broken || isAwaited ? null : view.svg;
   const note = widgetNote({ ...view, svg });
   return (
     <figure className="plugin-widget" aria-busy={waiting}>
@@ -191,14 +207,14 @@ export function WidgetFigure({ view, block, waiting = false }: { view: WidgetVie
       {isStuck && !drawn && <p className="error-text" role="alert">This is only a picture: the {name} plugin was changed while the app was open, or couldn't start. Quit OpenMente and open it again. What you did here is kept.</p>}
       {!isKept && <p className="error-text" role="alert">What you do here can't be saved just now. It is tried again every few seconds: leave this page open.</p>}
       {svg && !drawn && <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={words} onError={() => setBroken(svg)} />}
-      {!svg && !drawn && <p className="plugin-widget-title">{title || `A figure made with the ${name} plugin`}</p>}
+      {!svg && !drawn && !isAwaited && <p className="plugin-widget-title">{title || `A figure made with the ${name} plugin`}</p>}
       {(note || (svg && title && !drawn)) && (
         <figcaption>
           {svg && title && !drawn && <span>{title}</span>}
           {note && <span className="hint">{note}</span>}
         </figcaption>
       )}
-      {!svg && !note && !waiting && <figcaption><span className="hint">An interactive figure, made with the {name} plugin.</span></figcaption>}
+      {!svg && !note && !waiting && !isAwaited && <figcaption><span className="hint">An interactive figure, made with the {name} plugin.</span></figcaption>}
     </figure>
   );
 }

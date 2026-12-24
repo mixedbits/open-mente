@@ -70,7 +70,9 @@ function readKept(kept: unknown): Kept | undefined {
   if (typeof start !== "string" || !Array.isArray(moves) || (side !== "w" && side !== "b") || typeof elo !== "number") return undefined;
   const counted = help && Array.isArray(help.asked) && help.asked.every((at) => typeof at === "number") && typeof help.back === "number";
   const marks = { ...(resigned === true ? { resigned } : {}), ...(fork === true ? { fork } : {}), ...(counted ? { help: { asked: [...help.asked], back: help.back } } : {}) };
-  return { ...marks, ...(typeof title === "string" && title ? { title } : {}), id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
+  const game = { ...marks, ...(typeof title === "string" && title ? { title } : {}), id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, elo) };
+  // Ratings under the least there is now were once offered: a finished game keeps what it was played at, another goes on at the least.
+  return elo < LEAST && !gameOf(game)?.end ? { ...game, elo: LEAST } : game;
 }
 
 /** What is kept of a game, and nothing else of it. */
@@ -107,13 +109,12 @@ function helpOf({ help }: Kept): string {
 /** The title a board was written with, from the first row of its script. */
 const figureTitle = (script: string): string | undefined => /^chess "([^"]*)"/.exec(script)?.[1];
 
-/** Where a learner who has never played starts: it loses often to someone who knows how the pieces move. */
-const FIRST_ELO = 800;
+/** Where a learner who has never played starts. */
+const FIRST_ELO = LEAST;
 
 /** What a rating is like to play, roughly: it is the engine's own scale, not measured against people. */
 function level(elo: number): string {
-  if (elo < 700) return "moves almost at random";
-  return ([[1000, "beginner"], [1400, "casual player"], [1800, "club player"], [2200, "strong club player"], [2500, "master"], [2800, "grandmaster"]] as const).find(([below]) => elo < below)?.[1] ?? "stronger than any person";
+  return ([[1200, "beginner"], [1400, "casual player"], [1800, "club player"], [2200, "strong club player"], [2500, "master"], [2800, "grandmaster"]] as const).find(([below]) => elo < below)?.[1] ?? "stronger than any person";
 }
 
 /** The widest a board is drawn: the add-on's largest squares, with the names beside them. */
@@ -167,7 +168,8 @@ const STYLE = `
 .chess-below .chess-wrong { border-color: #dc2626; }
 .chess-below .chess-state { font-size: 15px; font-weight: 600; }
 .chess-below .chess-moves { max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
-.chess-level { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 2px 0; }
+.chess-level { display: grid; gap: 4px; padding: 2px 0; max-width: 420px; }
+.chess-level > div { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
 .chess-turns { max-height: 96px; overflow-y: auto; font-size: 13px; line-height: 24px; }
 .chess-turns span { white-space: nowrap; margin-right: 8px; opacity: .95; }
 .chess-turns button { font: inherit; color: inherit; background: none; border: 0; border-radius: 5px; padding: 0 3px; cursor: pointer; }
@@ -190,9 +192,11 @@ const STYLE = `
 .chess-games .chess-bar { flex-wrap: nowrap; }
 .chess-games .won { color: light-dark(#15803d, #4ade80); }
 .chess-games .lost { color: light-dark(#b91c1c, #f87171); }
-.chess-level input { flex: 1 1 140px; min-width: 0; max-width: 240px; accent-color: #2563eb; }
-.chess-level output { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
-@media (max-width: 420px) { .chess-level label { flex: 1; } .chess-level input { order: 1; flex: 1 1 100%; max-width: none; } }
+.chess-level input { flex: 1; min-width: 0; accent-color: #2563eb; }
+/* Above the slider, not beside it: words of another length would make it wider or narrower under the hand. */
+.chess-level output { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Always two lines there, or the longest words alone would make a second. */
+@media (max-width: 420px) { .chess-level > div:first-child { display: grid; gap: 0; } }
 .chess-sides { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; }
 .chess-sides legend { float: left; padding: 0; margin-right: 14px; }
 .chess-bar button.chess-go { background: #2563eb; border-color: #2563eb; color: #fff; }
@@ -216,7 +220,7 @@ const ASKS = "Your move: answer on the board.";
 
 const ICONS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", again: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5", undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
-  close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", first: "M18 5l-7 7 7 7M7 5v14", last: "M6 5l7 7-7 7M17 5v14", play: "M8 5l11 7-11 7z", pause: "M9 5v14M15 5v14",
+  close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", minus: "M5 12h14", first: "M18 5l-7 7 7 7M7 5v14", last: "M6 5l7 7-7 7M17 5v14", play: "M8 5l11 7-11 7z", pause: "M9 5v14M15 5v14",
   flag: "M6 21V4M6 5h11l-2.5 4L17 13H6",
   remove: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
 } as const;
@@ -323,6 +327,8 @@ class ChessBoard {
   /** Where each square is in the drawing, whose size is `width` by `height`. */
   #drawnAt = { width: 0, height: 0, boxes: new Map<number, { x: number; y: number; w: number; h: number }>() };
   #points: SVGSVGElement | undefined;
+  /** What the tutor pointed at last, and in which position: there again whenever that is on the board. */
+  #shown: { at: string; points: Pointed } | undefined;
   #offered: { start: Position; side: Side; note?: HTMLElement } | undefined;
   /** Counts what was asked of the engine: an answer to anything but the last is too late. */
   #asked = 0;
@@ -377,7 +383,10 @@ class ChessBoard {
     if (this.#isBlank) {
       openmente.onTold((told) => {
         if (told && "who" in told) this.#sayWhere();
-        else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) this.#point(told.show);
+        else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) {
+          this.#shown = { at: told.at, points: told.show };
+          this.#point(told.show);
+        }
       });
     } else if (board.sans.length === 0 && board.points.some(({ arrows, marks }) => arrows.length + marks.length > 0) && !board.question) new Talk(this.#whole, [this.#holder, this.#below], board);
     // Opened to play: straight to the game that was left, or to a new one.
@@ -566,6 +575,7 @@ class ChessBoard {
     // A puzzle that counts takes one move: another once that is taken back.
     this.#legal = (this.#puzzle && (this.#own || !this.#puzzle.isOpen)) || this.#game?.end || (this.#review && !this.#offered) || (this.#game && this.#offered) || this.#position.turn !== side ? [] : movesFrom(this.#position);
     this.#show();
+    if (this.#shown?.at === standingOf(this.#position) && !this.#offered) this.#point(this.#shown.points);
   }
 
   #show(): void {
@@ -716,7 +726,12 @@ class ChessBoard {
       tell();
     });
     tell();
-    this.#level.append(label, this.#slider, said);
+    // Dragged, it stops at every step; a step alone is easier pressed.
+    const by = (name: "minus" | "plus", step: number): HTMLElement => icon(name, `${step < 0 ? "Lower" : "Raise"} by ${STEP}`, () => this.#setElo(Math.min(MOST, Math.max(LEAST, this.#elo + step))));
+    const [head, row] = [made("div"), made("div", "chess-bar")];
+    head.append(label, said);
+    row.append(by("minus", -STEP), this.#slider, by("plus", STEP));
+    this.#level.append(head, row);
   }
 
   #setElo(elo: number): void {
@@ -882,6 +897,8 @@ class ChessBoard {
       game.id = newId();
       game.end = undefined;
       game.fork = true;
+      // It may have been played at a rating there was once, under the engine's own.
+      game.elo = Math.max(LEAST, game.elo);
       delete game.resigned;
     }
     if (game.help) game.help.back++;
@@ -1493,7 +1510,8 @@ class ChessBoard {
 
 /**
  * A board in a reply that is about the very position the learner has in front of them: its steps are said here, one after
- * another, and drawn on their board. When that board moves on, or none is open, this one shows itself instead.
+ * another, and drawn on their board, and it says so. Which of the two it is, this or a board of its own, is settled once, before
+ * anything shows, and from then on only the learner changes it: a board that came and went by itself looked broken.
  */
 class Talk {
   readonly #own: readonly HTMLElement[];
@@ -1502,7 +1520,10 @@ class Talk {
   /** Where each board that is played on stands. */
   readonly #live = new Map<string, string>();
   readonly #talk = made("div", "chess-talk");
+  readonly #where = made("p", "chess-hint");
   readonly #caption = made("p", "chess-say");
+  #isSettled = false;
+  #step = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(whole: HTMLElement, own: readonly HTMLElement[], board: Board) {
@@ -1510,8 +1531,8 @@ class Talk {
     this.#board = board;
     this.#at = standingOf(board.positions[0]!);
     this.#caption.setAttribute("aria-live", "polite");
-    this.#talk.append(this.#caption);
     this.#talk.hidden = true;
+    for (const element of own) element.hidden = true;
     whole.append(this.#talk);
     openmente.onTold((told) => {
       if (told === null) {
@@ -1526,19 +1547,44 @@ class Talk {
     this.#ask();
   }
 
+  get #isLive(): boolean {
+    return [...this.#live.values()].includes(this.#at);
+  }
+
   #ask(): void {
     openmente.tell({ who: true });
     // Time for an answer, before it is taken that there is none.
-    setTimeout(() => this.#look(), 300);
+    setTimeout(() => (this.#isSettled ? this.#look() : this.#settle()), 300);
+  }
+
+  #settle(): void {
+    this.#isSettled = true;
+    if (this.#isLive) {
+      this.#talk.hidden = false;
+      this.#say(0);
+    } else this.#unfold();
+  }
+
+  /** The board itself, in place of its words: there from now on. */
+  #unfold(): void {
+    clearTimeout(this.#timer);
+    this.#talk.remove();
+    for (const element of this.#own) element.hidden = false;
   }
 
   #look(): void {
-    const isLive = [...this.#live.values()].includes(this.#at);
-    if (isLive === !this.#talk.hidden) return;
-    this.#talk.hidden = !isLive;
-    for (const element of this.#own) element.hidden = isLive;
-    clearTimeout(this.#timer);
-    if (isLive) this.#say(0);
+    if (!this.#isSettled) {
+      if (this.#isLive) this.#settle();
+      return;
+    }
+    if (this.#talk.hidden || !this.#talk.isConnected) return;
+    if (!this.#isLive) clearTimeout(this.#timer);
+    // Only the words: a button made again while it is pressed would never hear of it.
+    this.#tellWhere();
+  }
+
+  #tellWhere(): void {
+    this.#where.textContent = this.#isLive ? "Shown on your board." : "Not on your board now.";
   }
 
   /** By hand: it stays there. */
@@ -1553,12 +1599,23 @@ class Talk {
   }
 
   #show(step: number, byHand: boolean = false): void {
-    const { captions, points } = this.#board;
-    this.#caption.textContent = captions[step]!;
+    this.#step = step;
+    this.#tell();
+    openmente.tell({ show: this.#board.points[step]!, at: this.#at, by: ME, byHand });
+  }
+
+  #tell(): void {
+    const step = this.#step;
     const on = this.#talk.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset["key"] : undefined;
-    this.#talk.replaceChildren(this.#caption, bar(stepper(step + 1, points.length, 1, { back: () => this.#go(step - 1), next: () => this.#go(step + 1), again: () => this.#go(0) })));
+    this.#tellWhere();
+    this.#caption.textContent = this.#board.captions[step]!;
+    const open = button("Show board", () => {
+      this.#unfold();
+      this.#own[0]!.querySelector<HTMLElement>('button[tabindex="0"]')?.focus({ preventScroll: true });
+    });
+    open.dataset["key"] = "open";
+    this.#talk.replaceChildren(this.#where, this.#caption, bar(stepper(step + 1, this.#board.points.length, 1, { back: () => this.#go(step - 1), next: () => this.#go(step + 1), again: () => this.#go(0) }), [open]));
     if (on) [...this.#talk.querySelectorAll<HTMLElement>("button")].find((each) => each.dataset["key"] === on)?.focus({ preventScroll: true });
-    openmente.tell({ show: points[step]!, at: this.#at, by: ME, byHand });
   }
 }
 

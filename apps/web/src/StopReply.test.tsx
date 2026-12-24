@@ -164,7 +164,7 @@ describe("each tutor's request is stopped by its signal", () => {
     stop.abort();
     await expect(asked).rejects.toThrow(/abort/i);
     // And a turn that didn't come leaves the conversation as it was.
-    const view = { messages: [], ask: null };
+    const view = { messages: [], archived: [], ask: null };
     expect(withTurn(view, undefined)).toBe(view);
     expect(withTurn(null, [])).toBeNull();
   });

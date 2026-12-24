@@ -158,7 +158,7 @@ Every request has an `id` and a `method`; the reply is `{ id, result }`, or `{ i
 | `exercises` | `kind`, `task`, `topics` (those of its own the concept's title holds), `count`, `difficulty` (1 to 3), `avoid`: the blocks of those the learner had | a list, as below; fewer when there are no more |
 | `grade` | `kind`, `task`, `description`: the exercise's `key`, `answer`: what the figure gave | `{ score, feedback }`: from 0 to 1, and words for the learner |
 
-- **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them. Past that the app goes on
+- **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them (**6** for `ask`, from OpenMente 0.4.0: there the learner has made a move and waits). Past that the app goes on
   without it. Three failures in a row and it is left alone for five minutes.
 - **A check sends a text back to be written again, once.** So a note that is itself wrong costs a right text: when the code isn't sure, say nothing. A tutor's reply is
   read as it comes and isn't written again: the notes stand under it, for the learner to read ("Checked by the Chess plugin: …").

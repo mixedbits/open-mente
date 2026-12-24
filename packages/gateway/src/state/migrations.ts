@@ -1599,4 +1599,8 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (learner_id, plugin_id, id)
   );
   `,
+  // A conversation with a goal's tutor put away: its messages have the moment it was archived, and the one going on has none.
+  `
+  ALTER TABLE goal_messages ADD COLUMN archived_at TEXT;
+  `,
 ];
