@@ -6,7 +6,7 @@
     "subjects": [
       "chess"
     ],
-    "about": "Boards in lessons and with the tutor that play their moves and that you can move on, with every move checked by the rules.",
+    "about": "Boards that play their moves in lessons and with the tutor, and games against an engine at your level, kept with playback and a rating.",
     "guidance": "Show a position or a line on a board rather than in words alone. Name squares and moves in standard notation, and number the moves of a line (1. e4 e5 2. Nf3). Say why a move is good: what it attacks, defends or prepares. For a puzzle, show the position and ask, with no answer on the board or its title.",
     "facts": true,
     "checks": true,
@@ -25,7 +25,7 @@
       "block": "kind: chess.board\ntitle: A game against the engine"
     }
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "worker": "worker.mjs",
   "frame": "frame.js"
 }
