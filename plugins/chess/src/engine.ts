@@ -3,6 +3,7 @@ import type { Readable, Writable } from "node:stream";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Position, writeFen } from "figurefactory-chess/rules";
+import type { Seen } from "./pick.ts";
 
 /** The chess engine: a program of its own (`engine/README.md`), asked over UCI for the best way on from a position. */
 
@@ -38,12 +39,18 @@ interface Asked {
   go: string;
 }
 
+interface Answer {
+  line: Line | undefined;
+  /** Its best moves at every depth on its way down. */
+  seen: Seen;
+}
+
 /**
  * The engine's answer to each position, or nothing for one it had no time for. With no engine for this computer, or one
  * that fails, there is nothing for any.
  */
-async function ask({ options = [], positions, go }: Asked, time: number): Promise<({ line: Line | undefined; move: string } | undefined)[]> {
-  const found: ({ line: Line | undefined; move: string } | undefined)[] = positions.map(() => undefined);
+async function ask({ options = [], positions, go }: Asked, time: number): Promise<(Answer | undefined)[]> {
+  const found: (Answer | undefined)[] = positions.map(() => undefined);
   const here = files();
   if (!here || positions.length === 0 || time <= 0) return found;
   let engine: ChildProcessByStdio<Writable, Readable, null>;
@@ -57,16 +64,22 @@ async function ask({ options = [], positions, go }: Asked, time: number): Promis
     let at = 0;
     let text = "";
     let last: Line | undefined;
+    let seen = new Map<number, { move: string; score: number }[]>();
     const done = (): void => {
       clearTimeout(timer);
       engine.kill("SIGKILL");
       resolve(found);
     };
-    const timer = setTimeout(done, time);
+    const timer = setTimeout(() => {
+      // What it saw until now is worth having, though it isn't an answer.
+      if (at < positions.length) found[at] = { line: undefined, seen };
+      done();
+    }, time);
     const say = (...lines: string[]): void => void engine.stdin.write(`${lines.join("\n")}\n`);
     const next = (): void => {
       if (at >= positions.length) return done();
       last = undefined;
+      seen = new Map();
       say(`position ${positions[at]!}`, go);
     };
     engine.on("error", done);
@@ -82,9 +95,12 @@ async function ask({ options = [], positions, go }: Asked, time: number): Promis
           say("setoption name NNUE file value ../arasan.nnue", "setoption name OwnBook value false", "setoption name Hash value 16", "setoption name Threads value 1", ...options, "isready");
         } else if (line.startsWith("readyok")) next();
         else if (line.startsWith("bestmove")) {
-          found[at++] = { line: last, move: line.split(/\s+/)[1] ?? "" };
+          found[at++] = { line: last, seen };
           next();
-        } else last = readLine(line) ?? last;
+        } else {
+          last = readLine(line) ?? last;
+          readSeen(line, seen);
+        }
       }
     });
     say("uci");
@@ -97,17 +113,27 @@ export async function bestLines(positions: readonly Position[], time: number): P
   return found.map((each) => each?.line);
 }
 
-/** The engine's own scale starts here; what it plays below is made weaker by us (`game.ts`). */
-export const LEAST_ELO = 1000;
-/** How long it thinks over a move, in milliseconds. A weak one looks less far and is only made to wait. */
-const MOVE_TIME = 600;
+/** The longest it looks at a move in a game, in milliseconds. */
+const MOVE_TIME = 1200;
 
-/** The engine's move in a game, played at about a rating, as from and to; nothing when it had no answer. */
-export async function moveAt(elo: number, start: string, moves: readonly string[], time: number, moveTime: number = MOVE_TIME): Promise<string | undefined> {
-  const options = ["setoption name UCI_LimitStrength value true", `setoption name UCI_Elo value ${Math.max(LEAST_ELO, elo)}`];
+/** The best moves from where a game stands, at every depth down to `depth`, or how `only` one looks; nothing when it had no answer. */
+export async function lookAt(start: string, moves: readonly string[], { depth, lines, only }: { depth: number; lines: number; only?: string }, time: number): Promise<Seen | undefined> {
   // With the moves before it, so that it knows what was repeated.
-  const [found] = await ask({ options, positions: [`fen ${start}${moves.length ? ` moves ${moves.join(" ")}` : ""}`], go: `go movetime ${moveTime}` }, time);
-  return found?.move;
+  const [found] = await ask({ options: [`setoption name MultiPV value ${lines}`], positions: [`fen ${start}${moves.length ? ` moves ${moves.join(" ")}` : ""}`], go: `go depth ${depth}${only ? ` searchmoves ${only}` : ""}` }, Math.min(time, MOVE_TIME));
+  return found && found.seen.size > 0 ? found.seen : undefined;
+}
+
+/** A mate as a number among the others: better than anything else, and each move sooner by more than a pawn, or one would do as well as another. */
+const MATE = { now: 60_000, later: 500, most: 50 };
+
+/** Puts what a line of the engine's says of one of its best moves where it belongs. */
+export function readSeen(line: string, seen: Map<number, { move: string; score: number }[]>): void {
+  const [, rank, depth, kind, score, move] = /^info multipv (\d+) depth (\d+) .*\bscore (cp|mate) (-?\d+).* pv ([a-h][1-8][a-h][1-8][qrbn]?)/.exec(line) ?? [];
+  if (move === undefined || /\b(?:lower|upper)bound\b/.test(line)) return;
+  // A depth begun again is another look at it.
+  if (rank === "1" || !seen.has(Number(depth))) seen.set(Number(depth), []);
+  const number = Number(score);
+  seen.get(Number(depth))!.push({ move, score: kind === "mate" ? Math.sign(number) * (MATE.now - MATE.later * Math.min(MATE.most, Math.abs(number))) : number });
 }
 
 function readLine(line: string): Line | undefined {
