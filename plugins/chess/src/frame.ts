@@ -168,7 +168,8 @@ const STYLE = `
 .chess-below .chess-wrong { border-color: #dc2626; }
 .chess-below .chess-state { font-size: 15px; font-weight: 600; }
 .chess-below .chess-moves { max-height: 4.4em; overflow-y: auto; opacity: .8; font-size: 13px; }
-.chess-level { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 2px 0; }
+.chess-level { display: grid; gap: 4px; padding: 2px 0; max-width: 420px; }
+.chess-level > div { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
 .chess-turns { max-height: 96px; overflow-y: auto; font-size: 13px; line-height: 24px; }
 .chess-turns span { white-space: nowrap; margin-right: 8px; opacity: .95; }
 .chess-turns button { font: inherit; color: inherit; background: none; border: 0; border-radius: 5px; padding: 0 3px; cursor: pointer; }
@@ -191,9 +192,11 @@ const STYLE = `
 .chess-games .chess-bar { flex-wrap: nowrap; }
 .chess-games .won { color: light-dark(#15803d, #4ade80); }
 .chess-games .lost { color: light-dark(#b91c1c, #f87171); }
-.chess-level input { flex: 1 1 140px; min-width: 0; max-width: 240px; accent-color: #2563eb; }
-.chess-level output { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
-@media (max-width: 420px) { .chess-level label { flex: 1; } .chess-level input { order: 1; flex: 1 1 100%; max-width: none; } }
+.chess-level input { flex: 1; min-width: 0; accent-color: #2563eb; }
+/* Above the slider, not beside it: words of another length would make it wider or narrower under the hand. */
+.chess-level output { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Always two lines there, or the longest words alone would make a second. */
+@media (max-width: 420px) { .chess-level > div:first-child { display: grid; gap: 0; } }
 .chess-sides { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; }
 .chess-sides legend { float: left; padding: 0; margin-right: 14px; }
 .chess-bar button.chess-go { background: #2563eb; border-color: #2563eb; color: #fff; }
@@ -217,7 +220,7 @@ const ASKS = "Your move: answer on the board.";
 
 const ICONS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", again: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5", undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
-  close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", first: "M18 5l-7 7 7 7M7 5v14", last: "M6 5l7 7-7 7M17 5v14", play: "M8 5l11 7-11 7z", pause: "M9 5v14M15 5v14",
+  close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", minus: "M5 12h14", first: "M18 5l-7 7 7 7M7 5v14", last: "M6 5l7 7-7 7M17 5v14", play: "M8 5l11 7-11 7z", pause: "M9 5v14M15 5v14",
   flag: "M6 21V4M6 5h11l-2.5 4L17 13H6",
   remove: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
 } as const;
@@ -723,7 +726,12 @@ class ChessBoard {
       tell();
     });
     tell();
-    this.#level.append(label, this.#slider, said);
+    // Dragged, it stops at every step; a step alone is easier pressed.
+    const by = (name: "minus" | "plus", step: number): HTMLElement => icon(name, `${step < 0 ? "Lower" : "Raise"} by ${STEP}`, () => this.#setElo(Math.min(MOST, Math.max(LEAST, this.#elo + step))));
+    const [head, row] = [made("div"), made("div", "chess-bar")];
+    head.append(label, said);
+    row.append(by("minus", -STEP), this.#slider, by("plus", STEP));
+    this.#level.append(head, row);
   }
 
   #setElo(elo: number): void {
