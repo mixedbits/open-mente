@@ -1,6 +1,6 @@
 # Blackjack for OpenMente
 
-Use the [plugin guide](../../docs/PLUGINS.md) to run this contract 2 plugin from source.
+Use the [plugin guide](../../docs/PLUGINS.md) to run this contract 3 plugin from source.
 From the workspace root, run `pnpm --filter @openmente/plugin-blackjack build`, then
 `OPENMENTE_PLUGINS="$PWD/plugins/blackjack/dist" pnpm dev`. Open a goal about blackjack.
 
@@ -35,7 +35,7 @@ Split aces get one card each. A split 21 is ordinary. All split and doubled bets
 | BJ1 | Recorded tables, legality, totals, payouts and offline stills | Replay fixed hands through the SDK worker and sealed frame |
 | BJ2 | Tutor facts, strategy, action checks and Hi-Lo | Vary unseen draws and compare visible output |
 | BJ3a | Local practice, play from a decision, optional hints, save and resume | Reopen during splits and verify the same next draw |
-| BJ3b | Ungraded questions on totals, counts and decisions | Derive answers locally and suppress help in graded work |
+| BJ3b | Practice and graded questions on totals, counts and decisions | Derive answers locally and suppress help in graded work |
 
 ## Licensing and provenance
 
@@ -62,3 +62,11 @@ The dealer has a reserved hole card. The worker reveals it when all player hands
 **Show hints** displays basic strategy and the running shoe count. The count resets on a fresh shoe, including
 when fewer than 52 cards remain before a new deal. Every decision saves the shoe and hands locally.
 Only visible cards, hand results and the exposed count go to the tutor. **Return to lesson** leaves the practice hand.
+
+## Questions
+
+Use `ask: total`, `ask: count` or `ask: action` at a single unfinished hand.
+A lesson or tutor table gives immediate practice feedback. In OpenMente 0.4 or later, contract 3
+also supplies exercises on blackjack totals, Hi-Lo counting and blackjack basic strategy.
+The host receives a private versioned key. The table sends only the learner's response and
+does not check answers during graded work. Basic strategy uses the independent-draw model above.

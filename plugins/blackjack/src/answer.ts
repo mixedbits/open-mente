@@ -1,3 +1,4 @@
+import { exercise, exercises, grade } from "./exercises.ts";
 import { practice } from "./practice.ts";
 import { facts } from "./strategy.ts";
 import type { PluginRequest } from "@openmente/plugin-sdk";
@@ -27,8 +28,15 @@ export function answer(request: PluginRequest) {
         const frame = table(block).frames[step];
         return frame ? facts(frame) : null;
       }
-      case "ask":
+      case "exercises":
+        return exercises(request);
+      case "grade":
+        return request.kind === "table" && request.task === "decision" ? grade(request.description, request.answer) : null;
+      case "ask": {
+        const q = request.data as { question?: unknown; given?: unknown };
+        if (typeof q?.question === "string") return grade(exercise(q.question).key, q.given);
         return practice(request.data);
+      }
       case "read":
         table(request.text);
         return { block: request.text };

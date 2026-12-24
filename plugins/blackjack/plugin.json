@@ -1,6 +1,6 @@
 {
   "manifest": {
-    "contract": 2,
+    "contract": 3,
     "id": "blackjack",
     "title": "Blackjack",
     "subjects": [
@@ -14,9 +14,12 @@
     "kinds": [
       {
         "name": "table",
-        "tasks": [],
+        "tasks": [
+          "decision"
+        ],
         "help": "A blackjack deal or recorded hand. One row per line. dealer: 6d and player: 5s6c are required. Optional bet: 10 and moves: dTh / Ts 9c. Rank then suit c d h s, T for ten. h4h hits, s stands, dTh doubles, p3sKh splits and deals replacements, r surrenders. Finish the left hand first. A bust, 21 or double ends a hand. After / give the hole card and dealer draws. Omit moves for the initial deal. Never include future play in questions.",
-        "asks": true
+        "asks": true,
+        "asking": "For optional practice in a lesson or tutor reply, use ask: total, ask: count or ask: action. Stop at a player decision. Never write the answer, the hole card or future actions in a question. The plugin checks the response."
       }
     ],
     "facts": true,
@@ -34,6 +37,19 @@
     "start": {
       "label": "Play blackjack",
       "block": "kind: blackjack.table\ntitle: Blackjack practice\ndealer: 6d\nplayer: 5s6c"
+    },
+    "exercises": {
+      "kind": "table",
+      "task": "decision",
+      "topics": [
+        "blackjack totals",
+        "blackjack hand totals",
+        "hi-lo count",
+        "hi-lo counting",
+        "blackjack card counting",
+        "blackjack basic strategy",
+        "blackjack decisions"
+      ]
     }
   },
   "version": "0.1.0",
