@@ -50,9 +50,24 @@ export function table(block: string) {
 }
 export type Table = ReturnType<typeof table>;
 
+export function visibleMoves(t: Table, index: number) {
+  return t.moves.slice(0, index + (t.frames[index]!.dealer.length > 1 ? 1 : 0));
+}
+export function visibleBlock(t: Table, index: number) {
+  const start = t.frames[0]!,
+    moves = visibleMoves(t, index);
+  const rows = [
+    "kind: blackjack.table",
+    "dealer: " + start.dealer[0],
+    "player: " + start.hands[0]!.cards.join(""),
+    "bet: " + t.deal.bet,
+  ];
+  if (moves.length) rows.push("moves: " + moves.join(" "));
+  return rows.join("\n");
+}
 export function draw(t: Table, index: number, dark = false) {
   // Only render the visible prefix. The add-on's timeline otherwise contains future cards.
-  const words = t.moves.slice(0, index + (t.frames[index]!.dealer.length > 1 ? 1 : 0));
+  const words = visibleMoves(t, index);
   const picture = figures.renderFigure(
     { ...t.deal, ...(words.length ? { moves: words.join(" ") } : {}) },
     { maxWidth: 480, theme: dark ? "dark" : "light", ...(index ? { step: index } : {}) },

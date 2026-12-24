@@ -45,3 +45,11 @@ The [upstream MIT notice](licenses/blackjack-trainer.txt) ships unchanged with t
 The trainer's web app, assets and charting dependencies are outside this build.
 Run `pnpm --filter @openmente/plugin-blackjack test`. After building, run
 `node plugins/blackjack/scripts/browser.mjs` with Playwright Chromium installed.
+
+## Tutor
+
+The `inspect` tool takes a table block and a zero-based replay step. After a replay action the tutor receives only
+that step's visible cards, totals, available actions, and the Hi-Lo count starting at zero for this hand.
+The basic strategy calculation compares expected chip returns using independent rank draws under these table rules.
+It does not estimate shoe composition or recommend bet sizes. For one table in a reply, individual lines such as
+`Player total: 11`, `Hi-Lo: +3` and `Basic strategy: double` refer to the last recorded step and are checked locally.

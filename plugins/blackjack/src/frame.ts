@@ -1,4 +1,4 @@
-import { cardsOnly, draw, table } from "./table.ts";
+import { cardsOnly, draw, table, visibleBlock } from "./table.ts";
 import { describe, net } from "./rules.ts";
 interface Shown {
   block: string;
@@ -7,11 +7,15 @@ interface Shown {
   started?: boolean;
   kept: unknown;
 }
-declare const openmente: { onShow(fn: (root: HTMLElement, shown: Shown) => void): void };
+declare const openmente: {
+  keep(state: unknown, words: string): void;
+  onShow(fn: (root: HTMLElement, shown: Shown) => void): void;
+};
 
 openmente.onShow((root, shown) => {
   const t = table(shown.block);
-  let index = 0;
+  const kept = (shown.kept as { index?: number })?.index;
+  let index = typeof kept === "number" && Number.isInteger(kept) && kept >= 0 && kept < t.frames.length ? kept : 0;
   root.innerHTML = `<style>
   main{max-width:480px;margin:auto;text-align:center;font:14px/1.45 system-ui;color:${shown.dark ? "#edf5fc" : "#1e3443"};color-scheme:${shown.dark ? "dark" : "light"}}
   svg{display:block;width:100%;height:auto}
@@ -51,7 +55,7 @@ openmente.onShow((root, shown) => {
   });
   const progress = document.createElement("span");
   nav.append(progress);
-  function update() {
+  function update(save = true) {
     const frame = t.frames[index]!;
     board.innerHTML = draw(t, index, shown.dark);
     nav.hidden = t.frames.length === 1;
@@ -63,7 +67,9 @@ openmente.onShow((root, shown) => {
       results.every((n) => n !== null) && !shown.graded
         ? frame.action + " · Net " + results.reduce((a, b) => a + b, 0) + " chips"
         : frame.action;
+    if (save)
+      openmente.keep({ index }, describe(frame) + " Blackjack[" + visibleBlock(t, index).replaceAll("\n", "|") + "]");
     board.setAttribute("aria-label", describe(frame));
   }
-  update();
+  update(false);
 });
