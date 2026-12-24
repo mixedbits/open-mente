@@ -1,0 +1,154 @@
+import { position } from "./position.ts";
+import type { strategy } from "./strategy.ts";
+import { draw, readTable } from "./table.ts";
+
+interface Shown {
+  block: string;
+  dark: boolean;
+  graded: boolean;
+  answer?: { given: string | null; isOpen: boolean } | null;
+}
+declare const openmente: {
+  onShow(draw: (root: HTMLElement, shown: Shown) => void): void;
+  give(text: string): void;
+  ask(data: unknown): Promise<unknown>;
+};
+
+function renderReview(root: HTMLElement, analysis: typeof strategy) {
+  const holdings = root.querySelector<HTMLElement>("[data-holdings]")!;
+  const slider = root.querySelector<HTMLInputElement>("input[type=range]")!;
+  const reset = root.querySelector<HTMLButtonElement>("[data-reset]")!;
+  const pct = (ratio: number) => (ratio * 100).toFixed(1) + "%";
+  const suits: Record<string, string> = { s: "♠", h: "♥", d: "♦", c: "♣" };
+  const items = analysis.combos.map((combo) => {
+    const tile = document.createElement("div");
+    tile.className = combo.heroShare === 0 ? "value" : "bluff";
+    const name = document.createElement("span");
+    name.textContent = (combo.cards.match(/../g) ?? []).map((card) => card[0] + suits[card[1]!]!).join(" ");
+    const value = document.createElement("strong");
+    tile.append(name, value);
+    holdings.append(tile);
+    return { combo, tile, value };
+  });
+  const bluffs = items.filter(({ combo }) => combo.heroShare === 1);
+  const baseline =
+    bluffs.reduce((sum, { combo }) => sum + combo.weight * combo.frequency, 0) /
+    bluffs.reduce((sum, { combo }) => sum + combo.weight, 0);
+
+  function update(compare: boolean) {
+    let total = 0,
+      won = 0;
+    for (const { combo, tile, value } of items) {
+      const frequency = compare && combo.heroShare === 1 ? Number(slider.value) / 100 : combo.frequency;
+      const weight = combo.weight * frequency;
+      total += weight;
+      won += weight * combo.heroShare;
+      tile.style.setProperty("--weight", pct(frequency));
+      value.textContent = pct(frequency);
+    }
+    const equity = won / total;
+    const ev = equity * (position.pot + position.call) - position.call;
+    root.querySelector("[data-frequency]")!.textContent = pct(Number(slider.value) / 100);
+    root.querySelector("[data-equity]")!.textContent = pct(equity);
+    root.querySelector("[data-ev]")!.textContent = (ev >= 0.05 ? "+" : "") + ev.toFixed(1) + " chips";
+    root.querySelector("[data-compare]")!.textContent = !compare
+      ? "The solved mix makes call and fold nearly equal."
+      : Math.abs(ev) < 0.05
+        ? "Call and fold have equal EV."
+        : ev > 0
+          ? "Call has higher EV."
+          : "Fold has higher EV.";
+  }
+  function restore() {
+    slider.value = String(baseline * 100);
+    update(false);
+  }
+  slider.oninput = () => update(true);
+  reset.onclick = restore;
+  root.querySelector("[data-mix]")!.textContent = pct(analysis.callFrequency) + " call at equilibrium";
+  restore();
+  root.hidden = false;
+}
+
+openmente.onShow((root, shown) => {
+  if (!readTable(shown.block)) throw Error("Unknown poker exercise.");
+  root.innerHTML = `<style>
+  main{margin:auto;max-width:560px;padding:0 8px 8px;box-sizing:border-box;font:14px/1.5 system-ui;color:${shown.dark ? "#eaf4ed" : "#152d29"};color-scheme:${shown.dark ? "dark" : "light"}}
+  svg{width:100%;height:auto;display:block}
+  header,section{margin:.75rem 0}
+  h2,p{margin:.3rem 0}
+  .decision{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+  label{display:grid;gap:4px}
+  select,button,input{font:inherit;color:inherit}
+  button,select,input:not([type=range]){border:1px solid #72988a;border-radius:7px;padding:6px;background:transparent;min-height:38px;box-sizing:border-box}
+  input:not([type=range]){width:8em}
+  input[type=range]{width:100%;accent-color:#bb6556}
+  button{cursor:pointer}button:disabled{opacity:.55}
+  [data-holdings]{display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:5px;margin:8px 0}
+  [data-holdings]>div{position:relative;isolation:isolate;display:grid;text-align:center;border:1px solid #72988a;border-radius:6px;padding:4px;overflow:hidden}
+  [data-holdings]>div::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--weight);background:#35947355;z-index:-1}
+  [data-holdings]>.bluff::before{background:#be5f4e55}
+  output{display:block;min-height:1.5em}
+  [hidden]{display:none}
+  </style><main><div data-table></div><header><strong>Pot ${position.pot} chips · Call ${position.call} chips</strong></header>
+  <section data-question><p>Choose call or fold against the equilibrium range. What equity makes the call break even?</p>
+  <div class="decision"><label>Action<select aria-label="Action"><option value="">Choose</option><option value="call">Call</option><option value="fold">Fold</option></select></label>
+  <label>Break-even equity (%)<input aria-label="Break-even equity (%)" inputmode="decimal" maxlength="13" placeholder="Percent"></label>
+  <button type="button" data-check>Check and reveal</button></div>
+  <output aria-live="polite"></output></section>
+  <section data-review hidden><h2>Opponent’s betting range</h2><p data-mix></p><p>Green shows value bets. Red shows bluffs. Each tile shows the bet frequency for one combo.</p>
+  <div data-holdings></div><label>Bet frequency per bluff combo <span data-frequency></span><input type="range" min="0" max="100" step="any"></label>
+  <button type="button" data-reset>Use solver frequencies</button>
+  <p>Equity <strong data-equity></strong> · Call EV <strong data-ev></strong> · Fold EV <strong>0 chips</strong></p>
+  <p data-compare aria-live="polite"></p></section></main>`;
+  root.querySelector("[data-table]")!.innerHTML = draw(shown.dark);
+  const question = root.querySelector<HTMLElement>("[data-question]")!;
+  const select = question.querySelector("select")!;
+  const input = question.querySelector("input")!;
+  const check = question.querySelector("button")!;
+  const message = question.querySelector("output")!;
+  const review = root.querySelector<HTMLElement>("[data-review]")!;
+  if (shown.graded && !shown.answer) {
+    question.hidden = true;
+    return;
+  }
+  const [action = "", equity = ""] = (shown.answer?.given ?? "").split("/").map((x) => x.trim());
+  select.value = action;
+  input.value = equity;
+  const given = () =>
+    select.value && /^\d{1,3}(?:\.\d{1,8})?$/.test(input.value.trim()) && Number(input.value) <= 100
+      ? select.value + " / " + input.value.trim()
+      : "";
+  if (shown.answer) {
+    check.hidden = true;
+    select.disabled = input.disabled = !shown.answer.isOpen;
+    select.onchange = input.oninput = () => {
+      if (shown.answer?.isOpen) openmente.give(given());
+    };
+    return;
+  }
+  check.onclick = async () => {
+    if (check.disabled) return;
+    const decision = given();
+    if (!decision) {
+      message.textContent = "Choose an action and enter an equity between 0 and 100.";
+      return;
+    }
+    select.disabled = input.disabled = check.disabled = true;
+    try {
+      const result = (await openmente.ask({ spot: "river-call-v1", given: decision })) as {
+        score: number;
+        feedback: string;
+        strategy: typeof strategy;
+      } | null;
+      if (!result) throw Error("No analysis is available for this answer.");
+      message.textContent = (result.score ? "Correct. " : "Check the equity. ") + result.feedback;
+      renderReview(review, result.strategy);
+      check.hidden = true;
+    } catch (error) {
+      message.textContent = (error as Error).message;
+    } finally {
+      if (!check.hidden) select.disabled = input.disabled = check.disabled = false;
+    }
+  };
+});

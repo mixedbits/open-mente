@@ -1,0 +1,88 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { PluginHost } from "../../../packages/gateway/src/plugins/host.ts";
+import { sendPluginFrame } from "../../../packages/gateway/src/plugins/frame.ts";
+
+const dist = resolve("plugins/poker/dist");
+const { manifest } = JSON.parse(readFileSync(dist + "/plugin.json", "utf8"));
+const host = new PluginHost([{ manifest, worker: dist + "/worker.mjs", frame: { file: dist + "/frame.js" } }]);
+const block = "kind: poker.table\nspot: river-call-v1";
+const description = await host.call("poker", { method: "read", kind: "table", text: block });
+const still = await host.call("poker", { method: "still", kind: "table", description });
+assert.match(still.words, /100 chips/);
+let html;
+await sendPluginFrame(host, "poker", {
+  writeHead() {},
+  end(x) {
+    html = x;
+  },
+});
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", error => console.error(error.message));
+  await page.setContent('<iframe width="300" height="1100" sandbox="allow-scripts"></iframe>');
+  await page.exposeFunction("askPoker", (data) => host.call("poker", { method: "ask", kind: "table", data }));
+  await page.evaluate(() => {
+    window.events = [];
+    onmessage = async ({ data, source }) => {
+      events.push(data);
+      if (data.type === "ask") {
+        source.postMessage({ om: "widget", type: "answer", id: data.id, answer: await askPoker(data.data) }, "*");
+      }
+    };
+  });
+  await page.locator("iframe").evaluate(
+    (iframe, source) =>
+      new Promise((resolve) => {
+        iframe.onload = () => resolve(true);
+        iframe.srcdoc = source;
+      }),
+    html,
+  );
+  const frame = page.frames()[1];
+  const show = (options) =>
+    page.evaluate((data) => frames[0].postMessage({ om: "widget", type: "show", kind: "table", ...data }, "*"), {
+      block,
+      ...options,
+    });
+  const choose = frame.getByLabel("Action", { exact: true });
+  const equity = frame.getByLabel("Break-even equity (%)", { exact: true });
+  const reveal = frame.getByRole("button", { name: "Check and reveal" });
+  await show({ dark: true });
+  await choose.selectOption("call");
+  await equity.fill("33.33");
+  assert.equal(await frame.locator("[data-holdings] > div").count(), 0);
+  await reveal.click();
+  await frame.getByText(/Correct. Calling costs/).waitFor();
+  await frame.getByRole("slider").fill("50");
+  assert.equal(await frame.locator("[data-ev]").textContent(), "-12.5 chips");
+  await frame.getByRole("slider").fill("100");
+  assert.equal(await frame.locator("[data-ev]").textContent(), "+10.0 chips");
+  assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+
+  const count = await page.evaluate(() => events.filter((e) => e.type === "ask").length);
+  await show({ graded: true, answer: { given: null, isOpen: true } });
+  await choose.selectOption("fold");
+  await equity.fill("33.3");
+  await page.waitForFunction(() => events.some((e) => e.type === "give" && e.text === "fold / 33.3"));
+  assert.equal(await page.evaluate(() => events.filter((e) => e.type === "ask").length), count);
+  assert.equal(await frame.locator("[data-holdings] > div").count(), 0);
+  assert.equal(await reveal.isVisible(), false);
+  const grade = await host.call("poker", {
+    method: "grade",
+    kind: "table",
+    task: "river-decision",
+    description: "river-call-v1",
+    answer: "fold / 33.3",
+  });
+  assert.equal(grade.score, 1);
+  await show({ graded: true, answer: { given: "fold / 33.3", isOpen: false } });
+  await frame.locator("input:disabled").waitFor();
+  console.log("PokerKit fixture, saved FigureFactory still, sealed practice, range slider and private grading verified.");
+} finally {
+  await browser.close();
+}
