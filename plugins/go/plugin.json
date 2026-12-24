@@ -1,0 +1,20 @@
+{
+  "manifest": {
+    "contract": 2,
+    "id": "go",
+    "title": "Go",
+    "subjects": ["game of Go", "Go board", "Go game", "play Go", "Go strategy", "Go tactics", "baduk", "weiqi", "囲碁"],
+    "about": "Replay Go games, study captures and try variations on a 9×9, 13×13 or 19×19 board.",
+    "guidance": "For the board game Go, use coordinates from A1 at bottom left, skipping I. Show each proposed line on a board. Use area scoring and play out disputed groups.",
+    "checks": true,
+    "kinds": [{
+      "name": "board",
+      "tasks": [],
+      "asks": true,
+      "help": "Go board. Optional rows, one per line. size: 9 (or 13 or 19), black: C4 D3 E3 F4 D5, white: D4 E4, turn: black, moves: E5 PASS, mark: E5 (up to 16 points). Use rules: positional (positional superko, default) or simple (simple ko), komi: 7.5 or handicap: 2 (supply the black setup stones, White first)."
+    }]
+  },
+  "version": "0.1.0",
+  "worker": "worker.mjs",
+  "frame": "frame.js"
+}

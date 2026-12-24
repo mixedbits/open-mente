@@ -1,0 +1,20 @@
+{
+  "name": "@openmente/plugin-go",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "node scripts/build.ts"
+  },
+  "dependencies": {
+    "@openmente/plugin-sdk": "workspace:*",
+    "figurefactory": "github:mixedbits/figure-factory#2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8",
+    "figurefactory-go": "github:mixedbits/figure-factory#2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8&path:/packages/go"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}
