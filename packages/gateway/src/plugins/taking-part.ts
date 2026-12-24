@@ -128,13 +128,20 @@ function quoted(text: string): string {
   return JSON.stringify(text).replace(/[<>`]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/**
+ * When a tutor shows a plugin's figure (D188). The plugins' own words say how to show things, for lessons too, and a tutor
+ * told only that put a board in every answer: this is said last, by the app, for all of them.
+ */
+const WHEN_TO_SHOW = `Decide for each reply whether it needs one of these figures. Most don't, whatever is said above about showing things. Answer in words alone when words answer it: a rule, what something means, how the game is won, general advice, a short follow-up. If seeing it would still help, end with one short offer to show it ("Want me to show you?"), but don't offer in every reply, nor again after they passed one by. Show one straight away when they ask to see something or say yes to your offer, when the answer is a particular position, line or shape that words would leave them picturing, or when you ask them to make a move on it.`;
+const WHEN_TO_POINT = " With their own figure open, point at it for a question about how it stands now; a general question is still answered in words.";
+
 /** What a model is told of a plugin's figures: how each is written, and that it is only one way to show something. */
 function kindsHelp(manifest: PluginManifest, place: PluginPlace): string[] {
   // Whoever writes questions that count isn't told of figures that say their own answer.
   const mayAsk = place === "tutor" || place === "lesson";
   return (manifest.kinds ?? []).map((kind) =>
     kind.name === "plane" ? `An interactive figure goes in an \`interactive\` fence. ${PLANE_HELP}`
-      : `You can show figures of the ${manifest.title} plugin, though no images: show one where the text is about what it shows, rather than have the learner picture it. It stands between paragraphs of a text the learner reads (in JSON, in a field of Markdown such as a section's "body", or as a sentence of its own), as an \`interactive\` fence: first the row "kind: ${manifest.id}.${kind.name}", then "title: " with what it shows, then its own rows. The learner sees only the figure: never write about the fence. ${kind.help}${mayAsk && kind.asking ? ` ${kind.asking}` : ""}`);
+      : `You can show figures of the ${manifest.title} plugin, though no images${place === "tutor" ? "" : ": show one where the text is about what it shows, rather than have the learner picture it"}. It stands between paragraphs of a text the learner reads (in JSON, in a field of Markdown such as a section's "body", or as a sentence of its own), as an \`interactive\` fence: first the row "kind: ${manifest.id}.${kind.name}", then "title: " with what it shows, then its own rows. The learner sees only the figure: never write about the fence. ${kind.help}${mayAsk && kind.asking ? ` ${kind.asking}` : ""}`);
 }
 
 /** What the call was asked: the last message's text, for a plugin to find in it what it knows about. */
@@ -204,6 +211,8 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
       standing.push(line);
     }
   }
+  // The app's own words, which always fit.
+  if (place === "tutor" && allowed("kinds") && manifests.some(({ kinds }) => kinds?.length)) standing.push(WHEN_TO_SHOW + ([...inUse.values()].some(({ isOpen }) => isOpen) ? WHEN_TO_POINT : ""));
   const workedOut = async (manifest: PluginManifest, about: string): Promise<string> => {
     if (!manifest.facts) return "";
     try {
@@ -342,10 +351,11 @@ export function pluginEstimate(goalId: string | undefined, purpose: Purpose): { 
   // A tutor's reply is read as it comes, and isn't written again.
   const rewritten = may.includes("checks") && !READ_BY_LEARNER.has(purpose) && manifests.some((manifest) => manifest.checks);
   const standing = manifests.reduce((sum, manifest) => sum + (may.includes("guidance") ? (manifest.guidance?.length ?? 0) : 0) + (may.includes("kinds") ? kindsHelp(manifest, place).join("").length : 0), 0);
+  const when = place === "tutor" && may.includes("kinds") && manifests.some(({ kinds }) => kinds?.length) ? WHEN_TO_SHOW.length + WHEN_TO_POINT.length : 0;
   const facts = may.includes("facts") ? 600 * manifests.filter((manifest) => manifest.facts).length : 0;
   return {
     calls: (tools ? ESTIMATED_ROUNDS : 0) + (rewritten ? 1 : 0),
-    chars: Math.min(standing, MOST_STANDING_CHARS) + facts + (tools ? tools.menu.length + 400 + ESTIMATED_ROUNDS * PLUGIN_RESULT_CHARS : 0),
+    chars: Math.min(standing, MOST_STANDING_CHARS) + when + facts + (tools ? tools.menu.length + 400 + ESTIMATED_ROUNDS * PLUGIN_RESULT_CHARS : 0),
   };
 }
 

@@ -142,8 +142,11 @@ export function withFigure(reply: string, figure: string | null): string {
   if (!figure || /```figure/i.test(reply)) return reply;
   return `${reply}\n\n\`\`\`figure\n${figure}\n\`\`\``;
 }
-/** The longest reply, in output tokens: a few sentences and a figure after them (FE4: up to 2,400 tokens). */
-const REPLY_TOKENS = 4000;
+/**
+ * The longest reply, in output tokens: a few sentences and a figure after them (FE4: up to 2,400 tokens), or many changes,
+ * with the thinking before them. One cut off here can't be read and is asked for again whole, so it has room to spare (D188).
+ */
+const REPLY_TOKENS = 8000;
 
 const ReplySchema = z.object({
   // Room for a sketch after the sentences (SK2).
@@ -314,8 +317,9 @@ export async function askGoalTutor(deps: LookDeps & { onFigure?: (stage: FigureS
     .filter(Boolean)
     .join("\n\n");
 
-  // A request for a picture is asked at high effort (D166), and the page says a figure is being drawn.
-  const call = drawingTurn(asked, REPLY_TOKENS);
+  // Thinks briefly, as the lesson's tutor does (a model asked for nothing thinks at high effort, with nobody reading yet);
+  // a request for a picture is asked at high effort (D166), and the page says a figure is being drawn.
+  const call = { effort: "low" as const, ...drawingTurn(asked, REPLY_TOKENS) };
   if (asksToDraw(asked)) deps.onFigure?.("drawing");
   const first = await jsonCall(deps, "tutor", "tutor", SYSTEM, user, ReplySchema, call);
   let value = first.value;

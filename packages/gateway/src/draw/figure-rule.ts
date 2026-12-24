@@ -16,7 +16,7 @@ import { asksToDraw } from "./sketch.ts";
  * asks for a picture carries.
  */
 export const FIGURE_RULE = `${FIGURES_BRIEF}
-When a picture would teach better than words, draw one in your reply, even unasked: a fenced block whose language is "figure", on lines of its own, holding one FigureScript drawing. Most replies need none; one figure a reply unless asked for more. Vectors, graph and geometry blocks are for math only, an artwork line for art only; draw anything physical (a molecule, an organ, apparatus) as a figure. A figure keeps every rule your words keep: it never works out, shows or hints at the answer to a problem the learner is solving or to a check question.`;
+Decide for each reply whether it needs a picture. Most need none: answer in words when words answer it, and when a picture would still help, offer one in a short last sentence (not in every reply). Draw one straight away when they ask or say yes to your offer, or when the answer can't be followed without seeing it: a fenced block whose language is "figure", on lines of its own, holding one FigureScript drawing. One figure a reply unless asked for more. Vectors, graph and geometry blocks are for math only, an artwork line for art only; draw anything physical (a molecule, an organ, apparatus) as a figure. A figure keeps every rule your words keep: it never works out, shows or hints at the answer to a problem the learner is solving or to a check question.`;
 
 /** What the rule adds to every call's input, at the app's four characters a token. */
 export const FIGURE_RULE_TOKENS = Math.ceil(FIGURE_RULE.length / 4);

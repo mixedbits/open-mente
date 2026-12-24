@@ -220,6 +220,8 @@ one question of its lesson's check. No model is called. Each is:
 - **What the learner has open.** `start` puts a button on the goal's page: `{ "label": "Play chess", "block": "kind: chess.board\ntitle: …" }`. While it is open the tutor is told
   the figure's `words`, with what the worker's `facts` says of them, and that "what next?" is about it. With none open, it is told of the plugin's figure they used last, for an hour.
   So write `words` as you would tell a coach who can't see the screen: who the learner is in it, how it stands, and last what they look at now.
+- **When a figure is shown.** The app tells every tutor, after what your plugin says, to answer in words when words answer the question, to offer a figure when one would still help, and to show one when it is
+  asked for or the answer is a position, a line or a shape (D188). So `guidance` and `help` needn't say when: they say how.
 - **Pointing.** `beside`, on the kind, tells the tutor how to point at the open figure. Chess has it write an ordinary board with the same position; that board finds the open one with `tell`,
   and has its arrows drawn there.
 - **Asking.** `asking`, on the kind, tells tutors and the writers of lessons how a figure asks something that counts for nothing. Those who write practice, checks and exams aren't told. A lesson's writer is, and writes that lesson's own check too: so say in it that it is never for a graded question, and heed `graded` in the figure's page, which is what holds.

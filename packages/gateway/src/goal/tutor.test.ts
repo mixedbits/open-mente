@@ -7,13 +7,14 @@ import { SKETCH_HELP } from "@openmente/sketch";
 import { FIGURES_HELP } from "figurefactory";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
+import { resolveProvider } from "../models/providers.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { DraftSchema } from "../planner/draft.ts";
 import { timeFit } from "../planner/timefit.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
-import { archiveConversation, archivedConversations, archivedMessages, goalMessages, withFigure } from "./tutor.ts";
+import { archiveConversation, archivedConversations, archivedMessages, askGoalTutor, goalMessages, withFigure } from "./tutor.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
@@ -111,6 +112,22 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(prompts[1]).toContain("write the JSON's block first, then the figure block");
     for (const text of [...systems, ...prompts]) expect(text).not.toContain(SKETCH_HELP.slice(0, 80));
     expect(messages[1].text).toContain("```sketch\n" + sketch);
+  });
+
+  it("thinks briefly, and hard only for a picture, with room for it (D188)", async () => {
+    const asked: unknown[] = [];
+    const streamer: Streamer = {
+      streamSimple: (_model, _context, options) =>
+        (async function* (): AsyncGenerator<StreamEvent> {
+          asked.push([options?.reasoning, options?.maxTokens]);
+          yield { type: "text_delta", delta: '```json\n{"reply": "In words.", "changes": []}\n```' };
+          yield { type: "done", reason: "stop" };
+        })(),
+    };
+    const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "anthropic/claude-opus-5-5" } }), resolve: async () => ({ provider: resolveProvider("anthropic")!, modelId: "claude-opus-5-5", apiKey: "k" }) };
+    await askGoalTutor(deps, store, goal, "Why are matrices first?");
+    await askGoalTutor(deps, store, goal, "Can you draw how they fit together?");
+    expect(asked).toEqual([["low", 8000], ["high", 11_000]]);
   });
 
   it("keeps a figure block written after its JSON in its reply (FE4)", async () => {

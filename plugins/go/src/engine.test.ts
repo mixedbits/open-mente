@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
 import { analyse, installed, query, candidates } from "./engine.ts";
+import { standingOf } from "./board.ts";
 import { read } from "./rules.ts";
 import { answer } from "./answer.ts";
 const g = read("kind: go.board\nsize: 13\nhandicap: 2\nblack: D4 K10\nmoves: PASS C5");
@@ -36,6 +37,20 @@ test("flattened learner context still reports atari", async () => {
     groups: expect.arrayContaining(["black A1 liberties B1"]),
     finished: true,
   });
+});
+test("the facts hold the position itself, which stands for the same board as the game's moves, and stay short enough to be told", async () => {
+  const facts = async (block: string) => (await answer({ method: "facts", id: 1, place: "tutor", text: block, subject: "play go" })) as { position?: string };
+  const game = "kind: go.board\nsize: 9\nmoves: A2 A1 B1 E5";
+  const { position } = await facts(game);
+  expect(position).toContain("black: A2 B1");
+  expect(position).not.toContain("moves");
+  expect(standingOf(read(position!.replaceAll("|", "\n")))).toBe(standingOf(read(game)));
+  // A 19×19 board with 266 stones on it.
+  const letters = [..."ABCDEFGHJKLMNOPQRST"];
+  const every = (from: number) => letters.flatMap((l, x) => Array.from({ length: 19 }, (_, y) => ((x + 2 * y) % 5 === from || (x + 2 * y) % 5 === from + 2 ? [`${l}${y + 1}`] : [])).flat()).slice(0, 133).join(" ");
+  const full = await facts(`kind: go.board\nsize: 19\nblack: ${every(0)}\nwhite: ${every(1)}`);
+  expect(full).not.toBeNull();
+  expect(JSON.stringify(full).length).toBeLessThanOrEqual(2000);
 });
 test.runIf(installed)("local CPU search gives replayable candidates", async () => {
   expect((await analyse(g, 12, performance.now() + 1650)).length).toBeGreaterThan(0);
