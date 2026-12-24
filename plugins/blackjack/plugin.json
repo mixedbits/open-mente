@@ -1,0 +1,19 @@
+{
+  "manifest": {
+    "contract": 2,
+    "id": "blackjack",
+    "title": "Blackjack",
+    "subjects": ["blackjack", "black jack", "twenty-one card game"],
+    "about": "Step through blackjack hands. See how aces, splits, doubling and the dealer’s draw change the result in practice chips.",
+    "guidance": "Use practice chips. Show one decision at a time and explain how the visible cards and table rules affect it. Six decks, dealer stands on soft 17, blackjack pays 3:2, no peek, all bets at risk, early surrender, double on two cards including after a split, one same-rank split, one card on split aces. In a question stop at the decision. Never include the hole card or future draws.",
+    "checks": true,
+    "kinds": [{
+      "name": "table",
+      "tasks": [],
+      "help": "A blackjack deal or recorded hand. One row per line. dealer: 6d and player: 5s6c are required. Optional bet: 10 and moves: dTh / Ts 9c. Rank then suit c d h s, T for ten. h4h hits, s stands, dTh doubles, p3sKh splits and deals replacements, r surrenders. Finish the left hand first. A bust, 21 or double ends a hand. After / give the hole card and dealer draws. Omit moves for the initial deal. Never include future play in questions."
+    }]
+  },
+  "version": "0.1.0",
+  "worker": "worker.mjs",
+  "frame": "frame.js"
+}

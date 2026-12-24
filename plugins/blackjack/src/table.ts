@@ -1,0 +1,75 @@
+import { readWidget } from "@openmente/plugin-sdk";
+import { createFigures } from "figurefactory";
+import { blackjack } from "figurefactory-blackjack";
+import { net, type Frame } from "./rules.ts";
+
+const figures = createFigures({ kinds: [blackjack] });
+export function table(block: string) {
+  const widget = readWidget(block);
+  if (widget?.plugin !== "blackjack" || widget.kind !== "table") throw Error("Expected blackjack.table.");
+  const fields = new Map<string, string>();
+  for (const raw of block.trim().split(/\r?\n/)) {
+    if (!raw.trim()) continue;
+    const row = /^\s*(kind|title|dealer|player|bet|moves)\s*:\s*(\S.*)$/i.exec(raw);
+    if (!row || fields.has(row[1]!.toLowerCase())) throw Error("Use one row per field.");
+    fields.set(row[1]!.toLowerCase(), row[2]!.trim());
+  }
+  const bet = fields.get("bet") ?? "10";
+  if (!/^\d{1,7}$/.test(bet)) throw Error("Use a whole-chip bet.");
+  const deal = { type: "blackjack", player: fields.get("player"), dealer: fields.get("dealer"), bet: Number(bet) };
+  const moves = fields.get("moves") ?? "";
+  // Observe the public kind reader so replay, legality and settlement share one transition history.
+  let frames: Frame[] = [];
+  const reader = createFigures({
+    kinds: [
+      {
+        ...blackjack,
+        read(bag, out) {
+          const parsed = blackjack.read(bag, out);
+          if (parsed) frames = parsed.frames;
+          return parsed;
+        },
+      },
+    ],
+  });
+  const checked = reader.normalise({ ...deal, moves });
+  if (!checked.ok || !frames.length) throw Error(checked.ok ? "Missing deal." : checked.errors[0]);
+  const last = frames.at(-1)!;
+  const seen = new Map<string, number>();
+  for (const card of [...last.dealer, ...last.hands.flatMap((h) => h.cards)]) {
+    const n = (seen.get(card) ?? 0) + 1;
+    if (n > 6) throw Error("A six-deck shoe cannot contain seven copies of one card.");
+    seen.set(card, n);
+  }
+  for (let i = 1; i < frames.length; i++) {
+    const prev = frames[i - 1]!;
+    if (prev.hands.every((h) => net(prev, h) !== null) && prev.dealer.length >= 2)
+      throw Error("The dealer cannot draw after settlement.");
+  }
+  return { deal, moves: moves.split(/\s+/).filter(Boolean), frames };
+}
+export type Table = ReturnType<typeof table>;
+
+export function draw(t: Table, index: number, dark = false) {
+  // Only render the visible prefix. The add-on's timeline otherwise contains future cards.
+  const words = t.moves.slice(0, index + (t.frames[index]!.dealer.length > 1 ? 1 : 0));
+  const picture = figures.renderFigure(
+    { ...t.deal, ...(words.length ? { moves: words.join(" ") } : {}) },
+    { maxWidth: 480, theme: dark ? "dark" : "light", ...(index ? { step: index } : {}) },
+  );
+  if (!picture.ok) throw Error("Cannot draw this deal.");
+  return picture.svg;
+}
+
+// A still has no graded flag. Always omit calculated scores from its visible and accessible labels.
+export function cardsOnly(t: Table, index: number, dark = false) {
+  const f = t.frames[index]!;
+  const words = [
+    "Dealer " + f.dealer.join(" ") + (f.dealer.length === 1 ? " and one face-down card" : ""),
+    ...f.hands.map((h, i) => "Hand " + (i + 1) + " " + h.cards.join(" ") + ", bet " + h.bet),
+  ].join(". ");
+  const svg = draw(t, index, dark)
+    .replace(/aria-label="[^"]*"/, 'aria-label="' + words + '"')
+    .replace(/>(Dealer|Player|Hand [12]) · [^<]*<\/text>/g, ">$1</text>");
+  return { svg, words };
+}
