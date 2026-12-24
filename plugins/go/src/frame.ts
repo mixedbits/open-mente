@@ -1,5 +1,5 @@
 import { draw, describe, blockOf } from "./board.ts";
-import { at, play, read, ended, type Game } from "./rules.ts";
+import { group, current, at, play, read, ended, type Game } from "./rules.ts";
 
 interface Shown {
   block: string;
@@ -11,6 +11,8 @@ interface Shown {
 declare const openmente: {
   onShow(fn: (root: HTMLElement, shown: Shown) => void): void;
   keep(state: unknown, words: string): void;
+  tell(data: unknown): void;
+  onTold(handler: (data: unknown) => void): void;
   ask(data: unknown): Promise<unknown>;
 };
 
@@ -74,6 +76,18 @@ openmente.onShow((root, shown) => {
   const pass = button(form, "Pass", () => move("PASS"));
   function move(p: string) {
     if (shown.graded) return;
+    if (inspect) {
+      if (!current(at(line, index)).has(p)) {
+        message.textContent = "Choose a stone.";
+        return;
+      }
+      inspect = false;
+      study.setAttribute("aria-pressed", "false");
+      const liberties = [...group(line.size, current(at(line, index)), p).liberties];
+      update(false, liberties);
+      message.textContent = p + " · " + liberties.length + " liberties";
+      return;
+    }
     try {
       line = play(at(line, index), p);
       index++;
@@ -88,10 +102,29 @@ openmente.onShow((root, shown) => {
     e.preventDefault();
     submit();
   };
-  function update(save = true) {
+  let inspect = false;
+  const study = button(form, "Liberties", () => {
+    inspect = !inspect;
+    study.setAttribute("aria-pressed", String(inspect));
+    message.textContent = inspect ? "Choose a stone to see its liberties." : "Choose a move.";
+  });
+  function identity(g: Game) {
+    return blockOf({ ...g, mark: [] });
+  }
+  if (!shown.graded)
+    openmente.onTold((data) => {
+      const note = data as { position?: unknown; mark?: unknown } | null;
+      const g = at(line, index);
+      if (note?.position !== identity(g) || typeof note.mark !== "string") return;
+      try {
+        const marks = read(note.position + "\nmark: " + note.mark).mark;
+        update(false, marks);
+      } catch {}
+    });
+  function update(save = true, highlights?: string[]) {
     const g: Game = at(line, index),
       last = g.moves.at(-1);
-    const result = draw(g, shown.dark, g.mark.length ? g.mark : last && last !== "PASS" ? [last] : []);
+    const result = draw(g, shown.dark, highlights ?? (g.mark.length ? g.mark : last && last !== "PASS" ? [last] : []));
     board.innerHTML = result.svg;
     const svg = board.querySelector("svg")!;
     if (!shown.graded)
@@ -114,7 +147,8 @@ openmente.onShow((root, shown) => {
     message.textContent =
       "Move " + index + " / " + line.moves.length + (last ? " · " + last : "") + (ended(g) ? " · Game over" : "");
     if (save && !shown.graded)
-      openmente.keep({ block: blockOf(line), index }, describe(g) + "\n```interactive\n" + blockOf(g) + "\n```");
+      openmente.keep({ block: blockOf(line), index }, describe(g) + " Go[" + identity(g).replaceAll("\n", "|") + "]");
   }
   update(false);
+  if (!shown.graded && original.mark.length) openmente.tell({ position: identity(original), mark: original.mark.join(" ") });
 });

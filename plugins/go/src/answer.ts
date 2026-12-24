@@ -1,4 +1,5 @@
 import type { PluginRequest } from "@openmente/plugin-sdk";
+import { facts } from "./engine.ts";
 import { read } from "./rules.ts";
 import { draw, describe, blockOf } from "./board.ts";
 
@@ -12,6 +13,18 @@ export function boards(text: string) {
 export async function answer(request: PluginRequest) {
   try {
     switch (request.method) {
+      case "facts": {
+        const compact = /Go\[([^\]]+)\]/.exec(request.text)?.[1];
+        const block = compact?.replaceAll("|", "\n") ?? boards(request.text).at(-1);
+        return block ? facts(read(block)) : null;
+      }
+      case "tool":
+        if (request.name !== "analyse" || typeof request.args.block !== "string") return null;
+        try {
+          return await facts(read(request.args.block));
+        } catch (e) {
+          return { error: (e as Error).message };
+        }
       case "read":
         read(request.text);
         return { block: request.text };
