@@ -88,6 +88,41 @@ try {
   await frame.getByText(/Net .* chips/).waitFor();
   await click("Next hand");
   await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.game?.shoe.length <= 303);
+  const [exercise] = await host.call("blackjack", {
+    method: "exercises",
+    kind: "table",
+    task: "decision",
+    topics: ["blackjack totals"],
+    count: 1,
+    difficulty: 1,
+    avoid: [],
+  });
+  await show({ block: exercise.block, graded: true, answer: { given: null, isOpen: true } });
+  const total = frame.getByLabel("Player total");
+  await total.fill(exercise.answer);
+  await page.waitForFunction(() => events.some((e) => e.type === "give"));
+  assert.equal(await frame.getByRole("button", { name: "Check" }).count(), 0);
+  assert.equal(
+    (
+      await host.call("blackjack", {
+        method: "grade",
+        kind: "table",
+        task: "decision",
+        description: exercise.key,
+        answer: exercise.answer,
+      })
+    ).score,
+    1,
+  );
+  await show({ block: exercise.block, graded: true, answer: { given: exercise.answer, isOpen: false } });
+  await frame.locator("input:disabled").waitFor();
+  assert.equal(await total.inputValue(), exercise.answer);
+  await show({ block: exercise.block });
+  await frame.locator("input:enabled").waitFor();
+  await total.fill(exercise.answer);
+  await click("Check");
+  await frame.getByText(/Correct/).waitFor();
+  console.log("Exercise generation, answer, offline grading and read-only review passed.");
   console.log("Split, hints, restore, dealer settlement and next hand passed.");
   console.log("Worker, still, replay, narrow dark frame, touch, keyboard, mouse and graded decision passed.");
 } finally {

@@ -4,13 +4,14 @@ import { blackjack } from "figurefactory-blackjack";
 import { net, type Frame } from "./rules.ts";
 
 const figures = createFigures({ kinds: [blackjack] });
+export type Question = "total" | "count" | "action";
 export function table(block: string) {
   const widget = readWidget(block);
   if (widget?.plugin !== "blackjack" || widget.kind !== "table") throw Error("Expected blackjack.table.");
   const fields = new Map<string, string>();
   for (const raw of block.trim().split(/\r?\n/)) {
     if (!raw.trim()) continue;
-    const row = /^\s*(kind|title|dealer|player|bet|moves)\s*:\s*(\S.*)$/i.exec(raw);
+    const row = /^\s*(kind|title|dealer|player|bet|moves|ask)\s*:\s*(\S.*)$/i.exec(raw);
     if (!row || fields.has(row[1]!.toLowerCase())) throw Error("Use one row per field.");
     fields.set(row[1]!.toLowerCase(), row[2]!.trim());
   }
@@ -46,7 +47,13 @@ export function table(block: string) {
     if (prev.hands.every((h) => net(prev, h) !== null) && prev.dealer.length >= 2)
       throw Error("The dealer cannot draw after settlement.");
   }
-  return { deal, moves: moves.split(/\s+/).filter(Boolean), frames };
+  const question = fields.get("ask")?.toLowerCase();
+  if (question !== undefined) {
+    if (question !== "action" && question !== "total" && question !== "count") throw Error("Use total, count or action.");
+    if (last.dealer.length !== 1 || last.hands.length !== 1 || last.hands[0]!.done)
+      throw Error("Ask at a single unfinished player hand.");
+  }
+  return { question: question as Question | undefined, deal, moves: moves.split(/\s+/).filter(Boolean), frames };
 }
 export type Table = ReturnType<typeof table>;
 

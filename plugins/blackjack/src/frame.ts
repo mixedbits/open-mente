@@ -7,9 +7,11 @@ interface Shown {
   dark: boolean;
   graded: boolean;
   started?: boolean;
+  answer?: { given: string | null; isOpen: boolean } | null;
   kept: unknown;
 }
 declare const openmente: {
+  give(text: string): void;
   ask(data: unknown): Promise<unknown>;
   keep(state: unknown, words: string): void;
   onShow(fn: (root: HTMLElement, shown: Shown) => void): void;
@@ -30,9 +32,58 @@ openmente.onShow((root, shown) => {
   const board = root.querySelector("div")!,
     nav = root.querySelector("nav")!,
     message = root.querySelector("output")!;
-  if (shown.graded) {
+  if (shown.graded || shown.answer || t.question) {
     board.innerHTML = cardsOnly(t, t.frames.length - 1, shown.dark).svg;
     nav.hidden = message.hidden = true;
+    if (!t.question || (shown.graded && !shown.answer)) return;
+    const panel = root.querySelector("section")!;
+    const label = t.question === "action" ? "Choose a move" : t.question === "count" ? "Hi-Lo from zero" : "Player total";
+    const el = t.question === "action" ? document.createElement("select") : document.createElement("input");
+    if (el instanceof HTMLSelectElement) {
+      el.add(new Option(label, ""));
+      for (const choice of actions(t.frames.at(-1)!)) el.add(new Option(choice, choice));
+    } else {
+      el.placeholder = label;
+      el.maxLength = 4;
+      el.size = 14;
+    }
+    el.setAttribute("aria-label", label);
+    el.value = shown.answer?.given ?? "";
+    panel.append(el);
+    if (shown.answer) {
+      el.disabled = !shown.answer.isOpen;
+      el.oninput = () => {
+        if (shown.answer?.isOpen) openmente.give(el.value);
+      };
+    } else {
+      message.hidden = false;
+      message.textContent =
+        t.question === "action"
+          ? "Use basic strategy with independent draws, no peek, early surrender and dealer standing on all 17s."
+          : label;
+      const check = button(panel, "Check", async () => {
+        if (check.disabled) return;
+        check.disabled = el.disabled = true;
+        try {
+          const result = (await openmente.ask({ question: shown.block, given: el.value })) as {
+            score: number;
+            feedback: string;
+          } | null;
+          message.textContent = !result
+            ? "Enter a valid answer."
+            : result.score
+              ? "Correct. " + result.feedback
+              : "Try again.";
+        } catch (error) {
+          message.textContent = (error as Error).message;
+        } finally {
+          el.disabled = check.disabled = false;
+        }
+      });
+      el.onkeydown = (e) => {
+        if (e.key === "Enter" && el instanceof HTMLInputElement) check.click();
+      };
+    }
     return;
   }
   if (t.frames.at(-1)!.hands.length > 1) board.style.aspectRatio = "480 / 606";
