@@ -191,8 +191,9 @@ const STYLE = `
 .chess-games .chess-bar { flex-wrap: nowrap; }
 .chess-games .won { color: light-dark(#15803d, #4ade80); }
 .chess-games .lost { color: light-dark(#b91c1c, #f87171); }
-.chess-level input { flex: 1 1 140px; min-width: 0; max-width: 240px; accent-color: #2563eb; }
-.chess-level output { flex: 0 1 auto; font-variant-numeric: tabular-nums; }
+.chess-level input { flex: 1 1 140px; min-width: 0; max-width: 320px; accent-color: #2563eb; }
+/* On a line of its own: beside the slider, words of another length would make it wider or narrower under the hand. */
+.chess-level output { flex: 1 0 100%; font-variant-numeric: tabular-nums; }
 @media (max-width: 420px) { .chess-level label { flex: 1; } .chess-level input { order: 1; flex: 1 1 100%; max-width: none; } }
 .chess-sides { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; }
 .chess-sides legend { float: left; padding: 0; margin-right: 14px; }
