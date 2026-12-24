@@ -96,6 +96,26 @@ try {
   await click("Resign");
   await frame.getByText(/white resigned/).waitFor();
   console.log("play from here, goal start, White, pass, takeback, resume and resign OK");
+  const puzzle = "kind: go.board\nblack: B1\nwhite: A1 B2\nask: escape B1";
+  await show({ block: puzzle, dark: false });
+  await frame.getByText(/Give the group/).waitFor();
+  await field.fill("J9");
+  await field.press("Enter");
+  await frame.getByText(/Try again/).waitFor();
+  const svg = frame.locator("svg");
+  const { width, height } = await svg.boundingBox();
+  await svg.click({ position: { x: (74 * width) / 476, y: (398 * height) / 548 } });
+  await frame.getByText(/Correct/).waitFor();
+  await show({ block: puzzle, graded: true });
+  await field.waitFor({ state: "hidden" });
+  assert.equal(
+    await frame
+      .locator("main")
+      .innerText()
+      .then((text) => /Give the group|Correct|Play from here|Liberties/.test(text)),
+    false,
+  );
+  console.log("tactical question, retry, pointer capture and graded mode OK");
 } finally {
   await browser.close();
 }
