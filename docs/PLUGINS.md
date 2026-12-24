@@ -4,7 +4,7 @@ A plugin makes OpenMente good at one kind of learning. A model can talk about ch
 moves are legal. A plugin brings the code that knows, and the figures to learn with, and the app asks it wherever a model
 or a tutor is at work in a goal it is about.
 
-[`plugins/chess`](../plugins/chess) is the example to read beside this: it uses nearly all of what is here. Why things are as
+[`plugins/chess`](../plugins/chess) is the example to read beside this: it uses nearly all of what is here. [`plugins/go`](../plugins/go) is a second, with an engine that is slower to start and problems it made itself. Why things are as
 they are is in [`DESIGN.md` §13i](DESIGN.md). Only official plugins run in the app people download, so a plugin is added by a pull request here (or
 in a fork, with keys of its own).
 
@@ -158,13 +158,13 @@ Every request has an `id` and a `method`; the reply is `{ id, result }`, or `{ i
 | `exercises` | `kind`, `task`, `topics` (those of its own the concept's title holds), `count`, `difficulty` (1 to 3), `avoid`: the blocks of those the learner had | a list, as below; fewer when there are no more |
 | `grade` | `kind`, `task`, `description`: the exercise's `key`, `answer`: what the figure gave | `{ score, feedback }`: from 0 to 1, and words for the learner |
 
-- **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them. Past that the app goes on
+- **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them (**6** for `ask`, from OpenMente 0.4.0: there the learner has made a move and waits). Past that the app goes on
   without it. Three failures in a row and it is left alone for five minutes.
 - **A check sends a text back to be written again, once.** So a note that is itself wrong costs a right text: when the code isn't sure, say nothing. A tutor's reply is
   read as it comes and isn't written again: the notes stand under it, for the learner to read ("Checked by the Chess plugin: …").
 - **What goes wrong is answered in `result`.** An `error` is a failure: the learner is told only that the plugin didn't answer. What it writes to its error output isn't kept.
 - **Facts are read as data.** Say what is so, briefly, and what it is about: the text may hold more than one thing.
-- **It may bring a program of its own** (chess's engine), for each system. `platforms` in `plugin.json` says which it runs on.
+- **It may bring a program of its own** (chess's engine, Go's), for each system. A file of 50 MB or more isn't kept in this repository: the build gets it, and takes only the very one it knows by its hash (`plugins/go/scripts/fetch.ts`). `platforms` in `plugin.json` says which it runs on.
 
 ## What the figure's page can do
 

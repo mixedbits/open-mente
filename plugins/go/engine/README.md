@@ -4,6 +4,9 @@
 The network is the unchanged `cpp/tests/models/g170-b6c96-s175395328-d26788732.bin.gz` from this revision.
 See LICENSE for upstream notices. Eigen source is available from [the project](https://gitlab.com/libeigen/eigen/-/tree/3.4.0).
 
+`human.bin` is KataGo's [Human SL network](https://github.com/lightvector/KataGo/releases/tag/v1.15.0), `b18c384nbt-humanv0`, which plays as people of a rank do. It is 94 MB, so it isn't kept here:
+`scripts/fetch.ts` gets it for a build, checks it by its hash and unpacks it. `play.cfg` and `count.cfg` are how the opponent plays and how a game is counted.
+
 Build from the fork root with CMake and Eigen available. Map the build paths out of the executable.
 
 ```sh

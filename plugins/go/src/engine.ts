@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { current, ended, group, other, play, turn, type Game } from "./rules.ts";
 
-const root = join(import.meta.dirname, import.meta.dirname.endsWith("/src") ? "../engine" : "engine");
-const binary = join(root, process.platform + "-" + process.arch, "katago");
+export const root = join(import.meta.dirname, import.meta.dirname.endsWith("/src") ? "../engine" : "engine");
+export const binary = join(root, process.platform + "-" + process.arch, "katago");
 export const installed = existsSync(binary);
 export function query(g: Game, visits: number) {
   const letter = (s: string) => (s === "black" ? "B" : "W");

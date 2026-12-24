@@ -1,9 +1,54 @@
-# Go for OpenMente
+# The Go plugin
 
-Build from the workspace root with `pnpm --filter @openmente/plugin-go build`.
-Run `OPENMENTE_PLUGINS="$PWD/plugins/go/dist" pnpm dev` and open a goal such as “Play Go” or “Learn the game of Go”.
-Use the board or enter a coordinate. Back and Next replay the line. Play at any step to branch, then Original restores the lesson.
+An official plugin, like [chess](../chess). It isn't in the app's download. In a goal about Go:
 
+- **Boards** in lessons and in the tutor's replies, 9×9, 13×13 and 19×19. A board plays the moves the text is about. From any point
+  the learner can go on with stones of their own, by hand, touch or keyboard, and come back. A stone pressed shows its group's liberties.
+- **Games against KataGo**, from any board or from the start, as either side, at the rank of a person the learner chooses, from 20 kyu to
+  9 dan, and with a head start of stones. How a person of a rank plays is KataGo's own, from a network that learned it from people's games.
+  When both have passed, KataGo says which stones are dead; they come off, and the learner accepts the count or plays on. Every game is kept in **Your games**: play it back, go on with it, or play on from
+  anywhere in it. One that is over never changes.
+- **The tutor sees the board that is open**, and points at it: what a board in its reply marks lights up on the learner's own.
+- **Boards that ask**, and say at once whether the learner's move does it: `ask: capture D4`, `ask: escape D4`, `ask: best`.
+- **Problems that count** (`src/problems.ts`): practice, checkpoints and one question of a lesson's check, for concepts whose title names a topic it
+  has some for. `problems.txt` holds PROBLEMCOUNT, made by `scripts/problems.ts` from games KataGo played as people of several ranks: one or two moves work,
+  every other near them plainly doesn't, and how hard it is comes from how likely a 15 kyu and a 5 kyu are to find it.
+- **The rules check what models write:** a board that can't be, or a move that can't be played, goes back to the model with why.
+- **Facts for the models:** the position asked about, who is to play, the groups short of liberties, and KataGo's best lines with what they come to.
+
+The board is [FigureFactory](https://github.com/mixedbits/figure-factory)'s Go add-on; the engine is [KataGo](engine/README.md). Where there is no build of
+it, boards, liberties, questions of capture and escape, and problems still work, and there is nobody to play against.
+
+Not yet: a rating for the learner, a build for anything but Macs with Apple silicon, and more than the first move of a longer problem.
+
+## Writing it
+
+From the repository's root:
+
+```sh
+pnpm --filter @openmente/plugin-go test
+pnpm --filter @openmente/plugin-go build    # makes plugins/go/dist; the first time it gets the opponent's network, 94 MB
+OPENMENTE_PLUGINS="$PWD/plugins/go/dist" pnpm dev
+node plugins/go/scripts/browser.mjs         # after building: the board in a browser, by hand and by keyboard
+```
+
+It is then in **Settings → Plugins**. The games need OpenMente 0.4.0 or later, which gives a figure's question six seconds: a move takes one to two.
+
+| File | |
+| --- | --- |
+| `plugin.json` | What the plugin is and what a model is told of it |
+| `src/worker.ts`, `src/answer.ts` | The program the app asks: facts, checks, a move, a problem, a figure's still picture |
+| `src/frame.ts`, `src/parts.ts`, `src/style.ts` | The board on the page, in the app's sealed frame |
+| `src/rules.ts`, `src/board.ts` | The rules, a board as it is written, and drawing it |
+| `src/match.ts`, `src/ranks.ts` | A game as it is kept, the count, head starts; the ranks |
+| `src/opponent.ts`, `engine/play.cfg`, `engine/count.cfg` | KataGo's move as a person of a rank, and the dead stones |
+| `src/engine.ts` | KataGo's best lines, for the tutor |
+| `src/questions.ts` | Boards that ask something that counts for nothing |
+| `src/problems.ts`, `src/reading.ts`, `problems.txt` | Setting problems about a concept's topics and grading a point; ladders and snapbacks. `scripts/problems.ts` makes them |
+
+## A board in a text
+
+````
 ```interactive
 kind: go.board
 title: Capture two stones
@@ -12,42 +57,11 @@ black: C4 D3 E3 F4 D5
 white: D4 E4
 moves: E5 PASS
 ```
+````
 
-Use A1 at bottom left and skip I. Sizes are 9, 13 and 19. Both area rule sets forbid suicide.
-`rules: positional` (default) forbids returning to any earlier stone layout by placing a stone.
-`rules: simple` forbids immediate ko recapture. Two passes end a line. Play out disputed groups before passing.
-For handicap games supply 2–9 black stones with the matching handicap count. White starts with 0.5 komi.
-Otherwise Black starts with 7.5 komi for White. Override with `turn` and `komi` as needed.
+A1 is at the lower left, and there is no I. Scoring is by area, and suicide isn't allowed. `rules: positional` (the usual one here) forbids making any earlier position again by
+placing a stone, `rules: simple` only taking a ko back at once. `komi` is 7.5, or 0.5 with a `handicap: 2` to 9, for which the black stones are given and White begins. `turn` says who
+begins otherwise. `mark: C3 D4` rings up to 16 points. A line has at most 800 moves, and two passes end it.
 
-The tutor receives groups short of liberties and local candidate variations. Use **Liberties** and select a stone to inspect its group.
-A tutor reply with the same setup and moves can highlight up to 16 points with `mark: C3 D4`.
-The `analyse` tool accepts a complete board block. Lines are replayed against the board's own repetition history before being shown.
-See [engine notes](engine/README.md) for platform availability and provenance. A missing or slow engine leaves the rules available.
-
-## Play
-
-Choose **Play Go** on a matching goal, then pick a color, size and search strength (8, 24 or 64 visits).
-In a lesson, **Play from here** keeps the setup, turn, komi and complete history at that step.
-Pass twice to count stones and surrounded empty points plus White's komi. Neutral regions count for neither side.
-There is no automatic dead-stone adjudication. Capture dead stones before passing.
-Take back your last decision, including the reply, or switch to **Study both sides**.
-**Your games** resumes unfinished games and replays finished games. Games stay local to the learner.
-
-On Apple silicon after building, run `node plugins/go/scripts/browser.mjs` from the workspace root with Playwright Chromium installed.
-
-## Ungraded questions
-
-```interactive
-kind: go.board
-title: Save the black stone
-black: B1
-white: A1 B2
-ask: escape B1
-```
-
-An escape must leave the target group with at least two liberties. Extending at C1 and capturing at A2 both work here.
-Use `ask: capture A1` to ask for a capture instead. No answer key is sent to the frame.
-For `ask: best`, the worker compares searched moves only. It accepts estimates within half a point of the top line
-when there is a clear gap of at least two points to the alternatives and enough visits to compare.
-With insufficient evidence it abstains. The learner can always switch to free study.
-Graded boards disable practice feedback and play.
+An `ask` row asks about the last position. `escape` is met by any move that leaves the group two liberties or more, `capture` by any that takes it. For `best`, KataGo's
+searched moves are compared: one within half a point of the best is right, and only when the others are two points or more behind; when that isn't clear, it says so.

@@ -1,0 +1,3 @@
+9|white|G5 C5 G6 F7 F8 D3 E2 C4 E4|F5 G4 F6 E7 D6 E3 D4 D2|capture|D3|C3|C3|capture atari|93|93
+9|white|E5 G5 F7 C3 D3 B4 B3 E4 D5|D4 F3 C6 C4 E3 B5 A4 D2|save|D4|C5|C5 C2|save atari|98|100
+9|white|G7 C3 F3 F6 G4 G5 B4 D4 A4 D2 C2 B1 A2|E5 C6 E7 F8 F5 C4 B5 C5 D3 B3 B2 A5|capture|B4|A3|A3|capture atari|96|98
