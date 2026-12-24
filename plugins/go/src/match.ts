@@ -102,6 +102,21 @@ export function unpack(data: unknown): { game: Game; match: Match } | undefined 
   }
 }
 
+/** What a list says of a kept game, read without playing it out: there may be hundreds. */
+export interface Glance {
+  match: Match;
+  size: number;
+  handicap: number;
+  moves: string[];
+  saved: Saved;
+}
+export function glance(data: unknown): Glance | undefined {
+  const { setup, moves, match } = (data ?? {}) as Partial<Saved>;
+  if (typeof setup !== "string" || !Array.isArray(moves) || typeof match?.id !== "string" || (match.side !== "black" && match.side !== "white") || !RANKS.includes(match.rank) || !whole(match.help?.asked) || !whole(match.help?.back)) return undefined;
+  const row = (name: string): number => Number(new RegExp(`^${name}: (\\d+)`, "m").exec(setup)?.[1] ?? 0);
+  return { match, size: row("size") || 9, handicap: row("handicap"), moves, saved: { setup, moves, match } };
+}
+
 /** The points that stones given as a head start stand on, by custom: the corners first. */
 export function headStart(size: number, count: number): string[] {
   const [near, far, mid] = ({ 9: [3, 7, 5], 13: [4, 10, 7], 19: [4, 16, 10] } as Record<number, [number, number, number]>)[size]!;

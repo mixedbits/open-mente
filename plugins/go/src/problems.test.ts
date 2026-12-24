@@ -90,7 +90,7 @@ describe("reading", () => {
   it("knows a snapback", () => {
     const before = read("kind: go.board\nblack: A3 B3 C2\nwhite: A2 B2");
     expect(isSnapback(play(before, "A1"), "A1", "A2")).toBe(false);
-    const real = read("kind: go.board\nsize: 9\nturn: black\nblack: D1 D2 C3 B3 A2\nwhite: C1 C2 B2");
+    const real = read("kind: go.board\nsize: 9\nturn: black\nblack: D1 D2 C3 B3 A3\nwhite: C1 C2 B2 A2");
     expect(isSnapback(play(real, "B1"), "B1", "C2")).toBe(true);
   });
 });

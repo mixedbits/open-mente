@@ -1,5 +1,5 @@
 import { captured, draw, positionBlock, blockOf, standingOf } from "./board.ts";
-import { headStart, mostHeadStart, pack, score, undo, unpack, winner, type End, type Match, type Saved } from "./match.ts";
+import { glance, type Glance, headStart, mostHeadStart, pack, score, undo, unpack, winner, type End, type Match, type Saved } from "./match.ts";
 import { bar, button, choices, icon, made } from "./parts.ts";
 import { lesson, promptFor, type Question } from "./questions.ts";
 import { RANKS, rankInWords } from "./ranks.ts";
@@ -62,7 +62,7 @@ interface Played {
 }
 /** The last thing kept on a board: its game, and when that is looked back at, after how many moves. */
 type Kept = Saved & { at?: number };
-interface Listed extends Played {
+interface Listed extends Glance {
   at: string;
 }
 
@@ -218,7 +218,9 @@ class GoBoard {
     const now = this.#now;
     if (ended(now) || this.#isJudging) return undefined;
     if (this.#shown.answer) return this.#shown.answer.isOpen && !this.#own ? turn(now) : undefined;
-    if (this.#offered) return this.#offered.start === undefined || turn(now) === this.#offered.side ? turn(now) : undefined;
+    // One that counts and is answered elsewhere is only to look at.
+    if (this.#shown.graded) return undefined;
+    if (this.#offered) return turn(now) === this.#offered.side ? turn(now) : undefined;
     if (this.#match) return !this.#match.match.end && turn(now) === this.#match.match.side ? turn(now) : undefined;
     return this.#review ? undefined : turn(now);
   }
@@ -227,20 +229,20 @@ class GoBoard {
   #show(): void {
     const now = this.#now;
     const last = now.moves.at(-1);
-    const marks = this.#own || this.#match || this.#review || !now.mark.length ? (last && last !== "PASS" ? [last] : []) : now.mark;
+    const marks = !this.#shown.answer && this.#own || this.#match || this.#review || !now.mark.length ? (last && last !== "PASS" ? [last] : []) : now.mark;
     const { svg, width, height, places } = draw(now, { title: this.#isStarted ? "A game against KataGo" : this.#title, dark: this.#shown.dark, marks, width: this.#width });
     this.#figure.innerHTML = svg;
     this.#place(now.size, width, height, places ?? {});
     const hand = this.#hand;
     this.#points.className = `go-points ${hand ?? ""}`;
     const stones = current(now);
-    const dead = new Set(this.#match?.count?.dead ?? (this.#review?.match.end?.how === "count" && this.#review.at === this.#review.game.moves.length ? this.#review.match.end.dead : []));
+    const dead = new Set(this.#match?.count?.dead ?? (this.#match?.match.end?.how === "count" ? this.#match.match.end.dead : undefined) ?? (this.#review?.match.end?.how === "count" && this.#review.at === this.#review.game.moves.length ? this.#review.match.end.dead : []));
     const pointed = new Set(!this.#offered && this.#pointed?.at === standingOf(now) ? this.#pointed.points : []);
     for (const [p, element] of this.#buttons) {
       const stone = stones.get(p);
       const isLiberty = this.#chain?.liberties.includes(p) === true;
       const isChain = this.#chain?.stones.includes(p) === true;
-      element.className = [hand && !stone ? "open" : "", stone && !this.#shown.answer ? "open" : "", isLiberty ? "liberty" : "", isChain ? "chain" : "", dead.has(p) ? "dead" : "", pointed.has(p) ? "pointed" : ""].filter(Boolean).join(" ");
+      element.className = [hand && !stone ? "open" : "", stone && !this.#shown.graded && !this.#shown.answer ? "open" : "", isLiberty ? "liberty" : "", isChain ? "chain" : "", dead.has(p) ? "dead" : "", pointed.has(p) ? "pointed" : ""].filter(Boolean).join(" ");
       element.setAttribute("aria-label", `${p}, ${stone ? `${stone} stone` : "empty"}${dead.has(p) ? ", dead" : ""}${isLiberty ? ", a liberty" : ""}${pointed.has(p) ? ", pointed at" : ""}`);
       element.tabIndex = p === this.#focused ? 0 : -1;
     }
@@ -294,7 +296,8 @@ class GoBoard {
     clearTimeout(this.#pace);
     const now = this.#now;
     if (current(now).has(p)) {
-      if (this.#shown.answer) return;
+      // How many liberties a group has may be what is asked.
+      if (this.#shown.graded || this.#shown.answer) return;
       const { chain, liberties } = group(now.size, current(now), p);
       this.#chain = this.#chain?.stones.includes(p) ? undefined : { stones: [...chain], liberties: [...liberties] };
       this.#show();
@@ -369,6 +372,7 @@ class GoBoard {
 
   /** Back to the figure as the text has it. */
   #return(): void {
+    clearTimeout(this.#pace);
     this.#asked++;
     this.#own = undefined;
     this.#match = undefined;
@@ -460,6 +464,7 @@ class GoBoard {
 
   /** Puts a game on the board. */
   #put({ game, match }: Played): void {
+    clearTimeout(this.#pace);
     this.#asked++;
     this.#left = undefined;
     this.#offered = undefined;
@@ -484,18 +489,20 @@ class GoBoard {
     match.trouble = "";
     this.#show();
     const { setup, moves } = pack(game, match.match);
-    const ask = () => openmente.ask({ setup, moves, ...(isOver ? { count: true } : { rank: match.match.rank }) });
+    const ask = () => openmente.ask({ setup, moves, ...(isOver ? { count: true } : { rank: match.match.rank }) }).then((answer) => {
+      if (answer === null) throw new Error("KataGo didn't answer, or isn't there for this kind of computer.");
+      return answer;
+    });
     // Once more by itself: the first time after it was added, the system looks the program over before it lets it start.
     ask().catch(() => new Promise((again) => setTimeout(again, 400)).then(() => (asked === this.#asked ? ask() : undefined))).then((answer) => {
       if (asked !== this.#asked) return;
       match.thinking = false;
       if (isOver) {
-        const dead = Array.isArray(answer) ? answer.filter((p): p is string => typeof p === "string") : [];
-        match.isUnsure = !Array.isArray(answer);
+        const dead = (answer as unknown[]).filter((p): p is string => typeof p === "string");
+        match.isUnsure = false;
         match.count = { how: "count", ...score(game, dead), dead };
       } else {
-        if (typeof answer !== "string") throw new Error("KataGo isn't there for this kind of computer, or didn't answer.");
-        match.game = play(game, answer);
+        match.game = play(game, answer as string);
         this.#chain = undefined;
         this.#keep();
         if (ended(match.game)) return this.#goesOn();
@@ -504,7 +511,9 @@ class GoBoard {
     }).catch((error: Error) => {
       if (asked !== this.#asked) return;
       match.thinking = false;
-      match.trouble = error.message;
+      // A game can be counted without it, if less well.
+      if (isOver) Object.assign(match, { isUnsure: true, count: { how: "count", ...score(game), dead: [] } });
+      else match.trouble = error.message;
       this.#show();
     });
   }
@@ -524,6 +533,8 @@ class GoBoard {
     const match = this.#match!;
     match.count = undefined;
     match.game = at(match.game, match.game.moves.length - 2);
+    // The first of them may have been the figure's own, from before the game began.
+    match.match.from = Math.min(match.match.from, match.game.moves.length);
     this.#keep();
     this.#show();
     this.#goesOn();
@@ -560,7 +571,7 @@ class GoBoard {
   #inWords(game: Game, match: Match, looking = ""): string {
     const { side, rank, end } = match;
     const taken = captured(game);
-    const state = end && !looking ? `It is over. ${resultOf(match).replace(/\bYou\b/, "The learner")}` : `${turn(game) === side ? "The learner" : "KataGo"} is to play.`;
+    const state = end && !looking ? `It is over. ${resultOf(match).replace(/\bYou\b/, "The learner")}` : ended(game) ? "Both have passed." : `${turn(game) === side ? "The learner" : "KataGo"} is to play.`;
     const words = `${looking || `The learner plays ${NAMES[side]} against KataGo, which plays like ${rankInWords(rank)}.`} ${game.size}×${game.size}, move ${game.moves.length}. Black has taken ${taken.black}, White ${taken.white}. ${state} The position now: `;
     const told = (block: string): string => `Go[${block.replaceAll("\n", "|")}]`;
     const whole = told(blockOf({ ...game, mark: [] }));
@@ -572,9 +583,9 @@ class GoBoard {
     const known = this.#games.find((each) => each.match.id === match.id);
     if (known?.match.end || (!known && !isGame({ game, match }))) return;
     const saved = pack(game, match);
-    if (known && JSON.stringify(pack(known.game, known.match)) === JSON.stringify(saved)) return;
+    if (known && JSON.stringify(known.saved) === JSON.stringify(saved)) return;
     openmente.record(match.id, saved);
-    this.#games = [{ game, match: { ...match, help: { ...match.help } }, at: new Date().toISOString() }, ...this.#games.filter((each) => each !== known)];
+    this.#games = [{ ...glance(structuredClone(saved))!, at: new Date().toISOString() }, ...this.#games.filter((each) => each !== known)];
   }
 
   /** The games there are. What was played here meanwhile is newer than what the answer says of it. */
@@ -585,7 +596,7 @@ class GoBoard {
       const here = this.#games.filter((each) => !before.has(each) || !found.some(({ id }) => id === each.match.id));
       const known = new Set(here.map(({ match }) => match.id));
       this.#games = [...here, ...found.flatMap(({ id, at: when, data }) => {
-        const read = known.has(id) ? undefined : unpack(data);
+        const read = known.has(id) ? undefined : glance(data);
         return read ? [{ ...read, at: when }] : [];
       })];
       this.#couldNotRead = false;
@@ -598,8 +609,15 @@ class GoBoard {
   /** A game as it stands now: it may have gone on, or ended, on another board. */
   #newest(played: Played): Played {
     const known = this.#games.find(({ match }) => match.id === played.match.id);
-    const goesOn = known && !known.match.end && played.game.moves.length > known.game.moves.length && known.game.moves.every((p, n) => p === played.game.moves[n]);
-    return known && !goesOn ? { game: known.game, match: known.match } : played;
+    const goesOn = known && !known.match.end && played.game.moves.length > known.moves.length && known.moves.every((p, n) => p === played.game.moves[n]);
+    return (known && !goesOn ? unpack(known.saved) : undefined) ?? played;
+  }
+
+  /** Plays a listed game out, to put it on the board. */
+  #open(listed: Listed, act: (played: Played) => void): void {
+    const played = unpack(listed.saved);
+    if (played) act(played);
+    else this.#say("That game is kept, but can't be read.");
   }
 
   async #resume(played: Played): Promise<void> {
@@ -642,7 +660,7 @@ class GoBoard {
     this.#chain = undefined;
     review.at = Math.min(review.game.moves.length, Math.max(0, step));
     if (byHand || review.at === review.game.moves.length) review.isPlaying = false;
-    if (keep) openmente.keep({ ...pack(review.game, review.match), at: review.at } satisfies Kept, this.#inWords(at(review.game, review.at), review.match, `The learner is looking back at a game they played as ${NAMES[review.match.side]} against KataGo (${review.match.rank}). ${resultOf(review.match)} They are at move ${review.at} of ${review.game.moves.length}.`));
+    if (keep) openmente.keep({ ...pack(review.game, review.match), at: review.at } satisfies Kept, this.#inWords(at(review.game, review.at), review.match, `The learner is looking back at a game they played as ${NAMES[review.match.side]} against KataGo (${review.match.rank}). ${resultOf(review.match).replace(/\bYou\b/, "The learner")} They are at move ${review.at} of ${review.game.moves.length}.`));
     if (review.isPlaying) this.#pace = setTimeout(() => this.#turnTo(review.at + 1, false), PACE);
     this.#show();
   }
@@ -734,7 +752,7 @@ class GoBoard {
     const rank = made("span", "count", match.rank);
     rank.title = `KataGo plays like ${rankInWords(match.rank)}: chosen when the game began. A new game can have another.`;
     const right = [...(this.#isStarted ? [] : [icon("close", "Back to the figure", leave)]), rank];
-    const prisoners = made("p", "go-hint", `Taken: Black ${taken.black}, White ${taken.white}. ${game.komi} points to White for going second.`);
+    const prisoners = made("p", "go-hint", `Taken: Black ${taken.black}, White ${taken.white}. ${game.komi} points to White${game.handicap ? "" : " for going second"}.`);
     if (this.#isGivingUp && !match.end) {
       this.#fill(this.#say("Resign? The game then counts as lost.", "go-state"), bar([button("Resign", () => this.#end({ how: "resigned" })), button("Keep playing", () => {
         this.#isGivingUp = false;
@@ -750,7 +768,7 @@ class GoBoard {
       this.#fill(
         this.#say(`Both have passed. ${resultOf({ ...match, end: count })}`, "go-state"),
         made("p", "go-hint", isUnsure ? "KataGo couldn't say which stones are dead, so all count as alive. If some are dead, play on and take them." : `KataGo counted the stones and the points around them.${lost} If you don't agree, play on.`),
-        bar([button("Accept the count", () => this.#end(count)), button("Play on", () => this.#playOn())], right),
+        bar([button("Accept the count", () => this.#end(count)), button("Play on", () => this.#playOn()), ...(isUnsure ? [button("Count again", () => this.#goesOn())] : [])], right),
       );
       return;
     }
@@ -815,7 +833,7 @@ class GoBoard {
     const on = this.#match?.match.id ?? this.#review?.match.id;
     const rows = made("ul");
     for (const listed of this.#showsAll ? this.#games : this.#games.slice(0, LISTED)) {
-      const { game, match, at: when } = listed;
+      const { size, handicap, moves, match, at: when } = listed;
       const won = winner(match);
       const result = !match.end ? "Not finished" : won === "nobody" ? "Draw" : won === match.side ? "You won" : "You lost";
       const by = match.end?.how === "count" && won !== "nobody" ? ` by ${Math.abs(match.end.black - match.end.white)}` : "";
@@ -823,7 +841,7 @@ class GoBoard {
       const what = made("div");
       const says = `${result}${by} against ${match.rank}, ${day}`;
       what.append(made("strong", won === match.side ? "won" : match.end && won !== "nobody" ? "lost" : "", `${result}${by}`), ` against ${match.rank}${match.id === on ? " (on the board)" : ""}`,
-        made("small", "", [`${game.size}×${game.size}, ${game.moves.length} moves as ${NAMES[match.side]}`, day, game.handicap ? `${game.handicap} stones ahead` : "", helpOf(match)].filter(Boolean).join(" · ")));
+        made("small", "", [`${size}×${size}, ${moves.length} moves as ${NAMES[match.side]}`, day, handicap ? `${handicap} stones ahead` : "", helpOf(match)].filter(Boolean).join(" · ")));
       const ask = (id: string) => () => {
         this.#removing = id;
         this.#tellGames();
@@ -835,7 +853,7 @@ class GoBoard {
           openmente.record(match.id, null);
           this.#tellGames();
         }), button("Keep it", ask(""))]
-        : [...(match.end || match.id === on ? [] : [button("Resume", () => void this.#resume(listed))]), icon("play", `Replay: ${says}`, () => this.#watch(listed, 0, true)), ...(match.id === on ? [] : [icon("remove", `Remove: ${says}`, ask(match.id))])];
+        : [...(match.end || match.id === on ? [] : [button("Resume", () => this.#open(listed, (played) => void this.#resume(played)))]), icon("play", `Replay: ${says}`, () => this.#open(listed, (played) => this.#watch(played, 0, true))), ...(match.id === on ? [] : [icon("remove", `Remove: ${says}`, ask(match.id))])];
       const row = made("li");
       row.append(what, bar(acts));
       rows.append(row);

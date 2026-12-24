@@ -1,13 +1,15 @@
 /**
  * Makes the problems the plugin ships: `node scripts/problems.ts [games on 9×9] [games on 13×13]` writes `problems.txt`.
+ * `node scripts/problems.ts check` goes over those there are once more, and leaves out what isn't sound.
  *
  * KataGo plays games as people of several ranks would. In each position, groups are looked for that live or die by who plays
  * first. For each of those every move near it is tried and judged by a deeper search: a problem is kept only when one or two of
- * them work, all the others plainly fail, and none is in between. How hard it is comes from how likely people of a rank are
+ * them work, all the others plainly fail, and none is in between. Then, over the whole board: every other move there is has to have an
+ * answer that refutes it, and what works has to stand whatever is answered near it (`isSound`). How hard it is comes from how likely people of a rank are
  * to find it, by the network that learned from their games.
  */
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { adjacent, at, columns, current, ended, group, other, play, read, turn, type Game, type Side } from "../src/rules.ts";
 import { positionBlock } from "../src/board.ts";
 import { told } from "../src/opponent.ts";
@@ -139,7 +141,7 @@ async function problemAbout(mine: Game, theirs: Game, target: string, chain: Set
       // Taken off at once is as dead as it gets.
       if (!current(next).has(target)) return { p, works: true, isClear: true };
       const sure = held(await searching.ask(from(next, turn(next)), 300), next, chain, owner);
-      return task === "save" ? { p, works: sure > SURE.alive, isClear: sure > SURE.alive || sure < -SURE.alive } : { p, works: sure < -SURE.dead, isClear: sure < -SURE.dead || sure > 0 };
+      return task === "save" ? { p, works: sure > SURE.alive, isClear: sure > SURE.alive || sure < -SURE.alive } : { p, works: sure < -SURE.dead, isClear: sure < -SURE.dead || sure > SURE.alive };
     } catch {
       return undefined;
     }
@@ -206,7 +208,8 @@ async function themesOf(mine: Game, theirs: Game, key: string, target: string, c
   if (ataris !== undefined && ataris >= 2) themes.push("ladder");
   if (isSnapback(next, key, target)) themes.push("snapback");
   const after = group(next.size, current(next), target);
-  if (liberties.size <= 3 && after.liberties.size >= 2 && !liberties.has(key) && !themes.includes("snapback")) themes.push("net");
+  // Shut in already, it is caught by having no eyes, and not by a net.
+  if (liberties.size <= 3 && after.liberties.size >= 2 && !liberties.has(key) && !themes.includes("snapback") && !isEnclosed(mine, target, owner)) themes.push("net");
   const inAtari = (g: Game): Set<string> => new Set([...current(g)].filter(([p, side]) => side === owner && group(g.size, current(g), p).liberties.size === 1).map(([p]) => [...group(g.size, current(g), p).chain].sort()[0]!));
   if (inAtari(next).size >= 2 && inAtari(mine).size === 0) themes.push("doubleAtari");
   if (chain.size >= 4 && liberties.size >= 2 && !themes.includes("ladder") && !themes.includes("net") && isEnclosed(mine, target, owner)) themes.push("life");
@@ -268,8 +271,76 @@ const row = ({ g, task, target, keys, line, themes, found }: Problem): string =>
 };
 const write = (): void => writeFileSync("problems.txt", `${kept.map(row).join("\n")}\n`);
 const kept: Problem[] = [];
+
+/**
+ * Whether what the learner is told is so. A move elsewhere can leave a group as it should be only because the other side has something
+ * better to do than to take it, or to save it: so for each move that doesn't work, an answer is looked for that shows it.
+ */
+async function isSound({ g, task, target, keys }: Problem): Promise<boolean> {
+  const stones = current(g);
+  const owner = stones.get(target)!;
+  const { chain, liberties } = group(g.size, stones, target);
+  // How the group stands once `reply` is played too, for its owner.
+  const standing = async (now: Game, reply: string): Promise<number | undefined> => {
+    try {
+      const next = play(now, reply);
+      return current(next).has(target) ? held(await searching.ask(from(next, turn(next)), 200), next, chain, owner) : -1;
+    } catch {
+      return undefined;
+    }
+  };
+  const isWell = (sure: number): boolean => (task === "save" ? sure > SURE.alive : sure < -SURE.alive);
+  const isIll = (sure: number): boolean => (task === "save" ? sure < -SURE.alive : sure > SURE.alive);
+  const near = new Set([...chain, ...liberties]);
+  for (let k = 0; k < 2; k++) for (const p of [...near]) for (const q of adjacent(g.size, p)) near.add(q);
+  for (const key of keys) {
+    const now = play(g, key);
+    if (!current(now).has(target)) continue;
+    const after = await Promise.all([...near].map((reply) => standing(now, reply)));
+    if (after.some((sure) => sure !== undefined && !isWell(sure))) return false;
+  }
+  const best = (await searching.ask(from(g, other(turn(g))), 400)).moveInfos.slice(0, 3).map(({ move }) => move.toUpperCase());
+  const answers = [...new Set([...keys, ...best, ...liberties])];
+  const all = columns.slice(0, g.size).split("").flatMap((file) => Array.from({ length: g.size }, (_, n) => `${file}${n + 1}`)).filter((p) => !stones.has(p) && !keys.includes(p));
+  const refuted = await Promise.all(all.map(async (p) => {
+    let now: Game;
+    try {
+      now = play(g, p);
+    } catch {
+      return true;
+    }
+    if (!current(now).has(target)) return false;
+    for (const reply of [...answers, ...(await searching.ask(from(now, turn(now)), 200)).moveInfos.slice(0, 2).map(({ move }) => move.toUpperCase())]) {
+      const sure = await standing(now, reply);
+      if (sure !== undefined && isIll(sure)) return true;
+    }
+    return false;
+  }));
+  return refuted.every(Boolean);
+}
+
+/** Leaves out what isn't sound, and writes the rest. */
+async function check(problems: readonly Problem[]): Promise<void> {
+  const jobs = [...problems];
+  kept.length = 0;
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    for (let problem = jobs.shift(); problem; problem = jobs.shift()) {
+      if (await isSound(problem)) kept.push(problem);
+      if (jobs.length % 20 === 0) console.log(`${jobs.length} to check, ${kept.length} sound`);
+      if (kept.length) write();
+    }
+  }));
+}
+function readKept(): Problem[] {
+  return readFileSync("problems.txt", "utf8").split("\n").filter(Boolean).map((line) => {
+    const [size, side, black, white, task, target, keys, after, themes, beginner, club] = line.split("|") as [string, Side, string, string, Problem["task"], string, string, string, string, string, string];
+    const g = read(`kind: go.board\nsize: ${size}\nturn: ${side}\nblack: ${black}\nwhite: ${white}`);
+    return { g, task, target, keys: keys.split(" "), line: after.split(" "), themes: (themes.split(" ") as Theme[]).filter((theme) => theme !== "net" || !isEnclosed(g, target, current(g).get(target)!)), found: [Number(beginner), Number(club)] };
+  });
+}
 const seen = new Set<string>();
-for (const [size, count] of [[9, small], [13, middle]] as const) {
+const isOnlyCheck = process.argv[2] === "check";
+for (const [size, count] of isOnlyCheck ? [] : [[9, small], [13, middle]] as const) {
   const played = count ? await games(size, count) : [];
   console.log(`${played.length} games on ${size}×${size}, ${played.reduce((sum, g) => sum + g.moves.length, 0)} moves`);
   const jobs = [...played];
@@ -293,6 +364,7 @@ for (const [size, count] of [[9, small], [13, middle]] as const) {
     }
   }));
 }
+await check(isOnlyCheck ? readKept() : [...kept]);
 write();
 for (const theme of ["capture", "save", "atari", "ladder", "net", "snapback", "doubleAtari", "life", "race"] as const) console.log(theme.padEnd(12), kept.filter(({ themes }) => themes.includes(theme)).length);
 searching.stop();
