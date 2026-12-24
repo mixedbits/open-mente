@@ -63,9 +63,9 @@ export interface Pack<I extends BaseItem = BaseItem> {
   gather?(ctx: PackContext, concept: ConceptView): Promise<{ prompt: string; material: unknown } | null>;
   /**
    * Items that nobody has to write (a plugin's, CH3b): as many as there are, up to `count`, proved already. With it no
-   * model is called, and `system`, `userPrompt` and `verify` aren't used. `avoid` is the prompts of those there are.
+   * model is called, and `system`, `userPrompt` and `verify` aren't used. It keeps clear of those the learner had by itself.
    */
-  supply?(ctx: PackContext, opts: { concept: ConceptView; count: number; difficulty: number; avoid?: string[] }): Promise<I[]>;
+  supply?(ctx: PackContext, opts: { concept: ConceptView; count: number; difficulty: number }): Promise<I[]>;
   /** Prove one item. Returns the (possibly enriched) item, or why it was rejected. */
   verify(item: I, ctx: PackContext): Promise<{ item: I } | { reason: string }>;
   /** Optional batch check across items (e.g. an independent model answering multiple choice). */

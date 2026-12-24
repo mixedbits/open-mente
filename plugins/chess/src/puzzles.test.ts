@@ -45,9 +45,12 @@ describe("what a concept's puzzles are about", () => {
     expect([...topics].sort()).toEqual(Object.keys(TOPICS).sort());
     expect(about("Forks and double attacks")).toEqual(["fork"]);
     expect(about("Basic rook endgames")).toEqual(["rookEndgame"]);
+    expect(about("Rook and pawn endgames")).toEqual(["rookEndgame"]);
+    expect(about("The Lucena position and rook endgame technique")).toEqual(["rookEndgame"]);
+    expect(about("King and pawn endgames")).toEqual(["pawnEndgame"]);
     expect(about("Removing the defender, deflection and decoy")).toEqual(["attraction", "capturingDefender", "deflection"]);
     expect(about("Common mating patterns: back rank and smothered mate")).toContain("backRankMate");
-    for (const title of ["Opening repertoire: the Sicilian Defense", "Clock management", "Pawn structure", "Pinpointing a plan"]) expect(about(title), title).toEqual([]);
+    for (const title of ["Opening repertoire: the Sicilian Defense", "Clock management", "Pinpointing a plan", "Opening principles: development, early castling and king safety", "Pawn structure basics: weak pawns, passed pawns"]) expect(about(title), title).toEqual([]);
   });
 });
 
@@ -71,7 +74,7 @@ describe("grading a move", () => {
     expect(await answer({ method: "grade", description: BACK_RANK, answer: "Ra8#" })).toEqual({ score: 1, feedback: "Ra8# is the move." });
     expect(gradeMove(BACK_RANK, "Re8#")).toEqual({ score: 1, feedback: "Re8# is mate." });
     expect(gradeMove(BACK_RANK, "Kg2")).toEqual({ score: 0, feedback: "Not Kg2. The move was Ra8#." });
-    for (const wrong of ["Qh5", "", 7, null]) expect(gradeMove(BACK_RANK, wrong)).toMatchObject({ score: 0 });
+    for (const wrong of ["Qh5", "", 7, null]) expect(gradeMove(BACK_RANK, wrong)).toBeNull();
     for (const key of [null, {}, { fen: "x", moves: ["a1a8"] }, { ...BACK_RANK, moves: [] }]) expect(gradeMove(key, "Ra8#")).toBeNull();
   });
 

@@ -55,6 +55,9 @@ export type Theme = keyof typeof THEMES;
 /** Themes that say what kind of position it is, or how long, and not what the idea in it is. */
 const NO_IDEA: ReadonlySet<Theme> = new Set(["endgame", "long", "veryLong", "pawnEndgame", "rookEndgame", "queenEndgame", "bishopEndgame", "knightEndgame"]);
 
+/** Themes that say how a puzzle is solved better than any other it has. */
+const TELLING: ReadonlySet<Theme> = new Set(["mateIn1", "mateIn2", "mateIn3", "backRankMate", "smotheredMate", "underPromotion", "fork", "skewer"]);
+
 const TACTICS: readonly Theme[] = ["fork", "pin", "skewer", "discoveredAttack", "capturingDefender", "deflection", "attraction", "hangingPiece", "mateIn2"];
 const MATES: readonly Theme[] = ["mateIn1", "mateIn2"];
 const PATTERNS: readonly Theme[] = ["backRankMate", "smotheredMate", "mateIn2", "mateIn3"];
@@ -77,11 +80,11 @@ export const TOPICS: Readonly<Record<string, readonly Theme[]>> = {
   "hanging pieces": HANGING, "undefended pieces": HANGING, "piece values": HANGING, "trapped piece": ["trappedPiece"], "trapped pieces": ["trappedPiece"],
   "sacrifice": ["sacrifice"], "sacrifices": ["sacrifice"], "quiet moves": ["quietMove"], "zugzwang": ["zugzwang"],
   "defending": DEFENCE, "blunder check": [...HANGING, ...DEFENCE], "blunders": [...HANGING, ...DEFENCE],
-  "king safety": KING, "attacking the king": KING, "king attack": KING,
+  "castled king": KING, "attacking the king": KING, "king attack": KING,
   "back rank": ["backRankMate"], "smothered mate": ["smotheredMate"], "mating patterns": PATTERNS, "checkmate patterns": PATTERNS, "mating nets": PATTERNS,
   "checkmate": MATES, "checkmates": MATES, "mate in one": ["mateIn1"], "mate in 1": ["mateIn1"], "mate in two": ["mateIn2"], "mate in 2": ["mateIn2"], "mate in three": ["mateIn3"], "mate in 3": ["mateIn3"],
-  "promotion": ["promotion"], "passed pawns": ["advancedPawn", "promotion"], "underpromotion": ["underPromotion"], "en passant": ["enPassant"], "castling": ["castling"],
-  "pawn endgames": ["pawnEndgame"], "pawn endings": ["pawnEndgame"], "rook endgames": ["rookEndgame"], "rook endings": ["rookEndgame"], "queen endgames": ["queenEndgame"], "bishop endgames": ["bishopEndgame"], "knight endgames": ["knightEndgame"],
+  "promotion": ["promotion"], "underpromotion": ["underPromotion"], "en passant": ["enPassant"],
+  "pawn endgame": ["pawnEndgame"], "pawn endgames": ["pawnEndgame"], "rook and pawn endgame": ["rookEndgame"], "rook and pawn endgames": ["rookEndgame"], "queen and pawn endgame": ["queenEndgame"], "queen and pawn endgames": ["queenEndgame"], "rook endgame": ["rookEndgame"], "queen endgame": ["queenEndgame"], "bishop endgame": ["bishopEndgame"], "knight endgame": ["knightEndgame"], "pawn endings": ["pawnEndgame"], "rook endgames": ["rookEndgame"], "rook endings": ["rookEndgame"], "queen endgames": ["queenEndgame"], "bishop endgames": ["bishopEndgame"], "knight endgames": ["knightEndgame"],
   "endgame": ["endgame"], "endgames": ["endgame"], "endings": ["endgame"],
   "calculation": CALCULATION, "calculating": CALCULATION,
   "tactic": TACTICS, "tactics": TACTICS, "tactical": TACTICS, "combinations": TACTICS, "puzzles": TACTICS,
@@ -149,8 +152,9 @@ export function exerciseOf({ id, rating, fen, moves, themes }: Puzzle, about: Re
   const standing = writeFen(position);
   const first = moves[1]!;
   const piece = NAMES[position.board[squareOf(first.slice(0, 2))!]!.toLowerCase()]!;
-  // The idea the learner is studying first.
-  const ideas = [...themes].sort((a, b) => Number(about.has(b)) - Number(about.has(a))).filter((theme) => !NO_IDEA.has(theme)).slice(0, 2).map((theme) => THEMES[theme]);
+  // The idea the learner is studying first, then what says the most.
+  const says = (theme: Theme): number => (about.has(theme) ? 0 : TELLING.has(theme) ? 1 : 2);
+  const ideas = [...themes].sort((a, b) => says(a) - says(b)).filter((theme) => !NO_IDEA.has(theme)).slice(0, 2).map((theme) => THEMES[theme]);
   return {
     ask: `${other} has just played ${before.san}. ${side} to move: ${mate ? `find the move that mates in ${mate}` : "find the best move"}.`,
     block: `kind: chess.board\ntitle: ${side} to move\nposition "${standing}"${view}`,
@@ -187,7 +191,7 @@ export function pose(puzzles: readonly Puzzle[], { topics, count, difficulty, av
   return found;
 }
 
-/** Whether a move is the one that is right; any that mates is. Null when it isn't a puzzle of this plugin's. */
+/** Whether a move is the one that is right; any that mates is. Null when it isn't a puzzle of this plugin's, or no move that can be played. */
 export function gradeMove(key: unknown, answer: unknown): { score: number; feedback: string } | null {
   const { fen, moves } = (key ?? {}) as Partial<Exercise["key"]>;
   if (typeof fen !== "string" || !Array.isArray(moves) || typeof moves[0] !== "string") return null;
@@ -195,7 +199,8 @@ export function gradeMove(key: unknown, answer: unknown): { score: number; feedb
   const right = read.ok ? play(read.position, moves[0]) : undefined;
   if (!read.ok || !right?.ok) return null;
   const given = typeof answer === "string" ? play(read.position, answer) : undefined;
-  if (!given?.ok) return { score: 0, feedback: `That move can't be played here. The move was ${right.san}.` };
+  // No answer the board gives: not counted, rather than counted as wrong.
+  if (!given?.ok) return null;
   if (given.uci === right.uci) return { score: 1, feedback: `${right.san} is the move.` };
   if (given.san.endsWith("#")) return { score: 1, feedback: `${given.san} is mate.` };
   return { score: 0, feedback: `Not ${given.san}. The move was ${right.san}.` };

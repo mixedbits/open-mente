@@ -71,14 +71,17 @@ export function recomputeAllMastery(ctx: StoreContext): void {
   });
 }
 
-/** How many of its own check questions (not extra ones asked for while checking) each lesson in this evidence has, by session id. */
+/**
+ * How many of its own check questions (not extra ones asked for while checking) each lesson in this evidence has, by session id.
+ * One a plugin set counts once it is answered: it can't be on the phone, or with the plugin off, and mustn't hold the lesson up.
+ */
 function checkSizesOf(ctx: StoreContext, evidence: readonly LevelEvidence[]): Map<string, number> {
   const sizes = new Map<string, number>();
   for (const e of evidence) {
     const session = /^check:(.+):\d+$/.exec(e.artifactRef ?? "")?.[1];
     if (!session || sizes.has(session)) continue;
     const row = ctx.db.get<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM sessions s, json_each(s.assets, '$.lesson.checkQuestions') q WHERE s.id = ? AND COALESCE(json_extract(q.value, '$.extra'), 0) = 0",
+      "SELECT COUNT(*) AS n FROM sessions s, json_each(s.assets, '$.lesson.checkQuestions') q WHERE s.id = ? AND COALESCE(json_extract(q.value, '$.extra'), 0) = 0\n         AND (COALESCE(json_extract(q.value, '$.kind'), '') <> 'figure' OR EXISTS (SELECT 1 FROM evidence e WHERE e.artifact_ref = 'check:' || s.id || ':' || q.key))",
       session,
     );
     sizes.set(session, row?.n ?? 0);

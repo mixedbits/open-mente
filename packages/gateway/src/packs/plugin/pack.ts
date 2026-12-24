@@ -4,6 +4,7 @@ import { namedIn, validData } from "../../plugins/host.ts";
 import { pluginsHere, pluginsOn, widgetsIn } from "../../plugins/taking-part.ts";
 import { pluginIsOff } from "../../plugins/widgets.ts";
 import { StateError } from "../../state/errors.ts";
+import type { Store } from "../../state/store.ts";
 import type { GradeResult, Pack } from "../types.ts";
 
 /**
@@ -59,6 +60,26 @@ function setterFor(title: string, goalId: string): { manifest: Sets; topics: str
   return undefined;
 }
 
+/** What plugins asked in a goal, the latest first: its problems, whichever concept they are of, and its lessons' checks. */
+function askedIn(store: Store, goalId: string): string[] {
+  return store.db.all<{ prompt: string }>(
+    `SELECT prompt FROM (
+       SELECT json_extract(i.body, '$.prompt') AS prompt, i.created_at AS at FROM items i JOIN concepts c ON c.id = i.concept_id WHERE c.goal_id = ? AND i.pack = 'plugin'
+       UNION ALL
+       SELECT json_extract(q.value, '$.question'), s.created_at FROM sessions s, json_each(s.assets, '$.lesson.checkQuestions') q WHERE s.goal_id = ? AND json_extract(q.value, '$.kind') = 'figure'
+     ) ORDER BY at DESC`,
+    goalId, goalId,
+  ).map(({ prompt }) => prompt);
+}
+
+/** Whether a problem can be answered now: one of a plugin's can't while the plugin is off or gone. */
+export function canBeAnswered(body: unknown): boolean {
+  const { type, plugin } = body as Partial<FigureItem>;
+  if (type !== "figure") return true;
+  const { store, host } = pluginsHere() ?? {};
+  return !!store && !!host?.list().some(({ id }) => id === plugin) && !pluginIsOff(store, plugin!);
+}
+
 export function hasExercises(title: string, goalId: string): boolean {
   return setterFor(title, goalId) !== undefined;
 }
@@ -75,14 +96,15 @@ export const pluginPack: Pack<FigureItem> = {
   userPrompt: () => "",
   verify: async (item) => ({ item }),
 
-  async supply(ctx, { concept, count, difficulty, avoid = [] }) {
+  async supply(ctx, { concept, count, difficulty }) {
     const setter = setterFor(concept.title, ctx.goal.id);
     if (!setter) return [];
     const { manifest: { id, title, exercises: { kind, task } }, topics } = setter;
+    const { store, host } = pluginsHere()!;
     const had: string[] = [];
     let room = MOST_AVOIDED;
-    for (const block of avoid.toReversed().flatMap(widgetsIn)) if ((room -= block.length) > 0) had.push(block);
-    const set = await pluginsHere()!.host.call(id, { method: "exercises", kind, task, topics, count, difficulty, avoid: had }, ctx.signal, true);
+    for (const block of askedIn(store, ctx.goal.id).flatMap(widgetsIn)) if ((room -= block.length) > 0) had.push(block);
+    const set = await host.call(id, { method: "exercises", kind, task, topics, count, difficulty, avoid: had }, ctx.signal, true);
     // One that isn't as it should be is left out, as a model's would be.
     return (Array.isArray(set) ? set : []).flatMap((each) => {
       const { success, data } = ExerciseSchema.safeParse(each);

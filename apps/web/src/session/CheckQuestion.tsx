@@ -55,6 +55,8 @@ export function CheckQuestion({ sessionId, index, question, problem = false, opt
       // Submitted: the phone's photo for it is done with (PH10).
       photoSubmitted(`check:${index}`);
       setResult(r.result);
+      // A figure can have been changed while this one was graded.
+      if (onFigure) setAnswer(r.result.answer);
       onAnswered?.(r.result);
       setRubric(r.rubric);
       setSolution(r.answer ?? null);

@@ -147,7 +147,7 @@ function strictGates(ctx: StoreContext, goalId: string, rows: ConceptDbRow[], su
   if (goal.mode === "strict") {
     const ms = ctx.db.all<{ id: string; title: string; passed_at: string | null }>("SELECT id, title, passed_at FROM milestones WHERE goal_id = ? ORDER BY position", goalId);
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const packOf = new Map(rows.filter((r) => !(r as unknown as { optional: number }).optional).map((r) => [r.id, { pack: r.pack, kind: r.kind, title: r.title }]));
+    const packOf = new Map(rows.filter((r) => !(r as unknown as { optional: number }).optional).map((r) => [r.id, { pack: r.pack, kind: r.kind }]));
     let blocking: string | null = null;
     const earlier = new Set<string>();
     for (const m of ms) {
@@ -156,11 +156,12 @@ function strictGates(ctx: StoreContext, goalId: string, rows: ConceptDbRow[], su
       if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
       for (const c of members) earlier.add(c);
       // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
+      // (Nor one that only a plugin can test: turning it on or off mustn't lock what is under way.)
       // Topics with their own roadmap (or waiting for one) aren't in the checkpoint: they hold the
       // milestone only until they're proficient there, so one made of such topics can't lock the rest forever.
       // Nor are concepts studied in another goal (D93).
       const apart = (c: string) => subOf.has(c) || sameOf.has(c) || !!(byId.get(c) as unknown as { big: number } | undefined)?.big;
-      const checkpoint = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!, goalId) && !apart(c));
+      const checkpoint = members.some((c) => packOf.has(c) && packFor(packOf.get(c)!) && !apart(c));
       const waiting = members.some((c) => packOf.has(c) && apart(c) && !isDone(c));
       if (!m.passed_at && !blocking && (checkpoint || waiting)) blocking = m.title;
     }

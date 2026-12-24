@@ -192,13 +192,14 @@ export function generateItems<I extends BaseItem>(
   ctx: PackContext,
   opts: GenerateOptions,
 ): Promise<{ items: I[]; rejected: Rejection[]; model: string | null }> {
-  if (pack.supply) return supplied(pack.supply(ctx, opts), opts);
+  if (pack.supply) return supplied(pack.supply(ctx, opts), ctx, opts);
   return withUsage({ purpose: "practice", role: "drill", goalId: ctx.goal.id }, () => generateFrom(pack, ctx, opts));
 }
 
 /** Items that were there to be had, with no model: a source that fails has none, and the lesson or check goes on without. */
-async function supplied<I extends BaseItem>(found: Promise<I[]>, opts: GenerateOptions): Promise<{ items: I[]; rejected: Rejection[]; model: null }> {
+async function supplied<I extends BaseItem>(found: Promise<I[]>, ctx: PackContext, opts: GenerateOptions): Promise<{ items: I[]; rejected: Rejection[]; model: null }> {
   const items = await found.catch((err: unknown) => {
+    ctx.signal?.throwIfAborted();
     console.error("[gateway] a plugin's exercises failed", err);
     return [];
   });

@@ -1,3 +1,4 @@
+import { canBeAnswered } from "../packs/plugin/pack.ts";
 import { sourceTextsFor } from "../library/library.ts";
 import { randomUUID } from "node:crypto";
 import type { ArtLibrary } from "../art/library.ts";
@@ -272,7 +273,8 @@ export class Assessments {
       const goal = store.getGoal(a.goalId);
       const concepts = store.concepts(goal.id);
       const byId = new Map(concepts.map((c) => [c.id, c]));
-      const items = this.itemIds(id).map((x) => store.item(x));
+      // One that couldn't be answered, its plugin being off or gone, isn't held against the learner.
+      const items = this.itemIds(id).map((x) => store.item(x)).filter((it) => it.attempts.length > 0 || canBeAnswered(it.body));
       const results: ConceptResult[] = [];
       for (const conceptId of a.conceptIds) {
         const mine = items.filter((it) => it.conceptId === conceptId);

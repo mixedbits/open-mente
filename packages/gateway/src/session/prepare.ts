@@ -146,11 +146,10 @@ export function interleaveCandidate(store: Store, goalId: string, concepts: Conc
  * A lesson's check with one question more, where a plugin sets exercises on the concept (CH3b): answered on its figure
  * and graded by its code. It stands last; with none to be had, the lesson is as it was written.
  */
-async function withFigureQuestion<T extends { lesson: VerifiedLesson }>(store: Store, ctx: Omit<PackContext, "goal">, goal: Goal, concept: ConceptView, made: T): Promise<T> {
+async function withFigureQuestion<T extends { lesson: VerifiedLesson }>(ctx: Omit<PackContext, "goal">, goal: Goal, concept: ConceptView, made: T): Promise<T> {
   const pack = packFor(concept, goal.id);
   if (!pack?.supply) return made;
-  const avoid = store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? ""));
-  const { items } = await generateItems(pack, { ...ctx, goal }, { use: "check", concept, count: 1, difficulty: difficultyFor(concept.mastery.estimate), avoid });
+  const { items } = await generateItems(pack, { ...ctx, goal }, { use: "check", concept, count: 1, difficulty: difficultyFor(concept.mastery.estimate) });
   const asked = (items as FigureItem[]).map((item): CheckQuestion => ({ kind: "figure", question: item.prompt, rubric: [], answer: item.answer, item, verified: true }));
   return { ...made, lesson: { ...made.lesson, checkQuestions: [...made.lesson.checkQuestions, ...asked] } };
 }
@@ -367,7 +366,7 @@ export class SessionPreparer {
     const { streamer, resolve, verifier } = this.#deps;
     const proving = { streamer, config, ...(signal ? { signal } : {}), ...(resolve ? { resolve } : {}), ...(verifier ? { verifier } : {}) };
     const built = await withUsage({ goalId: session.goalId, sessionId: session.id }, () =>
-      withBuildRecord(async () => withFigureQuestion(store, proving, goal, concept, await (mode === "guided" ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts)))),
+      withBuildRecord(async () => withFigureQuestion(proving, goal, concept, await (mode === "guided" ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts)))),
     );
     if (concept.oneConcept) built.value.lesson.tooBig = null;
     return { ...built.value, steps: built.steps };
@@ -562,8 +561,7 @@ export class SessionPreparer {
               count: blueprint.practiceCount,
               difficulty: difficultyFor(concept.mastery.estimate),
               ...(blueprint.context ? { focus: blueprint.context } : {}),
-              // Nor one its check asks (a plugin's question, CH3b).
-              avoid: [...store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), ...((session.assets as SessionAssets).lesson?.checkQuestions ?? []).flatMap((q) => (q.kind === "figure" ? [q.question] : []))],
+              avoid: store.items(concept.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")),
               onProgress: (p) => p.stage === "verifying" && emit({ stage: "practice", detail: `checking ${p.checked} of ${p.total}` }),
             },
           ),
@@ -700,7 +698,7 @@ export class SessionPreparer {
         const opts = lessonOptions(store, goal, concept, concepts, blueprint, own, guided);
         const proving = { ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) };
         // Every step of writing it is recorded (PX1), and kept with it once it is saved.
-        const built = await withBuildRecord(async () => withFigureQuestion(store, proving, goal, concept, await (guided ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts, prompt))));
+        const built = await withBuildRecord(async () => withFigureQuestion(proving, goal, concept, await (guided ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts, prompt))));
         const { lesson, model } = built.value;
         steps = built.steps;
         stopIfCancelled();

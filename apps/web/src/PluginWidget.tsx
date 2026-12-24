@@ -145,13 +145,15 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     clearTimeout(quiet.current);
     quiet.current = setTimeout(() => onStuck(true), 4000);
   };
-  const isOpen = answer?.isOpen;
+  const [given, isOpen] = [answer?.given, answer?.isOpen];
+  const shownOpen = useRef(isOpen);
   useEffect(() => {
-    // Not known to the figure yet: it was closed, or another answer was put back than the one it gave.
-    if (height === null || !answer) return;
-    shownAnswer.current = answer.given;
+    // Told only what it doesn't know: it was closed, or another answer was put back than the one it gave.
+    if (height === null || given === undefined || (given === shownAnswer.current && isOpen === shownOpen.current)) return;
+    shownAnswer.current = given;
+    shownOpen.current = isOpen;
     show();
-  }, [isOpen, answer !== null && answer.given !== shownAnswer.current]);
+  }, [given, isOpen, height === null]);
   const show = () => frame.current?.contentWindow?.postMessage({
     om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded, started, answer: answer && { given: answer.given || null, isOpen: answer.isOpen },
   }, "*");

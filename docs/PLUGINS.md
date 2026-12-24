@@ -210,6 +210,7 @@ one question of its lesson's check. No model is called. Each is:
 
 - **Only `ask` and `block` are shown before it is answered,** and `hints` one at a time. `key` goes back to `grade` and nowhere else. `solved` can be left out.
 - **The figure is where it is answered.** `onShow` hands it `answer`, `{ given, isOpen }`: draw what was `given`, call `give` with a new answer while `isOpen`, and never say whether it is right. The page has the button that submits it.
+- **An answer it can't read** is `null`: nothing is counted then.
 - **It stands for years.** A problem is kept with its key and graded by whatever version of the plugin is there then: go on reading keys written before.
 - **No topic that could mean something else.** One in an unrelated concept's title takes away the practice that concept had.
 - **Know the answer.** It counts for or against the learner, with no second opinion. Where two answers are right, take both, or don't ask it.

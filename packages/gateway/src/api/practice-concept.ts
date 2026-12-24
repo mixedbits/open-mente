@@ -149,6 +149,10 @@ async function writeAndStoreProblems(
     send("error", { message: UNREADABLE_AFTER_EDIT.practice });
     return;
   }
+  if (pack.supply && result.items.length === 0) {
+    send("error", { message: "The plugin that sets these problems had none to give just now. Try again in a few minutes, or at another difficulty." });
+    return;
+  }
   const ids = result.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, result.model));
   keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: result.model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null }, ids);
   store.addJournal(

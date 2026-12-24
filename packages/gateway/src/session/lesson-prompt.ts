@@ -423,7 +423,7 @@ export function moreChecksRequest(
     youngChecksLine(goal, false) ?? (math ? "This is a math or science concept: write problems to solve by hand." : "Write explain questions."),
     noCodeHere(concept, programming) ? NO_PROGRAMMING : null,
     `Key ideas of the lesson:\n${lesson.keyIdeas.map(materialLine).join("\n")}`,
-    `Already asked:\n${lesson.checkQuestions.map((q) => materialLine(q.question)).join("\n")}`,
+    `Already asked:\n${lesson.checkQuestions.filter((q) => q.kind !== "figure").map((q) => materialLine(q.question)).join("\n")}`,
     aim.length ? `Objectives to aim at, which no question asked so far serves:\n${aim.map((o) => materialLine(`${o.id}: ${o.text}`)).join("\n")}` : null,
     `Write ${count} new check question${count === 1 ? "" : "s"}. JSON only.`,
   ];

@@ -125,6 +125,11 @@ describe("practice", () => {
     expect(await answer("crash")).toMatchObject({ status: 409, said: expect.stringContaining("try again") });
     setPluginOff(store, "chess", true);
     expect(await answer("sq0")).toMatchObject({ status: 409, said: expect.stringContaining("turned off") });
+    // None to be had is said, not shown as nothing.
+    setPluginOff(store, "chess", false);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    setPlugins({ store, host: new PluginHost([{ manifest, worker: "/nowhere.mjs" }]) });
+    expect(await (await post(`/api/concepts/${forks}/practice`, { count: 1 })).text()).toContain("event: error");
     setPlugins({ store, host: new PluginHost() });
     expect(await answer("sq0")).toMatchObject({ status: 409, said: expect.stringContaining("isn't installed") });
     expect(store.item(items[0].id).attempts).toEqual([]);
@@ -168,11 +173,27 @@ describe("checks", () => {
     expect(store.concepts(goalId).find((concept) => concept.id === forks)!.mastery).toMatchObject({ evidenceCount: 1, estimate: 1 });
     expect((await post(`/api/sessions/${id}/check-appeal`, { index: 1 })).status).toBe(409);
     expect(calls).toBe(before);
-    // Its practice asks others.
+    // Its practice asks others, and so does another concept's.
+    const rooks = store.addConcept(goalId, { title: "Rook endgames", kind: "skill", pack: "general", masteryCriteria: "Wins them" });
+    expect(JSON.stringify(await done(await post(`/api/concepts/${rooks}/practice`, { count: 1 })))).not.toContain("square 0.");
     const practised = await preparer.practice(id);
     const prompts = (practised.assets as unknown as { itemIds: string[] }).itemIds.map((item) => (store.item(item).body as { prompt: string }).prompt);
     expect(prompts.length).toBeGreaterThan(2);
     expect(prompts.join()).not.toContain("square 0.");
+  });
+
+  it("a plugin that goes away holds up neither a lesson's check nor a checkpoint, and locks nothing", async () => {
+    const { id } = await preparer.prepare(goalId, undefined, forks);
+    store.recordEvidence(forks, { kind: "explain", score: 0.9, grader: "llm", artifactRef: `check:${id}:0` });
+    expect(store.concepts(goalId).find((concept) => concept.id === forks)!.status).toBe("proficient");
+
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m', ?, 'Tactics', 'Finds them', 0)", goalId);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m', ?)", forks);
+    const { assessment } = await done(await post(`/api/goals/${slug}/assessments`, { kind: "checkpoint", milestoneId: "m" }));
+    await post(`/api/items/${assessment.items[0].id}/attempt`, { response: (store.item(assessment.items[0].id).body as { answer: string }).answer });
+    setPluginOff(store, "chess", true);
+    await post(`/api/assessments/${assessment.id}/finish`);
+    expect(store.db.get("SELECT status, score FROM assessments WHERE id = ?", assessment.id)).toMatchObject({ status: "done", score: 1 });
   });
 
   it("a lesson on something else, or with a plugin that fails, is as it was written", async () => {
