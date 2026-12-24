@@ -23,3 +23,14 @@ The tutor receives groups short of liberties and local candidate variations. Use
 A tutor reply with the same setup and moves can highlight up to 16 points with `mark: C3 D4`.
 The `analyse` tool accepts a complete board block. Lines are replayed against the board's own repetition history before being shown.
 See [engine notes](engine/README.md) for platform availability and provenance. A missing or slow engine leaves the rules available.
+
+## Play
+
+Choose **Play Go** on a matching goal, then pick a color, size and search strength (8, 24 or 64 visits).
+In a lesson, **Play from here** keeps the setup, turn, komi and complete history at that step.
+Pass twice to count stones and surrounded empty points plus White's komi. Neutral regions count for neither side.
+There is no automatic dead-stone adjudication. Capture dead stones before passing.
+Take back your last decision, including the reply, or switch to **Study both sides**.
+**Your games** resumes unfinished games and replays finished games. Games stay local to the learner.
+
+On Apple silicon after building, run `node plugins/go/scripts/browser.mjs` from the workspace root with Playwright Chromium installed.
