@@ -889,6 +889,8 @@ class ChessBoard {
       game.id = newId();
       game.end = undefined;
       game.fork = true;
+      // It may have been played at a rating there was once, under the engine's own.
+      game.elo = Math.max(LEAST, game.elo);
       delete game.resigned;
     }
     if (game.help) game.help.back++;

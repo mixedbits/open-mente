@@ -413,12 +413,10 @@ describe("a game against the engine", () => {
   });
 
   it.runIf(hasEngine())("is opened from the engine's book, at the least rating too", async () => {
-    for (const elo of [LEAST, 1900]) {
-      const started = performance.now();
+    // Several times: without its book a weak one soon plays something else.
+    for (const elo of [LEAST, LEAST, LEAST, LEAST, LEAST, 1900]) {
       const { move } = (await reply({ start: START, moves: ["e2e4"], elo }, until())) as { move: string };
       expect(["e7e5", "c7c5", "e7e6", "c7c6", "g8f6", "d7d5", "d7d6", "g7g6"]).toContain(move);
-      // Out of the book it is there at once: with no book, it thinks for its whole time.
-      expect(performance.now() - started).toBeLessThan(600);
     }
   });
 

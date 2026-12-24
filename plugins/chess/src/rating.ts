@@ -26,7 +26,8 @@ const Q = Math.LN10 / 400;
 
 /**
  * What help is worth, in points for each hundredth of the learner's moves they had it for, by how strong they are. From the
- * engine playing its equal with some of its moves made for it (`scripts/help.ts`, 200 games each at 5 to 50% of them; give or take about 45 points).
+ * engine playing its equal with some of its moves made for it (`scripts/help.ts`, 200 games each at 5 to 50% of them; give or take about 45 points). The first is from when there
+ * was an 800, some of whose moves were made by chance.
  */
 const WORTH: readonly (readonly [rating: number, points: number])[] = [[800, 12.5], [1100, 10.3], [1600, 7.2]];
 /** Past this share of the moves nothing more is taken off: who asks about every move is hardly playing. */
@@ -77,5 +78,5 @@ export function ratingsOf(games: readonly Ended[]): { helped: Rating; alone: Rat
 
 /** Below this a rating says little more than that it is low. */
 const LOWEST = 600;
-/** A rating as it is told: to the ten, since it is no surer than that, and never under where the engine moves by chance. */
+/** A rating as it is told: to the ten, since it is no surer than that, and never lower than `LOWEST`. */
 export const told = ({ rating }: Rating): string => rating < LOWEST ? `under ${LOWEST}` : (10 * Math.round(rating / 10)).toLocaleString("en");
