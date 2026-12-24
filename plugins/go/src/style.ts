@@ -46,10 +46,12 @@ export const STYLE = `
 .go-row label:first-child { min-width: 6.5em; opacity: .75; }
 .go-row select { font: inherit; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 8px; padding: 3px 8px; }
 .go-row select option { color: CanvasText; background: Canvas; }
-.go-row input { flex: 1 1 140px; min-width: 0; max-width: 320px; accent-color: #2563eb; }
-/* On a line of its own: beside the slider, words of another length would make it wider or narrower under the hand. */
-.go-row output { flex: 1 0 100%; }
-@media (max-width: 420px) { .go-row input { flex: 1 1 100%; max-width: none; } }
+.go-level { display: grid; gap: 4px; max-width: 420px; }
+.go-level > div { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
+.go-level input { flex: 1; min-width: 0; accent-color: #2563eb; }
+/* Above the slider, not beside it: words of another length would make it wider or narrower under the hand. */
+.go-level output { font-weight: 600; }
+@media (max-width: 420px) { .go-level > div:first-child { display: grid; gap: 0; } }
 .go-games { padding: 14px 2px 4px; }
 .go-games h2 { font-size: 15px; margin: 0 0 6px; }
 .go-games ul { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }

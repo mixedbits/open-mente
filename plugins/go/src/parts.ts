@@ -17,6 +17,7 @@ export function button(text: string, act: () => void): HTMLButtonElement {
 const ICONS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", again: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5", undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
   close: "M6 6l12 12M18 6L6 18", first: "M18 5l-7 7 7 7M7 5v14", last: "M6 5l7 7-7 7M17 5v14", play: "M8 5l11 7-11 7z", pause: "M9 5v14M15 5v14",
+  plus: "M12 5v14M5 12h14", minus: "M5 12h14",
   remove: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
 } as const;
 

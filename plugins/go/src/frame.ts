@@ -422,7 +422,7 @@ class GoBoard {
         rows.push(row);
       }
     }
-    const rank = made("div", "go-row");
+    const rank = made("div", "go-level");
     const label = made("label", "", "KataGo plays like");
     const slider = made("input");
     const said = made("output", "", rankInWords(this.#rank));
@@ -430,12 +430,21 @@ class GoBoard {
     label.htmlFor = "go-rank";
     slider.dataset["key"] = "rank";
     slider.setAttribute("aria-valuetext", rankInWords(this.#rank));
-    slider.addEventListener("input", () => {
+    const tell = (): void => {
       this.#rank = RANKS[Number(slider.value)]!;
       said.textContent = rankInWords(this.#rank);
       slider.setAttribute("aria-valuetext", said.textContent);
+    };
+    slider.addEventListener("input", tell);
+    // Dragged, it stops at every rank; one rank alone is easier pressed. (Its value stays within its ends by itself.)
+    const by = (name: "minus" | "plus", step: number): HTMLElement => icon(name, step < 0 ? "One rank weaker" : "One rank stronger", () => {
+      slider.value = String(Number(slider.value) + step);
+      tell();
     });
-    rank.append(label, slider, said);
+    const [head, row] = [made("div"), made("div", "go-bar")];
+    head.append(label, said);
+    row.append(by("minus", -1), slider, by("plus", 1));
+    rank.append(head, row);
     rows.push(rank);
     const now = this.#match ?? this.#left;
     if (now && !now.match.end && isGame(now)) rows.push(made("p", "go-hint", `The game you are in is kept, in Your games${this.#isStarted ? " below" : " under Play Go"}.`));
