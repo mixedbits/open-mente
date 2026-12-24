@@ -1,3 +1,4 @@
+import { lesson, promptFor } from "./questions.ts";
 import { outcome, undo, pack, unpack, matchOf, type Match } from "./match.ts";
 import { turn } from "./rules.ts";
 import { draw, describe, blockOf } from "./board.ts";
@@ -22,7 +23,8 @@ declare const openmente: {
 };
 
 openmente.onShow((root, shown) => {
-  const original = read(shown.block);
+  const { game: original, question } = lesson(shown.block);
+  let asking = !!question && !shown.graded;
   let line = original,
     index = line.moves.length;
   let match: Match | null = null,
@@ -45,7 +47,10 @@ openmente.onShow((root, shown) => {
       /* Ignore invalid or obsolete saves. */
     }
   }
-  restore(shown.kept);
+  if (!question || (!shown.graded && (shown.kept as { match?: unknown })?.match)) {
+    restore(shown.kept);
+    if (match) asking = false;
+  }
   root.innerHTML = `<style>
     main{max-width:480px;margin:auto;font:14px/1.45 system-ui;color-scheme:${shown.dark ? "dark" : "light"};color:${shown.dark ? "#e3ecf7" : "#233244"}}
     svg{width:100%;height:auto;display:block;cursor:crosshair}
@@ -209,6 +214,7 @@ openmente.onShow((root, shown) => {
   });
   button(nav, "Original", () => {
     match = null;
+    asking = !!question && !shown.graded;
     review = false;
     line = original;
     index = line.moves.length;
@@ -221,6 +227,51 @@ openmente.onShow((root, shown) => {
     study.setAttribute("aria-pressed", "false");
     move("PASS");
   });
+  async function attempt(p: string) {
+    if (!question) return;
+    let after: Game;
+    try {
+      after = play(original, p);
+    } catch (e) {
+      message.textContent = (e as Error).message;
+      return;
+    }
+    pending = true;
+    const token = ++epoch;
+    message.textContent = "Checking " + p + "…";
+    try {
+      const result = await openmente.ask({ lesson: shown.block, move: p });
+      if (token !== epoch) return;
+      if (result === null) {
+        message.textContent = "No clear comparison. Try another move or explore the board.";
+        return;
+      }
+      if (result !== true) {
+        message.textContent =
+          question.kind === "best" ? "KataGo found a stronger line. Try again." : "Try again. " + promptFor(question);
+        return;
+      }
+      asking = false;
+      line = after;
+      index = line.moves.length;
+      input.value = "";
+      update();
+      message.textContent =
+        question.kind === "capture"
+          ? "Correct. The group lost its last liberty."
+          : question.kind === "escape"
+            ? "Correct. The group now has at least two liberties."
+            : "KataGo supports this continuation.";
+    } catch (e) {
+      if (token === epoch) message.textContent = (e as Error).message;
+    } finally {
+      if (token === epoch) pending = false;
+    }
+  }
+  const explore = button(form, "Explore", () => {
+    asking = false;
+    update();
+  });
   function move(p: string) {
     if (
       shown.graded ||
@@ -229,6 +280,10 @@ openmente.onShow((root, shown) => {
       (match && !review && turn(line) !== match.side)
     )
       return;
+    if (asking) {
+      void attempt(p);
+      return;
+    }
     if (inspect) {
       if (!current(at(line, index)).has(p)) {
         message.textContent = "Choose a stone.";
@@ -268,7 +323,7 @@ openmente.onShow((root, shown) => {
   function identity(g: Game) {
     return blockOf({ ...g, mark: [] });
   }
-  if (!shown.graded)
+  if (!shown.graded && !question)
     openmente.onTold((data) => {
       const note = data as { position?: unknown; mark?: unknown } | null;
       const g = at(line, index);
@@ -301,9 +356,11 @@ openmente.onShow((root, shown) => {
     const active = !!match && !review && !resultText;
     const token = ++epoch;
     pending = active && turn(g) !== match?.side;
-    settings.hidden = shown.graded || active;
+    settings.hidden = shown.graded || active || asking;
+    study.hidden = asking;
+    explore.hidden = !asking;
     actions.hidden = !active;
-    nav.hidden = active;
+    nav.hidden = active || asking;
     retry.hidden = true;
     take.disabled = !match || !undo(line, match);
     prev.disabled = index === 0;
@@ -317,9 +374,11 @@ openmente.onShow((root, shown) => {
     message.textContent =
       resultText ||
       "Move " + index + " / " + line.moves.length + (last ? " · " + last : "") + (pending ? " · KataGo is thinking…" : "");
-    if (save && !shown.graded) saveState();
+    if (asking && question) message.textContent = promptFor(question);
+    if (save && !shown.graded && !asking) saveState();
     if (pending) void opponent(token);
   }
   update(!!shown.started);
-  if (!shown.graded && original.mark.length) openmente.tell({ position: identity(original), mark: original.mark.join(" ") });
+  if (!shown.graded && !question && original.mark.length)
+    openmente.tell({ position: identity(original), mark: original.mark.join(" ") });
 });

@@ -34,3 +34,20 @@ Take back your last decision, including the reply, or switch to **Study both sid
 **Your games** resumes unfinished games and replays finished games. Games stay local to the learner.
 
 On Apple silicon after building, run `node plugins/go/scripts/browser.mjs` from the workspace root with Playwright Chromium installed.
+
+## Ungraded questions
+
+```interactive
+kind: go.board
+title: Save the black stone
+black: B1
+white: A1 B2
+ask: escape B1
+```
+
+An escape must leave the target group with at least two liberties. Extending at C1 and capturing at A2 both work here.
+Use `ask: capture A1` to ask for a capture instead. No answer key is sent to the frame.
+For `ask: best`, the worker compares searched moves only. It accepts estimates within half a point of the top line
+when there is a clear gap of at least two points to the alternatives and enough visits to compare.
+With insufficient evidence it abstains. The learner can always switch to free study.
+Graded boards disable practice feedback and play.
