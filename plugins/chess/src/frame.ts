@@ -323,6 +323,8 @@ class ChessBoard {
   /** Where each square is in the drawing, whose size is `width` by `height`. */
   #drawnAt = { width: 0, height: 0, boxes: new Map<number, { x: number; y: number; w: number; h: number }>() };
   #points: SVGSVGElement | undefined;
+  /** What the tutor pointed at last, and in which position: there again whenever that is on the board. */
+  #shown: { at: string; points: Pointed } | undefined;
   #offered: { start: Position; side: Side; note?: HTMLElement } | undefined;
   /** Counts what was asked of the engine: an answer to anything but the last is too late. */
   #asked = 0;
@@ -377,7 +379,10 @@ class ChessBoard {
     if (this.#isBlank) {
       openmente.onTold((told) => {
         if (told && "who" in told) this.#sayWhere();
-        else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) this.#point(told.show);
+        else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) {
+          this.#shown = { at: told.at, points: told.show };
+          this.#point(told.show);
+        }
       });
     } else if (board.sans.length === 0 && board.points.some(({ arrows, marks }) => arrows.length + marks.length > 0) && !board.question) new Talk(this.#whole, [this.#holder, this.#below], board);
     // Opened to play: straight to the game that was left, or to a new one.
@@ -566,6 +571,7 @@ class ChessBoard {
     // A puzzle that counts takes one move: another once that is taken back.
     this.#legal = (this.#puzzle && (this.#own || !this.#puzzle.isOpen)) || this.#game?.end || (this.#review && !this.#offered) || (this.#game && this.#offered) || this.#position.turn !== side ? [] : movesFrom(this.#position);
     this.#show();
+    if (this.#shown?.at === standingOf(this.#position) && !this.#offered) this.#point(this.#shown.points);
   }
 
   #show(): void {
@@ -1567,7 +1573,7 @@ class Talk {
   }
 
   #tellWhere(): void {
-    this.#where.textContent = this.#isLive ? "Shown on your board." : "Your board has moved on since.";
+    this.#where.textContent = this.#isLive ? "Shown on your board." : "Not on your board now.";
   }
 
   /** By hand: it stays there. */
@@ -1592,7 +1598,7 @@ class Talk {
     const on = this.#talk.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset["key"] : undefined;
     this.#tellWhere();
     this.#caption.textContent = this.#board.captions[step]!;
-    const open = button("Show the board here", () => {
+    const open = button("Show board", () => {
       this.#unfold();
       this.#own[0]!.querySelector<HTMLElement>('button[tabindex="0"]')?.focus({ preventScroll: true });
     });

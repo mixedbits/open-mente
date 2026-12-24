@@ -186,16 +186,18 @@ export function WidgetFigure({ view, block, waiting = false }: { view: WidgetVie
   const [height, setHeight] = useState<number | null>(null);
   const [isKept, setIsKept] = useState(true);
   const [isStuck, setIsStuck] = useState(false);
-  const [isNew, setIsNew] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setIsNew(false), FIRST);
-    return () => clearTimeout(timer);
-  }, []);
   const { words, title, name } = view;
   const framed = view.frame && block !== undefined;
+  const isStarted = useContext(IsStarted);
+  const [isNew, setIsNew] = useState(true);
+  useEffect(() => {
+    if (!framed) return;
+    const timer = setTimeout(() => setIsNew(false), FIRST);
+    return () => clearTimeout(timer);
+  }, [framed]);
   const drawn = framed && height !== null;
   // Beside one opened by itself, the picture isn't put there first: what is drawn may be words about that one, and it would only flash.
-  const isAwaited = isNew && !drawn && [...startedOnes.values()].includes(view.plugin);
+  const isAwaited = (waiting || framed) && isNew && !drawn && !isStarted && [...startedOnes.values()].includes(view.plugin);
   const svg = view.svg === broken || isAwaited ? null : view.svg;
   const note = widgetNote({ ...view, svg });
   return (
