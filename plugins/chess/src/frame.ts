@@ -21,11 +21,13 @@ interface Shown {
   graded: boolean;
   /** It was opened by itself, from the goal's page: the app tells of what the tutor is asked with it open. */
   started?: boolean;
+  /** It is a puzzle that counts: a move on it is the answer, given to the app, which has it graded once it is submitted. */
+  answer?: { given: string | null; isOpen: boolean } | null;
   /** What was kept of this board, and of the board played on last. */
   kept: unknown;
   latest: unknown;
 }
-declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void; record(id: string, data: unknown): void; records(): Promise<{ id: string; at: string; data: unknown }[]>; tell(data: Told): void; onTold(hear: (data: Told | null) => void): void; onTutor?(hear: (what: string) => void): void };
+declare const openmente: { onShow(draw: (root: HTMLElement, shown: Shown) => void): void; ask(data: unknown): Promise<unknown>; keep(state: unknown, words: string): void; record(id: string, data: unknown): void; give(answer: string): void; records(): Promise<{ id: string; at: string; data: unknown }[]>; tell(data: Told): void; onTold(hear: (data: Told | null) => void): void; onTutor?(hear: (what: string) => void): void };
 
 /**
  * What boards say to each other on the page. The one played on says where it stands (`live`), when it changes and when
@@ -305,6 +307,8 @@ class ChessBoard {
   /** The game whose removal is being asked about. */
   #removing = "";
   #isStarted = false;
+  /** It is a puzzle that counts, and whether a move can still be given. */
+  readonly #puzzle: { isOpen: boolean } | undefined;
   /** What the tutor was asked about and hasn't answered: which game, and for which of the learner's moves. */
   #question: { id: string; at: number } | undefined;
   /** Whether it is being asked if they give up. */
@@ -334,8 +338,9 @@ class ChessBoard {
   #picked: number | undefined;
   #focused = 0;
 
-  constructor(root: HTMLElement, board: Board, { dark, kept, latest, started }: Shown) {
+  constructor(root: HTMLElement, board: Board, { dark, kept, latest, started, answer }: Shown) {
     this.#isStarted = started === true;
+    this.#puzzle = answer ? { isOpen: answer.isOpen } : undefined;
     this.#board = board;
     this.#theme = dark ? "dark" : "light";
     this.#width = Math.min(MOST_WIDTH, Math.max(200, root.clientWidth || MOST_WIDTH));
@@ -347,7 +352,7 @@ class ChessBoard {
     this.#below.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && this.#choosing) this.#giveUp();
     });
-    const last = readKept(kept);
+    const last = answer ? undefined : readKept(kept);
     const game = last && gameOf(last);
     // A finished one is shown only where nothing else is.
     if (game && (this.#isBlank || (!game.end && game.moves.length > 0))) this.#left = last;
@@ -359,6 +364,13 @@ class ChessBoard {
     root.replaceChildren(this.#whole);
     this.#lesson(undefined);
     this.#keepRoom();
+    if (answer) {
+      const given = answer.given === null ? undefined : play(this.#position, answer.given);
+      if (!given?.ok) return;
+      this.#own = { from: this.#step, positions: [this.#position, given.position], sans: [given.san] };
+      this.#ownLine(false);
+      return;
+    }
     this.#takeOver(kept, last);
     // An app that is older doesn't say when the tutor helped.
     openmente.onTutor?.((what) => (what === "asked" ? this.#asks() : this.#wasHelped()));
@@ -551,7 +563,8 @@ class ChessBoard {
     // In a game, only the learner's own pieces, when it is their turn.
     // While one is offered, the first move begins it; but not over a game that is still on the board.
     const side = this.#game?.side ?? this.#offered?.side ?? this.#position.turn;
-    this.#legal = this.#game?.end || (this.#review && !this.#offered) || (this.#game && this.#offered) || this.#position.turn !== side ? [] : movesFrom(this.#position);
+    // A puzzle that counts takes one move: another once that is taken back.
+    this.#legal = (this.#puzzle && (this.#own || !this.#puzzle.isOpen)) || this.#game?.end || (this.#review && !this.#offered) || (this.#game && this.#offered) || this.#position.turn !== side ? [] : movesFrom(this.#position);
     this.#show();
   }
 
@@ -684,6 +697,7 @@ class ChessBoard {
     if (this.#game && !this.#isStarted) delete this.#game.help;
     if (this.#game) this.#keep();
     this.#ownLine(moving);
+    if (this.#puzzle) openmente.give(played.san);
     if (byKeyboard) this.#buttons.get(this.#focused)?.focus({ preventScroll: true });
     if (this.#game) this.#engine();
   }
@@ -1262,6 +1276,19 @@ class ChessBoard {
     this.#fill(this.#said, isRight ? bar([icon("again", "Back to the question", again)], [button("Play from here", () => this.#offer(this.#position, true))]) : bar([button("Try again", again), button("Show me", show)]));
   }
 
+  /** Under a puzzle that counts: the move given, and never what it is worth. */
+  #tellGiven(isOpen: boolean): void {
+    const given = this.#own?.sans[0];
+    this.#said.textContent = given ? `Your answer: ${given}` : isOpen ? "Make your move on the board." : "";
+    const back = icon("undo", "Take back", () => {
+      if (!this.#own) return;
+      this.#return(this.#own.from);
+      openmente.give("");
+    });
+    back.setAttribute("aria-disabled", String(!given));
+    this.#fill(this.#said, ...(isOpen ? [bar([back])] : []));
+  }
+
   /** A board with nothing on it but the start of a game is there to play on: no figure to come back to. */
   get #isBlank(): boolean {
     return !this.#board.question && this.#board.positions.length === 1 && writeFen(this.#board.positions[0]!) === START;
@@ -1288,6 +1315,10 @@ class ChessBoard {
     }
     if (this.#answer) {
       this.#tellAnswer();
+      return;
+    }
+    if (this.#puzzle) {
+      this.#tellGiven(this.#puzzle.isOpen);
       return;
     }
     const here = this.#position;

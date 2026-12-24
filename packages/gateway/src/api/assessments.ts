@@ -61,10 +61,10 @@ export async function handleAssessments(deps: AssessmentDeps, req: IncomingMessa
     }
     if (method === "GET") {
       // What each check would take: the starting-point check and each milestone's checkpoint. Never blocks the page.
-      // Concepts whose pack needs the checker are skipped when it's missing, as create() does.
+      // Concepts whose pack needs the checker are skipped when it's missing, as create() does; a plugin's exercises cost nothing.
       const concepts = (kind: "diagnostic" | "checkpoint", milestoneId: string | null) => {
         try {
-          return assessments.pick(goal, kind, milestoneId).filter((c) => !(packFor(c)?.needsVerifier && !deps.verifier)).length;
+          return assessments.pick(goal, kind, milestoneId).map((c) => packFor(c, goal.id)).filter((pack) => pack && !pack.supply && !(pack.needsVerifier && !deps.verifier)).length;
         } catch {
           return 0;
         }

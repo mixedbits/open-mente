@@ -6,11 +6,12 @@ export * from "./widget.ts";
 export type Data = null | boolean | number | string | Data[] | { [key: string]: Data };
 /**
  * What a plugin and the app may ask of each other, by number. 2 adds figures that ask their plugin something and are kept
- * as they were left (`KindDescription.asks`), and one to start from a goal's page (`PluginManifest.start`).
+ * as they were left (`KindDescription.asks`), and one to start from a goal's page (`PluginManifest.start`). 3 adds
+ * exercises that count, answered on a figure and graded by the plugin (`PluginManifest.exercises`).
  */
-export const PLUGIN_CONTRACT = 2;
+export const PLUGIN_CONTRACT = 3;
 /** Those the app runs: a plugin written for an earlier one is as good as it was. */
-export const PLUGIN_CONTRACTS = [1, 2] as const;
+export const PLUGIN_CONTRACTS = [1, 2, 3] as const;
 export const PLUGIN_MESSAGE_BYTES = 64 * 1024;
 export const INTERACTIVE_CHARS = 4000;
 
@@ -52,6 +53,30 @@ export interface PluginManifest {
   kinds?: KindDescription[];
   /** A figure the learner can open from the page of a goal it is on for: a short name for the button, and the figure's block (contract 2). */
   start?: { label: string; block: string };
+  /**
+   * Exercises it sets for practice and checks, answered on a figure of `kind` and graded as its `task` (contract 3). It is
+   * asked for them for a concept whose title holds one of `topics`, whole words, in a goal the plugin is on for.
+   */
+  exercises?: { kind: string; task: string; topics: string[] };
+}
+
+/** An exercise as a plugin sets it: what the learner sees, and apart from it what they mustn't see before they answer. */
+export interface Exercise {
+  /** The question, in a sentence or two. */
+  ask: string;
+  /** The figure it is answered on, as a block of the kind declared. It says nothing of the answer. */
+  block: string;
+  /** What `grade` is given back as its `description`: never sent to the page. */
+  key: Data;
+  /** The right answer, as the figure would give it. */
+  answer: string;
+  /** Why it is right; and a figure that shows it, if one does. */
+  solution: string;
+  solved?: string;
+  /** From the least help to the most. */
+  hints: string[];
+  /** 1 routine, 2 standard, 3 challenging. */
+  difficulty: number;
 }
 
 export type PluginRequest =
@@ -63,6 +88,9 @@ export type PluginRequest =
   | { id: number; method: "read"; kind: string; text: string }
   /** The figure as a picture that stands on its own, and in words: `{ svg, words }`. Kept, and shown when the plugin isn't there. */
   | { id: number; method: "still"; kind: string; description: Data }
+  /** Exercises about `topics` (those of its own that the concept's title holds), as an `Exercise[]`: `avoid` is the blocks of those the learner had. */
+  | { id: number; method: "exercises"; kind: string; task: string; topics: string[]; count: number; difficulty: number; avoid: string[] }
+  /** Whether an answer is right: `{ score, feedback }`, from 0 to 1 and in words. `description` is the exercise's key, `answer` what the figure gave. */
   | { id: number; method: "grade"; kind: string; description: Data; task: string; answer: Data }
   /** What its figure on the page asks, in the plugin's own form; the learner is waiting. */
   | { id: number; method: "ask"; kind: string; data: Data };

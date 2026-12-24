@@ -172,9 +172,10 @@ function recordOfTarget(store: Store, target: PromptTarget, id: number): BuildRe
 
 /** Does a concept's practice find its material first (art)? Its prompt is then never chosen. */
 function gathers(store: Store, conceptId: string): boolean {
-  const concept = store.db.get<{ pack: string; kind: string }>("SELECT pack, kind FROM concepts WHERE id = ?", conceptId);
+  const concept = store.db.get<{ goal_id: string; title: string; pack: string; kind: string }>("SELECT goal_id, title, pack, kind FROM concepts WHERE id = ?", conceptId);
   if (!concept) return false;
-  return !!packFor(concept)?.gather;
+  const pack = packFor(concept, concept.goal_id);
+  return !!(pack?.gather || pack?.supply);
 }
 
 /** A worksheet's or a check's main prompts, by concept: those whose prompt can be chosen (not art's). */

@@ -65,10 +65,10 @@ describe("interleaving", () => {
     tick(60);
     store.recordEvidence(c!, { kind: "problem", score: 1, grader: "deterministic" });
     const concepts = store.concepts(g.id);
-    expect(interleaveCandidate(store, concepts, c!)?.id).toBe(a);
-    expect(interleaveCandidate(store, concepts, a!)?.id).toBe(b);
+    expect(interleaveCandidate(store, g.id, concepts, c!)?.id).toBe(a);
+    expect(interleaveCandidate(store, g.id, concepts, a!)?.id).toBe(b);
     expect(concepts.find((x) => x.id === d)?.mastery.evidenceCount).toBe(0);
     const general = store.addConcept(g.id, { title: "Essay", pack: "general", masteryCriteria: "x" });
-    expect(interleaveCandidate(store, store.concepts(g.id).filter((x) => x.id === general || x.id === c), c!)).toBeNull();
+    expect(interleaveCandidate(store, g.id, store.concepts(g.id).filter((x) => x.id === general || x.id === c), c!)).toBeNull();
   });
 });

@@ -9,6 +9,8 @@ An official plugin. It isn't in the app's download. In a goal about chess:
 - **Two ratings** from the finished games: with help, and on their own, which takes off what the tutor's help and moves taken back are worth (`src/rating.ts`; measured by `scripts/help.ts`).
 - **The tutor points.** With a game open, the steps of a board it writes about that position are drawn on the learner's own board.
 - **Boards that ask.** With `answer "O-O-O"`, `right "why"` and `wrong "a hint"`, a board says at once whether the learner's move is right.
+- **Puzzles that count** (`src/puzzles.ts`): practice, checkpoints and one question of a lesson's check, for concepts whose title names a topic it has some for. `puzzles.csv` holds 6,522, chosen by
+  `scripts/puzzles.ts` from [Lichess's collection](https://database.lichess.org/#puzzles), which is in the public domain (CC0): positions from games, with one move clearly best and a rating from the people who tried it.
 - **The rules check what models write.** Every board is played out, and so is a line in the text from move 1
   (`1. e4 e5 2. Nf3`), from the start of a game or a position the text shows. A move that can't be played goes back to the
   model, with what could be. Where the start is only a guess
@@ -43,6 +45,7 @@ It is then in **Settings → Plugins**.
 | `src/figure.ts` | A board as it is written, read and drawn |
 | `src/game.ts`, `src/played.ts` | The engine's move at a rating; a game, and when it is over |
 | `src/levels.ts`, `src/pick.ts` | How a player of each rating plays, and which move that comes to. `scripts/levels.ts` measures them |
+| `src/puzzles.ts`, `puzzles.csv` | Setting puzzles about a concept's topics, and grading a move. `scripts/puzzles.ts` chooses them |
 | `src/lines.ts`, `src/check.ts`, `src/facts.ts` | Finding the chess in a text, and what the rules say of it |
 | `src/engine.ts`, `src/judge.ts`, `src/gains.ts` | Asking the engine; what it says in words; what a line is said to win |
 | `src/sees.ts`, `src/claims.ts`, `src/openings.ts` | What attacks, defends and pins what; claims of a pin; openings by name |

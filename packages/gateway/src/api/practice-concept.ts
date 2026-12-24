@@ -31,8 +31,9 @@ type Pack = NonNullable<ReturnType<typeof packFor>>;
 
 /** What "5 more problems" would take with the drill model (tokens; cost when priced). Never blocks the page. */
 async function moreProblemsEstimate({ deps, store, home }: PracticeContext, { concept, goal }: Pick<ConceptWithGoal, "concept" | "goal">) {
-  const pack = packFor(concept);
-  if (!pack) return null;
+  const pack = packFor(concept, goal.id);
+  // One that writes nothing costs nothing.
+  if (!pack || pack.supply) return null;
   if (pack.needsVerifier && !deps.verifier) return null;
   return quickEstimate(async () => {
     const config = await loadConfig(home);
@@ -83,7 +84,7 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
       // The age band the page is laid out for (D101): the youngest answer without the formula box (PW1).
       band: bandOf(goal.audienceGrade)?.id ?? null,
       concept: c,
-      supported: !!packFor(c),
+      supported: !!packFor(c, goal.id),
       // Skills improve gradually: show the recent scores, not just the mastery estimate.
       trend: store.evidenceTrend(c.id),
       // What the score is made of: the answers, how much each counts, and the one that moved it last (GI1).
@@ -107,11 +108,11 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
 }
 
 /** The pack that writes this concept's problems, or the reason the concept has no practice of its own here. */
-function packToPractise({ deps }: PracticeContext, concept: ConceptWithGoal["concept"]): Pack {
+function packToPractise({ deps }: PracticeContext, { concept, goal }: ConceptWithGoal): Pack {
   if (concept.subgoal) throw new HttpError(409, "has_roadmap", `"${concept.title}" has its own roadmap: practise its concepts there.`);
   if (concept.sameAs) throw new HttpError(409, "elsewhere", `"${concept.title}" is studied in another goal, as "${concept.sameAs.title}": practise it there.`);
   if (concept.big) throw new HttpError(409, "big_topic", `"${concept.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
-  const pack = packFor(concept);
+  const pack = packFor(concept, goal.id);
   if (!pack) throw new HttpError(409, "pack_unsupported", `Practice for ${concept.pack} concepts isn't available yet.`);
   if (pack.needsVerifier && !deps.verifier) throw new HttpError(503, "verifier", "The checker isn't available.");
   return pack;
@@ -178,9 +179,9 @@ export async function generatePractice(ctx: PracticeContext, conceptId: string):
   } catch (err) {
     toHttp(err);
   }
-  const pack = packToPractise(ctx, found.concept);
+  const pack = packToPractise(ctx, found);
   const config = await loadConfig(home);
-  if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  if (!config.models.primary && !pack.supply) throw new HttpError(409, "no_model", "Connect a model first.");
   const target = { kind: "practice" as const, goal: found.goal, conceptId: found.concept.id };
   const prompt = await resolvePromptChoice({ ...ctx.deps, store, home }, store, target, body.prompt, null);
 

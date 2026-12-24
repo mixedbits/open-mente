@@ -55,7 +55,7 @@ export function checkStep({ session, lesson, phoneButton, moreBusy, moreError, m
       {/* Answering on the phone is about these questions: it sits with them. */}
       <div className="step-tools">{phoneButton}</div>
       {lesson.checkQuestions.map((q, i) => (
-        <CheckQuestion key={i} sessionId={session.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} correctIndex={q.correctIndex} initial={session.progress.checks.find((c) => c.index === i)} band={session.band ?? null} onAsk={onAsk} formulas={writesFormulas(session)} onAnswered={onAnswered} />
+        <CheckQuestion key={i} sessionId={session.id} index={i} question={q.question} problem={q.kind === "problem"} options={q.kind === "choice" ? q.options : undefined} onFigure={q.kind === "figure"} worked={q.solution} correctIndex={q.correctIndex} initial={session.progress.checks.find((c) => c.index === i)} band={session.band ?? null} onAsk={onAsk} formulas={writesFormulas(session)} onAnswered={onAnswered} />
       ))}
       {/* Which objectives the answers so far have shown (GI3). */}
       <ObjectiveResults results={objectiveResults(lesson.objectives, lesson.checkQuestions, session.progress.checks)} />

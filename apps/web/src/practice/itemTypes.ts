@@ -14,6 +14,7 @@ export const TYPE_HINT: Record<PracticeItem["type"], string> = {
   identify: "",
   analysis: "What do you see, and what does it do?",
   task: "",
+  figure: "",
 };
 
 /** Answers a model grades (the rest are checked by code, at no cost). */

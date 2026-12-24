@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { check } from "./check.ts";
 import { checkGains } from "./gains.ts";
@@ -6,14 +7,25 @@ import { facts } from "./facts.ts";
 import { figures, readBoard } from "./figure.ts";
 import { reply } from "./game.ts";
 import { written } from "./check.ts";
+import { gradeMove, pose, readPuzzles, type Wanted } from "./puzzles.ts";
 
 /** What the app asks this plugin: what its `plugin.json` says it does. */
-export type Request = Asked<"facts", "text"> | Asked<"check", "text"> | Asked<"read", "text"> | Asked<"still", "description"> | Asked<"ask", "data">;
+export type Request = Asked<"facts", "text"> | Asked<"check", "text"> | Asked<"read", "text"> | Asked<"still", "description"> | Asked<"ask", "data"> | Asked<"exercises", keyof Wanted> | Asked<"grade", "description" | "answer">;
 type Asked<Method extends PluginRequest["method"], What extends string> = Pick<Extract<PluginRequest, { method: Method }>, "method" | (What & keyof Extract<PluginRequest, { method: Method }>)>;
 
 /** The width a still picture is drawn for. */
 const STILL_WIDTH = 480;
 const MOST_WORDS = 1900;
+
+/** Beside the program, as the build puts it; in the source, beside `src`. */
+const PUZZLES = ["puzzles.csv", "../puzzles.csv"].map((name) => new URL(name, import.meta.url));
+function puzzleFile(): string {
+  try {
+    return readFileSync(PUZZLES[0]!, "utf8");
+  } catch {
+    return readFileSync(PUZZLES[1]!, "utf8");
+  }
+}
 
 /** `until`: when the answer is wanted, by this program's own clock. */
 export async function answer(request: Request, until: number = performance.now() + MOST_TIME): Promise<unknown> {
@@ -23,6 +35,8 @@ export async function answer(request: Request, until: number = performance.now()
     // The block itself is the description: it is all the page needs too, and is read again there.
     case "read": return "script" in readBoard(request.text) ? { block: request.text } : null;
     case "ask": return reply(request.data, until);
+    case "exercises": return pose(readPuzzles(puzzleFile()), request);
+    case "grade": return gradeMove(request.description, request.answer);
     case "still": return still(String((request.description as { block?: unknown }).block));
   }
 }

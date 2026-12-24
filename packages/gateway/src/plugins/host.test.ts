@@ -31,7 +31,7 @@ describe("the plugin boundary", () => {
     const asks = { kinds: [{ name: "fixture-plane", help: "Moves a point.", tasks: [], asks: true }] };
     const start = { label: "Move it", block: "kind: fixture.fixture-plane" };
     const reads = (more: object): boolean => manifestSchema.safeParse({ ...manifest, ...more }).success;
-    expect([reads(asks), reads({ start }), reads({ contract: 2, ...asks, start }), reads({ contract: 3 })]).toEqual([false, false, true, false]);
+    expect([reads(asks), reads({ start }), reads({ contract: 2, ...asks, start }), reads({ contract: 4 })]).toEqual([false, false, true, false]);
     expect(reads({ kinds: [{ name: "a", help: "A.", tasks: [], beside: "Point." }] })).toBe(false);
     expect(reads({ contract: 2, start: { ...start, block: "kind: other.board" } })).toBe(false);
     expect(reads({ contract: 2, start: { ...start, block: "kind: fixture.other" } })).toBe(false);

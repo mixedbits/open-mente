@@ -19,6 +19,7 @@ in a fork, with keys of its own).
 | **Draw figures** in lessons and replies | `kinds`, `frame.js` | play the moves of a lesson on a board |
 | **Answer its figure** while the learner uses it | `asks`, `openmente.ask` | play against them |
 | **Ask the learner something** in a figure, and react at once | `asking`, its own rows | "find the move": right or wrong, and why |
+| **Set questions that count**, and grade them | `exercises`, `openmente.give` | puzzles in practice, checkpoints and a lesson's check |
 | **Open from a goal's page** | `start` | **Play chess** |
 | **Let the tutor see** what the learner is doing | `openmente.keep(state, words)` | advise on the game that is open |
 | **Let the tutor point** at the learner's figure | `beside`, `openmente.tell` | draw arrows on their own board |
@@ -27,7 +28,7 @@ in a fork, with keys of its own).
 
 Each is optional. Start with `facts` or one figure.
 
-**What it can't do**, whatever it asks: call a model or see an API key, change the learner's record or what counts as evidence, or add pages
+**What it can't do**, whatever it asks: call a model or see an API key, change the learner's record or what counts as evidence (it says whether an answer to its own exercise is right, and the app what that counts for), or add pages
 of its own. The app does those. A figure's page also has no network. A plugin's process is given no key and an empty environment, but it isn't
 a sandbox: it runs as the learner, which is why every plugin is reviewed.
 
@@ -154,7 +155,8 @@ Every request has an `id` and a `method`; the reply is `{ id, result }`, or `{ i
 | `read` | `kind`, `text`: a figure's block | a description of it, or `null` when it can't be read |
 | `still` | `kind`, `description`: what `read` answered | `{ svg, words }`: the SVG with its `xmlns`, and words that aren't empty |
 | `ask` | `kind`, `data`: what its figure asks | whatever the figure needs |
-| `grade` | `kind`, `description`, `task`, `answer` | *(not used by the app yet: a plugin's own graded tasks aren't built)* |
+| `exercises` | `kind`, `task`, `topics` (those of its own the concept's title holds), `count`, `difficulty` (1 to 3), `avoid`: the blocks of those the learner had | a list, as below; fewer when there are no more |
+| `grade` | `kind`, `task`, `description`: the exercise's `key`, `answer`: what the figure gave | `{ score, feedback }`: from 0 to 1, and words for the learner |
 
 - **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them. Past that the app goes on
   without it. Three failures in a row and it is left alone for five minutes.
@@ -171,7 +173,8 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 
 | | |
 |---|---|
-| `onShow(draw)` | `draw(root, { kind, block, dark, graded, started, kept, latest })` draws into `root`. When it throws, the figure's picture stays |
+| `onShow(draw)` | `draw(root, { kind, block, dark, graded, started, answer, kept, latest })` draws into `root`. When it throws, the figure's picture stays |
+| `give(text)` | In an exercise of the plugin's own: the learner's answer, in words they can read (`Nf3`). Again at each change, and `""` when it is taken back |
 | `ask(data)` | A promise of the worker's answer to `ask`. It rejects with the app's words to show the learner: it is refused, or the worker failed |
 | `keep(state, words)` | Keeps this figure as it is now: there as `kept` when it is shown again, and as `latest` in the plugin's other figures. `words` is what the tutor is told: 2,000 characters, and over 4,000 nothing is kept |
 | `record(id, data)`, `records()` | Keeps something for good, or removes it with `null`; a promise of all there are, the last kept first. An `id` is letters, digits, `-` and `_`, at most 40 |
@@ -185,6 +188,31 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 - **Don't grow under the learner's hand.** A conversation scrolls when a figure in it grows. Keep room for the longest of what will stand there.
 - **`started`**: it is the one opened from the goal's page, and not one in a text.
 - **`graded`**: it stands in a question that counts. Give nothing of the answer away.
+
+## Exercises that count
+
+`exercises` in the manifest: `{ "kind": "board", "task": "move", "topics": ["fork", "forks", "rook endgames"] }`, with the task among the kind's `tasks`. For a concept whose title holds one of
+the topics (whole words, so write the plural too), in a goal the plugin is on for, and whose subject has no practice of its own, the app asks the plugin for the concept's practice, its checkpoint's questions and
+one question of its lesson's check. No model is called. Each is:
+
+```json
+{
+  "ask": "Black has just played Kh8. White to move: find the best move.",
+  "block": "kind: chess.board\ntitle: White to move\nposition \"…\"",
+  "key": { "moves": ["d5c7"] },
+  "answer": "Nc7+",
+  "solution": "1. Nc7+ Kd8 2. Nxa8. The idea: a fork.",
+  "solved": "kind: chess.board\ntitle: The solution\nposition \"…\"\nmoves \"Nc7+ Kd8 Nxa8\"",
+  "hints": ["Look for a fork."],
+  "difficulty": 2
+}
+```
+
+- **Only `ask` and `block` are shown before it is answered,** and `hints` one at a time. `key` goes back to `grade` and nowhere else. `solved` can be left out.
+- **The figure is where it is answered.** `onShow` hands it `answer`, `{ given, isOpen }`: draw what was `given`, call `give` with a new answer while `isOpen`, and never say whether it is right. The page has the button that submits it.
+- **It stands for years.** A problem is kept with its key and graded by whatever version of the plugin is there then: go on reading keys written before.
+- **No topic that could mean something else.** One in an unrelated concept's title takes away the practice that concept had.
+- **Know the answer.** It counts for or against the learner, with no second opinion. Where two answers are right, take both, or don't ask it.
 
 ## With the tutor
 
@@ -203,15 +231,16 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 
 | Field | Most | |
 |---|---|---|
-| `contract` | | `2`. The app also runs `1`, which has no `asks`, `asking`, `beside` or `start` |
+| `contract` | | `3`. The app also runs `2`, which has no `exercises`, and `1`, which has no `asks`, `asking`, `beside` or `start` either. An app before 0.4 runs no `3`: a plugin that needs nothing of it says `2` |
 | `id` | 48 | lower-case letters, digits and `-`, a letter first (so are the names of kinds and tools). It is in every lesson that uses a figure of it: never change it |
 | `title` | 80 | |
 | `subjects` | 12 of 60 | it is on for a goal whose text holds one of them |
 | `about` | 240 | for the learner, in Settings |
 | `guidance` | 1000 | |
 | `tools` | 8 | `name`, `description` (400), `arguments` (`number`, `string` or `boolean`), `givesAnswer` |
-| `kinds` | 8 | `name`, `help` (800), `tasks` (`[]`), `asks`, `asking` (900), `beside` (900) |
+| `kinds` | 8 | `name`, `help` (800), `tasks` (`[]`, or that of `exercises`), `asks`, `asking` (900), `beside` (900) |
 | `start` | | `label` (24) and `block` |
+| `exercises` | 120 topics of 40 | `kind`, `task`, `topics` (at least 3 characters each) |
 
 A model reads `help`: name the rows, give one example of each, and say what never to do. What all plugins add to one call that doesn't change from call to call is at most 4,000 characters, and the list of tools 2,800 more;
 the learner pays for each. Facts: 2,000. A line or facts that don't fit are left out whole, not cut. At most three plugins take part in a call. A message to or from the worker: 64 KB. A frame's program: 2 MB. A figure's block: 4,000 characters. A still: 60,000. What `keep` or `record` keeps: 40,000 each, and 1,000 records.

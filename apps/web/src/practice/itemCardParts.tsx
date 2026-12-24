@@ -124,7 +124,7 @@ function grade({ item, appealed }: ItemCardState, last: LastResult) {
       </>
     );
   }
-  if (item.type === "choice") {
+  if (item.type === "choice" || item.type === "figure") {
     return (
       <>
         <strong>{last.correct ? "✓ Right" : "✗ Not right"}</strong>

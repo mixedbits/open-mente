@@ -165,7 +165,7 @@ async function proveChoice(verifier: Verifier | undefined, concept: ConceptView,
  * For a student in kindergarten to grade 2 (LR5), the questions that ask for an explanation are left out when the
  * writer wrote them anyway, as long as one that is answered with a number or a pick remains.
  */
-export function withoutEssays<Q extends { kind?: "problem" | "explain" | "choice" }>(goal: Goal, checks: Q[]): Q[] {
+export function withoutEssays<Q extends Pick<CheckQuestion, "kind">>(goal: Goal, checks: Q[]): Q[] {
   if (bandOf(goal.audienceGrade)?.id !== "k2") return checks;
   const short = checks.filter((q) => q.kind === "problem" || q.kind === "choice");
   return short.length ? short : checks;

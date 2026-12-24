@@ -24,14 +24,18 @@ export function PluginWidget({ block, widget }: { block: string; widget: Widget 
 /** The least and the most a frame is high: one that says it is a mile long doesn't push the lesson away. */
 const HEIGHT = { least: 40, most: 1600 };
 
+/** The longest answer a figure may give, in characters. */
+const MOST_GIVEN = 2000;
+
 /** What a frame said, if it is something a frame may say: how high it is, that it couldn't draw, or what it asks or keeps. */
-export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | { records: number } | { record: string; data: unknown } | "failed" | null {
-  const { om, type, height, id, key, data: asked, state, words } = (data ?? {}) as Record<string, unknown>;
+export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | { give: string } | { records: number } | { record: string; data: unknown } | "failed" | null {
+  const { om, type, height, id, key, data: asked, state, words, text } = (data ?? {}) as Record<string, unknown>;
   if (om !== "widget") return null;
   if (type === "failed") return "failed";
   if (type === "ask" && typeof id === "number") return { ask: id, data: asked ?? null };
   if (type === "records" && typeof id === "number") return { records: id };
   if (type === "record" && typeof key === "string") return { record: key, data: asked ?? null };
+  if (type === "give" && typeof text === "string" && text.length <= MOST_GIVEN) return { give: text };
   if (type === "tell") return { tell: asked ?? null };
   if (type === "keep" && typeof words === "string") return { keep: state ?? null, words };
   if (type !== "size" || typeof height !== "number" || !Number.isFinite(height)) return null;
@@ -40,6 +44,16 @@ export function readFrameMessage(data: unknown): { height: number } | { ask: num
 
 /** Whether the text a figure stands in is a question that counts: its frame is told, and gives nothing of the answer away. */
 export const InGradedQuestion = createContext(false);
+
+/** Set round a question a plugin set itself (CH3b): its figure is where it is answered. */
+export interface FigureAnswer {
+  /** The answer as it stands now; empty when there is none. */
+  given: string;
+  /** It can still be given, or changed. */
+  isOpen: boolean;
+  onGive: (answer: string) => void;
+}
+export const AnswerOnFigure = createContext<FigureAnswer | null>(null);
 
 const TUTOR = "openmente-tutor";
 /** Tells a figure that is open beside the tutor that the learner asked something, and that it was answered. */
@@ -59,6 +73,11 @@ const frames = new Map<Window, string>();
 function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block: string; view: WidgetView; height: number | null; onHeight: (height: number | null) => void; onKept: (wasKept: boolean) => void; onStuck: (isStuck: boolean) => void }) {
   const graded = useContext(InGradedQuestion);
   const started = useContext(IsStarted);
+  const answer = useContext(AnswerOnFigure);
+  /** The answer the figure shows: the one it gave last, or was handed. */
+  const shownAnswer = useRef(answer?.given ?? "");
+  const give = useRef(answer);
+  give.current = answer;
   const frame = useRef<HTMLIFrameElement>(null);
   // A page that says nothing after it has loaded isn't the plugin's: its files changed under the app, or are gone.
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -89,7 +108,11 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
         waiting.current.set("keep" in said ? "" : said.record, () => ("keep" in said ? keepWidget(block, said.keep, said.words) : recordWidget(block, said.record, said.data)));
         void keepAll();
       }
-      else if ("tell" in said) {
+      else if ("give" in said) {
+        if (!give.current?.isOpen) return;
+        shownAnswer.current = said.give;
+        give.current.onGive(said.give);
+      } else if ("tell" in said) {
         for (const [other, plugin] of frames) if (plugin === view.plugin && other !== event.source) other.postMessage({ om: "widget", type: "told", data: said.tell }, "*");
       } else {
         const [id, answered] = "ask" in said ? [said.ask, askWidget(block, said.data)] : [said.records, keeping.current.then(() => widgetRecords(block))];
@@ -122,8 +145,15 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     clearTimeout(quiet.current);
     quiet.current = setTimeout(() => onStuck(true), 4000);
   };
+  const isOpen = answer?.isOpen;
+  useEffect(() => {
+    // Not known to the figure yet: it was closed, or another answer was put back than the one it gave.
+    if (height === null || !answer) return;
+    shownAnswer.current = answer.given;
+    show();
+  }, [isOpen, answer !== null && answer.given !== shownAnswer.current]);
   const show = () => frame.current?.contentWindow?.postMessage({
-    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded, started,
+    om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded, started, answer: answer && { given: answer.given || null, isOpen: answer.isOpen },
   }, "*");
   return (
     <iframe
