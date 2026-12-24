@@ -413,6 +413,22 @@ importers:
         specifier: 0.28.1
         version: 0.28.1
 
+  plugins/poker:
+    dependencies:
+      '@openmente/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      figurefactory:
+        specifier: github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1
+        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1
+      figurefactory-poker:
+        specifier: github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1&path:/packages/poker
+        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1#path:/packages/poker(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1)
+    devDependencies:
+      esbuild:
+        specifier: 0.28.1
+        version: 0.28.1
+
 packages:
 
   '@anthropic-ai/sdk@0.137.0':
@@ -1569,6 +1585,13 @@ packages:
 
   figurefactory-go@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8#path:/packages/go:
     resolution: {gitHosted: true, integrity: sha512-XCNJvoYNsJhZhxroztQ/kSEpA4TDRGSodS2XSn3VFpuCMahdyFb/xmhKuha7+Yh8wca3Eb9BMCcRKoHlCm+nyQ==, path: /packages/go, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8}
+    version: 0.3.0
+    engines: {node: '>=24.11'}
+    peerDependencies:
+      figurefactory: 0.3.0
+
+  figurefactory-poker@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1#path:/packages/poker:
+    resolution: {gitHosted: true, integrity: sha512-Vyn6/kjIx34PFVeMtYS00h8bX//5lIWZModgXe6tXdZGs05clbe7B3QyOBT++BDx0a+8hhQujxpkQ2Ghb0Pftg==, path: /packages/poker, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1}
     version: 0.3.0
     engines: {node: '>=24.11'}
     peerDependencies:
@@ -2994,6 +3017,10 @@ snapshots:
   figurefactory-go@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8#path:/packages/go(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8):
     dependencies:
       figurefactory: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8
+
+  figurefactory-poker@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1#path:/packages/poker(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1):
+    dependencies:
+      figurefactory: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1
 
   figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8: {}
 

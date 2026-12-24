@@ -1,0 +1,37 @@
+{
+  "manifest": {
+    "contract": 3,
+    "id": "poker",
+    "title": "Poker",
+    "subjects": [
+      "poker",
+      "texas holdem",
+      "texas hold em"
+    ],
+    "about": "Study a river call in Texas Hold’em. Compare pot odds, weighted ranges and action EV at the same table.",
+    "guidance": "Explain expected value relative to folding at a river decision. The required equity is the amount to call divided by the pot after calling. In a practice question, let the learner decide before showing hand ranges or solver output.",
+    "kinds": [
+      {
+        "name": "table",
+        "tasks": [
+          "river-decision"
+        ],
+        "asks": true,
+        "help": "Show the built-in heads-up Hold’em river practice spot. Use kind: poker.table and spot: river-call-v1 on separate lines. Add a title if needed. In ungraded lessons, this figure lets the learner choose call or fold, enter break-even equity, and then inspect the range. Do not put the answer in surrounding text."
+      }
+    ],
+    "exercises": {
+      "kind": "table",
+      "task": "river-decision",
+      "topics": [
+        "poker pot odds",
+        "river bluff catching",
+        "river bluff catcher",
+        "holdem river decisions"
+      ]
+    }
+  },
+  "version": "0.1.0",
+  "worker": "worker.mjs",
+  "frame": "frame.js"
+}
