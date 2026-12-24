@@ -190,7 +190,7 @@ export async function answerHomework(deps: TutorDeps, store: Store, id: number, 
   // Homework is the learner's to answer, handed in or not: no plugin helps with it, nor with a figure in the reply.
   const write = (extra = "") => aboutGradedWork(true, async () => {
     const r = await withUsage({ purpose: "tutor", role: "tutor", goalId: goal.id }, () =>
-      streamWithFallback(deps.streamer, chainFor(deps.config, "tutor"), deps.config, { systemPrompt: system + extra, messages: [{ role: "user", content: message, timestamp: Date.now() }] }, () => {}, deps.resolve ?? resolveTarget, { ...drawingTurn(ask.question, TUTOR_REPLY_TOKENS), signal: run.signal }),
+      streamWithFallback(deps.streamer, chainFor(deps.config, "tutor"), deps.config, { systemPrompt: system + extra, messages: [{ role: "user", content: message, timestamp: Date.now() }] }, () => {}, deps.resolve ?? resolveTarget, { effort: "low", ...drawingTurn(ask.question, TUTOR_REPLY_TOKENS), signal: run.signal }),
     );
     // Its figure is looked at before it is reviewed, so what is read is what is shown (D26, D166).
     return (await lookAtFigures(r.text, look)).text.trim();
