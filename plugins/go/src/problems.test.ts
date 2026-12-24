@@ -12,7 +12,7 @@ const about = (title: string) => [...themesOf(namedIn(manifest.exercises.topics,
 
 describe("the problems", () => {
   it("can all be asked, answered and played out, and don't say their answer", () => {
-    expect(all.length).toBeGreaterThan(200);
+    expect(all.length).toBeGreaterThan(500);
     for (const problem of all) {
       const exercise = exerciseOf(problem, new Set())!;
       const name = `${problem.task} ${problem.target} ${problem.black}`;
@@ -53,10 +53,15 @@ describe("what a concept's problems are about", () => {
     expect(manifestSchema.safeParse(manifest).success).toBe(true);
     expect([...manifest.exercises.topics].sort()).toEqual(Object.keys(TOPICS).sort());
     expect(about("Atari and escaping it")).toEqual(["atari", "save"]);
-    expect(about("Double atari")).toEqual(["doubleAtari"]);
     expect(about("Ladders and nets (geta)")).toEqual(["ladder", "net"]);
     expect(about("Life and death: making two eyes")).toEqual(["life"]);
-    for (const title of ["Opening on 9×9", "Territory and counting", "Ko", "Connecting and cutting", "Handicap games"]) expect(about(title), title).toEqual([]);
+    for (const title of ["Opening on 9×9", "Territory and counting", "Ko", "Connecting and cutting", "Handicap games", "Snapback"]) expect(about(title), title).toEqual([]);
+  });
+});
+
+describe("every topic", () => {
+  it("has enough for a few rounds of practice", () => {
+    for (const topic of Object.keys(TOPICS)) expect(pose(all, { topics: [topic], count: 10, difficulty: 2, avoid: [] }).length, topic).toBe(10);
   });
 });
 

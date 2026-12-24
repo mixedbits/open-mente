@@ -11,15 +11,15 @@ An official plugin, like [chess](../chess). It isn't in the app's download. In a
 - **The tutor sees the board that is open**, and points at it: what a board in its reply marks lights up on the learner's own.
 - **Boards that ask**, and say at once whether the learner's move does it: `ask: capture D4`, `ask: escape D4`, `ask: best`.
 - **Problems that count** (`src/problems.ts`): practice, checkpoints and one question of a lesson's check, for concepts whose title names a topic it
-  has some for. `problems.txt` holds PROBLEMCOUNT, made by `scripts/problems.ts` from games KataGo played as people of several ranks: one or two moves work,
-  every other near them plainly doesn't, and how hard it is comes from how likely a 15 kyu and a 5 kyu are to find it.
+  has some for. `problems.txt` holds 534, made by `scripts/problems.ts` from games KataGo played as people of several ranks: one or two moves work,
+  every other on the board has an answer that refutes it, and how hard it is comes from how likely a 15 kyu is to find it.
 - **The rules check what models write:** a board that can't be, or a move that can't be played, goes back to the model with why.
 - **Facts for the models:** the position asked about, who is to play, the groups short of liberties, and KataGo's best lines with what they come to.
 
 The board is [FigureFactory](https://github.com/mixedbits/figure-factory)'s Go add-on; the engine is [KataGo](engine/README.md). Where there is no build of
 it, boards, liberties, questions of capture and escape, and problems still work, and there is nobody to play against.
 
-Not yet: a rating for the learner, a build for anything but Macs with Apple silicon, and more than the first move of a longer problem.
+Not yet: enough problems about snapbacks and double atari to practise them, a rating for the learner, a build for anything but Macs with Apple silicon, and more than the first move of a longer problem.
 
 ## Writing it
 

@@ -23,28 +23,29 @@ export interface Problem {
   level: number;
 }
 
-/** How hard, by how likely a 15 kyu and a 5 kyu are, in hundredths, to play a move that works. */
-export function levelOf(beginner: number, club: number): number {
-  return beginner >= 60 ? 1 : beginner >= 25 || club >= 60 ? 2 : 3;
+/** How hard, by how likely a 15 kyu is, in hundredths, to play a move that works: the easier half, a third, and the rest. */
+export function levelOf(beginner: number): number {
+  return beginner >= 90 ? 1 : beginner >= 60 ? 2 : 3;
 }
 
 export function readProblems(text: string): Problem[] {
   return text.split("\n").filter(Boolean).map((row) => {
-    const [size, turn, black, white, task, target, keys, line, themes, beginner, club] = row.split("|") as [string, Side, string, string, Problem["task"], string, string, string, string, string, string];
-    return { size: Number(size), turn, black, white, task, target, keys: keys.split(" "), line: line.split(" "), themes: themes.split(" ") as Theme[], level: levelOf(Number(beginner), Number(club)) };
+    const [size, turn, black, white, task, target, keys, line, themes, beginner] = row.split("|") as [string, Side, string, string, Problem["task"], string, string, string, string, string];
+    return { size: Number(size), turn, black, white, task, target, keys: keys.split(" "), line: line.split(" "), themes: themes.split(" ") as Theme[], level: levelOf(Number(beginner)) };
   });
 }
 
 const ALL: readonly Theme[] = ["capture", "save"];
 /**
  * What a concept's title may say, and what its problems are then about. The same words are the topics in `plugin.json`: a
- * concept that has none of them (an opening, a plan, counting) keeps the practice it had.
+ * concept that has none of them (an opening, a plan, counting) keeps the practice it had. So does one there are too few for yet:
+ * snapbacks and double atari seldom come up in games.
  */
 export const TOPICS: Readonly<Record<string, readonly Theme[]>> = {
-  "atari": ["atari"], "double atari": ["doubleAtari"],
+  "atari": ["atari"],
   "capturing stones": ["capture"], "capture stones": ["capture"], "captures": ["capture"], "how to capture": ["capture"], "liberties": ["atari"],
   "saving stones": ["save"], "escaping": ["save"], "escape": ["save"], "rescuing stones": ["save"],
-  "ladder": ["ladder"], "ladders": ["ladder"], "net": ["net"], "nets": ["net"], "geta": ["net"], "snapback": ["snapback"], "snapbacks": ["snapback"],
+  "ladder": ["ladder"], "ladders": ["ladder"], "net": ["net"], "nets": ["net"], "geta": ["net"],
   "life and death": ["life"], "two eyes": ["life"], "eye space": ["life"], "making eyes": ["life"], "living groups": ["life"],
   "capturing race": ["race"], "capturing races": ["race"], "semeai": ["race"],
   "tesuji": ["net", "snapback", "doubleAtari", "ladder", "race"], "tactics": ALL, "tactical": ALL, "reading ahead": ALL, "tsumego": ALL, "go problems": ALL,

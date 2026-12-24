@@ -52,7 +52,6 @@
       "task": "point",
       "topics": [
         "atari",
-        "double atari",
         "capturing stones",
         "capture stones",
         "captures",
@@ -67,8 +66,6 @@
         "net",
         "nets",
         "geta",
-        "snapback",
-        "snapbacks",
         "life and death",
         "two eyes",
         "eye space",
