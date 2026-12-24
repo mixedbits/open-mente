@@ -38,7 +38,7 @@ openmente.onShow((root, shown) => {
     button{cursor:pointer}button:hover{background:#69998e26}button:disabled{opacity:.45;cursor:auto}
     input{width:5em;text-transform:uppercase}output,header{display:block;text-align:center;min-height:2.9em}
     [hidden]{display:none}
-  </style><main><header></header><div></div><nav></nav><form><input aria-label="Intersection" maxlength="4" placeholder="D4" autocomplete="off"><button>Play</button></form><section></section><output aria-live="polite"></output></main>`;
+  </style><main><header></header><div></div><nav></nav><form><input aria-label="Intersection" maxlength="4" placeholder="D4" autocomplete="off"></form><section></section><output aria-live="polite"></output></main>`;
   const board = root.querySelector("div")!,
     nav = root.querySelector("nav")!,
     form = root.querySelector("form")!;
@@ -69,6 +69,8 @@ openmente.onShow((root, shown) => {
     index = line.moves.length;
     update();
   });
+  const submit = () => move(input.value.trim().toUpperCase());
+  button(form, "Play", submit);
   const pass = button(form, "Pass", () => move("PASS"));
   function move(p: string) {
     if (shown.graded) return;
@@ -81,9 +83,10 @@ openmente.onShow((root, shown) => {
       message.textContent = (e as Error).message;
     }
   }
-  form.onsubmit = (e) => {
+  input.onkeydown = (e) => {
+    if (e.key !== "Enter") return;
     e.preventDefault();
-    move(input.value.trim().toUpperCase());
+    submit();
   };
   function update(save = true) {
     const g: Game = at(line, index),
