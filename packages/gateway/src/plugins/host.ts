@@ -47,6 +47,8 @@ export type ReviewedPlugin = {
 };
 
 const WORKER_TIMEOUT = 2000;
+/** What a figure asks may take longer: the learner made a move and waits for the answer, and no model does. */
+const ASK_TIMEOUT = 6000;
 /** The largest program a frame is given, in bytes. */
 export const MOST_FRAME = 2 * 1024 * 1024;
 const MAX_WORKERS = 4;
@@ -156,7 +158,7 @@ export class PluginHost {
       await plugin.verify?.();
       if (this.#plugins.get(pluginId) !== plugin) throw new Error("Plugin changed before it could run.");
       signal?.throwIfAborted();
-      const reply = await workerReply(plugin.worker, id, input, signal);
+      const reply = await workerReply(plugin.worker, id, input, operation.method === "ask" ? ASK_TIMEOUT : WORKER_TIMEOUT, signal);
       this.#failed.delete(pluginId);
       return reply;
     } catch (error) {
@@ -199,7 +201,7 @@ export function validData(value: unknown, depth = 0): value is Data {
   return Object.entries(value).every(([key, entry]) => key !== "prototype" && !Object.hasOwn(Object.prototype, key) && validData(entry, depth + 1));
 }
 
-function workerReply(worker: string, id: number, input: string, signal?: AbortSignal): Promise<Data> {
+function workerReply(worker: string, id: number, input: string, time: number, signal?: AbortSignal): Promise<Data> {
   return new Promise((resolve, reject) => {
     const bun = "Bun" in globalThis;
     const subprocess = spawn(process.execPath, bun ? ["run", "--no-env-file", worker] : [worker], {
@@ -221,7 +223,7 @@ function workerReply(worker: string, id: number, input: string, signal?: AbortSi
       else resolve(value);
     };
     const abort = () => done(null, "Plugin request was cancelled.");
-    const timer = setTimeout(() => done(null, "Plugin timed out."), WORKER_TIMEOUT);
+    const timer = setTimeout(() => done(null, "Plugin timed out."), time);
     signal?.addEventListener("abort", abort, { once: true });
     subprocess.on("error", () => done(null, "Plugin could not start."));
     subprocess.stdin.on("error", () => done(null, "Plugin closed its input."));
