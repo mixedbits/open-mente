@@ -2,8 +2,8 @@ import { inCheck, legalMoves, play, type Position, readFen, type Side, unplayabl
 
 /** A game against the engine, as the page keeps it and both sides of the plugin read it: where it began, and its moves. */
 
-/** The ratings the learner can choose from: moves by chance alone are about 600 on the engine's scale, so nothing is below it. */
-export const LEAST = 600;
+/** The ratings the learner can choose from: the engine's own scale starts at 1000. */
+export const LEAST = 1000;
 export const MOST = 3400;
 export const STEP = 50;
 const MOST_MOVES = 800;

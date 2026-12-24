@@ -7,6 +7,7 @@ without endgame tablebases, which it isn't given here.
 | File | |
 | --- | --- |
 | `arasan.nnue` | Its network, `network/arasanv11-20261205.nnue` in the fork. The same for every platform |
+| `book.bin` | Its opening book, `book/book.bin` in the fork, as its author made it. The same for every platform |
 | `darwin-arm64/arasan` | The program for a Mac with Apple silicon, macOS 11 or later |
 
 Other platforms have no engine yet: there the plugin works by the rules alone. To build it, in the fork's `src`:

@@ -13,7 +13,7 @@ for (const file of ["plugin.json", "puzzles.csv", "NOTICE", "../../LICENSE"]) cp
 const platform = `${process.platform}-${process.arch}`;
 if (existsSync(`engine/${platform}`)) {
   mkdirSync("dist/engine");
-  for (const file of [platform, "arasan.nnue", "LICENSE"]) cpSync(`engine/${file}`, `dist/engine/${file}`, { recursive: true });
+  for (const file of [platform, "arasan.nnue", "book.bin", "LICENSE"]) cpSync(`engine/${file}`, `dist/engine/${file}`, { recursive: true });
   const description = JSON.parse(readFileSync("dist/plugin.json", "utf8")) as object;
   writeFileSync("dist/plugin.json", `${JSON.stringify({ ...description, platforms: [platform] }, null, 2)}\n`);
 }

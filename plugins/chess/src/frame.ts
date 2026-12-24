@@ -70,7 +70,9 @@ function readKept(kept: unknown): Kept | undefined {
   if (typeof start !== "string" || !Array.isArray(moves) || (side !== "w" && side !== "b") || typeof elo !== "number") return undefined;
   const counted = help && Array.isArray(help.asked) && help.asked.every((at) => typeof at === "number") && typeof help.back === "number";
   const marks = { ...(resigned === true ? { resigned } : {}), ...(fork === true ? { fork } : {}), ...(counted ? { help: { asked: [...help.asked], back: help.back } } : {}) };
-  return { ...marks, ...(typeof title === "string" && title ? { title } : {}), id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, Math.max(LEAST, elo)) };
+  const game = { ...marks, ...(typeof title === "string" && title ? { title } : {}), id: typeof id === "string" ? id : newId(), start, moves, side, elo: Math.min(MOST, elo) };
+  // Ratings under the least there is now were once offered: a finished game keeps what it was played at, another goes on at the least.
+  return elo < LEAST && !gameOf(game)?.end ? { ...game, elo: LEAST } : game;
 }
 
 /** What is kept of a game, and nothing else of it. */
@@ -107,13 +109,12 @@ function helpOf({ help }: Kept): string {
 /** The title a board was written with, from the first row of its script. */
 const figureTitle = (script: string): string | undefined => /^chess "([^"]*)"/.exec(script)?.[1];
 
-/** Where a learner who has never played starts: it loses often to someone who knows how the pieces move. */
-const FIRST_ELO = 800;
+/** Where a learner who has never played starts. */
+const FIRST_ELO = LEAST;
 
 /** What a rating is like to play, roughly: it is the engine's own scale, not measured against people. */
 function level(elo: number): string {
-  if (elo < 700) return "moves almost at random";
-  return ([[1000, "beginner"], [1400, "casual player"], [1800, "club player"], [2200, "strong club player"], [2500, "master"], [2800, "grandmaster"]] as const).find(([below]) => elo < below)?.[1] ?? "stronger than any person";
+  return ([[1200, "beginner"], [1400, "casual player"], [1800, "club player"], [2200, "strong club player"], [2500, "master"], [2800, "grandmaster"]] as const).find(([below]) => elo < below)?.[1] ?? "stronger than any person";
 }
 
 /** The widest a board is drawn: the add-on's largest squares, with the names beside them. */
@@ -888,6 +889,8 @@ class ChessBoard {
       game.id = newId();
       game.end = undefined;
       game.fork = true;
+      // It may have been played at a rating there was once, under the engine's own.
+      game.elo = Math.max(LEAST, game.elo);
       delete game.resigned;
     }
     if (game.help) game.help.back++;
