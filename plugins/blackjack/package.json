@@ -1,0 +1,20 @@
+{
+  "name": "@openmente/plugin-blackjack",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "node scripts/build.ts"
+  },
+  "dependencies": {
+    "@openmente/plugin-sdk": "workspace:*",
+    "figurefactory": "github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1",
+    "figurefactory-blackjack": "github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1&path:/packages/blackjack"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

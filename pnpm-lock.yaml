@@ -365,6 +365,22 @@ importers:
 
   packages/sketch: {}
 
+  plugins/blackjack:
+    dependencies:
+      '@openmente/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      figurefactory:
+        specifier: github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1
+        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1
+      figurefactory-blackjack:
+        specifier: github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1&path:/packages/blackjack
+        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1#path:/packages/blackjack(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1)
+    devDependencies:
+      esbuild:
+        specifier: 0.28.1
+        version: 0.28.1
+
   plugins/chess:
     dependencies:
       '@openmente/plugin-sdk':
@@ -1537,6 +1553,13 @@ packages:
   fflate@0.8.4:
     resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
+  figurefactory-blackjack@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1#path:/packages/blackjack:
+    resolution: {gitHosted: true, integrity: sha512-Vyn6/kjIx34PFVeMtYS00h8bX//5lIWZModgXe6tXdZGs05clbe7B3QyOBT++BDx0a+8hhQujxpkQ2Ghb0Pftg==, path: /packages/blackjack, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1}
+    version: 0.3.0
+    engines: {node: '>=24.11'}
+    peerDependencies:
+      figurefactory: 0.3.0
+
   figurefactory-chess@https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2#path:/packages/chess:
     resolution: {gitHosted: true, integrity: sha512-OpRAJ7oZpOEFdzNoWvAAYkjwrh/Aeb38yZI7VGnPLXsxMoMMRUl+oVn4ObYeZlbmc8sCMW+XmcQO42+6+AbjFg==, path: /packages/chess, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2}
     version: 0.3.0
@@ -1558,6 +1581,11 @@ packages:
 
   figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2:
     resolution: {gitHosted: true, integrity: sha512-OpRAJ7oZpOEFdzNoWvAAYkjwrh/Aeb38yZI7VGnPLXsxMoMMRUl+oVn4ObYeZlbmc8sCMW+XmcQO42+6+AbjFg==, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2}
+    version: 0.3.0
+    engines: {node: '>=24.11'}
+
+  figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1:
+    resolution: {gitHosted: true, integrity: sha512-Vyn6/kjIx34PFVeMtYS00h8bX//5lIWZModgXe6tXdZGs05clbe7B3QyOBT++BDx0a+8hhQujxpkQ2Ghb0Pftg==, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1}
     version: 0.3.0
     engines: {node: '>=24.11'}
 
@@ -2955,6 +2983,10 @@ snapshots:
 
   fflate@0.8.4: {}
 
+  figurefactory-blackjack@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1#path:/packages/blackjack(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1):
+    dependencies:
+      figurefactory: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1
+
   figurefactory-chess@https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2#path:/packages/chess(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2):
     dependencies:
       figurefactory: https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2
@@ -2966,6 +2998,8 @@ snapshots:
   figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8: {}
 
   figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/358fc8919a695477b771384046a1131f0c65bdc2: {}
+
+  figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1: {}
 
   figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/f35d7f4effbbbd3b7e25997eee2d5b1b156afb40: {}
 
