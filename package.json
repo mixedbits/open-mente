@@ -16,7 +16,8 @@
     "eval:planner": "pnpm --filter @openmente/gateway eval:planner",
     "eval:math": "pnpm --filter @openmente/gateway eval:math",
     "e2e": "node --env-file-if-exists=.env.local e2e/run.ts",
-    "pr:screenshots": "node e2e/attach.ts"
+    "pr:screenshots": "node e2e/attach.ts",
+    "licenses:generate": "node scripts/licenses/third-party.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.11.0",
