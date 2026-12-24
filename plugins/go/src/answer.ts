@@ -1,3 +1,5 @@
+import { unpack } from "./match.ts";
+import { analyse } from "./engine.ts";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { facts } from "./engine.ts";
 import { read } from "./rules.ts";
@@ -25,6 +27,13 @@ export async function answer(request: PluginRequest) {
         } catch (e) {
           return { error: (e as Error).message };
         }
+      case "ask": {
+        const data = request.data as { position?: unknown; level: number };
+        if (![8, 24, 64].includes(data?.level)) return null;
+        const g = unpack(data.position);
+        const lines = await analyse(g, data.level);
+        return lines[0]?.move ?? null;
+      }
       case "read":
         read(request.text);
         return { block: request.text };

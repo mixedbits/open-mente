@@ -14,7 +14,7 @@
       "weiqi",
       "囲碁"
     ],
-    "about": "Replay Go games, study captures and try variations on a 9×9, 13×13 or 19×19 board.",
+    "about": "Study Go, try variations or play KataGo on a 9×9, 13×13 or 19×19 board. Resume games and review them with the tutor. Local opponent available on Apple silicon.",
     "guidance": "For the board game Go, use coordinates from A1 at bottom left, skipping I. Show each proposed line on a board. Use area scoring and play out disputed groups. Explain liberties, threats and choices. Treat engine lines as estimates. Without them avoid claims about the best move.",
     "checks": true,
     "kinds": [
@@ -36,7 +36,11 @@
         },
         "givesAnswer": true
       }
-    ]
+    ],
+    "start": {
+      "label": "Play Go",
+      "block": "kind: go.board\ntitle: A game against KataGo"
+    }
   },
   "version": "0.1.0",
   "worker": "worker.mjs",

@@ -1,3 +1,5 @@
+import { outcome, undo, pack, unpack, matchOf, type Match } from "./match.ts";
+import { turn } from "./rules.ts";
 import { draw, describe, blockOf } from "./board.ts";
 import { group, current, at, play, read, ended, type Game } from "./rules.ts";
 
@@ -9,6 +11,9 @@ interface Shown {
   kept: unknown;
 }
 declare const openmente: {
+  record(id: string, data: unknown): void;
+  records(): Promise<{ id: string; at: string; data: unknown }[]>;
+  onTutor(fn: (event: string) => void): void;
   onShow(fn: (root: HTMLElement, shown: Shown) => void): void;
   keep(state: unknown, words: string): void;
   tell(data: unknown): void;
@@ -20,18 +25,27 @@ openmente.onShow((root, shown) => {
   const original = read(shown.block);
   let line = original,
     index = line.moves.length;
-  const saved = shown.kept as { block: string; index: number } | null;
-  if (!shown.graded && typeof saved?.block === "string") {
+  let match: Match | null = null,
+    pending = false,
+    epoch = 0,
+    review = false;
+  function restore(value: unknown, archive = false) {
+    const data = value as { block?: string; position?: unknown; index: number; match?: unknown; review?: boolean };
+    if (!data || shown.graded) return;
     try {
-      const restored = read(saved.block);
-      if (Number.isInteger(saved.index) && saved.index >= 0 && saved.index <= restored.moves.length) {
-        line = restored;
-        index = saved.index;
-      }
+      const g = data.position ? unpack(data.position) : read(data.block!);
+      if (!Number.isInteger(data.index) || data.index < 0 || data.index > g.moves.length) return;
+      match = matchOf(data.match, g);
+      line = g;
+      index = data.index;
+      review = !!data.review || !!outcome(g, match);
+      if (archive && review) index = 0;
+      else if (match && !review) index = g.moves.length;
     } catch {
-      /* A stale save leaves the lesson intact. */
+      /* Ignore invalid or obsolete saves. */
     }
   }
+  restore(shown.kept);
   root.innerHTML = `<style>
     main{max-width:480px;margin:auto;font:14px/1.45 system-ui;color-scheme:${shown.dark ? "dark" : "light"};color:${shown.dark ? "#e3ecf7" : "#233244"}}
     svg{width:100%;height:auto;display:block;cursor:crosshair}
@@ -54,6 +68,133 @@ openmente.onShow((root, shown) => {
     parent.append(b);
     return b;
   }
+  const settings = root.querySelector("section")!;
+  const actions = document.createElement("section");
+  settings.after(actions);
+  function select(label: string, options: string[]) {
+    const el = document.createElement("select");
+    el.setAttribute("aria-label", label);
+    for (const option of options) el.add(new Option(option, option));
+    settings.append(el);
+    return el;
+  }
+  const side = select("Your color", ["Black", "White"]);
+  const size = select("Board size", ["9", "13", "19"]);
+  size.value = String(line.size);
+  const level = select("Strength", ["Easy", "Medium", "Strong"]);
+  level.selectedIndex = 1;
+  const start = button(settings, shown.started ? "Play Go" : "Play from here", () => {
+    line = shown.started ? read("kind: go.board\nsize: " + size.value) : at(line, index);
+    index = line.moves.length;
+    review = false;
+    inspect = false;
+    match = {
+      id: "go-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (v) => v.toString(16).padStart(2, "0")).join(""),
+      side: side.value === "White" ? "white" : "black",
+      level: [8, 24, 64][level.selectedIndex]!,
+      from: index,
+      resigned: false,
+      helped: false,
+    };
+    update();
+  });
+  size.hidden = !shown.started;
+  const retry = button(actions, "Retry", () => update());
+  const take = button(actions, "Take back", () => {
+    if (!match) return;
+    const previous = undo(line, match);
+    if (previous) {
+      line = previous;
+      index = line.moves.length;
+      update();
+    }
+  });
+  button(actions, "Resign", () => {
+    if (match) {
+      match.resigned = true;
+      update();
+    }
+  });
+  button(actions, "Study both sides", () => {
+    match = null;
+    update();
+    void games();
+  });
+  const history = document.createElement("select");
+  history.setAttribute("aria-label", "Your games");
+  settings.append(history);
+  history.hidden = true;
+  async function games() {
+    try {
+      const entries = await openmente.records();
+      history.replaceChildren(new Option("Your games", ""));
+      const records = entries.filter((r) => r.id.startsWith("go-"));
+      records.forEach((r, i) =>
+        history.add(
+          new Option(
+            ((r.data as { review?: boolean })?.review ? "Review " : "Resume ") +
+              (records.length - i) +
+              " · " +
+              new Date(r.at).toLocaleDateString(),
+            String(i),
+          ),
+        ),
+      );
+      history.hidden = !records.length;
+      history.onchange = () => {
+        if (history.value === "") return;
+        restore(records[Number(history.value)]?.data, true);
+        history.value = "";
+        update();
+      };
+    } catch {
+      history.hidden = true;
+    }
+  }
+  if (!shown.graded) void games();
+  if (shown.started)
+    openmente.onTutor((event) => {
+      if (event === "answered" && match && !review && !outcome(line, match)) {
+        match.helped = true;
+        saveState();
+      }
+    });
+  function saveState() {
+    const g = at(line, index);
+    const data = { position: pack(line), index, match, review: review || !!outcome(line, match) };
+    const words =
+      (match ? "Learner plays " + match.side + ". " : "") +
+      describe(g) +
+      " " +
+      (index === line.moves.length ? outcome(g, match) : "");
+    const context = " Go[" + identity(g).replaceAll("\n", "|") + "]";
+    openmente.keep(
+      data,
+      words + (words.length + context.length <= 2000 ? context : " Long game. Recent moves " + g.moves.slice(-16).join(" ")),
+    );
+    if (match && !review) {
+      openmente.record(match.id, data);
+      if (data.review) {
+        review = true;
+        void games();
+      }
+    }
+  }
+  async function opponent(token: number) {
+    try {
+      const reply = await openmente.ask({ position: pack(line), level: match!.level });
+      if (token !== epoch) return;
+      if (typeof reply !== "string") throw Error();
+      line = play(line, reply);
+      index++;
+      update();
+    } catch (error) {
+      if (token !== epoch) return;
+      pending = false;
+      retry.hidden = false;
+      message.textContent = (error as Error)?.message || "KataGo unavailable. Retry or study both sides.";
+    }
+  }
   const prev = button(nav, "Back", () => {
     index--;
     update();
@@ -67,15 +208,27 @@ openmente.onShow((root, shown) => {
     update();
   });
   button(nav, "Original", () => {
+    match = null;
+    review = false;
     line = original;
     index = line.moves.length;
     update();
   });
   const submit = () => move(input.value.trim().toUpperCase());
   button(form, "Play", submit);
-  const pass = button(form, "Pass", () => move("PASS"));
+  const pass = button(form, "Pass", () => {
+    inspect = false;
+    study.setAttribute("aria-pressed", "false");
+    move("PASS");
+  });
   function move(p: string) {
-    if (shown.graded) return;
+    if (
+      shown.graded ||
+      pending ||
+      (match?.resigned && index === line.moves.length) ||
+      (match && !review && turn(line) !== match.side)
+    )
+      return;
     if (inspect) {
       if (!current(at(line, index)).has(p)) {
         message.textContent = "Choose a stone.";
@@ -90,6 +243,10 @@ openmente.onShow((root, shown) => {
     }
     try {
       line = play(at(line, index), p);
+      if (review) {
+        match = null;
+        review = false;
+      }
       index++;
       input.value = "";
       update();
@@ -139,16 +296,30 @@ openmente.onShow((root, shown) => {
           }
         }
       };
+    if (highlights) return;
+    const resultText = outcome(g, index === line.moves.length ? match : null);
+    const active = !!match && !review && !resultText;
+    const token = ++epoch;
+    pending = active && turn(g) !== match?.side;
+    settings.hidden = shown.graded || active;
+    actions.hidden = !active;
+    nav.hidden = active;
+    retry.hidden = true;
+    take.disabled = !match || !undo(line, match);
     prev.disabled = index === 0;
     next.disabled = index === line.moves.length;
+    start.disabled = !shown.started && ended(g);
     pass.disabled = ended(g);
-    form.hidden = shown.graded || ended(g);
-    root.querySelector("header")!.textContent = describe(g);
+    form.hidden = shown.graded || !!resultText;
+    for (const control of form.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input,button"))
+      control.disabled = pending;
+    root.querySelector("header")!.textContent = describe(g) + (active ? " · You play " + match?.side : "");
     message.textContent =
-      "Move " + index + " / " + line.moves.length + (last ? " · " + last : "") + (ended(g) ? " · Game over" : "");
-    if (save && !shown.graded)
-      openmente.keep({ block: blockOf(line), index }, describe(g) + " Go[" + identity(g).replaceAll("\n", "|") + "]");
+      resultText ||
+      "Move " + index + " / " + line.moves.length + (last ? " · " + last : "") + (pending ? " · KataGo is thinking…" : "");
+    if (save && !shown.graded) saveState();
+    if (pending) void opponent(token);
   }
-  update(false);
+  update(!!shown.started);
   if (!shown.graded && original.mark.length) openmente.tell({ position: identity(original), mark: original.mark.join(" ") });
 });
