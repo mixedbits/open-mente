@@ -116,15 +116,15 @@ export async function bestLines(positions: readonly Position[], time: number): P
 /** The longest it looks at a move in a game, in milliseconds. */
 const MOVE_TIME = 1200;
 
-/** The best moves from where a game stands, at every depth down to `depth`; nothing when it had no answer. */
-export async function lookAt(start: string, moves: readonly string[], { depth, lines }: { depth: number; lines: number }, time: number): Promise<Seen | undefined> {
+/** The best moves from where a game stands, at every depth down to `depth`, or how `only` one looks; nothing when it had no answer. */
+export async function lookAt(start: string, moves: readonly string[], { depth, lines, only }: { depth: number; lines: number; only?: string }, time: number): Promise<Seen | undefined> {
   // With the moves before it, so that it knows what was repeated.
-  const [found] = await ask({ options: [`setoption name MultiPV value ${lines}`], positions: [`fen ${start}${moves.length ? ` moves ${moves.join(" ")}` : ""}`], go: `go depth ${depth}` }, Math.min(time, MOVE_TIME));
+  const [found] = await ask({ options: [`setoption name MultiPV value ${lines}`], positions: [`fen ${start}${moves.length ? ` moves ${moves.join(" ")}` : ""}`], go: `go depth ${depth}${only ? ` searchmoves ${only}` : ""}` }, Math.min(time, MOVE_TIME));
   return found && found.seen.size > 0 ? found.seen : undefined;
 }
 
-/** A mate as a number among the others: better than anything else, and the sooner the better. */
-const MATE = 30_000;
+/** A mate as a number among the others: better than anything else, and each move sooner by more than a pawn, or one would do as well as another. */
+const MATE = { now: 60_000, later: 500, most: 50 };
 
 /** Puts what a line of the engine's says of one of its best moves where it belongs. */
 export function readSeen(line: string, seen: Map<number, { move: string; score: number }[]>): void {
@@ -133,7 +133,7 @@ export function readSeen(line: string, seen: Map<number, { move: string; score: 
   // A depth begun again is another look at it.
   if (rank === "1" || !seen.has(Number(depth))) seen.set(Number(depth), []);
   const number = Number(score);
-  seen.get(Number(depth))!.push({ move, score: kind === "mate" ? Math.sign(number) * (MATE - Math.abs(number)) : number });
+  seen.get(Number(depth))!.push({ move, score: kind === "mate" ? Math.sign(number) * (MATE.now - MATE.later * Math.min(MATE.most, Math.abs(number))) : number });
 }
 
 function readLine(line: string): Line | undefined {

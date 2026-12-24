@@ -2,9 +2,9 @@
 import { spawn } from "node:child_process";
 import { legalMoves, play, type Position, uciOf, writeFen } from "figurefactory-chess/rules";
 import { readSeen } from "../src/engine.ts";
-import { lookFor } from "../src/levels.ts";
+import { inEnding, lookFor } from "../src/levels.ts";
 import { startPosition } from "../src/lines.ts";
-import { pick, type Seen, type Skill } from "../src/pick.ts";
+import { choose, scoreIn, type Seen, type Skill } from "../src/pick.ts";
 import { type End, endOf } from "../src/played.ts";
 
 const START = writeFen(startPosition());
@@ -64,10 +64,13 @@ const anyMove = (position: Position): string => {
 
 /** One of ours, as `src/levels.ts` has them. */
 export async function ours(skill: Skill): Promise<Player> {
-  const { depth, lines } = lookFor(skill);
-  const engine = await new Engine().ready(`MultiPV value ${lines}`);
+  const engine = await new Engine().ready(`MultiPV value ${lookFor(skill).lines}`);
   return {
-    move: async (moves, position) => pick(skill.careless >= 1 ? new Map() : (await engine.look(moves, `go depth ${depth}`)).seen, legalMoves(position).map(uciOf), skill),
+    move: async (moves, position) => {
+      const now = inEnding(skill, position);
+      const seen = skill.careless >= 1 ? new Map() : (await engine.look(moves, `go depth ${lookFor(now).depth}`)).seen;
+      return choose(seen, legalMoves(position).map(uciOf), now, async (move) => scoreIn((await engine.look(moves, `go depth 6 searchmoves ${move}`)).seen));
+    },
     stop: () => engine.stop(),
   };
 }

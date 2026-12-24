@@ -29,6 +29,25 @@ function bell(chance: () => number): number {
   return Math.sqrt(-2 * Math.log(1 - chance())) * Math.cos(2 * Math.PI * chance());
 }
 
+/** How a move stands that the engine didn't list: asked for by itself, at a fair depth. Nothing when there is no answer. */
+export type AskOne = (move: string) => Promise<number | undefined>;
+
+/**
+ * The move a player makes. One the engine doesn't list may cost anything, so for who would see that it is asked about
+ * first, and when it gives too much away they think again.
+ */
+export async function choose(seen: Seen, legal: readonly string[], skill: Skill, askOne: AskOne, chance: () => number = Math.random): Promise<string> {
+  const move = pick(seen, legal, skill, chance);
+  const furthest = seen.get(Math.max(...seen.keys())) ?? [];
+  if (furthest.length === 0 || skill.most >= BLIND || furthest.some((each) => each.move === move)) return move;
+  const score = await askOne(move);
+  if (score !== undefined && furthest[0]!.score - score <= skill.most) return move;
+  return pick(new Map([...seen].map(([depth, moves]) => [depth, moves.filter((each) => furthest.some((one) => one.move === each.move))])), furthest.map((each) => each.move), { ...skill, careless: 0 }, chance);
+}
+
+/** Who may give this much away sees nothing of it: no more is asked for them. */
+export const BLIND = 5000;
+
 export function pick(seen: Seen, legal: readonly string[], { sight, haze, missed, most, careless }: Skill, chance: () => number = Math.random): string {
   const any = (): string => legal[Math.floor(chance() * legal.length)]!;
   if (chance() < careless) return any();
@@ -53,4 +72,9 @@ export function pick(seen: Seen, legal: readonly string[], { sight, haze, missed
     if (looks > best.looks) best = { move, looks };
   }
   return best.move;
+}
+
+/** What the furthest look says of the best move in it. */
+export function scoreIn(seen: Seen | undefined): number | undefined {
+  return seen?.get(Math.max(...seen.keys()))?.[0]?.score;
 }
