@@ -84,6 +84,25 @@ try {
   assert.deepEqual(await page.evaluate((id) => kept.get(id).data, ended.match.id), ended);
   console.log("a game: head start, resigning asked twice, dead stones off, a finished game stays as it was");
 
+  // A count that can't be had, asked for again and then not waited for.
+  await page.evaluate((data) => {
+    kept.clear();
+    window.askGoOnce = askGo;
+    window.askGo = async (asked) => (asked.count ? new Promise((done) => setTimeout(() => done({ answer: null }), 300)) : askGoOnce(asked));
+  }, null);
+  const other = { ...game, match: { ...game.match, id: `go-${"b".repeat(24)}` } };
+  await show({ started: true, kept: { state: other } });
+  await press("Pass");
+  await press("Count again");
+  await says("Counting…");
+  await says(/couldn't say which stones are dead/);
+  await press("Play on");
+  await says(/Your move|KataGo passed|KataGo played/);
+  await page.waitForTimeout(1500);
+  assert.equal(await frame.getByRole("button", { name: "Accept the count" }).count(), 0);
+  await page.evaluate(() => (window.askGo = askGoOnce));
+  console.log("a count that can't be had: again, and played on from");
+
   const [problem] = await host.call("go", { method: "exercises", kind: "board", task: "point", topics: ["atari"], count: 1, difficulty: 1, avoid: [] });
   await show({ block: problem.block, graded: true, answer: { given: null, isOpen: true } });
   await says("Put your stone on the board.");

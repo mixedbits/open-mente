@@ -53,6 +53,8 @@ describe("what a concept's problems are about", () => {
     expect(manifestSchema.safeParse(manifest).success).toBe(true);
     expect([...manifest.exercises.topics].sort()).toEqual(Object.keys(TOPICS).sort());
     expect(about("Atari and escaping it")).toEqual(["atari", "save"]);
+    // Named in it, and the nearest there is.
+    expect(about("Double atari")).toEqual(["atari"]);
     expect(about("Ladders and nets (geta)")).toEqual(["ladder", "net"]);
     expect(about("Life and death: making two eyes")).toEqual(["life"]);
     for (const title of ["Opening on 9×9", "Territory and counting", "Ko", "Connecting and cutting", "Handicap games", "Snapback"]) expect(about(title), title).toEqual([]);

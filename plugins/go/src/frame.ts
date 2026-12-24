@@ -496,6 +496,7 @@ class GoBoard {
     const asked = ++this.#asked;
     match.thinking = true;
     match.trouble = "";
+    match.count = undefined;
     this.#show();
     const { setup, moves } = pack(game, match.match);
     const ask = () => openmente.ask({ setup, moves, ...(isOver ? { count: true } : { rank: match.match.rank }) }).then((answer) => {
@@ -540,6 +541,9 @@ class GoBoard {
   /** The stones aren't agreed on: both go on from before they passed. */
   #playOn(): void {
     const match = this.#match!;
+    // A count under way is of a game that goes on now.
+    this.#asked++;
+    match.thinking = false;
     match.count = undefined;
     match.game = at(match.game, match.game.moves.length - 2);
     // The first of them may have been the figure's own, from before the game began.

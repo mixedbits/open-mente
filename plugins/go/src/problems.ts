@@ -39,7 +39,8 @@ const ALL: readonly Theme[] = ["capture", "save"];
 /**
  * What a concept's title may say, and what its problems are then about. The same words are the topics in `plugin.json`: a
  * concept that has none of them (an opening, a plan, counting) keeps the practice it had. So does one there are too few for yet:
- * snapbacks and double atari seldom come up in games.
+ * snapbacks seldom come up in games. Double atari does too, and has the problems about atari, which its title names: the app looks for
+ * the words alone.
  */
 export const TOPICS: Readonly<Record<string, readonly Theme[]>> = {
   "atari": ["atari"],
