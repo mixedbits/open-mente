@@ -25,6 +25,10 @@ export function setPlugins(plugins: typeof here): void {
   here = plugins;
 }
 
+export function pluginsHere(): typeof here {
+  return here;
+}
+
 /** At most this many plugins in one call, and characters of what they add that is the same from call to call. */
 const MOST_PLUGINS = 3;
 const MOST_STANDING_CHARS = 4000;
@@ -110,7 +114,7 @@ export function mayAnswerLearner(store: Store, learnerId: string, manifest: Plug
 }
 
 /** The plugins that are on for a goal; none when there is no goal, or anything about them can't be read. */
-function pluginsOn(goalId: string | undefined): PluginManifest[] {
+export function pluginsOn(goalId: string | undefined): PluginManifest[] {
   if (!here || !goalId || here.host.list().length === 0) return [];
   try {
     return pluginsForGoal(here.store, here.host, goalId).filter(({ enabled }) => enabled).map(({ manifest }) => manifest).slice(0, MOST_PLUGINS);

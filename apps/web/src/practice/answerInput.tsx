@@ -167,6 +167,8 @@ function oneLineInput({ item, response, setResponse, busy, check }: ItemCardStat
 /** Where the answer is written: each kind of problem has its own. */
 export function answerInput(card: ItemCardState) {
   const { item, formulas, worked, withWorking, response, setResponse, order, setOrder, coefs, setCoefs, busy } = card;
+  // On its figure, in the question itself.
+  if (item.type === "figure") return null;
   if (item.type === "code") return codeInput(card);
   if (item.type === "identify") return identifyInput(card);
   if (item.type === "task") return taskInput(card);

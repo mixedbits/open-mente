@@ -40,6 +40,8 @@ export function lessonQuestions(store: Store, sessionId: string): { title: strin
   const checks = (s.progress.checks as { index: number; score: number; feedback?: string }[] | undefined) ?? [];
   const teach = ((s.progress.teach as { result?: { score: number; counted?: boolean } }[] | undefined) ?? []).filter((t) => t.result);
   assets.lesson?.checkQuestions.forEach((q, i) => {
+    // Answered on a plugin's figure, which the phone doesn't show.
+    if (q.kind === "figure") return;
     const done = checks.find((c) => c.index === i);
     // A multiple-choice check is picked, and graded by its key (no model, so no cost on its Submit).
     const choice = q.kind === "choice" && !!q.options?.length;
@@ -110,6 +112,7 @@ function examQuestion(store: Store, id: string): PhoneQuestion | null {
 function itemQuestion(store: Store, id: string, group: string): PhoneQuestion | null {
   try {
     const row = store.item(id);
+    if (row.type === "figure") return null;
     const item = publicItem(row) as unknown as { id: string; type: string; prompt: string; options?: string[]; events?: string[]; exam?: boolean };
     // While an exam is open its results stay hidden, here as on the computer.
     // The latest answer, as the computer shows it (after "Submit again", or a second opinion).

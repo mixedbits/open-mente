@@ -181,7 +181,7 @@ function typesAsked<I extends BaseItem>(pack: Pack<I>, ctx: PromptContext, opts:
  * Null for a pack that gathers its material first (art), which takes a model call and a search.
  */
 export function practicePrompt<I extends BaseItem>(pack: Pack<I>, ctx: PromptContext, opts: GenerateOptions, overrides: PromptOverrides | undefined): PromptPair | null {
-  if (pack.gather) return null;
+  if (pack.gather || pack.supply) return null;
   const system = practiceSystem(pack, opts.use, overrides);
   const ask: RoundAsk = { need: opts.count, types: typesAsked(pack, ctx, opts), avoid: [...(opts.avoid ?? [])], gathered: null, round: 1, kept: [], system };
   return madePrompt(pack, ctx, opts, ask);
@@ -192,7 +192,19 @@ export function generateItems<I extends BaseItem>(
   ctx: PackContext,
   opts: GenerateOptions,
 ): Promise<{ items: I[]; rejected: Rejection[]; model: string | null }> {
+  if (pack.supply) return supplied(pack.supply(ctx, opts), ctx, opts);
   return withUsage({ purpose: "practice", role: "drill", goalId: ctx.goal.id }, () => generateFrom(pack, ctx, opts));
+}
+
+/** Items that were there to be had, with no model: a source that fails has none, and the lesson or check goes on without. */
+async function supplied<I extends BaseItem>(found: Promise<I[]>, ctx: PackContext, opts: GenerateOptions): Promise<{ items: I[]; rejected: Rejection[]; model: null }> {
+  const items = await found.catch((err: unknown) => {
+    ctx.signal?.throwIfAborted();
+    console.error("[gateway] a plugin's exercises failed", err);
+    return [];
+  });
+  recordCodeStep("Exercises from a plugin", `${problemsText(items.length, opts.count)} asked for were set.`);
+  return { items, rejected: [], model: null };
 }
 
 /** Written with a prompt chosen (PX4) as it is; fresh, with a record of which template its instructions came from (PX5). */

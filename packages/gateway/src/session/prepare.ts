@@ -13,12 +13,14 @@ import { loadConfig } from "../config.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
 import { generateItems } from "../packs/generate.ts";
 import { hasProgramming } from "../packs/math/pack.ts";
+import type { FigureItem } from "../packs/plugin/pack.ts";
 import { packFor } from "../packs/registry.ts";
+import type { PackContext } from "../packs/types.ts";
 import { StateError, type ConceptView, type Goal, type SessionRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
-import { generateLesson, lessonPrompt, type VerifiedLesson } from "./lesson.ts";
+import { generateLesson, lessonPrompt, type CheckQuestion, type VerifiedLesson } from "./lesson.ts";
 import { lengthFor, lessonMinutes } from "./lesson-length.ts";
 import { guidedReadings, lessonModeFor, writeGuidedLesson, type GuidedScans, type LessonMode } from "./guided.ts";
 import type { PromptOverrides } from "../prompts/overrides.ts";
@@ -128,9 +130,9 @@ export async function guidedScans(store: Store, home: string, goalId: string, co
  * The concept to interleave: one already studied (mastered, proficient or in progress, with evidence), with a
  * practice pack, that isn't today's focus, practiced longest ago.
  */
-export function interleaveCandidate(store: Store, concepts: ConceptView[], focusId: string): ConceptView | null {
+export function interleaveCandidate(store: Store, goalId: string, concepts: ConceptView[], focusId: string): ConceptView | null {
   // (Not one studied in another goal, D93: its practice belongs to that goal's lessons.)
-  const studied = concepts.filter((c) => c.id !== focusId && !c.sameAs && c.mastery.evidenceCount > 0 && (atLeastProficient(c.status) || c.status === "in_progress") && packFor(c));
+  const studied = concepts.filter((c) => c.id !== focusId && !c.sameAs && c.mastery.evidenceCount > 0 && (atLeastProficient(c.status) || c.status === "in_progress") && packFor(c, goalId));
   if (studied.length === 0) return null;
   const last = new Map(
     store.db
@@ -138,6 +140,18 @@ export function interleaveCandidate(store: Store, concepts: ConceptView[], focus
       .map((r) => [r.concept_id, r.ts]),
   );
   return [...studied].sort((a, b) => (last.get(a.id) ?? "").localeCompare(last.get(b.id) ?? ""))[0] ?? null;
+}
+
+/**
+ * A lesson's check with one question more, where a plugin sets exercises on the concept (CH3b): answered on its figure
+ * and graded by its code. It stands last; with none to be had, the lesson is as it was written.
+ */
+async function withFigureQuestion<T extends { lesson: VerifiedLesson }>(ctx: Omit<PackContext, "goal">, goal: Goal, concept: ConceptView, made: T): Promise<T> {
+  const pack = packFor(concept, goal.id);
+  if (!pack?.supply) return made;
+  const { items } = await generateItems(pack, { ...ctx, goal }, { use: "check", concept, count: 1, difficulty: difficultyFor(concept.mastery.estimate) });
+  const asked = (items as FigureItem[]).map((item): CheckQuestion => ({ kind: "figure", question: item.prompt, rubric: [], answer: item.answer, item, verified: true }));
+  return { ...made, lesson: { ...made.lesson, checkQuestions: [...made.lesson.checkQuestions, ...asked] } };
 }
 
 /** Difficulty follows mastery: routine until it's half there, challenging near mastery. */
@@ -352,7 +366,7 @@ export class SessionPreparer {
     const { streamer, resolve, verifier } = this.#deps;
     const proving = { streamer, config, ...(signal ? { signal } : {}), ...(resolve ? { resolve } : {}), ...(verifier ? { verifier } : {}) };
     const built = await withUsage({ goalId: session.goalId, sessionId: session.id }, () =>
-      withBuildRecord(() => (mode === "guided" ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts))),
+      withBuildRecord(async () => withFigureQuestion(proving, goal, concept, await (mode === "guided" ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts)))),
     );
     if (concept.oneConcept) built.value.lesson.tooBig = null;
     return { ...built.value, steps: built.steps };
@@ -533,7 +547,7 @@ export class SessionPreparer {
       const goal = store.getGoal(session.goalId);
       const concepts = store.concepts(session.goalId);
       const concept = concepts.find((c) => c.id === blueprint.focus!.conceptId)!;
-      const pack = packFor(concept);
+      const pack = packFor(concept, goal.id);
       if (pack && (!pack.needsVerifier || this.#deps.verifier)) {
         emit({ stage: "practice" });
         // Each batch's steps are recorded (PX2), and kept with its problems once they are saved.
@@ -561,8 +575,8 @@ export class SessionPreparer {
 
         // Interleaving: two problems on the earlier concept practiced longest ago, so older
         // material gets retrieved, not just recognised on a flashcard.
-        const earlier = interleaveCandidate(store, concepts, concept.id);
-        const earlierPack = earlier ? packFor(earlier) : undefined;
+        const earlier = interleaveCandidate(store, goal.id, concepts, concept.id);
+        const earlierPack = earlier ? packFor(earlier, goal.id) : undefined;
         if (earlier && earlierPack && (!earlierPack.needsVerifier || this.#deps.verifier) && (earlierPack.minutesPerItem ?? 5) < 10) {
           emit({ stage: "practice", detail: `a review of ${earlier.title}` });
           const review = await withBuildRecord(() =>
@@ -684,7 +698,7 @@ export class SessionPreparer {
         const opts = lessonOptions(store, goal, concept, concepts, blueprint, own, guided);
         const proving = { ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) };
         // Every step of writing it is recorded (PX1), and kept with it once it is saved.
-        const built = await withBuildRecord(() => (guided ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts, prompt)));
+        const built = await withBuildRecord(async () => withFigureQuestion(proving, goal, concept, await (guided ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts, prompt))));
         const { lesson, model } = built.value;
         steps = built.steps;
         stopIfCancelled();
@@ -695,7 +709,7 @@ export class SessionPreparer {
 
         // The practice problems are made when the learner gets to them (PD1), so a lesson is ready sooner
         // and nothing is spent on problems for a lesson that isn't finished.
-        const pack = packFor(concept);
+        const pack = packFor(concept, goalId);
         if (blueprint.practiceCount > 0 && pack && (!pack.needsVerifier || this.#deps.verifier)) assets.practicePending = true;
       }
       const done = store.updateSession(id, { status: "ready", assets, preparedAt: true });

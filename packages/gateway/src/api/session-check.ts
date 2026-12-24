@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { keepWrittenAnswer } from "../notes/notes.ts";
 import { gradeChoice } from "../packs/choice.ts";
+import { pluginPack } from "../packs/plugin/pack.ts";
 import { hasProgramming } from "../packs/math/pack.ts";
 import { gradeOpenAnswer, type GradePhoto } from "../session/grading.ts";
 import { gradingKeyIdeas, MAX_CHECKS, moreChecks, type CheckQuestion } from "../session/lesson.ts";
@@ -45,6 +46,7 @@ export async function answerCheck(ctx: LessonContext): Promise<void> {
   // Multiple choice (MC2): graded by its key, no model; it counts half, as in practice (D102).
   const choice = choiceOf(q);
   if ("photo" in body && choice) throw new HttpError(422, "not_an_answer", "Choose one of the options.");
+  if ("photo" in body && q.item) throw new HttpError(422, "not_an_answer", "Answer this one on its figure.");
   const photo = "photo" in body ? await photoToGrade(body.photo, ctx.config, ctx.deps.openrouterPrices) : undefined;
   if (choice && !(/^\d+$/.test(body.answer ?? "") && Number(body.answer) < choice.options.length)) throw new HttpError(422, "not_an_answer", "Choose one of the options.");
   const grade = await gradeCheck(ctx, q, choice, body.answer ?? "", photo);
@@ -56,21 +58,22 @@ export async function answerCheck(ctx: LessonContext): Promise<void> {
   const before = checksOf(ctx.session).find((c) => c.index === body.index);
   noteWhatCheckShowed(ctx, { conceptId: bp.focus.conceptId, q, index: body.index, choice, grade, before });
   // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
-  if (goal.space && !choice) keepWrittenAnswer(store, goal.id, { sessionId: ctx.session.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, answer, grade.score);
+  if (goal.space && !choice && !q.item) keepWrittenAnswer(store, goal.id, { sessionId: ctx.session.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, answer, grade.score);
   const result: CheckResult = { index: body.index, answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !!before };
   // Re-read: another request (a second opinion, another check, a step) may have written meanwhile.
   const s = store.session(ctx.session.id);
   store.updateSession(s.id, { progress: { ...s.progress, checks: [...checksOf(s).filter((c) => c.index !== body.index), result] } });
   await writeGoalWorkspace(store, ctx.home, goal.id);
   const key = choice ? { correctIndex: choice.correct } : {};
-  sendJson(ctx.res, 200, { result, counted: !q.extra, rubric: q.rubric, answer: q.answer ?? null, ...key });
+  sendJson(ctx.res, 200, { result, counted: !q.extra, rubric: q.rubric, answer: q.answer ?? null, ...key, ...(q.item ? { solution: q.item.solution } : {}) });
 }
 
-/** The grade of a check answer: by the key for a multiple-choice question, by the grader model otherwise. A failure is a 502. */
+/** The grade of a check answer: by the key for a multiple-choice question, by its plugin for one on a figure, by the grader model otherwise. A failure is a 502. */
 async function gradeCheck(ctx: LessonContext, q: CheckQuestion, choice: Choice, answer: string, photo: GradePhoto | undefined): Promise<CheckGrade> {
   const { goal, assets } = ctx;
   try {
     if (choice) return { ...gradeChoice(choice, answer), misconception: null, model: null };
+    if (q.item) return { ...(await pluginPack.grade(q.item, answer, { ...ctx.llm, goal })), misconception: null, model: null };
     return await withUsage({ goalId: goal.id, sessionId: ctx.session.id }, () => gradeOpenAnswer(ctx.llm, goal, { ...q, kind: q.kind === "problem" ? "problem" : "explain" }, answer, gradingKeyIdeas(assets.lesson!), photo));
   } catch (err) {
     graderError(err);
@@ -83,13 +86,15 @@ function noteWhatCheckShowed(ctx: LessonContext, shown: { conceptId: string; q: 
   const { conceptId, q, choice, grade, before } = shown;
   const artifactRef = `check:${ctx.session.id}:${shown.index}`;
   const first = !before;
+  // Its answer shows with the grade, so a second one says nothing.
+  const keyed = !!choice || !!q.item;
   // Only the lesson's own questions are mastery evidence: extra ones asked for while checking are practice
   // (a product decision), so asking for many can't raise mastery. A misconception they show is still noted.
   if (first && !q.extra) {
     store.recordEvidence(conceptId, {
-      kind: choice ? "problem" : "explain",
+      kind: keyed ? "problem" : "explain",
       score: grade.score,
-      grader: choice ? "deterministic" : "llm",
+      grader: keyed ? "deterministic" : "llm",
       note: q.question.slice(0, 200),
       artifactRef,
       ...(choice ? { weight: itemWeight("choice") } : {}),
@@ -97,8 +102,8 @@ function noteWhatCheckShowed(ctx: LessonContext, shown: { conceptId: string; q: 
   }
   // Answered again: the latest answer is the one that counts (D92). It keeps the
   // question's place in time: answering again can't move it ahead of the practice done since.
-  // (Not a multiple-choice question: once answered its key is shown, so a second pick says nothing. The first one counts.)
-  if (before && !q.extra && !choice) {
+  // (Not a question with a key: once answered it is shown. The first one counts.)
+  if (before && !q.extra && !keyed) {
     store.rescoreEvidence(conceptId, artifactRef, grade.score);
     // What the earlier answer showed is no longer what the counted answer shows: cleared by a clean
     // answer, replaced by a different misunderstanding (the same one again stays as it is, once).
@@ -117,7 +122,7 @@ export async function appealCheck(ctx: LessonContext): Promise<void> {
   const q = assets.lesson?.checkQuestions[body.index];
   const prior = checksOf(ctx.session).find((c) => c.index === body.index);
   if (!q || !prior || !bp.focus) throw new HttpError(404, "not_found", "Answer that question first.");
-  if (q.kind === "choice") throw new HttpError(409, "not_appealable", "This answer was checked against the answer key, so there's no second opinion to ask for.");
+  if (q.kind === "choice" || q.item) throw new HttpError(409, "not_appealable", "This answer was checked against the answer key, so there's no second opinion to ask for.");
   if (prior.appeal) throw new HttpError(409, "conflict", "This answer already has a second opinion.");
   // An answer written after seeing the rubric and the feedback doesn't get a second grader as well.
   if (prior.resubmitted) throw new HttpError(409, "resubmitted", "An answer given again can't get a second opinion.");

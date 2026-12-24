@@ -86,9 +86,10 @@ export function goalSummary(store: Store, goalId: string, workspace: string) {
   return {
     goal,
     // `practice`: the concept's pack has verified practice (packs/registry.ts), so the UI needn't keep a list.
+    // `onPaper`: it can be on a worksheet or homework, which a plugin's exercises can't.
     // `slips`: slips in the steps in its latest lessons (GI4), apart from its mix-ups (`openMisconceptions`).
     // `nextStep`: what is left to its next level (GI2), for a concept with work on it here (one studied in another goal says where it stands there).
-    concepts: concepts.map((c) => ({ ...c, practice: !!packFor(c), nextStep: c.mastery.evidenceCount > 0 && !c.subgoal && !c.sameAs ? store.nextStep(c.id) : null, slips: slips.get(c.id) ?? [] })),
+    concepts: concepts.map((c) => ({ ...c, practice: !!packFor(c, goal.id), onPaper: !!packFor(c), nextStep: c.mastery.evidenceCount > 0 && !c.subgoal && !c.sameAs ? store.nextStep(c.id) : null, slips: slips.get(c.id) ?? [] })),
     dueCards: store.dueCards(goal.id).length,
     totalCards: store.allCards(goal.id).length,
     workspace,

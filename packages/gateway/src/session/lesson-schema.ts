@@ -1,3 +1,4 @@
+import type { FigureItem } from "../packs/plugin/pack.ts";
 import { z } from "zod";
 import { namedWorksIn } from "./suggested.ts";
 import type { SchoolGrade } from "../state/store.ts";
@@ -135,7 +136,9 @@ export type WorkedExample = Lesson["workedExamples"][number] & { verified: boole
 /** A check question, its final answer marked as computed independently when it was (math). */
 /** (Lessons written before check problems have no `kind`: those are "explain".) */
 export type CheckQuestion = Omit<Lesson["checkQuestions"][number], "kind"> & {
-  kind?: "problem" | "explain" | "choice";
+  /** "figure": set by a plugin, answered on its figure and graded by it (CH3b); all of it is in `item`. */
+  kind?: "problem" | "explain" | "choice" | "figure";
+  item?: FigureItem;
   verified?: boolean;
   /** Asked for while checking (CK2): graded, but practice only: not mastery evidence, not in the lesson's check score. */
   extra?: boolean;

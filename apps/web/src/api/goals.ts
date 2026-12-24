@@ -62,6 +62,8 @@ export interface ConceptView {
   prereqs: string[];
   /** Its pack has verified practice (math, science, programming, …). */
   practice?: boolean;
+  /** Its practice can be on a worksheet: not a plugin's, answered on a figure. */
+  onPaper?: boolean;
   /** Placed out by the starting-point check. */
   placed?: boolean;
   /** Strict mode: waiting for this earlier milestone's checkpoint. */

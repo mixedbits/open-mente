@@ -20,11 +20,12 @@ function nameIn(written: string | undefined): string | undefined {
 }
 
 /** What a plugin takes part in, for the learner to know what they have turned on. */
-function partsOf({ guidance, facts, checks, tools, kinds }: PluginManifest): string[] {
+function partsOf({ guidance, facts, checks, tools, kinds, exercises }: PluginManifest): string[] {
   return [
     ...(kinds?.length ? ["interactive figures"] : []),
     ...(guidance ? ["how a subject is taught"] : []),
     ...(facts || tools?.length ? ["what its own code works out, for the models"] : []),
+    ...(exercises ? ["practice and check questions, which it sets and grades itself"] : []),
     ...(checks ? ["checks on what the models write"] : []),
   ];
 }

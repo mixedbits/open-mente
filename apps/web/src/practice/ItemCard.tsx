@@ -23,13 +23,13 @@ export function ItemCard(props: ItemCardProps) {
     <article className={`item panel ${resultClass(card)}`}>
       {cardHead(card)}
       <ArtImage item={item} />
-      <GradedQuestion text={item.prompt} />
+      <GradedQuestion text={item.prompt} answer={item.type === "figure" ? { given: card.response, isOpen: !card.locked, onGive: card.setResponse } : null} />
 
       {answerInput(card)}
       {item.variables && item.variables.length > 0 && <span className="hint">Variables: {item.variables.join(", ")}</span>}
 
       {/* Kept answered too (PH10), to try again with; a multiple-choice problem, answered once, takes none. */}
-      {!item.exam && !(item.type === "choice" && item.solution) && phoneDraft(card)}
+      {!item.exam && item.type !== "figure" && !(item.type === "choice" && item.solution) && phoneDraft(card)}
       {cardActions(card)}
 
       {hints > 0 && (

@@ -129,7 +129,7 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   const reviewsMin = Math.min(10, Math.round(minutes * 0.15));
   const rest = minutes - reviewsMin;
   // Packs with practice (math, science, programming) give practice the largest share; others lean on the lesson.
-  const pack = focus ? packFor(focus) : undefined;
+  const pack = focus ? packFor(focus, goal.id) : undefined;
   const math = !!pack;
   const plan = math
     ? { reviewsMin, learnMin: Math.round(rest * 0.4), checkMin: Math.round(rest * 0.15), practiceMin: rest - Math.round(rest * 0.4) - Math.round(rest * 0.15) }

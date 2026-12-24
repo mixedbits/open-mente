@@ -10,7 +10,7 @@ import type { Estimate } from "./usage.ts";
 export interface PracticeItem {
   id: string;
   pack?: string;
-  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short" | "chronology" | "essay" | "revise" | "identify" | "analysis" | "task";
+  type: "numeric" | "expression" | "code" | "quantity" | "choice" | "equation" | "short" | "chronology" | "essay" | "revise" | "identify" | "analysis" | "task" | "figure";
   prompt: string;
   hints: string[];
   difficulty: number;

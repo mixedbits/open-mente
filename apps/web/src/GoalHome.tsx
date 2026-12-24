@@ -105,7 +105,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   const hasTutor = plan?.status === "approved" && !goal.space && concepts.length > 0;
   const tools = useGoalTools(goal, hasTutor);
   // Concepts that can be on a worksheet (D103): they have practice of their own.
-  const sheetConcepts = hasTutor ? concepts.filter((c) => c.practice && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title })) : [];
+  const sheetConcepts = hasTutor ? concepts.filter((c) => c.onPaper && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title })) : [];
   const progress = goalProgress(concepts);
   const { next } = progress;
   // What was typed for one big topic isn't sent for the next.

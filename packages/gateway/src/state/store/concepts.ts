@@ -156,6 +156,7 @@ function strictGates(ctx: StoreContext, goalId: string, rows: ConceptDbRow[], su
       if (blocking) for (const c of members) if (!earlier.has(c)) gateOf.set(c, blocking);
       for (const c of members) earlier.add(c);
       // A milestone with nothing required that can be tested has no checkpoint to pass: it never blocks.
+      // (Nor one that only a plugin can test: turning it on or off mustn't lock what is under way.)
       // Topics with their own roadmap (or waiting for one) aren't in the checkpoint: they hold the
       // milestone only until they're proficient there, so one made of such topics can't lock the rest forever.
       // Nor are concepts studied in another goal (D93).

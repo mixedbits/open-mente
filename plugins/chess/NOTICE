@@ -5,4 +5,6 @@ This product includes software developed by MixedBits, LLC.
 
 It contains FigureFactory and FigureFactory Chess, Copyright 2026 MixedBits, LLC, under the Apache License 2.0.
 
+Its puzzles are from Lichess's puzzle database (https://database.lichess.org), released under Creative Commons CC0.
+
 Its engine is Arasan, Copyright 1994-2026 by Jon Dart, under the MIT licence in engine/LICENSE.

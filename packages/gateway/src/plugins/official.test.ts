@@ -146,7 +146,7 @@ describe("anything else is refused", () => {
   });
 
   it("when it was made for another version of the app, even by us", async () => {
-    for (const more of [{ manifest: { ...MANIFEST, contract: 3 } }, { manifest: { ...MANIFEST, start: { label: "Play", block: "kind: fixture.board" } } }, { manifest: { ...MANIFEST, more: true } }, { manifest: null }, { version: "one" }, { other: 1 }]) {
+    for (const more of [{ manifest: { ...MANIFEST, contract: 4 } }, { manifest: { ...MANIFEST, start: { label: "Play", block: "kind: fixture.board" } } }, { manifest: { ...MANIFEST, more: true } }, { manifest: null }, { version: "one" }, { other: 1 }]) {
       describeIt(more);
       sign();
       expect(await reasonOf(), JSON.stringify(more)).toBe("newer_app");

@@ -107,7 +107,7 @@ describe("a plugin from the published list", () => {
 
   it("is offered only where it runs: this kind of computer, and this app's contract", async () => {
     await publish(web, keyFiles.ours, "k-1", [built("1.0.0", { platforms: ["darwin-arm64"] }), built("1.0.0", { platforms: ["linux-x64"] }), built("0.9.0")]);
-    relist((list) => list.plugins[0]!.releases.push({ ...list.plugins[0]!.releases[0]!, version: "2.0.0", contract: 3 }));
+    relist((list) => list.plugins[0]!.releases.push({ ...list.plugins[0]!.releases[0]!, version: "2.0.0", contract: 4 }));
     const files: string[] = [];
     for (const platform of ["darwin-arm64", "linux-x64", "win32-x64"]) {
       const { catalogue } = computer({ platform });

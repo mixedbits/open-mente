@@ -16,7 +16,7 @@ export const MORE_PROBLEMS = 5;
  */
 export function freshPracticePrompt(store: Store, conceptId: string, difficulty: number, overrides: PromptOverrides | undefined): PromptPair | null {
   const { goal, concept } = store.conceptWithGoal(conceptId);
-  const pack = packFor(concept);
+  const pack = packFor(concept, goal.id);
   if (!pack) return null;
   const avoid = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
   return practicePrompt(pack, { goal, sourceTexts: sourceTextsFor(store, concept.id) }, { use: "practice", concept, count: MORE_PROBLEMS, difficulty, avoid }, overrides);

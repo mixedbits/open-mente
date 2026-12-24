@@ -20,6 +20,10 @@ import type { PluginHost } from "./host.ts";
  * What a figure opened by itself from a goal's page (`started`) gives `openmente.onTutor(hear)` is called with `"asked"` when the learner
  * asks the tutor something with it open, and with `"answered"` when that was answered.
  *
+ * An exercise of the plugin's own (contract 3) is answered on its figure: `draw` is then given `answer`, `{ given, isOpen }`,
+ * and the figure calls `openmente.give(text)` with the learner's answer, again at each change, and with `""` when it is taken
+ * back. It is graded only when the learner submits it. With `isOpen` false it shows what was given, and takes no other.
+ *
  * `openmente.tell(data)` is heard by the plugin's other figures on the page, by what they gave `openmente.onTold(hear)`:
  * so a figure in the tutor's reply can point at the one the learner has open. They hear `null` when one of them is gone.
  */
@@ -67,7 +71,7 @@ const openmente = (() => {
       return;
     }
     if (data.type !== "show") return;
-    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true, graded: data.graded === true, started: data.started === true, kept: data.kept?.state ?? null, latest: data.kept?.latest ?? null };
+    shown = { kind: String(data.kind), block: String(data.block), dark: data.dark === true, graded: data.graded === true, started: data.started === true, answer: data.answer ? { given: typeof data.answer.given === "string" ? data.answer.given : null, isOpen: data.answer.isOpen === true } : null, kept: data.kept?.state ?? null, latest: data.kept?.latest ?? null };
     document.documentElement.style.colorScheme = shown.dark ? "dark" : "light";
     run();
   });
@@ -77,6 +81,7 @@ const openmente = (() => {
     ask(data) { return wait("ask", { data }); },
     records() { return wait("records", {}); },
     record(id, data) { say("record", { key: String(id), data }); },
+    give(text) { say("give", { text: String(text) }); },
     tell(data) { say("tell", { data }); },
     onTold(given) { hear = given; },
     onTutor(given) { tutor = given; },

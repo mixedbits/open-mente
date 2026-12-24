@@ -26,13 +26,15 @@ export const manifestSchema = z.strictObject({
   tools: z.array(tool).max(8).optional(),
   kinds: z.array(kind).max(8).optional(),
   start: z.strictObject({ label: z.string().min(1).max(24), block: z.string().max(WIDGET_CHARS) }).optional(),
+  exercises: z.strictObject({ kind: identifier, task: identifier, topics: z.array(z.string().min(3).max(40)).min(1).max(120) }).optional(),
 }).refine((manifest) => [manifest.tools, manifest.kinds].every((entries) =>
   !entries || new Set(entries.map((entry) => entry.name)).size === entries.length,
 )).refine(({ contract, kinds, start }) => contract >= 2 || (!start && !kinds?.some((each) => each.asks !== undefined || each.beside !== undefined || each.asking !== undefined)))
   .refine(({ id, kinds, start }) => {
     const shown = start && readWidget(start.block);
     return !start || (shown?.plugin === id && kinds?.some(({ name }) => name === shown.kind) === true);
-  });
+  })
+  .refine(({ contract, kinds, exercises }) => !exercises || (contract >= 3 && kinds?.some(({ name, tasks }) => name === exercises.kind && tasks.includes(exercises.task)) === true));
 
 export type ReviewedPlugin = {
   manifest: PluginManifest;
@@ -178,6 +180,7 @@ function allows(manifest: PluginManifest, operation: PluginOperation): boolean {
     case "read":
     case "still": return manifest.kinds?.some((kind) => kind.name === operation.kind) ?? false;
     case "ask": return manifest.kinds?.some((kind) => kind.name === operation.kind && kind.asks) ?? false;
+    case "exercises": return manifest.exercises?.kind === operation.kind && manifest.exercises.task === operation.task;
     case "grade": return manifest.kinds?.some((kind) => kind.name === operation.kind && kind.tasks.includes(operation.task)) ?? false;
     case "tool": {
       const fields = manifest.tools?.find((item) => item.name === operation.name)?.arguments;
@@ -241,9 +244,15 @@ function workerReply(worker: string, id: number, input: string, signal?: AbortSi
   });
 }
 
+/** Those of `names` that a text holds, as whole words. */
+export function namedIn(names: readonly string[], text: string): string[] {
+  const normal = (words: string) => " " + words.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  const said = normal(text);
+  return names.filter((name) => said.includes(normal(name)));
+}
+
 export function matches(manifest: Pick<PluginManifest, "subjects">, subject: string): boolean {
-  const normal = (text: string) => " " + text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
-  return manifest.subjects.some((name) => normal(subject).includes(normal(name)));
+  return namedIn(manifest.subjects, subject).length > 0;
 }
 
 export function pluginsForGoal(store: Store, host: PluginHost, goalId: string) {

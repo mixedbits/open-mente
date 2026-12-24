@@ -3,6 +3,7 @@ import { artPack } from "./art/pack.ts";
 import { historyPack } from "./history/pack.ts";
 import { programmingPack } from "./programming/pack.ts";
 import { sciencePack } from "./science/pack.ts";
+import { hasExercises, pluginPack } from "./plugin/pack.ts";
 import { skillPack } from "./skill/pack.ts";
 import { writingPack } from "./writing/pack.ts";
 import type { BaseItem, Pack } from "./types.ts";
@@ -18,17 +19,24 @@ const PACKS: Record<string, Pack<BaseItem>> = {
   skill: skillPack as unknown as Pack<BaseItem>,
 };
 
+/** Not a subject: what the plugins set, for concepts of any subject without practice of its own. */
+const fromPlugins = pluginPack as unknown as Pack<BaseItem>;
+
 /** The pack an item was made with (items store their pack id). */
 export function practicePack(id: string): Pack<BaseItem> | undefined {
-  return PACKS[id];
+  return id === fromPlugins.id ? fromPlugins : PACKS[id];
 }
 
 /**
  * The pack a concept practices with: its subject's pack, or for a sub-skill whose subject has no
- * practice ("general"), skill tasks graded against a rubric (P3).
+ * practice ("general"), what a plugin of its goal sets on it (CH3b), or skill tasks graded against a rubric (P3).
+ * Without `goalId`, no plugin's: for paper and for standing exams, which can't take an answer on a figure.
  */
-export function packFor(concept: { pack: string; kind?: string }): Pack<BaseItem> | undefined {
-  return PACKS[concept.pack] ?? (concept.kind === "skill" ? PACKS.skill : undefined);
+export function packFor(concept: { pack: string; kind?: string; title?: string }, goalId?: string): Pack<BaseItem> | undefined {
+  const own = PACKS[concept.pack];
+  if (own) return own;
+  if (goalId && concept.title && hasExercises(concept.title, goalId)) return fromPlugins;
+  return concept.kind === "skill" ? PACKS.skill : undefined;
 }
 
 export const PRACTICE_PACKS = Object.keys(PACKS);

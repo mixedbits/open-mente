@@ -13,9 +13,11 @@ import { assetsOf, checksOf, teachOf, type CheckResult, type TeachSimplify } fro
 /** A check question as the browser gets it: the rubric, the answer and the key only once it is answered. */
 interface ShownCheckQuestion {
   question: string;
-  kind?: "problem" | "explain" | "choice";
+  kind?: "problem" | "explain" | "choice" | "figure";
   rubric?: string[];
   answer?: string | null;
+  /** A plugin's question: why its answer is right, as Markdown. */
+  solution?: string;
   options?: string[];
   correctIndex?: number;
   /** The objective it serves (LQ1), for the check's results by objective (GI3). */
@@ -43,7 +45,7 @@ function priorOf(store: Store, s: SessionRow): { lessons: number; estimate: numb
 function shownCheckQuestion(q: CheckQuestion, answered: boolean): ShownCheckQuestion {
   const shown = { question: q.question, kind: q.kind ?? "explain", ...(q.kind === "choice" ? { options: q.options ?? [] } : {}), ...(q.extra ? { extra: true } : {}), ...(q.objective ? { objective: q.objective } : {}) };
   if (!answered) return shown;
-  return { ...shown, rubric: q.rubric, answer: q.answer ?? null, ...(q.kind === "choice" ? { correctIndex: q.correct ?? 0 } : {}) };
+  return { ...shown, rubric: q.rubric, answer: q.answer ?? null, ...(q.kind === "choice" ? { correctIndex: q.correct ?? 0 } : {}), ...(q.item ? { solution: q.item.solution } : {}) };
 }
 
 /** The lesson with its check questions as the browser may see them now. */

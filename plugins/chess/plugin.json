@@ -1,19 +1,19 @@
 {
   "manifest": {
-    "contract": 2,
+    "contract": 3,
     "id": "chess",
     "title": "Chess",
     "subjects": [
       "chess"
     ],
-    "about": "Boards that play their moves in lessons and with the tutor. With OpenMente 0.3.0 or later, also games against an engine at your level, with playback and a rating.",
+    "about": "Boards that play their moves in lessons and with the tutor. Games against an engine at your level, with playback and a rating. Puzzles from real games for practice and checks.",
     "guidance": "Show a position or a line on a board rather than in words alone. Name squares and moves in standard notation, and number the moves of a line (1. e4 e5 2. Nf3). Say why a move is good: what it attacks, defends or prepares. For a puzzle, show the position and ask, with no answer on the board or its title.",
     "facts": true,
     "checks": true,
     "kinds": [
       {
         "name": "board",
-        "tasks": [],
+        "tasks": ["move"],
         "help": "A chessboard that plays its moves; the learner can move on from any point. Rows: moves \"e4 e5 Nf3 Nc6\" plays a move a step. step \"caption\" moves=\"Bb5\" arrow=\"b5>c6 c6>e5\" mark=\"e5\" color=red plays its moves together, then points at things; every part is optional. position \"FEN\" starts elsewhere than a new game. arrow \"f3>e5\" and mark \"e5 f7\" stay throughout. view black turns the board. squares \"e4 h8\" shows a part. Only legal moves are played, and pieces move by themselves: never describe motion. At most 40 steps, one idea each. Under every board they can play on against the engine: when they want a game, show a board with only its position.",
         "asking": "To ask the learner for a move on a board, end at the position to solve and add three rows: answer \"O-O-O\" (every right move, spaces between), right \"why it is right\", wrong \"a hint, whatever else they played\". They answer by moving a piece and are told at once, so when you want a move from them, always write these rows, and never give the answer away in the title or your words. Never in a question that is graded.",
         "beside": "Point at their board while you talk. Write a board (kind: chess.board) whose position row is exactly the position now, with 2 to 4 steps and no moves: each step's caption is one short sentence you would say, with arrow=\"g1>f3\" for a move or an attack and mark=\"e4\" for a square or piece it is about, color=red for a danger. They are drawn on the learner's own board, one after another, as they read; no second board is shown. Do this in nearly every answer about the position, with a sentence of text before it: the captions carry the explanation. It stands inside your reply's own text, as any figure.",
@@ -23,9 +23,14 @@
     "start": {
       "label": "Play chess",
       "block": "kind: chess.board\ntitle: A game against the engine"
+    },
+    "exercises": {
+      "kind": "board",
+      "task": "move",
+      "topics": ["fork", "forks", "double attack", "double attacks", "pin", "pins", "skewer", "skewers", "discovered attack", "discovered attacks", "discovered check", "discovered checks", "double check", "double checks", "removing the defender", "removing defenders", "deflection", "decoy", "decoys", "interference", "zwischenzug", "x ray", "clearance", "hanging pieces", "undefended pieces", "piece values", "trapped piece", "trapped pieces", "sacrifice", "sacrifices", "quiet moves", "zugzwang", "defending", "blunder check", "blunders", "castled king", "attacking the king", "king attack", "back rank", "smothered mate", "mating patterns", "checkmate patterns", "mating nets", "checkmate", "checkmates", "mate in one", "mate in 1", "mate in two", "mate in 2", "mate in three", "mate in 3", "promotion", "underpromotion", "en passant", "pawn endgame", "pawn endgames", "rook and pawn endgame", "rook and pawn endgames", "queen and pawn endgame", "queen and pawn endgames", "rook endgame", "queen endgame", "bishop endgame", "knight endgame", "pawn endings", "rook endgames", "rook endings", "queen endgames", "bishop endgames", "knight endgames", "endgame", "endgames", "endings", "calculation", "calculating", "tactic", "tactics", "tactical", "combinations", "puzzles"]
     }
   },
-  "version": "0.3.0",
+  "version": "0.4.0",
   "worker": "worker.mjs",
   "frame": "frame.js"
 }

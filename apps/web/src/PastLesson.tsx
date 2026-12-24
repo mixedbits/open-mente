@@ -113,7 +113,8 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen, onOpenGoa
                         <span className="muted">{Math.round(a.score * 100)}%</span>
                         {a.feedback && <MathText text={a.feedback} />}
                       </div>
-                      {q.answer && (
+                      {q.solution && <MathText text={q.solution} />}
+                      {q.answer && !q.solution && (
                         <div className="past-line">
                           <span className="muted">The answer</span>
                           <MathText text={q.answer} />
