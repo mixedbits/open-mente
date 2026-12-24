@@ -14,9 +14,9 @@ cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release -DUSE_BACKEND=EIGEN \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$PWD=."
 cmake --build build -j4
 strip build/katago
-codesign --force --sign - build/katago
+codesign --force --sign - build/katago   # enough to run it on the same computer
 ```
 
-The included Apple silicon build has a local ad hoc signature only. Verify with
-`shasum -a 256 -c SHA256SUMS` here. A public release needs signing and notarization.
+The one here is signed by MixedBits, LLC and accepted by Apple (notarized), so it runs on other people's Macs. macOS asks Apple about it the first
+time, for which the Mac has to be online. A new build has to be signed and sent again. Check the files with `shasum -a 256 -c SHA256SUMS` here.
 On other platforms build the plugin without the engine for offline board study.
