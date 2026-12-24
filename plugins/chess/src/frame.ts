@@ -836,7 +836,9 @@ class ChessBoard {
     this.#tell();
     if (!game.thinking) return;
     const { start, moves, elo } = game;
-    openmente.ask({ start, moves, elo }).then((answer) => {
+    const ask = () => openmente.ask({ start, moves, elo });
+    // Once more by itself: the first time after it was added, the system looks the engine over before it lets it start.
+    ask().catch(() => new Promise((again) => setTimeout(again, 400)).then(() => (asked === this.#asked ? ask() : undefined))).then((answer) => {
       if (asked !== this.#asked) return;
       game.thinking = false;
       const { move, why } = answer as { move: Reply["move"]; why?: string };
