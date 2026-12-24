@@ -323,6 +323,8 @@ class ChessBoard {
   /** Where each square is in the drawing, whose size is `width` by `height`. */
   #drawnAt = { width: 0, height: 0, boxes: new Map<number, { x: number; y: number; w: number; h: number }>() };
   #points: SVGSVGElement | undefined;
+  /** What the tutor pointed at last, and in which position: there again whenever that is on the board. */
+  #shown: { at: string; points: Pointed } | undefined;
   #offered: { start: Position; side: Side; note?: HTMLElement } | undefined;
   /** Counts what was asked of the engine: an answer to anything but the last is too late. */
   #asked = 0;
@@ -377,7 +379,10 @@ class ChessBoard {
     if (this.#isBlank) {
       openmente.onTold((told) => {
         if (told && "who" in told) this.#sayWhere();
-        else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) this.#point(told.show);
+        else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) {
+          this.#shown = { at: told.at, points: told.show };
+          this.#point(told.show);
+        }
       });
     } else if (board.sans.length === 0 && board.points.some(({ arrows, marks }) => arrows.length + marks.length > 0) && !board.question) new Talk(this.#whole, [this.#holder, this.#below], board);
     // Opened to play: straight to the game that was left, or to a new one.
@@ -566,6 +571,7 @@ class ChessBoard {
     // A puzzle that counts takes one move: another once that is taken back.
     this.#legal = (this.#puzzle && (this.#own || !this.#puzzle.isOpen)) || this.#game?.end || (this.#review && !this.#offered) || (this.#game && this.#offered) || this.#position.turn !== side ? [] : movesFrom(this.#position);
     this.#show();
+    if (this.#shown?.at === standingOf(this.#position) && !this.#offered) this.#point(this.#shown.points);
   }
 
   #show(): void {
@@ -1493,7 +1499,8 @@ class ChessBoard {
 
 /**
  * A board in a reply that is about the very position the learner has in front of them: its steps are said here, one after
- * another, and drawn on their board. When that board moves on, or none is open, this one shows itself instead.
+ * another, and drawn on their board, and it says so. Which of the two it is, this or a board of its own, is settled once, before
+ * anything shows, and from then on only the learner changes it: a board that came and went by itself looked broken.
  */
 class Talk {
   readonly #own: readonly HTMLElement[];
@@ -1502,7 +1509,10 @@ class Talk {
   /** Where each board that is played on stands. */
   readonly #live = new Map<string, string>();
   readonly #talk = made("div", "chess-talk");
+  readonly #where = made("p", "chess-hint");
   readonly #caption = made("p", "chess-say");
+  #isSettled = false;
+  #step = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(whole: HTMLElement, own: readonly HTMLElement[], board: Board) {
@@ -1510,8 +1520,8 @@ class Talk {
     this.#board = board;
     this.#at = standingOf(board.positions[0]!);
     this.#caption.setAttribute("aria-live", "polite");
-    this.#talk.append(this.#caption);
     this.#talk.hidden = true;
+    for (const element of own) element.hidden = true;
     whole.append(this.#talk);
     openmente.onTold((told) => {
       if (told === null) {
@@ -1526,19 +1536,44 @@ class Talk {
     this.#ask();
   }
 
+  get #isLive(): boolean {
+    return [...this.#live.values()].includes(this.#at);
+  }
+
   #ask(): void {
     openmente.tell({ who: true });
     // Time for an answer, before it is taken that there is none.
-    setTimeout(() => this.#look(), 300);
+    setTimeout(() => (this.#isSettled ? this.#look() : this.#settle()), 300);
+  }
+
+  #settle(): void {
+    this.#isSettled = true;
+    if (this.#isLive) {
+      this.#talk.hidden = false;
+      this.#say(0);
+    } else this.#unfold();
+  }
+
+  /** The board itself, in place of its words: there from now on. */
+  #unfold(): void {
+    clearTimeout(this.#timer);
+    this.#talk.remove();
+    for (const element of this.#own) element.hidden = false;
   }
 
   #look(): void {
-    const isLive = [...this.#live.values()].includes(this.#at);
-    if (isLive === !this.#talk.hidden) return;
-    this.#talk.hidden = !isLive;
-    for (const element of this.#own) element.hidden = isLive;
-    clearTimeout(this.#timer);
-    if (isLive) this.#say(0);
+    if (!this.#isSettled) {
+      if (this.#isLive) this.#settle();
+      return;
+    }
+    if (this.#talk.hidden || !this.#talk.isConnected) return;
+    if (!this.#isLive) clearTimeout(this.#timer);
+    // Only the words: a button made again while it is pressed would never hear of it.
+    this.#tellWhere();
+  }
+
+  #tellWhere(): void {
+    this.#where.textContent = this.#isLive ? "Shown on your board." : "Not on your board now.";
   }
 
   /** By hand: it stays there. */
@@ -1553,12 +1588,23 @@ class Talk {
   }
 
   #show(step: number, byHand: boolean = false): void {
-    const { captions, points } = this.#board;
-    this.#caption.textContent = captions[step]!;
+    this.#step = step;
+    this.#tell();
+    openmente.tell({ show: this.#board.points[step]!, at: this.#at, by: ME, byHand });
+  }
+
+  #tell(): void {
+    const step = this.#step;
     const on = this.#talk.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset["key"] : undefined;
-    this.#talk.replaceChildren(this.#caption, bar(stepper(step + 1, points.length, 1, { back: () => this.#go(step - 1), next: () => this.#go(step + 1), again: () => this.#go(0) })));
+    this.#tellWhere();
+    this.#caption.textContent = this.#board.captions[step]!;
+    const open = button("Show board", () => {
+      this.#unfold();
+      this.#own[0]!.querySelector<HTMLElement>('button[tabindex="0"]')?.focus({ preventScroll: true });
+    });
+    open.dataset["key"] = "open";
+    this.#talk.replaceChildren(this.#where, this.#caption, bar(stepper(step + 1, this.#board.points.length, 1, { back: () => this.#go(step - 1), next: () => this.#go(step + 1), again: () => this.#go(0) }), [open]));
     if (on) [...this.#talk.querySelectorAll<HTMLElement>("button")].find((each) => each.dataset["key"] === on)?.focus({ preventScroll: true });
-    openmente.tell({ show: points[step]!, at: this.#at, by: ME, byHand });
   }
 }
 
