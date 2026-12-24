@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
+import { EarlierConversations } from "./EarlierConversations.tsx";
 import { CostHint, useModelsChanged, MoreWith } from "./CostEstimate.tsx";
 import { ModelChoice } from "./ModelChoice.tsx";
 import { FigureStatus, type FigureStage } from "./FigureBlock.tsx";
@@ -39,10 +40,13 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
   const [settling, setSettling] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const thread = useRef<HTMLDivElement>(null);
+  /** The archived conversations are shown, in the place of this one (AR1). */
+  const [showsEarlier, setShowsEarlier] = useState(false);
 
   useEffect(() => {
     let current = true;
     setView(null);
+    setShowsEarlier(false);
     api.goalTutor(slug).then((v) => current && setView(v), (e: Error) => current && setError(e.message));
     return () => {
       current = false;
@@ -111,6 +115,18 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
     setView((v) => (v ? { ...v, messages: [] } : v));
     setStopped(null);
   };
+  /** Put away, and a new one begun: nothing of it goes with the next question. */
+  const archive = async () => {
+    setError(null);
+    try {
+      const now = await api.archiveGoalTutor(slug);
+      setView((v) => (v ? { ...v, ...now } : v));
+      setStopped(null);
+      box.current?.focus();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const settle = async (id: number, what: "apply" | "discard") => {
     setSettling(id);
     setError(null);
@@ -128,10 +144,19 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
   // Opened on the latest message, again each time the panel opens (a hidden thread can't be scrolled); followed while
   // the learner is at the latest, with an arrow back when they scrolled up.
   const sent = messages.filter((m) => m.role === "user").length + (waiting ? 1 : 0);
-  const latest = useLatestMessage(thread, `${messages.length}|${waiting ?? ""}|${figureStage ?? ""}`, sent, open);
+  const latest = useLatestMessage(thread, `${messages.length}|${waiting ?? ""}|${figureStage ?? ""}`, sent, open && !showsEarlier);
 
+  const archived = view?.archived ?? [];
+  if (showsEarlier) {
+    return (
+      <div className="goal-tutor">
+        <EarlierConversations slug={slug} archived={archived} busy={waiting !== null} onChange={(now) => setView((v) => (v ? { ...v, ...now } : v))} onClose={() => setShowsEarlier(false)} />
+      </div>
+    );
+  }
   return (
     <div className="goal-tutor">
+      {archived.length > 0 && <button type="button" className="link earlier-open" onClick={() => setShowsEarlier(true)}>Earlier conversations ({archived.length})</button>}
       {/* The explanation is for a first look: once there is a conversation, the thread takes its place. */}
       {view && messages.length === 0 && !waiting && !stopped && <p className="hint">Ask about this plan, or say what should change (add or drop a concept, reorder, rename, mark something you know). Changes are proposed first; nothing changes until you apply them.</p>}
       {/* (Always there, so the question stays at the foot of the panel.) */}
@@ -207,8 +232,9 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
         {/* What a question costs, always in sight. */}
         <span className="hint">{view?.ask?.estimate && <CostHint estimate={view.ask.estimate} per="question" />}{view?.ask?.estimate && <MoreWith most={view.ask.more} />}</span>
         <ModelChoice role="tutor" compact />
+        {messages.length > 0 && <button type="button" className="link" disabled={waiting !== null} title="Keep this conversation and begin a new one" onClick={() => void archive()}>Archive</button>}
         {messages.length > 0 && (
-          <ConfirmButton className="link" ask="Clear this conversation? Changes already applied stay." yes="Clear it" onConfirm={() => void startOver()}>
+          <ConfirmButton className="link" ask="Delete this conversation? Archive keeps it. Changes already applied stay." yes="Delete it" onConfirm={() => void startOver()}>
             Start over
           </ConfirmButton>
         )}

@@ -54,11 +54,56 @@ const message = (r: Row): GoalMessage => {
 const SELECT = "SELECT id, role, text, data, created_at FROM goal_messages";
 
 export function goalMessages(store: Store, goalId: string): GoalMessage[] {
-  return store.db.all<Row>(`${SELECT} WHERE goal_id = ? ORDER BY id`, goalId).map(message);
+  return store.db.all<Row>(`${SELECT} WHERE goal_id = ? AND archived_at IS NULL ORDER BY id`, goalId).map(message);
 }
 
 export function clearGoalMessages(store: Store, goalId: string): void {
-  store.db.run("DELETE FROM goal_messages WHERE goal_id = ?", goalId);
+  store.db.run("DELETE FROM goal_messages WHERE goal_id = ? AND archived_at IS NULL", goalId);
+}
+
+/** A conversation put away (AR1): when, which also names it, what was asked first, and how much is in it. */
+export interface ArchivedConversation {
+  at: string;
+  title: string;
+  startedAt: string;
+  questions: number;
+}
+
+/** A goal's archived conversations, the last put away first. The tutor isn't told of them. */
+export function archivedConversations(store: Store, goalId: string): ArchivedConversation[] {
+  return store.db.all<{ at: string; title: string | null; started_at: string; questions: number }>(
+    `SELECT archived_at AS at, MIN(created_at) AS started_at, SUM(role = 'user') AS questions,
+       (SELECT text FROM goal_messages f WHERE f.goal_id = m.goal_id AND f.archived_at = m.archived_at AND f.role = 'user' ORDER BY f.id LIMIT 1) AS title
+     FROM goal_messages m WHERE goal_id = ? AND archived_at IS NOT NULL GROUP BY archived_at ORDER BY archived_at DESC`,
+    goalId,
+  ).map(({ at, title, started_at, questions }) => ({ at, title: (title ?? "").replace(/\s+/g, " ").slice(0, 120), startedAt: started_at, questions }));
+}
+
+export function archivedMessages(store: Store, goalId: string, at: string): GoalMessage[] {
+  const messages = store.db.all<Row>(`${SELECT} WHERE goal_id = ? AND archived_at = ? ORDER BY id`, goalId, at).map(message);
+  if (messages.length === 0) throw new StateError("not_found", "That conversation isn't there any more.");
+  return messages;
+}
+
+/** Puts the conversation going on away, and leaves a new one; with none going on, nothing happens. */
+export function archiveConversation(store: Store, goalId: string, now: Date = new Date()): void {
+  // Its moment is its name: two in one instant would become one.
+  let at = now;
+  while (store.db.get("SELECT 1 FROM goal_messages WHERE goal_id = ? AND archived_at = ?", goalId, at.toISOString())) at = new Date(at.getTime() + 1);
+  store.db.run("UPDATE goal_messages SET archived_at = ? WHERE goal_id = ? AND archived_at IS NULL", at.toISOString(), goalId);
+}
+
+/** Goes on with an archived conversation; the one going on is put away in its place. */
+export function unarchiveConversation(store: Store, goalId: string, at: string): void {
+  store.db.tx(() => {
+    archivedMessages(store, goalId, at);
+    archiveConversation(store, goalId);
+    store.db.run("UPDATE goal_messages SET archived_at = NULL WHERE goal_id = ? AND archived_at = ?", goalId, at);
+  });
+}
+
+export function deleteArchived(store: Store, goalId: string, at: string): void {
+  store.db.run("DELETE FROM goal_messages WHERE goal_id = ? AND archived_at = ?", goalId, at);
 }
 
 function add(store: Store, goalId: string, role: "user" | "tutor", text: string, data: Data | null, now: string): GoalMessage {

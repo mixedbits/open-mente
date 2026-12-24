@@ -266,6 +266,41 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(stale.proposal).toMatchObject({ status: "stale", problem: 'This roadmap already has a concept called "Matrices and inverses".' });
     expect((await (await fetch(`${base}/api/goals/${goal.slug}/tutor`, { method: "DELETE", headers: json })).json()).messages).toEqual([]);
   });
+
+  it("archives the conversation, which goes with no later question, and reads, goes on with and deletes one (AR1)", async () => {
+    const tutor = `/api/goals/${goal.slug}/tutor`;
+    const send = async (method: string, path: string) => {
+      const response = await fetch(`${base}${path}`, { method, headers: json, ...(method === "GET" ? {} : { body: "{}" }) });
+      return { status: response.status, ...((await response.json()) as { messages: { text: string }[]; archived: { at: string; title: string; questions: number }[] }) };
+    };
+    const ask = async (question: string) => {
+      replies.push({ reply: `About: ${question}`, changes: [] });
+      await post(tutor, { question });
+    };
+    const texts = ({ messages }: { messages: { text: string }[] }) => messages.map(({ text }) => text);
+    // With nothing said, there is nothing to put away.
+    expect((await send("POST", `${tutor}/archive`)).archived).toEqual([]);
+    await ask("The first thing?");
+    await ask("And then?");
+    const { messages, archived } = await send("POST", `${tutor}/archive`);
+    expect(messages).toEqual([]);
+    expect(archived).toMatchObject([{ title: "The first thing?", questions: 2 }]);
+    const first = `${tutor}/archive/${encodeURIComponent(archived[0]!.at)}`;
+
+    await ask("Something new?");
+    expect(prompts.at(-1)).not.toContain("The first thing?");
+    expect(texts(await send("GET", first))).toEqual(["The first thing?", "About: The first thing?", "And then?", "About: And then?"]);
+    // Starting over leaves what was archived.
+    const back = await send("POST", first);
+    expect(texts(back)[0]).toBe("The first thing?");
+    expect(back.archived).toMatchObject([{ title: "Something new?", questions: 1 }]);
+    expect(texts(await send("DELETE", tutor))).toEqual([]);
+    const other = `${tutor}/archive/${encodeURIComponent(back.archived[0]!.at)}`;
+    expect(texts(await send("GET", other))).toHaveLength(2);
+    expect((await send("DELETE", other)).archived).toEqual([]);
+    expect((await send("GET", other)).status).toBe(404);
+    expect((await send("POST", other)).status).toBe(404);
+  });
 });
 
 describe("which of the learner's goals fit a topic, by the tutor (D96)", () => {
