@@ -23,7 +23,16 @@ try {
   const page = await browser.newPage({ hasTouch: true });
   page.setDefaultTimeout(6000);
   page.on("pageerror", console.error);
+  await page.exposeFunction("askBlackjack", (data) => host.call("blackjack", { method: "ask", kind: "table", data }));
   await page.setContent('<iframe width="300" height="1200" sandbox="allow-scripts"></iframe>');
+  await page.evaluate(() => {
+    window.events = [];
+    onmessage = async ({ data, source }) => {
+      events.push(data);
+      if (data.type === "ask")
+        source.postMessage({ om: "widget", type: "answer", id: data.id, answer: await askBlackjack(data.data) }, "*");
+    };
+  });
   await page.locator("iframe").evaluate(
     (el, x) =>
       new Promise((res) => {
@@ -58,6 +67,28 @@ try {
   await show({ block: block.split("\nmoves:")[0], graded: true, dark: false });
   await next.waitFor({ state: "hidden" });
   assert(!(await frame.locator("main").innerText()).includes("Net"));
+  await show({ block: "kind: blackjack.table\nplayer: 8c8s\ndealer: 6h" });
+  const click = (name) => frame.getByRole("button", { name, exact: true }).click();
+  await click("Play from here");
+  await click("Show hints");
+  await frame.getByText(/Try split/).waitFor();
+  await click("Split");
+  await page.waitForFunction(() =>
+    events
+      .filter((e) => e.type === "keep")
+      .at(-1)
+      ?.state.game?.block.includes("moves: p"),
+  );
+  const state = await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state);
+  await show({ block: manifest.start.block, started: true, kept: { state } });
+  await frame.getByText(/Hand 1 · Choose/).waitFor();
+  await click("Stand");
+  await frame.getByText(/Hand 2 · Choose/).waitFor();
+  await click("Stand");
+  await frame.getByText(/Net .* chips/).waitFor();
+  await click("Next hand");
+  await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.game?.shoe.length <= 303);
+  console.log("Split, hints, restore, dealer settlement and next hand passed.");
   console.log("Worker, still, replay, narrow dark frame, touch, keyboard, mouse and graded decision passed.");
 } finally {
   await browser.close();
