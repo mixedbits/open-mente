@@ -133,7 +133,7 @@ function quoted(text: string): string {
  * told only that put a board in every answer: this is said last, by the app, for all of them.
  */
 const WHEN_TO_SHOW = `Decide for each reply whether it needs one of these figures. Most don't, whatever is said above about showing things. Answer in words alone when words answer it: a rule, what something means, how the game is won, general advice, a short follow-up. If seeing it would still help, end with one short offer to show it ("Want me to show you?"), but don't offer in every reply, nor again after they passed one by. Show one straight away when they ask to see something or say yes to your offer, when the answer is a particular position, line or shape that words would leave them picturing, or when you ask them to make a move on it.`;
-const WHEN_TO_POINT = " With their own figure open, point at it for a question about how it stands now; a general question is still answered in words.";
+const WHEN_TO_POINT = " With their own figure open, point at it only for a question about how it stands now. A general question is still answered in words, with no figure, and may end with the offer.";
 
 /** What a model is told of a plugin's figures: how each is written, and that it is only one way to show something. */
 function kindsHelp(manifest: PluginManifest, place: PluginPlace): string[] {
@@ -203,7 +203,7 @@ export async function takePart(context: Context, signal?: AbortSignal): Promise<
       const kind = readWidget(besideIt.getStore()!)!.kind;
       const pointing = allowed("kinds") ? manifest.kinds?.find(({ name }) => name === kind)?.beside : undefined;
       if (pointing) lines.unshift(pointing);
-      lines.unshift(`The learner has a figure of the ${manifest.title} plugin open beside this conversation, and is using it now. How it stands, and which side they are on, is with the facts below. A question that could be about it ("what should I do next?") is about it, and not about their plan: never ask them to describe it. Give advice as a coach beside them would: what matters there now, what you would do in their place and why, in words for their level, going by the facts and not by your own reckoning.`);
+      lines.unshift(`The learner has a figure of the ${manifest.title} plugin open beside this conversation, and is using it now. How it stands, and which side they are on, is with the facts below. A question about how it stands or what to do ("what should I do next?") is about it, and not about their plan: never ask them to describe it. A question about the subject in general ("how do you win?", "what does that word mean?") is not about it, even now: answer it for any such game, with nothing on how theirs stands or what to do in it. Asked about theirs, give advice as a coach beside them would: what matters there now, what you would do in their place and why, in words for their level, going by the facts and not by your own reckoning.`);
     }
     for (const line of lines) {
       if (line.length > room) continue;

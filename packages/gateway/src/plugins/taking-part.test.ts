@@ -162,7 +162,7 @@ describe("a call with a plugin on", () => {
     expect(beside.told).toContain("Point at their board.");
     expect((await asked(undefined)).told).not.toMatch(/point at/i);
     // A question in general is still answered in words with a game open.
-    expect(beside.told).toContain("a general question is still answered in words");
+    expect(beside.told).toContain("A general question is still answered in words, with no figure");
     // Who writes questions that count isn't told how a figure says its own answer.
     for (const purpose of ["tutor", "lesson"] as const) expect((await asked(undefined, purpose)).told).toContain("Ask on the board.");
     for (const purpose of ["practice", "checks", "standing"] as const) expect((await asked(undefined, purpose)).told, purpose).not.toContain("Ask on");
