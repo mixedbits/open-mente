@@ -25,10 +25,10 @@ const ENGINE = 60;
 const Q = Math.LN10 / 400;
 
 /**
- * What help is worth, in points for each hundredth of the learner's moves they had it for, by how strong they are. From the
- * engine playing its equal with some of its moves made for it (`scripts/help.ts`, 200 games each at 5 to 50% of them; give or take about 45 points).
+ * What help is worth, in points for each hundredth of the learner's moves they had it for, by how strong they are. From each
+ * level playing its equal with some of its moves made for it (`scripts/help.ts`, 200 games each at 10, 20 and 35% of them; give or take about 50 points).
  */
-const WORTH: readonly (readonly [rating: number, points: number])[] = [[800, 12.5], [1100, 10.3], [1600, 7.2]];
+const WORTH: readonly (readonly [rating: number, points: number])[] = [[800, 12.7], [1100, 14.5], [1600, 15.6]];
 /** Past this share of the moves nothing more is taken off: who asks about every move is hardly playing. */
 const MOST_SHARE = 0.5;
 
