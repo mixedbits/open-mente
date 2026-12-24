@@ -3,7 +3,7 @@ import { WIDGET_CHARS } from "@openmente/plugin-sdk";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { FigureStage } from "../draw/figure-revise.ts";
-import { askGoalTutor, clearGoalMessages, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
+import { archiveConversation, archivedConversations, archivedMessages, askGoalTutor, clearGoalMessages, deleteArchived, unarchiveConversation, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { withFigureOpen } from "../plugins/taking-part.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
@@ -37,7 +37,8 @@ const AskSchema = z.object({
 /**
  * The tutor on a goal's page (D94). `GET /api/goals/:id/tutor`: the conversation, and what one
  * question costs. `POST`: ask (one tutor call; a second when a proposed change has to be put right).
- * `DELETE`: clear the conversation. `POST /api/goals/:id/tutor/:message/apply|discard`: settle the
+ * `DELETE`: clear the conversation. `POST /api/goals/:id/tutor/archive`: put it away and begin a new one (AR1);
+ * `GET`, `POST` and `DELETE` of `…/archive/:at` read one put away, go on with it, and delete it. `POST /api/goals/:id/tutor/:message/apply|discard`: settle the
  * roadmap changes a reply proposed; no model is called.
  */
 export async function handleGoalTutor(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -52,13 +53,26 @@ export async function handleGoalTutor(deps: GoalTutorDeps, req: IncomingMessage,
 async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/tutor$/.exec(path);
   const settle = /^\/api\/goals\/([A-Za-z0-9-]+)\/tutor\/(\d+)\/(apply|discard)$/.exec(path);
-  if (!one && !settle) return false;
+  const archive = /^\/api\/goals\/([A-Za-z0-9-]+)\/tutor\/archive(?:\/((?:[0-9TZ.-]|:|%3A){20,40}))?$/.exec(path);
+  if (!one && !settle && !archive) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "The tutor isn't available.");
   const home = deps.home ?? openmenteHome();
   const method = req.method ?? "GET";
-  const goal = store.getGoal((one ?? settle)![1]!);
+  const goal = store.getGoal((one ?? settle ?? archive)![1]!);
   if (goal.space) throw new HttpError(404, "not_found", "A research space has its own tutor, beside its document.");
+  if (archive) {
+    const at = archive[2] && decodeURIComponent(archive[2]);
+    if (method === "GET" && at) {
+      sendJson(res, 200, { messages: archivedMessages(store, goal.id, at) });
+      return true;
+    }
+    if (method === "POST") at ? unarchiveConversation(store, goal.id, at) : archiveConversation(store, goal.id);
+    else if (method === "DELETE" && at) deleteArchived(store, goal.id, at);
+    else throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+    sendJson(res, 200, { messages: goalMessages(store, goal.id), archived: archivedConversations(store, goal.id) });
+    return true;
+  }
   if (settle && method === "POST") {
     // A lesson being written for the roadmap as it is stops first: it would otherwise finish and be served.
     if (settle[3] === "apply" && deps.preparer?.cancel(goal.id)) await deps.preparer.settled(goal.id);
@@ -91,11 +105,12 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
     const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput: promptTokens };
     const ectx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
     const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
-    sendJson(res, 200, { messages, ask: model ? { estimate, more, model } : null });
+    sendJson(res, 200, { messages, archived: archivedConversations(store, goal.id), ask: model ? { estimate, more, model } : null });
     return true;
   }
   if (one && method === "DELETE") {
-    clearGoalMessages(store, goal.id);
+    const { shown } = z.object({ shown: z.number().int().optional() }).parse(await readJsonBody(req));
+    clearGoalMessages(store, goal.id, shown);
     sendJson(res, 200, { messages: [] });
     return true;
   }

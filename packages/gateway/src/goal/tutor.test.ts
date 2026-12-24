@@ -13,7 +13,7 @@ import { timeFit } from "../planner/timefit.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store, type Goal } from "../state/store.ts";
-import { withFigure } from "./tutor.ts";
+import { archiveConversation, archivedConversations, archivedMessages, goalMessages, withFigure } from "./tutor.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
@@ -40,6 +40,8 @@ let goal: Goal;
 let prompts: string[];
 let systems: string[];
 let replies: unknown[];
+/** Something that happens while the tutor answers. */
+let onReply: (() => void) | undefined;
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body) });
 const titles = () => store.milestones(goal.id).map((m) => `${m.title}: ${m.conceptIds.map((c) => store.concepts(goal.id).find((x) => x.id === c)!.title).join(", ")}`);
@@ -62,6 +64,7 @@ beforeEach(async () => {
         prompts.push(typeof content === "string" ? content : content.map((c) => (c as { text?: string }).text ?? "").join(""));
         systems.push(ctx.systemPrompt ?? "");
         // A test can queue the reply's whole text as a string.
+        onReply?.();
         const reply = replies.shift() ?? { reply: "Nothing queued." };
         yield { type: "text_delta", delta: typeof reply === "string" ? reply : "```json\n" + JSON.stringify(reply) + "\n```" };
         yield { type: "done", reason: "stop" };
@@ -265,6 +268,61 @@ describe("the tutor on a goal's page (D94)", () => {
     const stale = (await (await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`)).json()).message;
     expect(stale.proposal).toMatchObject({ status: "stale", problem: 'This roadmap already has a concept called "Matrices and inverses".' });
     expect((await (await fetch(`${base}/api/goals/${goal.slug}/tutor`, { method: "DELETE", headers: json })).json()).messages).toEqual([]);
+  });
+
+  it("archives the conversation, which goes with no later question, and reads, goes on with and deletes one (AR1)", async () => {
+    const tutor = `/api/goals/${goal.slug}/tutor`;
+    const send = async (method: string, path: string) => {
+      const response = await fetch(`${base}${path}`, { method, headers: json, ...(method === "GET" ? {} : { body: "{}" }) });
+      return { status: response.status, ...((await response.json()) as { messages: { text: string }[]; archived: { at: string; title: string; questions: number }[] }) };
+    };
+    const ask = async (question: string) => {
+      replies.push({ reply: `About: ${question}`, changes: [] });
+      await post(tutor, { question });
+    };
+    const texts = ({ messages }: { messages: { text: string }[] }) => messages.map(({ text }) => text);
+    // With nothing said, there is nothing to put away.
+    expect((await send("POST", `${tutor}/archive`)).archived).toEqual([]);
+    await ask("The first thing?");
+    await ask("And then?");
+    const { messages, archived } = await send("POST", `${tutor}/archive`);
+    expect(messages).toEqual([]);
+    expect(archived).toMatchObject([{ title: "The first thing?", questions: 2 }]);
+    const first = `${tutor}/archive/${encodeURIComponent(archived[0]!.at)}`;
+
+    await ask("Something new?");
+    expect(prompts.at(-1)).not.toContain("The first thing?");
+    expect(texts(await send("GET", first))).toEqual(["The first thing?", "About: The first thing?", "And then?", "About: And then?"]);
+    // Starting over leaves what was archived.
+    const back = await send("POST", first);
+    expect(texts(back)[0]).toBe("The first thing?");
+    expect(back.archived).toMatchObject([{ title: "Something new?", questions: 1 }]);
+    expect(texts(await send("DELETE", tutor))).toEqual([]);
+    const other = `${tutor}/archive/${encodeURIComponent(back.archived[0]!.at)}`;
+    expect(texts(await send("GET", other))).toHaveLength(2);
+    expect((await send("DELETE", other)).archived).toEqual([]);
+    expect((await send("GET", other)).status).toBe(404);
+    expect((await send("POST", other)).status).toBe(404);
+  });
+
+  it("keeps a turn with the conversation it was asked in, and starts over only the one that was shown (AR1)", async () => {
+    replies.push({ reply: "One.", changes: [] });
+    const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "First?" })).json();
+    // Put away from another window while the tutor answers.
+    onReply = () => archiveConversation(store, goal.id);
+    replies.push({ reply: "Two.", changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Second?" });
+    onReply = undefined;
+    expect(goalMessages(store, goal.id)).toEqual([]);
+    const { at, questions } = archivedConversations(store, goal.id)[0]!;
+    expect(questions).toBe(2);
+    expect(archivedMessages(store, goal.id, at).at(-1)!.text).toBe("Two.");
+
+    replies.push({ reply: "Three.", changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Third?" });
+    const stale = await fetch(`${base}/api/goals/${goal.slug}/tutor`, { method: "DELETE", headers: json, body: JSON.stringify({ shown: messages[1].id }) });
+    expect(stale.status).toBe(409);
+    expect(goalMessages(store, goal.id)).toHaveLength(2);
   });
 });
 

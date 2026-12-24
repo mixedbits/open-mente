@@ -19,8 +19,18 @@ export interface GoalMessage {
   couldNot: string | null;
   createdAt: string;
 }
+/** A conversation put away (AR1), named by when. */
+export interface ArchivedConversation {
+  at: string;
+  /** What was asked first. */
+  title: string;
+  startedAt: string;
+  questions: number;
+}
 export interface GoalTutorView {
   messages: GoalMessage[];
+  /** The last put away first. */
+  archived: ArchivedConversation[];
   /** What one question costs, and who answers; null without a model. */
   /** `more`: at its most, with a drawing in the reply (FX7). */
   ask: { estimate: Estimate | null; more?: Estimate | null; model: string } | null;
@@ -47,4 +57,14 @@ export async function askGoalTutor(slug: string, question: string, signal?: Abor
 }
 /** Apply the changes a reply proposed, or put them aside. No model is called. */
 export const settleRoadmapProposal = (slug: string, messageId: number, what: "apply" | "discard") => call<{ message: GoalMessage }>(`${goalTutorPath(slug)}/${messageId}/${what}`, {}).then((r) => r.message);
-export const clearGoalTutor = (slug: string) => sendAs<{ messages: GoalMessage[] }>("DELETE", goalTutorPath(slug), {}).then((r) => r.messages);
+/** `shown`: the last message there is on the page, so that another conversation, begun in another window, isn't what is deleted. */
+export const clearGoalTutor = (slug: string, shown: number | undefined) => sendAs<{ messages: GoalMessage[] }>("DELETE", goalTutorPath(slug), { shown }).then((r) => r.messages);
+
+type Conversations = Pick<GoalTutorView, "messages" | "archived">;
+const archivePath = (slug: string, at: string) => `${goalTutorPath(slug)}/archive/${encodeURIComponent(at)}`;
+/** Put the conversation away and begin a new one. */
+export const archiveGoalTutor = (slug: string) => sendAs<Conversations>("POST", `${goalTutorPath(slug)}/archive`, {});
+export const archivedGoalTutor = (slug: string, at: string) => call<{ messages: GoalMessage[] }>(archivePath(slug, at)).then((r) => r.messages);
+/** Go on with one put away; the one going on is put away instead. */
+export const unarchiveGoalTutor = (slug: string, at: string) => sendAs<Conversations>("POST", archivePath(slug, at), {});
+export const deleteArchivedGoalTutor = (slug: string, at: string) => sendAs<Conversations>("DELETE", archivePath(slug, at), {});

@@ -148,7 +148,7 @@ interface Row {
 /** Whether where it was drawn is still there: the same reply in its conversation, or a finished lesson. */
 const LINKED = `CASE k.kind
   WHEN 'space' THEN EXISTS (SELECT 1 FROM space_messages m WHERE m.id = k.message_id AND m.created_at = k.message_at)
-  WHEN 'goal' THEN EXISTS (SELECT 1 FROM goal_messages m WHERE m.id = k.message_id AND m.created_at = k.message_at)
+  WHEN 'goal' THEN EXISTS (SELECT 1 FROM goal_messages m WHERE m.id = k.message_id AND m.created_at = k.message_at AND m.archived_at IS NULL)
   ELSE EXISTS (SELECT 1 FROM sessions s WHERE s.id = k.session_id AND s.status = 'done') END`;
 
 function fromOf(r: Row): SketchFrom {
