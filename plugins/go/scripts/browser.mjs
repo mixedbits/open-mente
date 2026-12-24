@@ -1,121 +1,128 @@
-import { chromium } from "playwright-core";
-import { PluginHost } from "../../../packages/gateway/src/plugins/host.ts";
-import { sendPluginFrame } from "../../../packages/gateway/src/plugins/frame.ts";
-import { resolve } from "node:path";
-import { readFileSync } from "node:fs";
+/**
+ * The built plugin's board in a browser, in the app's own frame and with its own worker: `node plugins/go/scripts/browser.mjs` from the
+ * repository's root, after a build. It needs Chrome.
+ */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { sendPluginFrame } from "../../../packages/gateway/src/plugins/frame.ts";
+import { PluginHost } from "../../../packages/gateway/src/plugins/host.ts";
+
 const dist = resolve("plugins/go/dist");
-const { manifest } = JSON.parse(readFileSync(dist + "/plugin.json", "utf8"));
-const host = new PluginHost([{ manifest, worker: dist + "/worker.mjs", frame: { file: dist + "/frame.js" } }]);
-const block = "kind: go.board\ntitle: Study\nsize: 9\nmoves: A1";
-const description = await host.call("go", { method: "read", kind: "board", text: block });
-const still = await host.call("go", { method: "still", kind: "board", description });
-assert(still.svg.includes("<svg"));
-let html;
-await sendPluginFrame(host, "go", {
-  writeHead() {},
-  end(x) {
-    html = x;
-  },
+const { manifest } = JSON.parse(readFileSync(`${dist}/plugin.json`, "utf8"));
+const host = new PluginHost([{ manifest, worker: `${dist}/worker.mjs`, frame: { file: `${dist}/frame.js` } }]);
+const server = createServer((request, response) => {
+  if (request.url === "/frame") return void sendPluginFrame(host, "go", response);
+  response.setHeader("content-type", "text/html");
+  response.end('<!doctype html><body style="margin:0"><iframe width="300" height="1100" style="border:0" sandbox="allow-scripts"></iframe>');
 });
-const browser = await chromium.launch({ headless: true });
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-  const page = await browser.newPage({ hasTouch: true });
-  page.setDefaultTimeout(6000);
-  page.on("pageerror", console.error);
-  await page.exposeFunction("askGo", (data) => host.call("go", { method: "ask", kind: "board", data }));
-  await page.setContent('<iframe width="300" height="1200" sandbox="allow-scripts"></iframe>');
+  const page = await browser.newPage({ viewport: { width: 320, height: 1100 } });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.exposeFunction("askGo", (data) => host.call("go", { method: "ask", kind: "board", data }, undefined, true).then((answer) => ({ answer }), (error) => ({ error: error.message })));
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.evaluate(() => {
     window.events = [];
-    const records = new Map();
+    window.kept = new Map();
     onmessage = async ({ data, source }) => {
       events.push(data);
-      if (data.type === "record") records.set(data.key, { id: data.key, at: new Date().toISOString(), data: data.data });
-      if (["ask", "records"].includes(data.type))
-        source.postMessage(
-          {
-            om: "widget",
-            type: "answer",
-            id: data.id,
-            answer: data.type === "records" ? [...records.values()].reverse() : await askGo(data.data),
-          },
-          "*",
-        );
+      if (data.type === "record") data.data === null ? kept.delete(data.key) : kept.set(data.key, { id: data.key, at: new Date().toISOString(), data: data.data });
+      if (data.type === "records") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: [...kept.values()].reverse() }, "*");
+      if (data.type === "ask") source.postMessage({ om: "widget", type: "answer", id: data.id, ...(await askGo(data.data)) }, "*");
     };
   });
-  await page.locator("iframe").evaluate(
-    (el, x) =>
-      new Promise((res) => {
-        el.onload = () => res(true);
-        el.srcdoc = x;
-      }),
-    html,
-  );
+  await page.locator("iframe").evaluate((element) => new Promise((done) => {
+    element.onload = done;
+    element.src = "/frame";
+  }));
   const frame = page.frames()[1];
-  const show = (options) =>
-    page.evaluate((data) => frames[0].postMessage({ om: "widget", type: "show", kind: "board", dark: true, ...data }, "*"), {
-      block,
-      ...options,
-    });
-  await show({});
-  const field = frame.locator("input");
-  await field.fill("B2");
-  await field.press("Enter");
-  await frame.getByText(/Move 2 .*B2/).waitFor();
-  await frame.locator("svg").tap({ position: { x: 157, y: 167 } });
-  await frame.getByText(/Move 3/).waitFor();
-  await page.waitForFunction(() => events.some((e) => e.type === "keep" && e.state.index === 3));
-  const state = await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state);
-  await show({ graded: true });
-  await field.waitFor({ state: "hidden" });
-  await show({ kept: { state } });
-  await frame.getByText(/Move 3/).waitFor();
+  const show = (more) => page.evaluate((data) => frames[0].postMessage({ om: "widget", type: "show", kind: "board", ...data }, "*"), { block: manifest.start.block, ...more });
+  const last = (type) => page.evaluate((name) => events.filter((event) => event.type === name).at(-1), type);
+  const point = (name) => frame.locator(`button[data-point="${name}"]`);
+  const press = (name) => frame.getByRole("button", { name, exact: true }).click();
+  const says = (words) => frame.locator(".go-below").getByText(words).first().waitFor();
+
+  await show({ block: "kind: go.board\ntitle: Capture\nblack: C4 D3 E3 F4 D5\nwhite: D4 E4\nmoves: E5 PASS" });
+  await says("White passed.");
+  await press("Back");
+  await point("G7").click();
+  await says("White played G7. Black to play.");
+  await point("G7").click();
+  await says(/one stone has 4 liberties/);
+  await press("Back to the figure");
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
-  console.log("host, still, sealed keyboard + touch, graded, resume, dark 300px OK");
-  const click = (name) => frame.getByRole("button", { name, exact: true }).click();
-  await click("Play from here");
-  await frame.getByText(/Move 4 .* · [A-T]/).waitFor();
-  await click("Resign");
-  await frame.getByText(/resigned/).waitFor();
-  await show({ block: manifest.start.block, started: true });
-  await frame.getByLabel("Board size").selectOption("13");
-  await frame.getByLabel("Your color").selectOption("White");
-  await click("Play Go");
-  await frame.getByText(/Move 1 .* · [A-T]/).waitFor();
-  await click("Pass");
-  await frame.getByText(/Move 3 .* · [A-T]/).waitFor();
-  await click("Take back");
-  await frame.getByText(/Move 1 .* · [A-T]/).waitFor();
-  await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.index === 1);
-  const saved = await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state);
-  await show({ block: manifest.start.block, started: true, kept: { state: saved } });
-  await frame.getByText(/You play white/).waitFor();
-  await click("Study both sides");
-  await frame.getByLabel("Your games").selectOption({ index: 1 });
-  await frame.getByText(/You play white/).waitFor();
-  await click("Resign");
-  await frame.getByText(/white resigned/).waitFor();
-  console.log("play from here, goal start, White, pass, takeback, resume and resign OK");
-  const puzzle = "kind: go.board\nblack: B1\nwhite: A1 B2\nask: escape B1";
-  await show({ block: puzzle, dark: false });
-  await frame.getByText(/Give the group/).waitFor();
-  await field.fill("J9");
-  await field.press("Enter");
-  await frame.getByText(/Try again/).waitFor();
-  const svg = frame.locator("svg");
-  const { width, height } = await svg.boundingBox();
-  await svg.click({ position: { x: (74 * width) / 476, y: (398 * height) / 548 } });
-  await frame.getByText(/Correct/).waitFor();
-  await show({ block: puzzle, graded: true });
-  await field.waitFor({ state: "hidden" });
-  assert.equal(
-    await frame
-      .locator("main")
-      .innerText()
-      .then((text) => /Give the group|Correct|Play from here|Liberties/.test(text)),
-    false,
-  );
-  console.log("tactical question, retry, pointer capture and graded mode OK");
+  console.log("a figure: played by itself, gone on with, liberties, 300 pixels wide");
+
+  await show({ started: true });
+  await frame.locator("#go-stones").selectOption("2");
+  await press("Start the game");
+  await says(/KataGo played/);
+  await point("A1").click();
+  await says(/KataGo played/);
+  await press("Resign");
+  await says(/counts as lost/);
+  await press("Keep playing");
+  await press("Take back");
+  const wall = (file) => Array.from({ length: 9 }, (_, n) => `${file}${n + 1}`).join(" ");
+  const game = { setup: `kind: go.board\nturn: white\nblack: ${wall("D")} H3\nwhite: ${wall("F")} B5`, moves: ["PASS"], match: { id: `go-${"a".repeat(24)}`, side: "black", rank: "12k", from: 0, help: { asked: 0, back: 0 } } };
+  await page.evaluate((data) => (kept.clear(), kept.set(data.match.id, { id: data.match.id, at: new Date().toISOString(), data })), game);
+  await show({ started: true, kept: { state: game } });
+  await press("Pass");
+  await says(/KataGo won by 7.5/);
+  assert.deepEqual(await frame.locator("button.dead").evaluateAll((all) => all.map((each) => each.dataset.point).sort()), ["B5", "H3"]);
+  await press("Accept the count");
+  await frame.getByText("You lost by 7.5").waitFor();
+  const { data: ended } = await last("record");
+  await press("Take back");
+  await page.waitForFunction((id) => events.filter((event) => event.type === "keep").at(-1).state.match.id !== id, ended.match.id);
+  assert.deepEqual(await page.evaluate((id) => kept.get(id).data, ended.match.id), ended);
+  console.log("a game: head start, resigning asked twice, dead stones off, a finished game stays as it was");
+
+  // A count that can't be had, asked for again and then not waited for.
+  await page.evaluate((data) => {
+    kept.clear();
+    window.askGoOnce = askGo;
+    window.askGo = async (asked) => (asked.count ? new Promise((done) => setTimeout(() => done({ answer: null }), 300)) : askGoOnce(asked));
+  }, null);
+  const other = { ...game, match: { ...game.match, id: `go-${"b".repeat(24)}` } };
+  await show({ started: true, kept: { state: other } });
+  await press("Pass");
+  await press("Count again");
+  await says("Counting…");
+  await says(/couldn't say which stones are dead/);
+  await press("Play on");
+  await says(/Your move|KataGo passed|KataGo played/);
+  await page.waitForTimeout(1500);
+  assert.equal(await frame.getByRole("button", { name: "Accept the count" }).count(), 0);
+  await page.evaluate(() => (window.askGo = askGoOnce));
+  console.log("a count that can't be had: again, and played on from");
+
+  const [problem] = await host.call("go", { method: "exercises", kind: "board", task: "point", topics: ["atari"], count: 1, difficulty: 1, avoid: [] });
+  await show({ block: problem.block, graded: true, answer: { given: null, isOpen: true } });
+  await says("Put your stone on the board.");
+  await frame.locator('.go-points button[tabindex="0"]').focus();
+  const files = "ABCDEFGHJKLMNOPQRST";
+  for (let at = ""; at !== problem.answer; at = await frame.evaluate(() => document.activeElement.dataset.point)) {
+    if (!at) continue;
+    const [across, up] = [files.indexOf(problem.answer[0]) - files.indexOf(at[0]), Number(problem.answer.slice(1)) - Number(at.slice(1))];
+    await page.keyboard.press(across > 0 ? "ArrowRight" : across < 0 ? "ArrowLeft" : up > 0 ? "ArrowUp" : "ArrowDown");
+  }
+  await page.keyboard.press("Enter");
+  await says(`Your answer: ${problem.answer}`);
+  assert.equal((await last("give")).text, problem.answer);
+  assert.equal((await host.call("go", { method: "grade", kind: "board", task: "point", description: problem.key, answer: problem.answer })).score, 1);
+  await show({ block: problem.block, graded: true, answer: { given: problem.answer, isOpen: false } });
+  await says(`Your answer: ${problem.answer}`);
+  assert.equal(await frame.locator("button.open").count(), 0);
+  console.log("a problem that counts: by keyboard, given, graded, closed");
+  assert.deepEqual(errors, []);
 } finally {
   await browser.close();
+  server.close();
 }

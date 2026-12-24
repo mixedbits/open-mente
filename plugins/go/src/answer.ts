@@ -1,9 +1,18 @@
-import { unpack } from "./match.ts";
+import { rebuild } from "./match.ts";
+import { deadIn, moveAt } from "./opponent.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { gradePoint, pose, readProblems } from "./problems.ts";
 import { analyse, facts } from "./engine.ts";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { lesson, judge, solves, promptFor } from "./questions.ts";
 import { play } from "./rules.ts";
 import { draw, describe, blockOf } from "./board.ts";
+
+/** Beside the program, as the build puts it; in the source, beside `src`. */
+function problemFile(): string {
+  const beside = new URL("problems.txt", import.meta.url);
+  return readFileSync(existsSync(beside) ? beside : new URL("../problems.txt", import.meta.url), "utf8");
+}
 
 export function boards(text: string) {
   if (/^\s*kind:\s*go\.board\s*$/im.test(text) && !text.includes("```")) return [text.trim()];
@@ -35,12 +44,16 @@ export async function answer(request: PluginRequest) {
           const after = play(game, attempt.move);
           return question.kind === "best" ? judge(await analyse(game, 64), attempt.move) : solves(after, question);
         }
-        const data = request.data as { position?: unknown; level: number };
-        if (![8, 24, 64].includes(data?.level)) return null;
-        const g = unpack(data.position);
-        const lines = await analyse(g, data.level);
-        return lines[0]?.move ?? null;
+        // A game: KataGo's move in it, or once both have passed, the stones that are dead.
+        const { rank, count } = attempt as { rank?: unknown; count?: unknown };
+        const game = rebuild(attempt);
+        if (count === true) return (await deadIn(game)) ?? null;
+        return typeof rank === "string" ? ((await moveAt(game, rank)) ?? null) : null;
       }
+      case "exercises":
+        return pose(readProblems(problemFile()), request);
+      case "grade":
+        return gradePoint(request.description, request.answer);
       case "read":
         lesson(request.text);
         return { block: request.text };

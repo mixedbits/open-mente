@@ -1,10 +1,13 @@
 {
   "manifest": {
-    "contract": 2,
+    "contract": 3,
     "id": "go",
     "title": "Go",
     "subjects": [
       "game of Go",
+      "the game Go",
+      "board game Go",
+      "Go the board game",
       "Go board",
       "Go game",
       "play Go",
@@ -14,16 +17,18 @@
       "weiqi",
       "囲碁"
     ],
-    "about": "Study Go, try variations or play KataGo on a 9×9, 13×13 or 19×19 board. Resume games and review them with the tutor. Local opponent available on Apple silicon.",
+    "about": "Boards that play their moves, in lessons and with the tutor. Games against KataGo at the rank you choose, from 20 kyu to 9 dan. Problems for practice and checks.",
     "guidance": "For the board game Go, use coordinates from A1 at bottom left, skipping I. Show each proposed line on a board. Use area scoring and play out disputed groups. Explain liberties, threats and choices. Treat engine lines as estimates. Without them avoid claims about the best move.",
     "checks": true,
     "kinds": [
       {
         "name": "board",
-        "tasks": [],
+        "tasks": [
+          "point"
+        ],
         "asks": true,
         "help": "Go board. Optional rows, one per line. size: 9 (or 13 or 19), black: C4 D3 E3 F4 D5, white: D4 E4, turn: black, moves: E5 PASS, mark: E5 (up to 16 points). Use rules: positional (positional superko, default) or simple (simple ko), komi: 7.5 or handicap: 2 (supply the black setup stones, White first).",
-        "beside": "To point out threats or liberties, repeat the exact board with its complete history and add mark: D4 E5. Matching positions light up on the learner’s board. Never add a hint in a graded question.",
+        "beside": "Point at their board while you talk: repeat the position now as a board with the same rows (size, turn, black and white stones, or its moves) and add mark: D4 E5 with the points you mean. They light up on the learner's own board; no second board is shown. Do this in nearly every answer about the position, with your words before it. Never in a question that is graded.",
         "asking": "For ungraded lesson or tutor practice only, end at the position to solve and add one row. Use ask: capture D4 for an enemy group in atari, ask: escape D4 for a friendly group in atari that can gain a second liberty, or ask: best for a clear continuation. Never include solutions, hint marks or these rows in graded work. The worker checks the move and may decline uncertain comparisons."
       }
     ],
@@ -41,6 +46,41 @@
     "start": {
       "label": "Play Go",
       "block": "kind: go.board\ntitle: A game against KataGo"
+    },
+    "exercises": {
+      "kind": "board",
+      "task": "point",
+      "topics": [
+        "atari",
+        "capturing stones",
+        "capture stones",
+        "captures",
+        "how to capture",
+        "liberties",
+        "saving stones",
+        "escaping",
+        "escape",
+        "rescuing stones",
+        "ladder",
+        "ladders",
+        "net",
+        "nets",
+        "geta",
+        "life and death",
+        "two eyes",
+        "eye space",
+        "making eyes",
+        "living groups",
+        "capturing race",
+        "capturing races",
+        "semeai",
+        "tesuji",
+        "tactics",
+        "tactical",
+        "reading ahead",
+        "tsumego",
+        "go problems"
+      ]
     }
   },
   "version": "0.1.0",
