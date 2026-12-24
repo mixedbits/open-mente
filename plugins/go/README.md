@@ -18,3 +18,8 @@ Use A1 at bottom left and skip I. Sizes are 9, 13 and 19. Both area rule sets fo
 `rules: simple` forbids immediate ko recapture. Two passes end a line. Play out disputed groups before passing.
 For handicap games supply 2–9 black stones with the matching handicap count. White starts with 0.5 komi.
 Otherwise Black starts with 7.5 komi for White. Override with `turn` and `komi` as needed.
+
+The tutor receives groups short of liberties and local candidate variations. Use **Liberties** and select a stone to inspect its group.
+A tutor reply with the same setup and moves can highlight up to 16 points with `mark: C3 D4`.
+The `analyse` tool accepts a complete board block. Lines are replayed against the board's own repetition history before being shown.
+See [engine notes](engine/README.md) for platform availability and provenance. A missing or slow engine leaves the rules available.
