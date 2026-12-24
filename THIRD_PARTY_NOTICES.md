@@ -2,7 +2,7 @@
 
 OpenMente includes the following software from other projects. Each is distributed under its own licence.
 
-Every package in the desktop app, with its licence texts, is in [`licenses/THIRD_PARTY_LICENSES.txt`](licenses/THIRD_PARTY_LICENSES.txt), written by `pnpm licenses:generate` (run it when a dependency changes). The ones below need more said.
+The packages in the desktop app, and the libraries inside Bun and the math checker's Python, are listed with their licence texts in [`licenses/THIRD_PARTY_LICENSES.txt`](licenses/THIRD_PARTY_LICENSES.txt), written by `pnpm licenses:generate` (run it when a dependency changes). The ones below need more said.
 
 ## FigureFactory
 
