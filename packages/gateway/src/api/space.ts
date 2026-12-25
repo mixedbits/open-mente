@@ -13,7 +13,7 @@ import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPl
 import { UnreadableReplyError } from "../session/llm.ts";
 import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
-import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
+import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, orderMaterial, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
@@ -85,7 +85,7 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
 /**
  * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
- * would do the work), `POST /api/goals/:id/space/depth`, and `/api/goals/:id/space/tutor` (RN2: the
+ * would do the work), `POST /api/goals/:id/space/depth`, `POST /api/goals/:id/space/order` (its materials in the learner's order), and `/api/goals/:id/space/tutor` (RN2: the
  * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over), and
  * `GET /api/goals/:id/space/ask?open=<sourceId>` (RT1: what a question about the open document costs, and how it reads it;
  * RT7: and **Sources** on an answer), and `POST /api/goals/:id/space/tutor/:message/sources` (RT7); a reply's change to
@@ -95,7 +95,7 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/tutor|\/tutor\/turn|\/tutor\/stop|\/goals|\/ask)?$/.exec(path);
+  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/order|\/tutor|\/tutor\/turn|\/tutor\/stop|\/goals|\/ask)?$/.exec(path);
   const turn = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/turns\/(\d+)$/.exec(path);
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change|undo)$/.exec(path);
   const sources = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/sources$/.exec(path);
@@ -148,6 +148,7 @@ async function handleOneSpace(ctx: SpaceContext, method: string, goalId: string,
   const goal = spaceGoal(ctx.store, goalId);
   if (!sub && method === "GET") await sendSpace(ctx, goal);
   else if (sub === "/material" && method === "POST") await addMaterial(ctx, goal);
+  else if (sub === "/order" && method === "POST") await reorderMaterial(ctx, goal);
   else if (sub === "/ask" && method === "GET") await sendAskEstimate(ctx, goal);
   else if (sub === "/tutor" && method === "GET") sendTutorMessages(ctx, goal);
   else if (sub === "/tutor" && method === "DELETE") clearTutorMessages(ctx, goal);
@@ -429,6 +430,13 @@ async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal):
     });
   }
   sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
+}
+
+/** POST /space/order — the space's materials in the order the learner put them. */
+async function reorderMaterial({ store, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const { sourceIds } = z.strictObject({ sourceIds: z.array(z.number().int()).max(1000) }).parse(await readJsonBody(req));
+  orderMaterial(store, goal.id, sourceIds);
+  sendJson(res, 200, { material: spaceMaterial(store, goal.id) });
 }
 
 /**

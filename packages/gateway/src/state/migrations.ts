@@ -1603,4 +1603,8 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE goal_messages ADD COLUMN archived_at TEXT;
   `,
+  // Where a research space's material is in its list, once the learner has put them in order; none for one added since.
+  `
+  ALTER TABLE library_sources ADD COLUMN position INTEGER;
+  `,
 ];

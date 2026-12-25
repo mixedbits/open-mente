@@ -1,4 +1,3 @@
-import { ConfirmButton } from "./Confirm.tsx";
 import { useEffect, useRef, useState } from "react";
 import { LuBookImage, LuMessageCircleQuestion, LuNotebookPen, LuTarget } from "react-icons/lu";
 import * as api from "./api.ts";
@@ -12,6 +11,7 @@ import { usePageSaved } from "./SaveFromWindow.tsx";
 import { Sketchbook, type DrawnEntry, type SketchLink } from "./Sketchbook.tsx";
 import { replyElementId, SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
 import { SpaceGoals } from "./SpaceGoals.tsx";
+import { SpaceMaterials } from "./SpaceMaterials.tsx";
 
 /** What each tool beside the document is called. */
 const TOOL_NAMES = { tutor: "Ask the tutor", notebook: "Notes", sketchbook: "Sketchbook", goals: "Goals" } as const;
@@ -155,19 +155,19 @@ export function SpaceRoom({
       setError((e as Error).message);
     }
   }
-  /** The materials listed to switch between (or remove one); otherwise only the one open shows. */
+  /** The materials listed to switch between (or remove one, or reorder them); otherwise only the one open shows. */
   const [switching, setSwitching] = useState(false);
   const several = (view?.material.length ?? 0) > 1;
   const current = view?.material.find((m) => m.sourceId === sourceId) ?? null;
-  /** Each material, to open it or remove it: listed only while switching, else just the one open shows. */
-  const materialRow = (m: SpaceView["material"][number]) => (
-    <div key={m.sourceId} className="contents-doc">
-      <button type="button" className={m.sourceId === sourceId ? "active" : ""} aria-current={m.sourceId === sourceId ? "true" : undefined} onClick={() => (setSwitching(false), open(m.sourceId))}>{m.title}</button>
-      <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => void api.deleteSource(m.sourceId).then(() => (setSwitching(false), load())).catch((e: Error) => setError(e.message))}>
-        Remove
-      </ConfirmButton>
-    </div>
-  );
+  /** The materials in another order: shown at once, and as they are saved again if it couldn't be. */
+  const reorder = (material: SpaceView["material"]) => {
+    setError(null);
+    setView((v) => v && { ...v, material });
+    api.orderSpaceMaterial(goal.slug, material.map((m) => m.sourceId)).then(refreshAsk).catch((e: Error) => {
+      setError(e.message);
+      void load();
+    });
+  };
 
   return (
     <section className={`space-room workspace ${panelOpen ? "with-tutor" : ""}`}>
@@ -228,7 +228,7 @@ export function SpaceRoom({
         {/* Left out when it would be empty, so it adds no gap above the text. */}
         {view && (several || !adding) && (
           <nav className="space-contents" aria-label="Materials">
-            {/* Only the material open shows; Switch lists them all, to open another or remove one. */}
+            {/* Only the material open shows; Switch lists them all, to open another, remove one or reorder them. */}
             {/* Nothing open that is listed (one removed, opened from an old citation): the list shows, to pick another. */}
             {several && !switching && current && (
               <div className="contents-current">
@@ -238,7 +238,13 @@ export function SpaceRoom({
             )}
             {several && (switching || !current) && (
               <>
-                {view.material.map(materialRow)}
+                <SpaceMaterials
+                  material={view.material}
+                  openId={sourceId}
+                  onOpen={(id) => (setSwitching(false), open(id))}
+                  onRemove={(id) => void api.deleteSource(id).then(() => (setSwitching(false), load())).catch((e: Error) => setError(e.message))}
+                  onReorder={reorder}
+                />
                 {current && <button type="button" className="btn ghost small contents-close" aria-expanded onClick={() => setSwitching(false)}>Done ▴</button>}
               </>
             )}

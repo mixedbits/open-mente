@@ -132,11 +132,22 @@ function parts(paragraphs: string[], at: number[], blocks: Block[]): Group[] {
 
 type SnapRow = { source_id: number; title: string; s_title: string; url: string | null; site: string | null; retrieved_at: string; blocks: string; words: number };
 
+/** A space's materials in the learner's order (`library_sources` as `s`): as they were added until they are moved, and one added since last. */
+export const MATERIAL_ORDER = "ORDER BY s.position IS NULL, s.position, s.created_at, s.id";
+
+/** Puts a space's materials in this order. One not named (added meanwhile) goes last; one that is gone is passed over. */
+export function orderMaterial(store: Store, goalId: string, sourceIds: number[]): void {
+  store.db.tx(() => {
+    store.db.run("UPDATE library_sources SET position = NULL WHERE goal_id = ?", goalId);
+    sourceIds.forEach((id, i) => store.db.run("UPDATE library_sources SET position = ? WHERE id = ? AND goal_id = ?", i, id, goalId));
+  });
+}
+
 function snapshots(store: Store, goalId: string): (SnapRow & { parsed: Block[] })[] {
   return store.db
     .all<SnapRow>(
       `SELECT sn.source_id, sn.title, s.title AS s_title, sn.url, sn.site, sn.retrieved_at, sn.blocks, sn.words
-       FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ORDER BY s.created_at, s.id`,
+       FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ${MATERIAL_ORDER}`,
       goalId,
     )
     .map((r) => ({ ...r, parsed: JSON.parse(r.blocks) as Block[] }));

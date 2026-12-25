@@ -1582,16 +1582,25 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 /* Laid out as a lesson is (D88): the document in the page's column, its materials (when there are several) in a row above it, the tools in the strip and the open one docked beside it. */
 .space-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .space-contents { display: grid; gap: 12px; font-size: 13.5px; }
-.contents-doc > button:first-child { text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
-.contents-doc > button:first-child:hover { background: var(--line); color: var(--fg); }
+.contents-open { text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.contents-open:hover { background: var(--line); color: var(--fg); }
+.contents-list { display: grid; gap: 12px; }
 .contents-doc { display: grid; gap: 2px; }
+/* Dragged into another order: the row follows the pointer, and those it passes make room. */
+.contents-row { display: flex; align-items: center; gap: 2px; user-select: none; -webkit-user-select: none; }
+.contents-row .contents-open { flex: 1; min-width: 0; }
+.contents-grip { flex: none; display: grid; padding: 6px 3px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: grab; touch-action: none; }
+.contents-grip:hover { background: var(--line); color: var(--fg); }
+.contents-list.dragging .contents-doc { transition: transform 0.12s; }
+.contents-list.dragging .contents-doc.dragged { position: relative; z-index: 1; transition: none; border-radius: 6px; background: var(--surface); box-shadow: var(--shadow); }
+.contents-list.dragging button { cursor: grabbing; }
 .contents-current { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .contents-current .contents-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; }
 .contents-current .btn { flex: none; }
 .contents-close { justify-self: start; }
-.contents-doc > button:first-child { color: var(--fg); font-weight: 600; }
-.contents-doc > button.active { background: var(--surface); box-shadow: var(--shadow); }
-.contents-doc .link { justify-self: start; margin-left: 8px; font-size: 12px; }
+.contents-open { color: var(--fg); font-weight: 600; }
+.contents-open.active { background: var(--surface); box-shadow: var(--shadow); }
+.contents-doc .link { justify-self: start; margin-left: 30px; font-size: 12px; }
 .space-doc .reader { max-width: none; }
 /* Each tool fills the panel and scrolls by itself; the tutor's conversation scrolls above its question box, which stays in reach (as in a lesson). */
 .space-side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }

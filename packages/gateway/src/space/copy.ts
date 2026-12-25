@@ -8,7 +8,7 @@ import { chainFor } from "../models/runtime.ts";
 import type { Store } from "../state/store.ts";
 import { resolvePrice, type OpenRouterPrices } from "../usage/prices.ts";
 import { COMMON, type Passage } from "./passages.ts";
-import { sectionsOf } from "./space.ts";
+import { MATERIAL_ORDER, sectionsOf } from "./space.ts";
 
 /**
  * The copies of a space the tutor reads with a question (RT1, D138): the copy that is open, whole, with
@@ -108,7 +108,7 @@ export function isCopyOf(store: Store, goalId: string, sourceId: number): boolea
 /** The space's copies, in the order of its contents. */
 function copiesOf(store: Store, goalId: string): Copy[] {
   const rows = store.db.all<{ id: number; title: string; blocks: string }>(
-    "SELECT s.id, s.title, sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ORDER BY s.created_at, s.id",
+    `SELECT s.id, s.title, sn.blocks FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ${MATERIAL_ORDER}`,
     goalId,
   );
   const copies: Copy[] = [];

@@ -263,6 +263,33 @@ describe("research spaces (RS1)", () => {
     expect(prompts).toHaveLength(asked);
   });
 
+  it("keeps the learner's order of its materials: one added since goes last, one gone or another space's is passed over", async () => {
+    const { slug } = await (await post("/api/spaces", { title: "One", text: "one ".repeat(120) })).json();
+    const other = await (await post("/api/spaces", { title: "Elsewhere", text: "other ".repeat(120) })).json();
+    for (const title of ["Two", "Three"]) await post(`/api/goals/${slug}/space/material`, { title, text: `${title} `.repeat(120) });
+    type Listed = { sourceId: number; title: string }[];
+    const read = async (at: string) => (await (await fetch(`${base}/api/goals/${at}/space`)).json()).material as Listed;
+    const titles = (list: Listed) => list.map((m) => m.title);
+    const [one, two, three] = (await read(slug)).map((m) => m.sourceId) as [number, number, number];
+    const elsewhere = (await read(other.slug))[0]!.sourceId;
+
+    const ordered = await post(`/api/goals/${slug}/space/order`, { sourceIds: [three, elsewhere, one, 99_999, two] });
+    expect(ordered.status).toBe(200);
+    expect(titles((await ordered.json()).material)).toEqual(["Three", "One", "Two"]);
+    expect(titles(await read(slug))).toEqual(["Three", "One", "Two"]);
+    expect(store.db.get("SELECT position FROM library_sources WHERE id = ?", elsewhere)).toEqual({ position: null });
+    // The tutor reads the copies in the same order.
+    expect(tutorCopy(store, store.getGoal(slug).id, null, 100_000).whole).toEqual([three, one, two]);
+
+    await post(`/api/goals/${slug}/space/material`, { title: "Four", text: "four ".repeat(120) });
+    expect(titles(await read(slug))).toEqual(["Three", "One", "Two", "Four"]);
+    // From a page that hadn't seen "Four" yet: it stays, last.
+    await post(`/api/goals/${slug}/space/order`, { sourceIds: [two, three, one] });
+    expect(titles(await read(slug))).toEqual(["Two", "Three", "One", "Four"]);
+    expect((await post(`/api/goals/${slug}/space/order`, { sourceIds: ["1"] })).status).toBe(400);
+    expect(prompts).toEqual([]);
+  });
+
   it("takes several materials: added before the path, told apart when they share a heading, and the same link is the same space", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
     // The same link again (however it's spelled) opens the space that's there.
