@@ -62,10 +62,11 @@ describe("a subject's drawing guidance (FigureFactory's recipes)", () => {
     }
     for (const subject of ["biology", "physics", "system-design"] as const) expect(lessonFigureRule([subject])).not.toContain(MOLECULE_RULE);
     const rows = [...MOLECULE_RULE.matchAll(/`((?:smiles|view|interactions|atom) [^`]+)`/g)].map((match) => match[1]!);
-    const [bond, marked] = [rows.slice(1, 4), rows.slice(4)];
+    const [bond, several, marked] = [rows.slice(1, 4), rows.slice(4, 6), rows.slice(6)];
     expect(bond).toEqual(['smiles "O.O"', "view 3d", 'interactions [{"from":0,"to":1,"label":"hydrogen bond"}]']);
+    expect(several).toHaveLength(2);
     expect(marked).toHaveLength(4);
-    for (const [example, said] of [[bond, ["hydrogen bond"]], [marked, ["Amino", "Thiol", "Carboxyl"]]] as const) {
+    for (const [example, said] of [[bond, ["hydrogen bond"]], [several, ["hydrogen bond"]], [marked, ["Amino", "Thiol", "Carboxyl"]]] as const) {
       const drawn = renderFigure(["molecule Example", ...example].join("\n"));
       expect(drawn).toMatchObject({ ok: true, mustFix: [] });
       for (const label of said) expect(drawn.ok && drawn.svg).toContain(label);
