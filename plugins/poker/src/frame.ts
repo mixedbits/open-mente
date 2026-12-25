@@ -1,3 +1,4 @@
+import { controlStyles, quantity } from "@openmente/simulation-sdk/controls";
 import { replayTable } from "./lesson-table.ts";
 import { position } from "./position.ts";
 import type { strategy } from "./strategy.ts";
@@ -19,7 +20,6 @@ declare const openmente: {
 
 function renderReview(root: HTMLElement, analysis: typeof strategy) {
   const holdings = root.querySelector<HTMLElement>("[data-holdings]")!;
-  const slider = root.querySelector<HTMLInputElement>("input[type=range]")!;
   const reset = root.querySelector<HTMLButtonElement>("[data-reset]")!;
   const pct = (ratio: number) => (ratio * 100).toFixed(1) + "%";
   const suits: Record<string, string> = { s: "♠", h: "♥", d: "♦", c: "♣" };
@@ -38,11 +38,15 @@ function renderReview(root: HTMLElement, analysis: typeof strategy) {
     bluffs.reduce((sum, { combo }) => sum + combo.weight * combo.frequency, 0) /
     bluffs.reduce((sum, { combo }) => sum + combo.weight, 0);
 
-  function update(compare: boolean) {
+  const percent = Number((baseline * 100).toFixed(2));
+  const frequencyControl = quantity("Bet frequency per bluff combo (%)", 0, 100, percent, update);
+  reset.before(frequencyControl.element);
+  function update(override?: number) {
+    const compare = override !== undefined;
     let total = 0,
       won = 0;
     for (const { combo, tile, value } of items) {
-      const frequency = compare && combo.heroShare === 1 ? Number(slider.value) / 100 : combo.frequency;
+      const frequency = compare && combo.heroShare === 1 ? override / 100 : combo.frequency;
       const weight = combo.weight * frequency;
       total += weight;
       won += weight * combo.heroShare;
@@ -51,7 +55,6 @@ function renderReview(root: HTMLElement, analysis: typeof strategy) {
     }
     const equity = won / total;
     const ev = equity * (position.pot + position.call) - position.call;
-    root.querySelector("[data-frequency]")!.textContent = pct(Number(slider.value) / 100);
     root.querySelector("[data-equity]")!.textContent = pct(equity);
     root.querySelector("[data-ev]")!.textContent = (ev >= 0.05 ? "+" : "") + ev.toFixed(1) + " chips";
     root.querySelector("[data-compare]")!.textContent = !compare
@@ -63,10 +66,9 @@ function renderReview(root: HTMLElement, analysis: typeof strategy) {
           : "Fold has higher EV.";
   }
   function restore() {
-    slider.value = String(baseline * 100);
-    update(false);
+    frequencyControl.set(percent);
+    update();
   }
-  slider.oninput = () => update(true);
   reset.onclick = restore;
   root.querySelector("[data-mix]")!.textContent = pct(analysis.callFrequency) + " call at equilibrium";
   restore();
@@ -89,7 +91,8 @@ openmente.onShow((root, shown) => {
   select,button,input{font:inherit;color:inherit}
   button,select,input:not([type=range]){border:1px solid #72988a;border-radius:7px;padding:6px;background:transparent;min-height:38px;box-sizing:border-box}
   input:not([type=range]){width:8em}
-  input[type=range]{width:100%;accent-color:#bb6556}
+  main{--sim-accent:#bb6556}
+  ${controlStyles}
   button{cursor:pointer}button:disabled{opacity:.55}
   [data-holdings]{display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:5px;margin:8px 0}
   [data-holdings]>div{position:relative;isolation:isolate;display:grid;text-align:center;border:1px solid #72988a;border-radius:6px;padding:4px;overflow:hidden}
@@ -104,7 +107,7 @@ openmente.onShow((root, shown) => {
   <button type="button" data-check>Check and reveal</button></div>
   <output aria-live="polite"></output></section>
   <section data-review hidden><h2>Opponent’s betting range</h2><p data-mix></p><p>Green shows value bets. Red shows bluffs. Each tile shows the bet frequency for one combo.</p>
-  <div data-holdings></div><label>Bet frequency per bluff combo <span data-frequency></span><input type="range" min="0" max="100" step="any"></label>
+  <div data-holdings></div>
   <button type="button" data-reset>Use solver frequencies</button>
   <p>Equity <strong data-equity></strong> · Call EV <strong data-ev></strong> · Fold EV <strong>0 chips</strong></p>
   <p data-compare aria-live="polite"></p></section></main>`;

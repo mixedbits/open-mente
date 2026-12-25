@@ -24,7 +24,8 @@ const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);
-  page.on("pageerror", (error) => console.error(error.message));
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   await page.setContent('<iframe width="300" height="1100" sandbox="allow-scripts"></iframe>');
   await page.exposeFunction("askPoker", (data) => host.call("poker", { method: "ask", kind: "table", data }));
   await page.evaluate(() => {
@@ -59,7 +60,19 @@ try {
   assert.equal(await frame.locator("[data-holdings] > div").count(), 0);
   await reveal.click();
   await frame.getByText(/Correct. Calling costs/).waitFor();
-  await frame.getByRole("slider").fill("50");
+  const percent = frame.getByRole("spinbutton", { name: /Bet frequency/ });
+  const slider = frame.getByRole("slider");
+  const original = await percent.inputValue();
+  await percent.fill("25.5");
+  assert.equal(await slider.inputValue(), "25.5");
+  await percent.fill("101");
+  assert.equal(await slider.inputValue(), "25.5");
+  await percent.press("Tab");
+  assert.equal(await percent.inputValue(), "25.5");
+  await frame.getByRole("button", { name: "Use solver frequencies" }).click();
+  assert.equal(await percent.inputValue(), original);
+  await slider.fill("50");
+  assert.equal(await percent.inputValue(), "50");
   assert.equal(await frame.locator("[data-ev]").textContent(), "-12.5 chips");
   await frame.getByRole("slider").fill("100");
   assert.equal(await frame.locator("[data-ev]").textContent(), "+10.0 chips");
@@ -106,10 +119,47 @@ try {
   await show({ block: replay, kept: { state: { step: 2 } } });
   await frame.getByText("3 / 8").waitFor();
   assert.match(await label(), /Pot 1/);
+  const timeline = frame.getByRole("slider", { name: "Hand step" });
+  await timeline.press("End");
+  assert.match(await label(), /Pot 8/);
+  const details = frame.getByRole("checkbox", { name: "Show chip details" });
+  await details.press("Space");
+  const chips = frame.getByRole("table");
+  assert.deepEqual(await chips.locator("tbody tr").first().locator("td").allTextContents(), ["A", "98", "0", "4"]);
+  await timeline.press("Home");
+  assert.match(await label(), /Pot 0/);
+  await timeline.press("ArrowRight");
+  assert.equal(await timeline.inputValue(), "2");
+  const play = frame.getByRole("button", { name: "Play", exact: true });
+  await play.press("Enter");
+  await frame.getByText("3 / 8").waitFor();
+  await frame.getByRole("button", { name: "Pause" }).press("Space");
+  await play.waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await show({ block: replay, dark: true });
+  await frame.getByText("1 / 8").waitFor();
+  assert(
+    await frame.evaluate(
+      () =>
+        document.documentElement.scrollWidth <= 300 &&
+        getComputedStyle(document.documentElement).colorScheme === "dark" &&
+        matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+  );
+  await timeline.press("End");
+  await play.click();
+  await frame.getByText("1 / 8").waitFor();
   await show({ block: replay, graded: true });
   await next.waitFor({ state: "hidden" });
   assert.match(await label(), /Pot 8/);
   assert.match(await label(), /Jh/);
+  const saves = () => page.evaluate(() => events.filter((e) => e.type === "keep").length);
+  const before = await saves();
+  await page.waitForTimeout(1300);
+  assert.equal(await saves(), before);
+  assert.equal(await frame.locator("input,button").count(), 0);
+  assert.deepEqual(errors, []);
+  console.log("Verified keyboard controls, numeric edits, reduced motion, narrow layout and playback cleanup.");
   console.log("Verified public replay, saved step, graded view and worker tools.");
   console.log("PokerKit fixture, saved FigureFactory still, sealed practice, range slider and private grading verified.");
 } finally {

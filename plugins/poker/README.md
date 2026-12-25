@@ -15,7 +15,7 @@ street pre "A:p1 B:p2 A:c B:k"
 street flop B:b4 cards=2c7dJh
 ```
 
-The learner can step back, move forward or replay. OpenMente remembers the selected step and
+The learner can play, pause, seek, step through the hand or inspect chip balances. OpenMente remembers the selected step and
 passes its visible cards and chip counts to the tutor. The loading picture shows the opening deal.
 For a question, stop at the decision. The graded frame shows the final supplied position.
 Omit unknown holdings or use `??` per hidden card. Every supplied card is part of the lesson source.
@@ -64,7 +64,7 @@ spot: river-call-v1
 The learner chooses Call or Fold and enters the break-even equity. Under the exercise's equilibrium
 assumption, both actions have effectively the same EV. The equity answer must be within 0.1 percentage
 point of the exact threshold. In ungraded practice, checking the answer reveals the opponent's modeled
-range and a slider for changing bluff frequency. In a graded exercise the frame sends the response to
+range and a slider and number field for changing bluff frequency. In a graded exercise the frame sends the response to
 OpenMente. The host grades it using the worker and reveals the solution after submission.
 
 ## Build and try
