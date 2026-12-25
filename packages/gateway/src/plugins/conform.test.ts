@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { describe, it } from "vitest";
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const kit = fileURLToPath(new URL("../../scripts/conform.ts", import.meta.url));
 const manifest = {
-  contract: 3, id: "sums", title: "Sums", subjects: ["sums"],
+  contract: 3, id: "sums", title: "Sums", subjects: ["sums"], checks: true,
   kinds: [{ name: "sum", help: "Rows: a and b.", tasks: ["add"], asks: true }],
   start: { label: "Add", block: "kind: sums.sum\na: 2\nb: 3" },
   exercises: { kind: "sum", task: "add", topics: ["adding"] },
@@ -23,6 +23,7 @@ const does = {
   still: () => Number.isInteger(r.description.a) ? { svg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>", words: "A sum of " + r.description.a + " and " + r.description.b } : null,
   exercises: () => [{ ask: "Add.", block: "kind: sums.sum\\na: 40000\\nb: 2345", key: { sum: 42345 }, answer: "42345", solution: "Add the ones first.", hints: [], difficulty: r.difficulty }],
   grade: () => Number.isInteger(r.description?.sum) ? { score: Number(r.answer === String(r.description.sum)), feedback: "." } : null,
+  check: () => ({ ok: true }),
   ask: () => typeof r.data?.a === "number" ? { sum: r.data.a + r.data.b } : null,
 };
 process.stdout.write(JSON.stringify({ id: r.id, result: does[r.method]() }) + "\\n");`;
@@ -36,10 +37,13 @@ const FRAME = `openmente.onShow((root, shown) => {
 function tried(change: (worker: string, frame: string) => [string, string]): Promise<{ code: number; said: string }> {
   const dist = mkdtempSync(join(tmpdir(), "om-conform-"));
   const [worker, frame] = change(WORKER, FRAME);
-  writeFileSync(join(dist, "plugin.json"), JSON.stringify({ manifest, version: "0.0.1", worker: "worker.mjs", frame: "frame.js" }));
-  writeFileSync(join(dist, "worker.mjs"), worker);
-  writeFileSync(join(dist, "frame.js"), frame);
-  return new Promise((done) => execFile(process.execPath, [kit, dist], (error, stdout, stderr) => done({ code: error ? Number(error.code) : 0, said: stdout + stderr })));
+  writeFileSync(join(dist, "plugin.json"), JSON.stringify({ manifest, version: "0.0.1", worker: "sums.mjs", frame: "figure.js" }));
+  writeFileSync(join(dist, "sums.mjs"), worker);
+  writeFileSync(join(dist, "figure.js"), frame);
+  return new Promise((done) => execFile(process.execPath, [kit, dist], (error, stdout, stderr) => {
+    rmSync(dist, { recursive: true, force: true });
+    done({ code: error ? Number(error.code) : 0, said: stdout + stderr });
+  }));
 }
 const inWorker = (from: string, to: string) => (worker: string, frame: string): [string, string] => [worker.replace(from, to), frame];
 const inFrame = (from: string, to: string) => (worker: string, frame: string): [string, string] => [worker, frame.replace(from, to)];
@@ -59,8 +63,16 @@ describe.runIf(existsSync(CHROME)).concurrent("the kit for plugin authors", () =
     ["an answer in a graded figure", inFrame('"</p><button>', '"</p><i hidden>" + (+a + +b) + "</i><button>'), "holds its answer"],
     ["a button with no name", inFrame("<button>Add</button>", "<button></button>"), "no name for a screen reader"],
     ["a figure too wide", inFrame("<button>Add", "<button style='width:400px'>Add"), "wider than a frame of 300"],
-    ["a control the keyboard can't reach", inFrame("<button>Add", "<button tabindex=-1>Add"), "the keyboard doesn't reach"],
+    ["a control the keyboard can't reach", inFrame("<button>Add", "<button tabindex=-1>Add"), "the keyboard reaches nothing"],
     ["a figure that never draws", inFrame("openmente.onShow(", "void ("), 'says "nothing for four seconds"'],
+    ["no reply to a check", inWorker("check: () => ({ ok: true }),", ""), "check fails on"],
+    ["a crash on an answer", inWorker("Number(r.answer ===", "Number(r.answer.trim() ==="), "grade fails on the answer"],
+    ["a picture the app can't show", inWorker(" xmlns='http://www.w3.org/2000/svg'", ""), "no picture the app can show"],
+    ["a grade with no words", inWorker(', feedback: "."', ""), "the right answer to"],
+    ["an exercise the app leaves out", inWorker('ask: "Add.", ', ""), "the app leaves out an exercise"],
+    ["a figure that asks the internet", inFrame("root.innerHTML =", 'fetch("https://example.com/").catch(() => {}); root.innerHTML ='), "the app's seal stops it"],
+    ["an ask that takes too long", inWorker("ask: () => typeof", "ask: () => r.data?.a === 2 && Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 9000) && typeof"), "Plugin timed out"],
+    ["a save of nothing", inFrame("{ tries: tries + 1 }", "undefined"), "nothing, or too much, to keep"],
   ] as const) it(`finds ${name}`, async ({ expect }) => {
     expect(change(WORKER, FRAME)).not.toEqual([WORKER, FRAME]);
     const { code, said } = await tried(change);

@@ -34,7 +34,7 @@ export type FigureItem = z.infer<typeof FigureItemSchema>;
 
 /** Words of a plugin's between the blocks the app writes: they open and close none of their own. */
 const words = (most: number) => z.string().trim().min(1).max(most).refine((text) => !text.includes("```"));
-const ExerciseSchema = z.object({
+export const ExerciseSchema = z.object({
   ask: words(600),
   block: z.string().max(WIDGET_CHARS),
   key: z.unknown().refine((key) => key !== undefined && validData(key)),
@@ -44,7 +44,7 @@ const ExerciseSchema = z.object({
   hints: z.array(words(400)).max(4),
   difficulty: z.number().int().min(1).max(3),
 });
-const GradeSchema = z.object({ score: z.number().min(0).max(1), feedback: words(1000) });
+export const GradeSchema = z.object({ score: z.number().min(0).max(1), feedback: words(1000) });
 
 type Sets = PluginManifest & { exercises: NonNullable<PluginManifest["exercises"]> };
 
