@@ -249,6 +249,21 @@ try {
   assert.equal(await frame.locator(".bj-level .plays span").count(), 21);
   assert(await frame.evaluate(() => document.querySelector("dialog").scrollWidth <= innerWidth));
   await page.keyboard.press("Escape");
+  // Played on from while it still closes up, the hand has its whole room at once; and in a low window the keyboard's button is in view after a return.
+  await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Stand");
+  await click("Return to lesson");
+  await click("Play from here");
+  await frame.getByRole("button", { name: "Hit", exact: true }).waitFor();
+  assert(await frame.evaluate(() => { const whole = document.querySelector(".bj"); return whole.scrollHeight <= whole.offsetHeight + 1; }));
+  await click("Stand");
+  await page.setViewportSize({ width: 1280, height: 450 });
+  await frame.getByRole("button", { name: "Return to lesson" }).press("Enter");
+  await page.waitForTimeout(900);
+  const at = await frame.locator("button:focus").boundingBox();
+  assert(at.y >= 0 && at.y + at.height <= 450, "the focused button is in view: " + JSON.stringify(at));
+  await page.setViewportSize({ width: 1280, height: 720 });
   // In an app that can't show it large (0.6.0) the chart comes into view by itself.
   await load(html.replace("enlarge(given)", "later(given)"));
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });

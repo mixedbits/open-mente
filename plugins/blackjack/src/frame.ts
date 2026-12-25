@@ -82,10 +82,12 @@ class Below {
   readonly #root = made("div", "bj-below");
 
   #takesFocus: boolean;
+  readonly #isPlay: boolean;
 
   /** `takesFocus`: it stands in the place of one the keyboard was on. `isPlay`: what can be done comes first, right under the hand. */
   constructor(whole: HTMLElement, takesFocus = false, isPlay = false) {
     this.#takesFocus = takesFocus;
+    this.#isPlay = isPlay;
     this.said.setAttribute("aria-live", "polite");
     this.state.setAttribute("aria-live", "polite");
     this.#root.classList.toggle("play", isPlay);
@@ -100,7 +102,7 @@ class Below {
     if (!(was && !this.#root.contains(was)) && !this.#takesFocus) return;
     const buttons = [...this.#root.querySelectorAll<HTMLElement>("button:not(:disabled), input")];
     const same = was && buttons.find((b) => b.textContent === was.textContent || (b.title !== "" && b.title === was.title));
-    (same ?? buttons[0])?.focus({ preventScroll: this.#takesFocus });
+    (same ?? buttons[0])?.focus({ preventScroll: this.#takesFocus && !this.#isPlay });
     this.#takesFocus = false;
   }
   act(...elements: HTMLElement[]): void {
@@ -439,6 +441,7 @@ openmente.onShow((root, shown) => {
     const old = whole.lastElementChild!;
     const hadFocus = old.contains(document.activeElement);
     old.remove();
+    for (const closing of whole.getAnimations()) closing.cancel();
     board.style.minHeight = "";
     below = new Below(whole, hadFocus, isPlay);
   };
@@ -459,8 +462,12 @@ openmente.onShow((root, shown) => {
     lesson();
     // The lesson's table is less high: the page closes up by and by, and the table comes into view with it.
     const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!isStill) whole.animate([{ height: height + "px" }, { height: whole.offsetHeight + "px" }], { duration: 350, easing: "ease-in-out" });
-    board.scrollIntoView({ block: "nearest", behavior: isStill ? "auto" : "smooth" });
+    const behavior = isStill ? "auto" : "smooth";
+    board.scrollIntoView({ block: "nearest", behavior });
+    // Where the window is lower than the figure, the button that the keyboard is on comes into view last.
+    const showButton = () => whole.contains(document.activeElement) && document.activeElement!.scrollIntoView({ block: "nearest", behavior });
+    if (isStill) showButton();
+    else whole.animate([{ height: height + "px" }, { height: whole.offsetHeight + "px" }], { duration: 350, easing: "ease-in-out" }).onfinish = showButton;
   };
   const lesson = () => walk(board, below, t, shown, index, (at, words) => {
     index = at;
