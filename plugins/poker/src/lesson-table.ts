@@ -23,7 +23,7 @@ export function replayTable(
     .sim-controls[role=group]{margin:0 0 14px}
     label.sim-controls{flex-direction:row-reverse;justify-content:space-between;border-top:1px solid var(--line);padding-top:7px;margin:0;font-size:13px}
     .sim-data tr:last-child td{border:0}
-  </style><main><div></div><p class="status" aria-live="polite"><small></small><span></span><strong></strong></p></main>`;
+  </style><main><div></div><p class="status" aria-live="polite" aria-atomic="true"><small></small> <span></span> <strong></strong></p></main>`;
   const board = root.querySelector("div")!,
     message = root.querySelector("p")!;
   type Seat = ReturnType<typeof presentation>["view"]["seats"][number];

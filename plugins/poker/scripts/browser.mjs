@@ -194,6 +194,10 @@ try {
     ),
   );
   assert.equal(await chips.isVisible(), true);
+  // Read out as one sentence, not run together.
+  const status = frame.locator(".status");
+  assert.equal(await status.getAttribute("aria-atomic"), "true");
+  assert.match(await status.textContent(), /^Flop B · Bets 4 Pot 8$/i);
   await play.click();
   await frame.getByText("1 / 8").waitFor();
   await show({ block: replay, graded: true });

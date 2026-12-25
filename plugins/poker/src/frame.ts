@@ -103,7 +103,6 @@ openmente.onShow((root, shown) => {
   [data-holdings]>div::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--weight);background:#35947355;z-index:-1}
   [data-holdings]>.bluff::before{background:#be5f4e55}
   output{display:block;min-height:1.5em;margin-top:8px}
-  output:empty{display:none}
   [data-compare]{color:var(--sim-accent);font-weight:600}
   .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:14px}
   .metrics div{border-top:1px solid var(--line);padding:9px 0;font-size:12px}

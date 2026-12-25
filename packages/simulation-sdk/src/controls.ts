@@ -8,6 +8,7 @@ export const controlStyles = `
 .sim-controls legend{padding:0;font-weight:600}
 .sim-controls input,.sim-controls button{font:inherit;color:inherit;accent-color:var(--sim-accent,auto);margin:0;min-height:36px}
 .sim-controls input[type=number],.sim-controls button{border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:9px;background:transparent;padding:6px 9px}
+.sim-controls input[type=number]{border-color:color-mix(in srgb,currentColor 58%,transparent)}
 .sim-controls button:enabled,.sim-controls input[type=range],.sim-controls input[type=checkbox]{cursor:pointer}
 .sim-controls button{font-weight:600}
 .sim-controls button:disabled{opacity:.45}
@@ -26,7 +27,7 @@ export const controlStyles = `
 label.sim-controls{cursor:pointer;min-height:40px;font-weight:500}
 .sim-controls input[type=checkbox]{width:17px;min-height:17px;height:17px}
 @media (forced-colors:none){
-  .sim-controls input[type=checkbox]{appearance:none;width:32px;height:19px;border-radius:14px;border:1px solid color-mix(in srgb,currentColor 48%,transparent);display:grid;align-items:center;padding:2px}
+  .sim-controls input[type=checkbox]{appearance:none;width:32px;height:19px;border-radius:14px;border:1px solid color-mix(in srgb,currentColor 58%,transparent);display:grid;align-items:center;padding:2px}
   .sim-controls input[type=checkbox]::before{content:"";border-radius:50%;background:currentColor;width:13px;height:13px}
   .sim-controls input[type=checkbox]:checked{background:var(--sim-accent,ButtonText);border-color:transparent}
   .sim-controls input[type=checkbox]:checked::before{justify-self:end;background:var(--sim-on-accent,ButtonFace)}

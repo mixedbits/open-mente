@@ -38,7 +38,8 @@ A run holds up to 256 actions. Keys and actions each allow 1–128 JSON-encoded 
 
 Import `controlStyles`, `quantity`, `toggle` and `timeline` from `@openmente/simulation-sdk/controls`.
 Include `controlStyles` once in the frame stylesheet. Controls inherit the frame’s text color
-and color scheme. Set `--sim-accent` to customize native range and checkbox colors.
+and color scheme. Set `--sim-accent` for the range, the switch and Play, and with
+it `--sim-on-accent`, a color that reads on it, for what is drawn over it.
 
 ```ts
 const speed = quantity("Speed (m/s)", 0, 20, 5, updateSpeed);
