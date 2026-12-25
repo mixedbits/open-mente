@@ -126,7 +126,11 @@ test.each([
 test("uniform equity includes dead cards, estimates are repeatable", () => {
   const run = (board: string) => tool("equity", { game: "holdem", hands: "AcAd,KcKd", board, dead: "2h" });
   expect(run("2s3h4d9d")).toMatchObject({ method: "exact", rounds: 43, shares: [41 / 43, 2 / 43] });
-  expect(run("")).toMatchObject({ method: "seeded estimate", rounds: 3000 });
+  expect(run("")).toMatchObject({
+    method: "seeded estimate",
+    rounds: 3000,
+    shares: [0.8268333333333333, 0.17316666666666666],
+  });
   expect(run("")).toEqual(run(""));
   expect(run("2h")).toBeNull();
   expect(run("AsKsQsJsTs9s")).toBeNull();

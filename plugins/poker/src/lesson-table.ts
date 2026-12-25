@@ -1,3 +1,4 @@
+import { replay } from "@openmente/simulation-sdk";
 import { describe, drawStep, handView, type Hand } from "./table.ts";
 
 export function replayTable(
@@ -8,12 +9,7 @@ export function replayTable(
   kept: unknown,
   save: (state: unknown, words: string) => void,
 ) {
-  const restored = (kept as { step?: unknown } | null)?.step;
-  let index = graded
-    ? hand.frames.length - 1
-    : typeof restored === "number" && Number.isInteger(restored) && restored >= 0 && restored < hand.frames.length
-      ? restored
-      : 0;
+  const cursor = replay(hand.frames.length, graded ? { step: hand.frames.length - 1 } : kept);
   root.innerHTML = `<style>
     main{width:100%;max-width:560px;margin:auto;text-align:center;font:14px/1.5 system-ui;color:${dark ? "#edf8f3" : "#16322c"};color-scheme:${dark ? "dark" : "light"}}
     svg{width:100%;height:auto;display:block}nav{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0}
@@ -25,26 +21,27 @@ export function replayTable(
     progress = root.querySelector("span")!;
   const buttons = root.querySelectorAll("button");
   buttons[0]!.onclick = () => {
-    index--;
+    cursor.undo();
     update(true);
   };
   buttons[1]!.onclick = () => {
-    index++;
+    cursor.redo();
     update(true);
   };
   buttons[2]!.onclick = () => {
-    index = 0;
+    cursor.reset();
     update(true);
   };
   function update(keep: boolean) {
+    const index = cursor.index;
     const frame = handView(hand, index);
     board.innerHTML = drawStep(hand, index, dark);
     message.textContent = frame.action + " · Pot " + frame.pot;
     progress.textContent = index + 1 + " / " + hand.frames.length;
-    buttons[0]!.disabled = index === 0;
-    buttons[1]!.disabled = index === hand.frames.length - 1;
+    buttons[0]!.disabled = !cursor.canUndo;
+    buttons[1]!.disabled = !cursor.canRedo;
     root.querySelector("nav")!.hidden = graded || hand.frames.length === 1;
-    if (keep && !graded) save({ step: index }, describe(frame));
+    if (keep && !graded) save(cursor.snapshot(), describe(frame));
   }
   update(false);
 }
