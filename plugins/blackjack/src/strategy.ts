@@ -11,7 +11,7 @@ export function count(frame: Frame) {
 
 const ranks = Array.from("A23456789TJQK");
 
-/** What each move open to the player comes to on average, in units of the first bet, the best first. Draws are independent: nothing is known of the shoe. */
+/** What each move open to the player comes to on average, in units of the first bet, the one to make first. Draws are independent: nothing is known of the shoe. */
 export function returns(f: Frame): { action: string; value: number }[] {
   const hand = f.hands.find((h) => !h.done);
   if (!hand) return [];
@@ -103,7 +103,7 @@ export function strategy(f: Frame) {
   return all.filter((c) => Math.abs(all[0]!.value - c.value) < 1e-9).map((c) => c.action);
 }
 
-/** The rules of the table, as they are told to a learner and a model alike. */
+/** The rules of the table, as a learner is told them. */
 export const RULES =
   "Six decks. The dealer looks for blackjack before anyone plays and stands on soft 17. Blackjack pays 3:2. Double on any two cards, also after a split. Split two cards of one rank once; split aces get one card each. Surrender the first two cards for half the bet. No insurance.";
 

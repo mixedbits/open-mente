@@ -40,7 +40,7 @@ export function exercise(block: string, difficulty: Exercise["difficulty"] = 2):
           frame.dealer[0] +
           ", " +
           answers.join(" or ") +
-          " gives the highest expected return under the stated rules.";
+          " is basic strategy under these rules.";
   return { ask, block, key: { version: 1, q, answers, solution }, answer, solution, hints: [hint], difficulty };
 }
 const aliases: Record<string, string> = {
