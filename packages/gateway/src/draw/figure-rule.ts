@@ -57,12 +57,23 @@ const RECIPE_OF: Readonly<Record<FigureSubject, string | null>> = {
   science: null,
 };
 
+/**
+ * What the app asks of a molecule, after the recipes of chemistry and biochemistry: they say what can be drawn, and a
+ * writer told only that drew a hydrogen bond flat, and a section on finding groups with none marked. A mark is only as
+ * good as its atom's number, so how to count is said too; whoever looks at the drawing is told the same.
+ */
+export const MOLECULE_RULE = `Molecules in OpenMente:
+- About a shape, a bond angle or a hydrogen bond: always \`view 3d\`. There a hydrogen bond joins the two O or N atoms, with no \`[H]\` written: rows \`smiles "O.O"\`, \`view 3d\`, \`interactions [{"from":0,"to":1,"label":"hydrogen bond"}]\`.
+- When the words beside it name groups or atoms of the structure (functional groups, the α or anomeric carbon, what a reaction changes): mark each one, a colour for each kind, as in \`smiles "NC(CS)C(=O)O"\` with the rows \`atom 0 Amino color=blue\`, \`atom 3 Thiol color=orange\`, \`atom 4 Carboxyl color=green\`. Not where finding them is the question.
+- Number the atoms from 0 in the order the SMILES writes them, on through every molecule and both sides of \`>>\`. Only atoms count: a bracket such as \`[C@@H]\` is one, and ring digits, bonds and parentheses are none. Count again before you finish: a mark on the wrong atom teaches something false.`;
+const DRAWS_MOLECULES: ReadonlySet<FigureSubject> = new Set<FigureSubject>(["chemistry", "biochemistry"]);
+
 /** At most this many subject recipes go with one figure rule: a concept rarely spans more, and each is long. */
 const RECIPES_MOST = 2;
 
 /**
  * How each subject group draws (chemistry's structures, biology's cut-aways, a system's boxes and arrows): the
- * recipes of FigureFactory for the concept's groups, sent only with a figure rule or a turn that asks for a picture.
+ * recipes of FigureFactory for the concept's groups, and the app's rule for molecules, sent only with a figure rule or a turn that asks for a picture.
  */
 export function subjectFigureGuidance(subjects: readonly FigureSubject[]): string {
   const recipes: string[] = [];
@@ -71,16 +82,17 @@ export function subjectFigureGuidance(subjects: readonly FigureSubject[]): strin
     const recipe = name ? recipeFor(name) : undefined;
     if (recipe && !recipes.includes(recipe)) recipes.push(recipe);
   }
-  return recipes.slice(0, RECIPES_MOST).join("\n\n");
+  const molecules = subjects.some((subject) => DRAWS_MOLECULES.has(subject)) ? [MOLECULE_RULE] : [];
+  return [...recipes.slice(0, RECIPES_MOST), ...molecules].join("\n\n");
 }
 
-/** The most the subject guidance adds, at the app's four characters a token: the two longest recipes. */
+/** The most the subject guidance adds, at the app's four characters a token: the two longest recipes and the rule for molecules. */
 export const SUBJECT_GUIDANCE_TOKENS = (() => {
   const lengths = RECIPE_SUBJECTS.map((name) => recipeFor(name)?.length ?? 0).sort((a, b) => b - a);
   // The line that introduces the guidance in a turn or a look ("How figures are drawn in this subject:").
   const heading = 60;
-  const separators = (RECIPES_MOST - 1) * 2 + heading;
-  const longest = lengths.slice(0, RECIPES_MOST).reduce((sum, n) => sum + n, separators);
+  const separators = RECIPES_MOST * 2 + heading;
+  const longest = lengths.slice(0, RECIPES_MOST).reduce((sum, n) => sum + n, separators + MOLECULE_RULE.length);
   return Math.ceil(longest / 4);
 })();
 
