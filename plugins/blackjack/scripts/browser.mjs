@@ -176,7 +176,14 @@ try {
   assert.equal(await focused(), "Hit");
   await page.evaluate(() => (window.askBlackjack = (data) => new Promise((done) => setTimeout(() => done(realAsk(data)), 300))));
   await click("Stand");
+  // The page closes up by and by: the figure's height only ever goes down, and never by much at once.
+  const from = await page.evaluate(() => events.filter((e) => e.type === "size").at(-1).height);
+  const before = await page.evaluate(() => events.length);
   await click("Return to lesson");
+  await page.waitForTimeout(600);
+  const heights = [from, ...await page.evaluate((n) => events.slice(n).filter((e) => e.type === "size").map((e) => e.height), before)];
+  assert(heights.length > 5 && heights.every((height, i) => !i || height <= heights[i - 1]), "closes up smoothly: " + heights);
+  assert(heights.every((height, i) => !i || heights[i - 1] - height < (from - heights.at(-1)) / 2), "without a jump: " + heights);
   await page.waitForTimeout(600);
   assert.equal(await frame.locator(".bj-said").innerText(), "Initial deal");
   assert.equal(await frame.getByRole("button", { name: "Next hand" }).count(), 0);

@@ -100,7 +100,7 @@ class Below {
     if (!(was && !this.#root.contains(was)) && !this.#takesFocus) return;
     const buttons = [...this.#root.querySelectorAll<HTMLElement>("button:not(:disabled), input")];
     const same = was && buttons.find((b) => b.textContent === was.textContent || (b.title !== "" && b.title === was.title));
-    (same ?? buttons[0])?.focus();
+    (same ?? buttons[0])?.focus({ preventScroll: this.#takesFocus });
     this.#takesFocus = false;
   }
   act(...elements: HTMLElement[]): void {
@@ -454,8 +454,13 @@ openmente.onShow((root, shown) => {
   const back = () => {
     hand?.stop();
     hand = undefined;
+    const height = whole.offsetHeight;
     anew();
     lesson();
+    // The lesson's table is less high: the page closes up by and by, and the table comes into view with it.
+    const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!isStill) whole.animate([{ height: height + "px" }, { height: whole.offsetHeight + "px" }], { duration: 350, easing: "ease-in-out" });
+    board.scrollIntoView({ block: "nearest", behavior: isStill ? "auto" : "smooth" });
   };
   const lesson = () => walk(board, below, t, shown, index, (at, words) => {
     index = at;
