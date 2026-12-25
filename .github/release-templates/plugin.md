@@ -1,7 +1,7 @@
 <!-- Title: Chess plugin 0.0.0 -->
 <!-- One or two sentences: what this version is about. For the first one: what the plugin does. -->
 
-**To get it,** open OpenMente and go to **Settings → Plugins**. You don't need to download anything here.
+**To get it,** open OpenMente, go to **Settings → Plugins**, add it and turn it on. You don't need to download anything here.
 
 ## New
 

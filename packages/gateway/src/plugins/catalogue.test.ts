@@ -16,6 +16,7 @@ import { UpdateChoices } from "./choices.ts";
 import { DailyLook } from "./daily.ts";
 import { PluginHost } from "./host.ts";
 import { PluginShelf } from "./shelf.ts";
+import { setPluginOff } from "./widgets.ts";
 
 const [ours, spare, stranger] = [newKey(), newKey(), newKey()];
 const keys = { "k-1": ours.publicKey, "k-2": spare.publicKey };
@@ -487,14 +488,24 @@ describe("the plugins' page", () => {
       const [chess, maths] = [goal("Play better Chess openings"), goal("Understand derivatives")];
       expect([await suggestedFor(chess.id), await suggestedFor(maths.id)]).toEqual([["chess"], []]);
       expect(offers).toEqual([{ id: "chess", title: "Chess", about: "Boards, 1.0.0.", subjects: ["chess"], version: "1.0.0", size: expect.any(Number), update: false }]);
-      expect((await ask("POST", "/api/plugins/chess/add")).body).toMatchObject({ plugins: [{ id: "chess", version: "1.0.0", enabled: true }], offers: [] });
+      expect((await ask("POST", "/api/plugins/chess/add")).body).toMatchObject({ plugins: [{ id: "chess", version: "1.0.0", enabled: false }], offers: [] });
+      expect((await ask("GET", `/api/goals/${chess.id}/plugins`)).body).not.toMatchObject({ plugins: [{ enabled: true }] });
+      setPluginOff(store, "chess", false);
       expect(await suggestedFor(chess.id)).toEqual([]);
       await publish(web, keyFiles.ours, "k-1", [built("1.1.0")]);
       expect((await ask("POST", "/api/plugin-offers")).body).toMatchObject({ plugins: [{ version: "1.0.0" }], offers: [{ version: "1.1.0", update: true }] });
+      // Turned on, it stays on in a newer version, and turned off, off.
+      expect((await ask("POST", "/api/plugins/chess/add")).body).toMatchObject({ plugins: [{ version: "1.1.0", enabled: true }] });
+      setPluginOff(store, "chess", true);
+      await publish(web, keyFiles.ours, "k-1", [built("1.2.0")]);
+      await ask("POST", "/api/plugin-offers");
+      expect((await ask("POST", "/api/plugins/chess/add")).body).toMatchObject({ plugins: [{ version: "1.2.0", enabled: false }] });
+      await publish(web, keyFiles.ours, "k-1", [built("1.3.0")]);
+      await ask("POST", "/api/plugin-offers");
       rmSync(web, { recursive: true });
       expect(await ask("POST", "/api/plugin-offers")).toMatchObject({ status: 502, body: { message: expect.stringContaining("online") } });
       expect(await ask("POST", "/api/plugins/chess/add")).toMatchObject({ status: 502, body: { message: expect.stringContaining("couldn't be downloaded") } });
-      expect((await ask("GET", "/api/plugins")).body).toMatchObject({ plugins: [{ id: "chess", version: "1.0.0" }] });
+      expect((await ask("GET", "/api/plugins")).body).toMatchObject({ plugins: [{ id: "chess", version: "1.2.0" }] });
     } finally {
       await new Promise((done) => server.close(done));
       store.close();

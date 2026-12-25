@@ -155,7 +155,7 @@ describe("the plugins' page", () => {
       expect((await ask("DELETE", "/api/plugins/fake", {})).status).toBe(404);
       expect((await ask("DELETE", "/api/plugins/%2e%2e", {})).status).toBe(404);
       expect((await ask("DELETE", "/api/plugins/chess", {})).body).toEqual({ plugins: [], refused: [], offers: [] });
-      // Added again one day, it is on.
+      // What was chosen for it goes with it.
       expect(pluginIsOff(store, "chess")).toBe(false);
       setPluginOff(store, "chess", true);
     } finally {
