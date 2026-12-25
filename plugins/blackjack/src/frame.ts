@@ -1,6 +1,7 @@
 import { BETS, told } from "./coach.ts";
 import type { practice, Session } from "./practice.ts";
-import { actions, describe, isNatural, net, type Frame } from "./rules.ts";
+import { felt, signed } from "./felt.ts";
+import { actions, describe, isNatural, net, total, type Frame } from "./rules.ts";
 import { STYLE } from "./style.ts";
 import { cardsOnly, draw, table, visibleBlock, type Table } from "./table.ts";
 
@@ -31,7 +32,7 @@ declare const openmente: {
 
 const MOVES = ["hit", "stand", "double", "split", "surrender"];
 const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
-const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
+const against = (card: string) => (card[0] === "A" ? "an ace" : card[0] === "8" ? "an 8" : "TJQK".includes(card[0]!) ? "a ten" : "a " + card[0]);
 
 function made<K extends keyof HTMLElementTagNameMap>(name: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(name);
@@ -61,11 +62,12 @@ class Below {
 
   #takesFocus: boolean;
 
-  /** `takesFocus`: it stands in the place of one the keyboard was on. */
-  constructor(whole: HTMLElement, takesFocus = false) {
+  /** `takesFocus`: it stands in the place of one the keyboard was on. `isPlay`: what can be done comes first, right under the hand. */
+  constructor(whole: HTMLElement, takesFocus = false, isPlay = false) {
     this.#takesFocus = takesFocus;
     this.said.setAttribute("aria-live", "polite");
-    this.#root.append(this.said, this.bar, this.settings);
+    this.#root.classList.toggle("play", isPlay);
+    this.#root.append(...(isPlay ? [this.bar, this.said] : [this.said, this.bar]), this.settings);
     whole.append(this.#root);
   }
   /** Buttons are made anew at each step: the keyboard stays on the one it was on, or goes to the first. */
@@ -152,6 +154,7 @@ class Practice {
   #isBusy = false;
   #isAsked = false;
   #isLeft = false;
+  #frame: Frame | undefined;
 
   constructor(board: HTMLElement, below: Below, shown: Shown, quiz: boolean, keep: KeepHand, leave?: () => void) {
     this.#board = board;
@@ -216,24 +219,36 @@ class Practice {
     const frame = t.frames.at(-1)!;
     const allowed = actions(frame);
     const isOver = allowed.length === 0;
-    this.#board.innerHTML = draw(t, t.frames.length - 1, this.#shown.dark);
+    const { right, decided } = game.record;
+    this.#board.replaceChildren(felt(frame, this.#frame, {
+      left: decided ? `${right} of ${decided} right` : "",
+      right: game.won ? `${signed(game.won)} chips` : "",
+      middle: isOver ? this.#result(frame) : "Dealer stands on 17 · Blackjack 3:2",
+      isOver,
+    }));
+    this.#frame = frame;
     this.#board.setAttribute("aria-label", describe(frame));
-    this.#roomForSplit(t);
 
     const said: HTMLElement[] = [];
     if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
     if (hint) said.push(made("p", "", "Hint: " + hint));
-    said.push(made("p", "state", isOver ? this.#result(frame) : frame.hands.length > 1 ? `Hand ${frame.hands.findIndex((h) => !h.done) + 1}: your move.` : "Your move."));
+    // How it ended is on the table: here it is only read out.
+    said.push(isOver ? made("p", "unseen", this.#result(frame)) : made("p", "state", this.#turn(frame)));
     if (this.#quiz && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
     this.#below.said.replaceChildren(...said);
 
-    const leave = this.#leave ? [made("span", "gap"), button("Return to lesson", this.#leave)] : [];
-    if (!isOver) this.#below.act(...allowed.map((move) => button(capital(move), () => void this.send(move))), ...leave);
-    else if (this.#quiz && !this.#isCounted && !game.drill) this.#below.act(...this.#asksCount(running), ...leave);
-    else this.#below.act(button("Next hand", () => void this.send("next"), "main"), ...leave);
+    if (!isOver) this.#below.act(...allowed.map((move) => button(capital(move), () => void this.send(move), "move")));
+    else if (this.#quiz && !this.#isCounted && !game.drill) this.#below.act(...this.#asksCount(running));
+    else this.#below.act(button("Next hand", () => void this.send("next"), "main"));
     this.#settings(game);
     this.#keep(game, this.#quiz, describe(frame) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]");
+  }
+
+  #turn(frame: Frame): string {
+    const at = frame.hands.findIndex((h) => !h.done);
+    const { value, soft } = total(frame.hands[at]!.cards);
+    return `${frame.hands.length > 1 ? `Hand ${at + 1}: your` : "Your"} move, with ${soft ? "soft " : ""}${value} against ${against(frame.dealer[0]!)}.`;
   }
 
   #result(frame: Frame): string {
@@ -259,11 +274,10 @@ class Practice {
   }
 
   #settings(game: Session): void {
-    const { right, decided } = game.record;
-    const bet = made("select");
-    bet.setAttribute("aria-label", "Bet on the next hand");
-    for (const chips of BETS) bet.add(new Option(`Bet ${chips}`, String(chips), chips === game.bet, chips === game.bet));
-    bet.addEventListener("change", () => void this.send("bet", { value: Number(bet.value) }));
+    const bets = made("div", "bj-bets");
+    bets.setAttribute("role", "group");
+    bets.setAttribute("aria-label", "Bet on the next hand");
+    bets.append(made("span", "", "Next bet"), ...BETS.map((chips) => toggle(String(chips), chips === game.bet, `Bet ${chips} chips on the next hand`, () => void this.send("bet", { value: chips }))));
     const missed = Object.keys(game.record.owed).length;
     this.#below.settings.replaceChildren(
       toggle("Hints", game.hints, "Say the best move before you make yours. Moves made with it aren't counted", () => void this.send("hints")),
@@ -272,15 +286,9 @@ class Practice {
         this.#quiz = !this.#quiz;
         this.#show();
       }),
-      bet,
-      made("span", "tally", [decided ? `${right} of ${decided} right` : "", game.won ? `${signed(game.won)} chips` : ""].filter(Boolean).join(" · ")),
+      bets,
+      ...(this.#leave ? [button("Return to lesson", this.#leave, "leave")] : []),
     );
-  }
-
-  /** A pair may become two hands, which take more room: it is kept from the start of the hand. */
-  #roomForSplit(t: Table): void {
-    const canSplit = actions(t.frames[0]!).includes("split");
-    this.#board.style.aspectRatio = canSplit ? "480 / 606" : "";
   }
 }
 
@@ -337,15 +345,15 @@ openmente.onShow((root, shown) => {
   // Whichever table has the most decisions behind it.
   let from = [kept.game, kept.past, latest.game, latest.past].filter((s) => s !== undefined).sort((a, b) => (b.record?.decided ?? 0) - (a.record?.decided ?? 0))[0];
   let quiz = kept.quiz ?? latest.quiz ?? false;
-  const anew = () => {
+  const anew = (isPlay = false) => {
     const old = whole.lastElementChild!;
     const hadFocus = old.contains(document.activeElement);
     old.remove();
     board.style.aspectRatio = "";
-    below = new Below(whole, hadFocus);
+    below = new Below(whole, hadFocus, isPlay);
   };
   const play = (action: string, more: { block?: string; state?: Session; from?: Session }) => {
-    anew();
+    anew(true);
     hand = new Practice(board, below, shown, quiz, (game, isQuiz, words) => {
       from = game;
       quiz = isQuiz;

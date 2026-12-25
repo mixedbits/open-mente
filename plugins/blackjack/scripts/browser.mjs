@@ -85,9 +85,28 @@ try {
   await click("Stand");
   await frame.getByText(/Hand 2: your move/).waitFor();
   await click("Stand");
-  await frame.getByText(/You (win|lose)|Nobody wins/).waitFor();
+  await frame.locator(".bj-middle.result").filter({ hasText: /You (win|lose)|Nobody wins/ }).waitFor();
   await click("Next hand");
   await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.game?.shoe.length <= 303);
+  // The most cards a hand can come to stay on the table, each with its rank to be read, in a narrow frame too.
+  for (const width of ["300", "480"]) {
+    await page.locator("iframe").evaluate((el, w) => (el.width = w), width);
+    for (const moves of ["h2c h2d h2h h3c h3d", "p2c3d h2h h2s h3h h2d s h2c h3s"]) {
+      await show({ block: `kind: blackjack.table\nplayer: ${moves[0] === "p" ? "3s3c" : "2s3s"}\ndealer: 6h\nmoves: ${moves}` });
+      const last = moves.split(" ").length;
+      for (let n = 0; n < last; n++) await next.click();
+      await click("Play from here");
+      await frame.locator(".bj-felt").waitFor();
+      assert(await frame.evaluate(() => {
+        const inside = (el, box) => el.left >= box.left && el.right <= box.right;
+        const felt = document.querySelector(".bj-felt").getBoundingClientRect();
+        const rows = [...document.querySelectorAll(".bj-cards")].map((row) => [...row.children].map((c) => c.getBoundingClientRect()));
+        const isShown = rows.every((cards) => cards.every((c, i) => inside(c, felt) && (!i || c.left - cards[i - 1].left >= c.width * 0.3)));
+        return isShown && document.documentElement.scrollWidth <= innerWidth;
+      }), `${moves} at ${width}`);
+    }
+  }
+  await page.locator("iframe").evaluate((el) => (el.width = "300"));
   // A move that isn't the best is said at once, with why, and is dealt again.
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
   await click("Play from here");
