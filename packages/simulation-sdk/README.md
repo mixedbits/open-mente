@@ -61,3 +61,48 @@ from any controls that could reveal an answer.
 
 Run `node plugins/poker/scripts/browser.mjs` from the repository root after building Poker
 to exercise the controls in a sealed frame with Playwright Chromium.
+
+## Numerical tools
+
+Use `@openmente/simulation-sdk/math` in a worker or frame. Each sampler takes a function
+that draws from [0, 1). Pass the simulation's random callback or a seeded stream's `next`.
+
+```ts
+import { randomStream } from "@openmente/simulation-sdk";
+import { monteCarlo, sample, integrate } from "@openmente/simulation-sdk/math";
+
+const stream = randomStream(42);
+const result = monteCarlo(stream.next, 10_000, random => {
+  const [first, second] = sample(random, ["red", "red", "blue", "blue"], 2);
+  return Number(first === second);
+});
+// Compare result.mean with the exact probability of 1/3.
+```
+
+- `sample(random, population, count)` draws without replacement from a copy. Equal
+  values at different positions can both appear. The original array stays unchanged.
+- `uniform(random, min, max)` draws between increasing bounds. `bernoulli(random, p)`
+  returns zero or one. `normal(random, mean, deviation)` takes a positive standard
+  deviation and consumes two draws per observation.
+- `summarize(values)` and `monteCarlo` return count, min, max, mean, sample variance
+  and standard error of the mean. Both uncertainty measures are null for one observation.
+  Interpret standard error only for independent trials from the same distribution.
+  Summaries and simulations accept 1 to 1,000,000 observations or steps. Apply smaller
+  limits in plugins to keep each worker request within its deadline.
+
+### Spring experiment
+
+For a unit mass with spring constant 4, release the mass one unit from equilibrium.
+Its exact position is `cos(2t)`. After a quarter period it crosses zero with velocity −2.
+
+```ts
+const start = { position: 1, velocity: 0 };
+const spring = (x: number) => -4 * x;
+const coarse = integrate(start, spring, Math.PI / 4, 16);
+const fine = integrate(start, spring, Math.PI / 4, 128);
+```
+
+Compare the absolute position errors. The fixed-step velocity Verlet integrator accepts
+one-dimensional acceleration that depends on position alone. Use consistent units,
+positive elapsed time and an integer step count. Check convergence by reducing the step
+size. A finite result alone cannot establish accuracy.

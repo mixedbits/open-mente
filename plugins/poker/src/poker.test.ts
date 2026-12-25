@@ -1,3 +1,4 @@
+import { equity } from "./equity.ts";
 import { expect, test } from "vitest";
 import { answer, grade } from "./answer.ts";
 import { BLOCK, readTable } from "./table.ts";
@@ -152,4 +153,27 @@ test("a full Stud table stays inside the host's preview and reply budgets", () =
   const result = answer({ id: 1, method: "still", kind: "table", description: { block } }) as { svg: string };
   expect(result.svg.length).toBeLessThan(60000);
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(64000);
+});
+
+test("the shared sampler agrees with exact turn equity across all 91,080 deals", () => {
+  const board = "2s3h4d9d",
+    hero = "AcAd";
+  const used = new Set((hero + board).match(/../g));
+  const run = (river: string) => equity("holdem", hero + ",????", board + river, "")!;
+  let won = 0,
+    deals = 0;
+  for (const rank of "23456789TJQKA")
+    for (const suit of "cdhs") {
+      const river = rank + suit;
+      if (used.has(river)) continue;
+      // Fixing the river leaves just the opponent's two ordered cards to enumerate.
+      const result = run(river);
+      expect(result.method).toBe("exact");
+      won += result.shares[0]! * result.rounds;
+      deals += result.rounds;
+    }
+  expect(deals).toBe(46 * 45 * 44);
+  const estimate = run("");
+  expect(estimate.method).toBe("seeded estimate");
+  expect(Math.abs(estimate.shares[0]! - won / deals)).toBeLessThan(0.02);
 });
