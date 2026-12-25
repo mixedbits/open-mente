@@ -20,6 +20,21 @@ await sendPluginFrame(host, "poker", {
     html = x;
   },
 });
+// The worker owns solution text and strategy data. Test the actual sealed frame payload.
+const [exercise] = await host.call("poker", {
+  method: "exercises",
+  kind: "table",
+  task: "river-decision",
+  topics: ["poker pot odds"],
+  difficulty: 2,
+  count: 1,
+  avoid: [],
+});
+assert.equal(exercise.block, block);
+for (const payload of [html, JSON.stringify(still), JSON.stringify(description)]) {
+  assert(!payload.includes(exercise.answer));
+  assert.doesNotMatch(payload, /Calling costs 50|earns full credit|9c9h/);
+}
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
@@ -54,7 +69,15 @@ try {
   const choose = frame.getByLabel("Action", { exact: true });
   const equity = frame.getByLabel("Break-even equity (%)", { exact: true });
   const reveal = frame.getByRole("button", { name: "Check and reveal" });
+  await show({ graded: true, answer: { given: null, isOpen: true } });
+  await choose.selectOption("call");
+  await equity.fill("42");
+  await page.waitForFunction(() => events.some((e) => e.type === "give" && e.text === "call / 42"));
+  assert.equal(await page.evaluate(() => events.some((e) => e.type === "ask")), false);
+  assert.equal(await reveal.isVisible(), false);
+  assert.equal(await frame.locator("output").textContent(), "");
   await show({ dark: true });
+  await reveal.waitFor();
   await choose.selectOption("call");
   await equity.fill("33.33");
   assert.equal(await frame.locator("[data-holdings] > div").count(), 0);
@@ -90,7 +113,7 @@ try {
     method: "grade",
     kind: "table",
     task: "river-decision",
-    description: "river-call-v1",
+    description: exercise.key,
     answer: "fold / 33.3",
   });
   assert.equal(grade.score, 1);

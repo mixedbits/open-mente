@@ -177,3 +177,38 @@ test("the shared sampler agrees with exact turn equity across all 91,080 deals",
   expect(estimate.method).toBe("seeded estimate");
   expect(Math.abs(estimate.shares[0]! - won / deals)).toBeLessThan(0.02);
 });
+
+test("legacy river answers retain their tolerance and grade returns only score and feedback", () => {
+  for (const action of ["call", "fold"]) {
+    for (const [percent, score] of [
+      [33.23333333, 0],
+      [33.23333334, 1],
+      [33.43333333, 1],
+      [33.43333334, 0],
+    ]) {
+      const result = answer({
+        id: 1,
+        method: "grade",
+        kind: "table",
+        task: "river-decision",
+        description: "river-call-v1",
+        answer: action + " / " + percent,
+      });
+      expect(result).toEqual({ score, feedback: expect.stringContaining("Calling costs") });
+    }
+  }
+});
+
+test("browser builds cannot import the SDK grading entry point", async () => {
+  const { build } = await import("esbuild");
+  const bundle = (platform: "node" | "browser") =>
+    build({
+      stdin: { contents: 'export { numeric } from "@openmente/simulation-sdk/grading";', resolveDir: import.meta.dirname },
+      platform,
+      bundle: true,
+      write: false,
+      logLevel: "silent",
+    });
+  await expect(bundle("node")).resolves.toBeDefined();
+  await expect(bundle("browser")).rejects.toThrow(/Could not resolve.*simulation-sdk\/grading/);
+});
