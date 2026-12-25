@@ -55,9 +55,9 @@ interface Kept extends Ended {
 }
 /** How a board is kept: its game, and when that is being looked back at, after how many moves. */
 type Saved = Kept & { at?: number };
-/** How long a move stands when a game is played back, in milliseconds, and how many games are listed at first. */
+/** How long a move stands when a game is played back, in milliseconds, and how many games are listed on a page. */
 const PACE = 1500;
-const LISTED = 6;
+const LISTED = 5;
 /** Less sure than this, a rating is only a guess, and how unsure it is helps nobody. */
 const ROUGH = 160;
 
@@ -182,10 +182,13 @@ const STYLE = `
 .chess-rating > div { border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 10px; padding: 10px 12px; display: grid; gap: 1px; }
 .chess-rating strong { font-size: 24px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .chess-rating small { opacity: .75; font-size: 12.5px; }
-.chess-games details { font-size: 13px; margin: 6px 0 16px; }
-.chess-games details p { margin: 6px 0 0; opacity: .85; }
-.chess-games summary { cursor: pointer; opacity: .8; }
-.chess-games ul { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+.chess-games summary { cursor: pointer; }
+.chess-how { font-size: 13px; margin: 6px 0 16px; }
+.chess-how p { margin: 6px 0 0; opacity: .85; }
+.chess-how summary { opacity: .8; }
+.chess-history { margin-top: 16px; }
+.chess-history summary { font-size: 15px; font-weight: 700; }
+.chess-games ul { list-style: none; margin: 6px 0; padding: 0; }
 .chess-games li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
 .chess-games li > div:first-child { flex: 1 1 150px; min-width: 0; }
 .chess-games li small { display: block; opacity: .7; font-size: 12.5px; }
@@ -310,7 +313,8 @@ class ChessBoard {
   #couldNotRead = false;
   /** The game whose removal is being asked about. */
   #removing = "";
-  #isStarted = false;
+  /** It is the board of **Play chess**, there to play on, with the games and the rating under it: no figure to come back to. */
+  readonly #isStarted: boolean;
   /** It is a puzzle that counts, and whether a move can still be given. */
   readonly #puzzle: { isOpen: boolean } | undefined;
   /** What the tutor was asked about and hasn't answered: which game, and for which of the learner's moves. */
@@ -319,7 +323,8 @@ class ChessBoard {
   #isGivingUp = false;
   readonly #list = made("section", "chess-games");
   #listed = "";
-  #showsAll = false;
+  /** Which page of the games is shown, from 0. */
+  #page = 0;
   /** The side being chosen for a game that isn't begun yet, and where it would start. */
   /** The learner's answer to the move asked for, while it is what is on the board. */
   #answer: { isRight: boolean; shown: boolean } | undefined;
@@ -361,12 +366,12 @@ class ChessBoard {
     const last = answer ? undefined : readKept(kept);
     const game = last && gameOf(last);
     // A finished one is shown only where nothing else is.
-    if (game && (this.#isBlank || (!game.end && game.moves.length > 0))) this.#left = last;
+    if (game && (this.#isStarted || (!game.end && game.moves.length > 0))) this.#left = last;
     const rated = (kept ?? latest ?? {}) as { elo?: unknown };
     this.#elo = typeof rated.elo === "number" ? Math.min(MOST, Math.max(LEAST, rated.elo)) : FIRST_ELO;
     this.#makeLevel();
     this.#holder.append(this.#figure, this.#squares);
-    this.#whole.append(made("style", "", STYLE), this.#holder, this.#below, ...(this.#isBlank ? [this.#list] : []));
+    this.#whole.append(made("style", "", STYLE), this.#holder, this.#below, ...(this.#isStarted ? [this.#list] : []));
     root.replaceChildren(this.#whole);
     this.#lesson(undefined);
     this.#keepRoom();
@@ -380,7 +385,7 @@ class ChessBoard {
     this.#takeOver(kept, last);
     // An app that is older doesn't say when the tutor helped.
     openmente.onTutor?.((what) => (what === "asked" ? this.#asks() : this.#wasHelped()));
-    if (this.#isBlank) {
+    if (this.#isStarted) {
       openmente.onTold((told) => {
         if (told && "who" in told) this.#sayWhere();
         else if (told && "show" in told && told.at === standingOf(this.#position) && !this.#offered) {
@@ -390,7 +395,7 @@ class ChessBoard {
       });
     } else if (board.sans.length === 0 && board.points.some(({ arrows, marks }) => arrows.length + marks.length > 0) && !board.question) new Talk(this.#whole, [this.#holder, this.#below], board);
     // Opened to play: straight to the game that was left, or to a new one.
-    if (!this.#isBlank) return;
+    if (!this.#isStarted) return;
     // As it was kept, so not kept again: that would make it the board used last.
     const at = (kept as Saved | null)?.at;
     const here = this.#left;
@@ -567,7 +572,7 @@ class ChessBoard {
   #arrange(): void {
     this.#points?.remove();
     this.#points = undefined;
-    if (this.#isBlank) this.#sayWhere();
+    if (this.#isStarted) this.#sayWhere();
     this.#picked = undefined;
     // In a game, only the learner's own pieces, when it is their turn.
     // While one is offered, the first move begins it; but not over a game that is still on the board.
@@ -769,7 +774,7 @@ class ChessBoard {
       offered.note.hidden = !isKept;
       return;
     }
-    const note = made("p", "chess-hint", `The game you are in is kept, in Your games${this.#isBlank ? " below" : " under Play chess"}.`);
+    const note = made("p", "chess-hint", `The game you are in is kept, in Your games${this.#isStarted ? " below" : " under Play chess"}.`);
     note.hidden = !isKept;
     offered.note = note;
     const sides = made("fieldset", "chess-sides");
@@ -800,14 +805,14 @@ class ChessBoard {
       sides,
       this.#level,
       note,
-      bar([go, ...(this.#isBlank && !this.#game && !this.#review ? [] : [cancel])]),
+      bar([go, ...(this.#isStarted && !this.#game && !this.#review ? [] : [cancel])]),
     );
   }
 
   /** Begins the game that is offered. */
   #begin(): void {
     const { start, side } = this.#offered!;
-    const title = this.#isBlank ? "" : (figureTitle(this.#board.script) ?? "");
+    const title = this.#isStarted ? "" : (figureTitle(this.#board.script) ?? "");
     this.#set({ id: newId(), ...(title ? { title } : {}), start: writeFen(start), moves: [], side, elo: this.#elo, ...(this.#isStarted ? { help: { asked: [], back: 0 } } : {}) });
     this.#keep();
   }
@@ -1053,12 +1058,12 @@ class ChessBoard {
     run.dataset["key"] = "run";
     const goOn = !end && isLast ? [button("Resume", () => void this.#resume(game))]
       : endOf([positions[at]!]) ? []
-      : [this.#isBlank ? button("Play from here", () => this.#offer(this.#position, true)) : icon("plus", "Play from here", () => this.#offer(this.#position, true))];
-    const close = icon("close", this.#isBlank ? "Close this game" : "Back to the figure", () => {
+      : [this.#isStarted ? button("Play from here", () => this.#offer(this.#position, true)) : icon("plus", "Play from here", () => this.#offer(this.#position, true))];
+    const close = icon("close", this.#isStarted ? "Close this game" : "Back to the figure", () => {
       const { from } = this.#own!;
-      if (!this.#isBlank && !end) this.#left = game;
+      if (!this.#isStarted && !end) this.#left = game;
       this.#return(from);
-      if (!this.#isBlank) return;
+      if (!this.#isStarted) return;
       // Closed, it isn't what the board opens with next.
       openmente.keep({ elo: this.#elo }, "");
       this.#offer(this.#position, true);
@@ -1098,7 +1103,7 @@ class ChessBoard {
       return one;
     };
     box.append(card("On your own", alone, "Help wasn't counted in the games so far. Finish another."), card("With help", helped, ""));
-    const how = made("details");
+    const how = made("details", "chess-how");
     how.open = isOpen;
     how.append(made("summary", "", "How this is worked out"), made("p", "", "With help is what your results say, by the rating the engine played at. On your own takes off what help is worth: each question to the tutor and each move taken back counts as a move you had help with, and a win then counts as one against a weaker engine."), made("p", "", "It counts finished games from the usual start, resigned ones too. It is an estimate, on the engine's own scale: a club or a website would give you another number."));
     return [made("h2", "", "Your rating"), box, how];
@@ -1106,14 +1111,15 @@ class ChessBoard {
 
   /** Every game, under the board that is there to play on: to play back, go on with, or remove. */
   #tellGames(): void {
-    if (!this.#isBlank) return;
+    if (!this.#isStarted) return;
     const on = this.#game?.id ?? this.#review?.game.id;
-    const listed = JSON.stringify([on, this.#showsAll, this.#removing, this.#couldNotRead, this.#games.map(({ id, moves, resigned, help }) => [id, moves.length, resigned, help])]);
+    const lastPage = Math.max(0, Math.ceil(this.#games.length / LISTED) - 1);
+    this.#page = Math.min(this.#page, lastPage);
+    const listed = JSON.stringify([on, this.#page, this.#removing, this.#couldNotRead, this.#games.map(({ id, moves, resigned, help }) => [id, moves.length, resigned, help])]);
     if (listed === this.#listed) return;
     this.#listed = listed;
     const nameOf = (element: Element | null): string => element?.getAttribute("aria-label") ?? element?.textContent ?? "";
     const was = this.#list.contains(document.activeElement) ? nameOf(document.activeElement) : undefined;
-    const scrolled = this.#list.querySelector("ul")?.scrollTop ?? 0;
     if (this.#couldNotRead) {
       this.#list.replaceChildren(made("h2", "", "Your games"), made("p", "chess-hint", "Your games are kept, but couldn't be read just now."), bar([button("Try again", () => void this.#readGames())]));
       return;
@@ -1122,9 +1128,10 @@ class ChessBoard {
       this.#list.replaceChildren();
       return;
     }
-    const isOpen = this.#list.querySelector("details")?.open ?? false;
+    const isOpen = (name: string): boolean => this.#list.querySelector<HTMLDetailsElement>(`.${name}`)?.open ?? false;
     const rows = made("ul");
-    for (const game of this.#showsAll ? this.#games : this.#games.slice(0, LISTED)) {
+    const from = this.#page * LISTED;
+    for (const game of this.#games.slice(from, from + LISTED)) {
       const read = gameOf(game);
       if (!read) continue;
       const row = made("li");
@@ -1156,15 +1163,26 @@ class ChessBoard {
       row.append(what, bar(acts));
       rows.append(row);
     }
-    const more = this.#games.length > LISTED ? [bar([button(this.#showsAll ? "Show fewer" : `Show all ${this.#games.length}`, () => {
-      this.#showsAll = !this.#showsAll;
-      this.#tellGames();
-    })])] : [];
-    this.#list.replaceChildren(...this.#yourRating(isOpen), made("h2", "", "Your games"), rows, ...more);
-    rows.scrollTop = scrolled;
+    const turn = (name: "back" | "next", says: string, to: number): HTMLButtonElement => {
+      const isOff = to < 0 || to > lastPage;
+      const one = icon(name, says, () => {
+        if (isOff) return;
+        this.#page = to;
+        this.#removing = "";
+        this.#tellGames();
+      });
+      one.setAttribute("aria-disabled", String(isOff));
+      return one;
+    };
+    const pages = lastPage > 0 ? [bar([turn("back", "Newer games", this.#page - 1), made("span", "count", `${from + 1}–${Math.min(from + LISTED, this.#games.length)} of ${this.#games.length}`), turn("next", "Older games", this.#page + 1)])] : [];
+    const history = made("details", "chess-history");
+    history.open = isOpen("chess-history");
+    history.append(made("summary", "", `Your games (${this.#games.length})`), rows, ...pages);
+    this.#list.replaceChildren(...this.#yourRating(isOpen("chess-how")), history);
     if (was === undefined || this.#list.contains(document.activeElement)) return;
-    const buttons = [...this.#list.querySelectorAll<HTMLElement>("button")];
-    (buttons.find((each) => nameOf(each) === (this.#removing ? "Keep it" : was)) ?? buttons[0])?.focus({ preventScroll: true });
+    // Folded away, a game's buttons can't be gone on from.
+    const all = [...this.#list.querySelectorAll<HTMLElement>(history.open ? "button, summary" : "summary")];
+    (all.find((each) => nameOf(each) === (this.#removing && history.open ? "Keep it" : was)) ?? (history.open ? rows.querySelector("button") : all.at(-1)))?.focus({ preventScroll: true });
   }
 
   /** The learner asks the tutor with this board open: about the move they are to make, in the game on it or looked back at. */
@@ -1248,13 +1266,13 @@ class ChessBoard {
       this.#tellResigning();
       return;
     }
-    const resign = !end && mine && sans.length > 1 ? [(this.#isBlank ? button : (says: string, act: () => void) => icon("flag", says, act))("Resign", () => {
+    const resign = !end && mine && sans.length > 1 ? [(this.#isStarted ? button : (says: string, act: () => void) => icon("flag", says, act))("Resign", () => {
       this.#isGivingUp = true;
       this.#tell();
     })] : [];
     const lookBack = (): void => this.#watch(bare(this.#game!), { at: 0, isPlaying: true, keep: true });
     const retry = trouble ? [button("Try again", () => this.#engine())] : [];
-    const row = this.#isBlank
+    const row = this.#isStarted
       ? bar([
         ...retry,
         ...(mine ? [button("Take back", () => this.#takeBack())] : []),
@@ -1304,11 +1322,6 @@ class ChessBoard {
     });
     back.setAttribute("aria-disabled", String(!given));
     this.#fill(this.#said, ...(isOpen ? [bar([back])] : []));
-  }
-
-  /** A board with nothing on it but the start of a game is there to play on: no figure to come back to. */
-  get #isBlank(): boolean {
-    return !this.#board.question && this.#board.positions.length === 1 && writeFen(this.#board.positions[0]!) === START;
   }
 
   /** The line under the board: a hint while the figure is shown, and the learner's own moves once they make one. */
