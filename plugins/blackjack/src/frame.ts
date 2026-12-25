@@ -274,7 +274,12 @@ class Practice {
     else if (this.#quiz && !this.#isCounted && !game.drill) this.#below.act(...this.#asksCount(running));
     else this.#below.act(button("Next hand", () => void this.send("next"), "main"));
     this.#settings(game);
-    this.#keep(game, this.#quiz, describe(frame) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]");
+    this.#keepHand();
+  }
+
+  #keepHand(): void {
+    const { game } = this.#reply!;
+    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]");
   }
 
   #turn(frame: Frame): string {
@@ -294,14 +299,17 @@ class Practice {
     const { game } = this.#reply!;
     const frame = table(game.block).frames.at(-1)!;
     const isOver = actions(frame).length === 0;
-    if (!isOver) this.#isAsked = true;
+    if (!isOver) {
+      // Kept with the hand, so that it is still help when the figure is shown again.
+      game.told = true;
+      this.#keepHand();
+    }
     const at = isOver ? this.#last?.frame : frame;
     const dialog = made("dialog", "bj-dialog");
     dialog.setAttribute("aria-label", "Basic strategy chart");
     const head = made("div", "bj-bar");
     head.append(made("h2", "", "Basic strategy"), button("Close", () => dialog.close()));
     dialog.append(head, strategyChart(at && spotOf(at), Object.keys(game.record.owed)));
-    dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());
     dialog.addEventListener("close", () => {
       openmente.enlarge?.(null);
       dialog.remove();

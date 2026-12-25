@@ -80,5 +80,7 @@ export function worthBars(frame: Frame, action: string): HTMLElement {
     row.append(made("span", "", move[0]!.toUpperCase() + move.slice(1) + (move === action ? " (you)" : "")), track, made("span", "value", chips(value * bet)));
     list.append(row);
   });
+  // An ace and a two against a five: see `returns`.
+  if (all.some((each) => each.value > all[0]!.value)) list.append(made("p", "", "Too close to call by these sums: the published strategy says " + all[0]!.action + "."));
   return list;
 }

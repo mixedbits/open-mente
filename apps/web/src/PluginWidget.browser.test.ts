@@ -13,6 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIGURE = `<!doctype html><button id="large">Large</button><button id="small">Small</button><script>
 const say = (type, more) => parent.postMessage({ om: "widget", type, ...more }, "*");
 let ended = 0;
+onresize = () => say("size", { height: innerWidth > 900 ? 320 : 200 });
 addEventListener("message", ({ data }) => { if (data.type === "show") say("size", { height: 200 }); if (data.type === "small") document.title = "ended " + ++ended; });
 document.getElementById("large").onclick = () => say("large", { on: true });
 document.getElementById("small").onclick = () => say("large", { on: false });

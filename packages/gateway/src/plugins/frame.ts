@@ -71,6 +71,8 @@ const openmente = (() => {
     if (data.type === "small") {
       ended?.();
       ended = null;
+      // What it said of its height while it was large wasn't for its place on the page.
+      size();
       return;
     }
     if (data.type === "told") {
