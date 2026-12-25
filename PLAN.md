@@ -781,6 +781,21 @@ Parked 2026-12-18 (not needed for personal use): reading a saved page as the bro
 - 📋 **PG5 Subject packs in repositories of their own:** they call models, the checker and the museums. Measure first what moving one out (visual art) would save and cost. The graph tool stays: it has its own tab, routes and tables.
 - 📋 **PG6 Plugins others wrote:** only when someone wants to write one. Needs a real sandbox for a plugin's process, and an adversarial review.
 
+**Simulation SDK track**
+
+Build an optional TypeScript library in `packages/simulation-sdk` alongside the [Plugin SDK](packages/plugin-sdk). Keep the core dependency-free, deterministic and usable offline. OpenMente writes lessons and hosts plugins. Each plugin owns its subject rules, engine and grading decisions. Use poker, statistics and physics to test the design against decisions, repeated trials and continuous motion.
+
+- 📋 **SIM0 Audit existing plugins.** Compare replay, controls, randomness, grading and tutor observations in Chess, Go, Blackjack and Poker. Identify the first shared functions and record which behaviors must stay specific to each game.
+- 📋 **SIM1 State and replay.** Support stepping, resetting, undo, redo and restoring versioned snapshots. Reproduce an experiment from a seed and actions. Verify that resuming partway through produces the same next result. Keep hidden deals and grading keys private.
+- 📋 **SIM2 Interactive controls.** Share accessible HTML controls for sliders, numeric inputs, toggles and timelines. Test keyboard operation, narrow frames, dark mode and reduced motion.
+- 📋 **SIM3 Numerical tools.** Start with sampling, distributions and summary statistics. Compare a sampled poker equity estimate against an exact result. Add numerical integration for a physics experiment with a known solution.
+- 📋 **SIM4 Grading.** Provide worker-side checks for numeric tolerances, equivalent outcomes, action sequences and partial credit. Test multiple valid answers and verify that graded frames receive no solutions.
+- 📋 **SIM5 Figures and charts.** Connect simulation state to FigureFactory drawings and native charts or tables. Verify that the saved picture and text describe the same visible state without revealing future steps.
+- 📋 **SIM6 Tutor observations.** Use the existing plugin facts and tools to report visible measurements, parameter changes and a bounded experiment history. Let a learner ask why two trials differed.
+- 📋 **SIM7 Compact configuration.** Prototype declarative experiment settings in existing plugin blocks. Compare token use and authoring errors before adopting a separate syntax. Validate inputs and bound work without running model-generated code.
+- 📋 **SIM8 Conformance tests.** Give plugin authors a reusable test harness for deterministic replay, malformed snapshots, grading isolation, accessibility and performance in sealed frames.
+- 📋 **SIM9 Incremental adoption.** Migrate one plugin at a time, starting with Poker. Compare saved progress, results and bundle size before and after each migration. Document the pattern in the [plugin guide](docs/PLUGINS.md).
+
 **Second-brain track** (Joel, 2026-12-11; positioning in [`docs/POSITIONING.md`](docs/POSITIONING.md), headline "Your personal university.": courses, research, an extension of your mind). Not a note app: each step turns something you saved into something you know. In order of return:
 - **SB1 Cards from anything you keep:** finish NB3 (a note → a flashcard) and offer it on every highlight, in lessons, notebooks and research spaces, with the card drafted for you to edit. It answers the "collector's fallacy": saving something is mistaken for knowing it.
 - **SB2 Capture to an inbox:** a tray hotkey, the phone page and saved links drop into one inbox; each item becomes a card, a source on a goal or a new goal. The inbox shows how old each item is.
