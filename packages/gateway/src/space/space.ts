@@ -132,11 +132,22 @@ function parts(paragraphs: string[], at: number[], blocks: Block[]): Group[] {
 
 type SnapRow = { source_id: number; title: string; s_title: string; url: string | null; site: string | null; retrieved_at: string; blocks: string; words: number };
 
+/** A space's materials in the learner's order (`library_sources` as `s`): as they were added until they are moved, and one added since last. */
+export const MATERIAL_ORDER = "ORDER BY s.position IS NULL, s.position, s.created_at, s.id";
+
+/** Puts a space's materials in this order. One not named (added meanwhile) goes last; one that is gone is passed over. */
+export function orderMaterial(store: Store, goalId: string, sourceIds: number[]): void {
+  store.db.tx(() => {
+    store.db.run("UPDATE library_sources SET position = NULL WHERE goal_id = ?", goalId);
+    sourceIds.forEach((id, i) => store.db.run("UPDATE library_sources SET position = ? WHERE id = ? AND goal_id = ?", i, id, goalId));
+  });
+}
+
 function snapshots(store: Store, goalId: string): (SnapRow & { parsed: Block[] })[] {
   return store.db
     .all<SnapRow>(
       `SELECT sn.source_id, sn.title, s.title AS s_title, sn.url, sn.site, sn.retrieved_at, sn.blocks, sn.words
-       FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ORDER BY s.created_at, s.id`,
+       FROM snapshots sn JOIN library_sources s ON s.id = sn.source_id WHERE s.goal_id = ? AND s.status = 'active' ${MATERIAL_ORDER}`,
       goalId,
     )
     .map((r) => ({ ...r, parsed: JSON.parse(r.blocks) as Block[] }));
@@ -181,14 +192,14 @@ function offered(store: Store, goalId: string): Offered[] {
   // document can't leave the others out; what one doesn't need goes to those that do.
   const fair = Math.max(1, Math.floor(MAX_HEADINGS / Math.max(1, all.length)));
   let spare = MAX_HEADINGS - all.reduce((n, m) => n + Math.min(m.sections.length, fair), 0);
-  // Two materials with the same name (or the same first 60 characters) are numbered, so their sections differ.
-  const seen = new Map<string, number>();
+  // Two materials with the same name (or the same first 60 characters) are numbered, so their sections differ:
+  // as they were added, whatever order they are in now, so a section named before a move is still the same one.
+  const baseOf = (r: SnapRow) => r.s_title.replace(/\s+/g, " ").slice(0, 60);
   return all.flatMap(({ r, sections }) => {
     const extra = Math.max(0, Math.min(spare, sections.length - fair));
     spare -= extra;
-    const base = r.s_title.replace(/\s+/g, " ").slice(0, 60);
-    const nth = (seen.get(fold(base)) ?? 0) + 1;
-    seen.set(fold(base), nth);
+    const base = baseOf(r);
+    const nth = 1 + all.filter((o) => o.r.source_id < r.source_id && fold(baseOf(o.r)) === fold(base)).length;
     const name = nth > 1 ? `${base} (${nth})` : base;
     return sections.slice(0, fair + extra).map((s) => ({
       sourceId: r.source_id,

@@ -281,5 +281,7 @@ export type DocumentInput = { title: string; text: string; leftOut?: string[] };
 export const createSpace = (input: ({ url: string } | DocumentInput) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space. No model is called. */
 export const addSpaceMaterial = (slug: string, input: { url: string } | DocumentInput) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
+/** The space's materials in this order. */
+export const orderSpaceMaterial = (slug: string, sourceIds: number[]) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/order`, { sourceIds });
 export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
 export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<{ depth: SpaceDepth["id"]; targetLevel: Goal["targetLevel"] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/depth`, { depth });

@@ -20,7 +20,7 @@ import { Store } from "../state/store.ts";
 import { UsageLedger } from "../usage/ledger.ts";
 import { cachedUntil, copyTokenLimit, LOCAL_WINDOW, tokensOf, tutorCopy } from "./copy.ts";
 import { resolveProvider } from "../models/providers.ts";
-import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText } from "./space.ts";
+import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText, spaceMaterial } from "./space.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const fill = (topic: string, n = 3) => Array.from({ length: n }, (_, i) => `<p>${topic} paragraph ${i + 1}: this part of the paper explains ${topic} at some length, with enough ordinary words to be a real paragraph that a reader would study.</p>`).join("");
@@ -263,6 +263,33 @@ describe("research spaces (RS1)", () => {
     expect(prompts).toHaveLength(asked);
   });
 
+  it("keeps the learner's order of its materials: one added since goes last, one gone or another space's is passed over", async () => {
+    const { slug } = await (await post("/api/spaces", { title: "One", text: "one ".repeat(120) })).json();
+    const other = await (await post("/api/spaces", { title: "Elsewhere", text: "other ".repeat(120) })).json();
+    for (const title of ["Two", "Three"]) await post(`/api/goals/${slug}/space/material`, { title, text: `${title} `.repeat(120) });
+    type Listed = { sourceId: number; title: string }[];
+    const read = async (at: string) => (await (await fetch(`${base}/api/goals/${at}/space`)).json()).material as Listed;
+    const titles = (list: Listed) => list.map((m) => m.title);
+    const [one, two, three] = (await read(slug)).map((m) => m.sourceId) as [number, number, number];
+    const elsewhere = (await read(other.slug))[0]!.sourceId;
+
+    const ordered = await post(`/api/goals/${slug}/space/order`, { sourceIds: [three, elsewhere, one, 99_999, two] });
+    expect(ordered.status).toBe(200);
+    expect(titles((await ordered.json()).material)).toEqual(["Three", "One", "Two"]);
+    expect(titles(await read(slug))).toEqual(["Three", "One", "Two"]);
+    expect(store.db.get("SELECT position FROM library_sources WHERE id = ?", elsewhere)).toEqual({ position: null });
+    // The tutor reads the copies in the same order.
+    expect(tutorCopy(store, store.getGoal(slug).id, null, 100_000).whole).toEqual([three, one, two]);
+
+    await post(`/api/goals/${slug}/space/material`, { title: "Four", text: "four ".repeat(120) });
+    expect(titles(await read(slug))).toEqual(["Three", "One", "Two", "Four"]);
+    // From a page that hadn't seen "Four" yet: it stays, last.
+    await post(`/api/goals/${slug}/space/order`, { sourceIds: [two, three, one] });
+    expect(titles(await read(slug))).toEqual(["Two", "Three", "One", "Four"]);
+    expect((await post(`/api/goals/${slug}/space/order`, { sourceIds: ["1"] })).status).toBe(400);
+    expect(prompts).toEqual([]);
+  });
+
   it("takes several materials: added before the path, told apart when they share a heading, and the same link is the same space", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
     // The same link again (however it's spelled) opens the space that's there.
@@ -373,6 +400,11 @@ describe("research spaces (RS1)", () => {
     expect(check({ ...PATH, concepts: [concept(["Notes (2) › Only heading"])] } as never)).toEqual([]);
     expect(sources[2]!.text).toContain("## Notes (2) › Only heading");
     expect(sources[2]!.text).toContain("second second");
+    // Moved above the first, the second keeps its name.
+    const [longId, firstId, secondId] = spaceMaterial(store, goal.id).map((m) => m.sourceId);
+    await post(`/api/goals/${slug}/space/order`, { sourceIds: [secondId, firstId, longId] });
+    expect(planningSources(store, goal)[0]!.text).toContain("## Notes (2) › Only heading");
+    expect(planningSources(store, goal)[0]!.text).toContain("second second");
 
     // A link that is only listed in a space's resources (no saved copy) doesn't stand in for a space of its own.
     store.db.run("INSERT INTO library_sources (goal_id, kind, title, url, status, created_at) VALUES (?, 'site', 'Listed', 'https://papers.test/html/1', 'active', ?)", goal.id, new Date().toISOString());
