@@ -41,6 +41,15 @@ export function actions(frame: Frame) {
   return allowed;
 }
 
+/** Whether a dealer showing `up` has looked under it for blackjack before anyone plays. */
+export function looks(up: string) {
+  return "ATJQK".includes(up[0]!);
+}
+/** The two cards that are 21 at once. */
+export function isNatural(cards: readonly string[]) {
+  return cards.length === 2 && total(cards).value === 21;
+}
+
 // Positive numbers are profit, excluding the returned stake. Unknown results stay open.
 export function net(frame: Frame, hand: Hand): number | null {
   if (hand.surrendered) return -hand.bet / 2;

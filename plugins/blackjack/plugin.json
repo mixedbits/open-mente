@@ -9,7 +9,7 @@
       "twenty-one card game"
     ],
     "about": "Play practice hands, explore decisions from lessons, and review splits, doubles and blackjack payouts with the tutor.",
-    "guidance": "Use practice chips. Show one decision at a time and explain how the visible cards and table rules affect it. Six decks, dealer stands on soft 17, blackjack pays 3:2, no peek, all bets at risk, early surrender, double on two cards including after a split, one same-rank split, one card on split aces. In a question stop at the decision. Never include the hole card or future draws. Basic strategy assumes independent rank draws. Hi-Lo starts from zero for the deal. To state checked claims beside one table, use separate lines such as Player total: 11, Hi-Lo: +3 or Basic strategy: double. Refer to the last supplied step.",
+    "guidance": "Use practice chips. Show one decision at a time and explain how the visible cards and table rules affect it. Six decks, dealer stands on soft 17, blackjack pays 3:2, the dealer looks for blackjack before anyone plays (so at a decision there is none), late surrender, double on two cards including after a split, one same-rank split, one card on split aces, no insurance. In a question stop at the decision. Never include the hole card or future draws. Basic strategy assumes independent rank draws. Hi-Lo starts from zero for the deal. To state checked claims beside one table, use separate lines such as Player total: 11, Hi-Lo: +3 or Basic strategy: double. Refer to the last supplied step.",
     "checks": true,
     "kinds": [
       {

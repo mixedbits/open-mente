@@ -1,6 +1,6 @@
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
 import { total } from "./rules.ts";
-import { count, strategy } from "./strategy.ts";
+import { count, RULES, strategy } from "./strategy.ts";
 import { table, type Question } from "./table.ts";
 
 export function exercise(block: string, difficulty: Exercise["difficulty"] = 2): Exercise {
@@ -17,7 +17,7 @@ export function exercise(block: string, difficulty: Exercise["difficulty"] = 2):
       ? "What is the player's total?"
       : q === "count"
         ? "Starting from zero, what is the Hi-Lo count of all exposed cards?"
-        : "Which move has the best expected chip return with independent rank draws? Dealer stands on soft 17. No peek, all bets at risk, early surrender, double after splitting and one split. Split aces get one card each.";
+        : "Which move is basic strategy here? " + RULES;
   const hint =
     q === "total"
       ? "Face cards count ten. Start each ace at eleven and reduce it to one if needed."
