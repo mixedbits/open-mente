@@ -85,15 +85,55 @@ try {
   await click("Stand");
   await frame.getByText(/Hand 2: your move/).waitFor();
   await click("Stand");
-  await frame.getByText(/You (win|lose)|Nobody wins/).waitFor();
+  await frame.locator(".bj-state .result").filter({ hasText: /You (win|lose)|Nobody wins/ }).waitFor();
   await click("Next hand");
   await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.game?.shoe.length <= 303);
+  // The Enter that answers the count doesn't go on to press "Next hand".
+  await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Ask me the count");
+  await click("Stand");
+  const counting = frame.getByLabel("Running count of this shoe");
+  await counting.fill("99");
+  await counting.press("Enter");
+  await frame.getByText(/The running count is/).waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await frame.getByRole("button", { name: "Next hand" }).count(), 1);
+  await click("Ask me the count");
+  // The most cards a hand can come to stay on the table, each with its rank to be read, in a narrow frame too.
+  for (const width of ["300", "480"]) {
+    await page.locator("iframe").evaluate((el, w) => (el.width = w), width);
+    for (const moves of ["h2c h2d h2h h3c h3d", "p2c3d h2h h2s h3h h2d s h2c h3s"]) {
+      await show({ block: `kind: blackjack.table\nplayer: ${moves[0] === "p" ? "3s3c" : "2s3s"}\ndealer: 6h\nmoves: ${moves}` });
+      const last = moves.split(" ").length;
+      for (let n = 0; n < last; n++) await next.click();
+      await click("Play from here");
+      await frame.getByRole("button", { name: "Hit", exact: true }).waitFor();
+      // Once every card lies.
+      assert(await frame.evaluate(async () => {
+        await Promise.all(document.getAnimations().map((a) => a.finished));
+        const table = document.querySelector(".bj-table svg").getBoundingClientRect();
+        const rows = {};
+        for (const part of document.querySelectorAll('.bj-table g[data-k*="card"]:not([display])')) (rows[part.dataset.k.split("card")[0]] ??= []).push(part.getBoundingClientRect());
+        const isShown = Object.values(rows).every((cards) => cards.every((c, i) => c.left >= table.left && c.right <= table.right && (!i || c.left - cards[i - 1].left >= c.width * 0.3)));
+        return Object.keys(rows).length > 0 && isShown && document.documentElement.scrollWidth <= innerWidth;
+      }), `${moves} at ${width}`);
+    }
+  }
+  await page.locator("iframe").evaluate((el) => (el.width = "300"));
+  // The first move of a hand deals its own card, not the table again, and what comes of it waits for the card.
+  await show({ block: "kind: blackjack.table\nplayer: 2c3s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Hit");
+  await frame.locator('[data-k^="singlecard2x"]').waitFor();
+  assert.deepEqual(await frame.evaluate(() => [...document.querySelectorAll(".dealt")].map((el) => el.dataset.k.split("x")[0])), ["singlecard2"]);
+  assert(await frame.evaluate(() => [...document.querySelectorAll(".bj-state > *")].every((el) => el.style.getPropertyValue("--wait") === "160ms")));
   // A move that isn't the best is said at once, with why, and is dealt again.
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
   await click("Play from here");
   await click("Hit");
   await frame.getByText(/Basic strategy: stand\. The dealer goes over 42% .* Hitting costs about/).waitFor();
-  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  await frame.getByRole("button", { name: "Practice misses (1)" }).waitFor();
   // The keyboard stays among the buttons, a failed move loses nothing learnt, and one still on its way doesn't come back over the lesson.
   const focused = () => frame.evaluate(() => document.activeElement.textContent);
   await frame.getByRole("button", { name: "Hints", exact: true }).press("Enter");
@@ -105,14 +145,15 @@ try {
   // "Next hand", or another card when the last one didn't end it.
   await frame.locator(".bj-bar").first().getByRole("button").first().click();
   await frame.getByText("This hand can't be read any more.").waitFor();
+  assert.equal(await frame.getByRole("button", { name: "Return to lesson" }).count(), 1);
   await page.evaluate(() => (window.askBlackjack = realAsk));
   await click("New shoe");
-  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  await frame.getByRole("button", { name: "Practice misses (1)" }).waitFor();
   assert.equal((await last()).game.record.decided, 1);
   const later = await last();
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h", kept: { latest: later } });
   await frame.getByRole("button", { name: "Play from here" }).press("Enter");
-  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  await frame.getByRole("button", { name: "Practice misses (1)" }).waitFor();
   assert.equal(await focused(), "Hit");
   await page.evaluate(() => (window.askBlackjack = (data) => new Promise((done) => setTimeout(() => done(realAsk(data)), 300))));
   await click("Stand");
