@@ -1,7 +1,17 @@
+import { BETS, told } from "./coach.ts";
 import type { practice, Session } from "./practice.ts";
-import { actions } from "./rules.ts";
-import { cardsOnly, draw, table, visibleBlock } from "./table.ts";
-import { describe, net } from "./rules.ts";
+import { actions, describe, isNatural, net, type Frame } from "./rules.ts";
+import { STYLE } from "./style.ts";
+import { cardsOnly, draw, table, visibleBlock, type Table } from "./table.ts";
+
+type Reply = ReturnType<typeof practice>;
+interface Kept {
+  index?: number;
+  game?: Session;
+  /** The hand left for the lesson: only what the learner has learnt is still of use. */
+  past?: Session;
+  quiz?: boolean;
+}
 interface Shown {
   block: string;
   dark: boolean;
@@ -9,195 +19,322 @@ interface Shown {
   started?: boolean;
   answer?: { given: string | null; isOpen: boolean } | null;
   kept: unknown;
+  latest: unknown;
 }
 declare const openmente: {
   give(text: string): void;
   ask(data: unknown): Promise<unknown>;
   keep(state: unknown, words: string): void;
   onShow(fn: (root: HTMLElement, shown: Shown) => void): void;
+  onTutor?(hear: (what: string) => void): void;
 };
+
+const MOVES = ["hit", "stand", "double", "split", "surrender"];
+const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
+
+function made<K extends keyof HTMLElementTagNameMap>(name: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const element = document.createElement(name);
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+function button(text: string, act: () => void, className = ""): HTMLButtonElement {
+  const element = made("button", className, text);
+  element.type = "button";
+  element.addEventListener("click", act);
+  return element;
+}
+function toggle(text: string, isOn: boolean, says: string, act: () => void): HTMLButtonElement {
+  const element = button(text, act);
+  element.setAttribute("aria-pressed", String(isOn));
+  element.title = says;
+  return element;
+}
+
+/** What stands under a table: what is said, what can be done, and what is set. */
+class Below {
+  readonly said = made("div", "bj-said");
+  readonly bar = made("div", "bj-bar");
+  readonly settings = made("div", "bj-bar quiet");
+  readonly #root = made("div", "bj-below");
+
+  constructor(whole: HTMLElement) {
+    this.said.setAttribute("aria-live", "polite");
+    this.#root.append(this.said, this.bar, this.settings);
+    whole.append(this.#root);
+  }
+  /** Buttons are made anew at each step: the keyboard stays on the one it was on, or goes to the first. */
+  act(...elements: HTMLElement[]): void {
+    const active = document.activeElement;
+    const was = active instanceof HTMLElement && this.#root.contains(active) ? active.textContent : null;
+    this.bar.replaceChildren(...elements);
+    if (was === null || this.#root.contains(active)) return;
+    const buttons = [...this.#root.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+    (buttons.find((b) => b.textContent === was) ?? buttons[0])?.focus();
+  }
+}
+
+/** A table that asks. In a graded one what is given goes to the app and nothing is said of it. */
+function asks(below: Below, t: Table, shown: Shown): void {
+  const { question } = t;
+  below.settings.hidden = true;
+  below.said.classList.add("short");
+  if (!question || (shown.graded && !shown.answer)) return;
+  const say = (text: string) => below.said.replaceChildren(made("p", "", text));
+  const isOpen = shown.answer ? shown.answer.isOpen : true;
+  const check = async (given: string): Promise<void> => {
+    const controls = [...below.bar.querySelectorAll<HTMLInputElement | HTMLButtonElement>("button, input")];
+    for (const control of controls) control.disabled = true;
+    try {
+      const result = (await openmente.ask({ question: shown.block, given })) as { score: number; feedback: string } | null;
+      say(!result ? "Enter a number." : result.score ? "Right. " + result.feedback : "Not that. Try again.");
+    } catch (error) {
+      say((error as Error).message);
+    } finally {
+      for (const control of controls) control.disabled = false;
+    }
+  };
+  if (question === "action") {
+    say(shown.answer ? "" : "Which move is basic strategy? The dealer has looked and has no blackjack, and stands on soft 17.");
+    let given = shown.answer?.given ?? "";
+    const draw = () =>
+      below.act(...actions(t.frames.at(-1)!).map((move) => {
+        const choice = shown.answer ? toggle(capital(move), move === given, "", () => {
+          given = move;
+          openmente.give(move);
+          draw();
+        }) : button(capital(move), () => void check(move));
+        choice.disabled = !isOpen;
+        return choice;
+      }));
+    draw();
+    return;
+  }
+  const label = question === "count" ? "Hi-Lo from zero" : "Player total";
+  const input = made("input");
+  Object.assign(input, { maxLength: 4, inputMode: question === "count" ? "text" : "numeric", value: shown.answer?.given ?? "", disabled: !isOpen });
+  input.setAttribute("aria-label", label);
+  if (!shown.answer) say(label + "?");
+  if (shown.answer) {
+    input.addEventListener("input", () => openmente.give(input.value));
+    below.act(made("span", "", label), input);
+  } else {
+    input.addEventListener("keydown", (e) => e.key === "Enter" && void check(input.value));
+    below.act(input, button("Check", () => void check(input.value)));
+  }
+}
+
+type KeepHand = (game: Session, quiz: boolean, words: string) => void;
+/** A hand played: every decision is judged as it is made, by the plugin's own code. */
+class Practice {
+  readonly #board: HTMLElement;
+  readonly #below: Below;
+  readonly #shown: Shown;
+  readonly #leave: (() => void) | undefined;
+  readonly #keep: KeepHand;
+  #reply: Reply | undefined;
+  #quiz: boolean;
+  /** The learner has said what the count is, for this hand. */
+  #isCounted = false;
+  #counted = "";
+  #isBusy = false;
+  #isAsked = false;
+
+  constructor(board: HTMLElement, below: Below, shown: Shown, quiz: boolean, keep: KeepHand, leave?: () => void) {
+    this.#board = board;
+    this.#below = below;
+    this.#shown = shown;
+    this.#quiz = quiz;
+    this.#keep = keep;
+    this.#leave = leave;
+  }
+
+  /** The tutor was asked with this hand open: what is decided next isn't the learner's alone. */
+  helped(): void {
+    this.#isAsked = true;
+  }
+
+  async send(action: string, more: object = {}): Promise<void> {
+    if (this.#isBusy) return;
+    this.#isBusy = true;
+    const isMove = MOVES.includes(action);
+    try {
+      const reply = (await openmente.ask({ action, ...(this.#reply ? { state: this.#reply.game } : {}), ...(isMove && this.#isAsked ? { asked: true } : {}), ...more })) as Reply | null;
+      if (!reply) throw new Error("This hand can't be read any more.");
+      if (isMove) this.#isAsked = false;
+      if (action === "next" || action === "drill") {
+        this.#isCounted = false;
+        this.#counted = "";
+      }
+      // Changing a setting takes back nothing that was just said.
+      const isSetting = action === "bet" || action === "hints";
+      this.#reply = isSetting && this.#reply?.verdict ? { ...reply, verdict: this.#reply.verdict, isRight: this.#reply.isRight! } : reply;
+      this.#show();
+    } catch (error) {
+      this.#below.said.replaceChildren(made("p", "", (error as Error).message));
+      this.#below.act(
+        button("Try again", () => void this.send(action, more), "main"),
+        ...(this.#reply || action === "resume" ? [button("New shoe", () => { this.#reply = undefined; void this.send("deal", more); })] : []),
+        ...(this.#leave ? [button("Return to lesson", this.#leave)] : []),
+      );
+    } finally {
+      this.#isBusy = false;
+    }
+  }
+
+  #show(): void {
+    const { game, hint, running, verdict, isRight } = this.#reply!;
+    const t = table(game.block);
+    const frame = t.frames.at(-1)!;
+    const allowed = actions(frame);
+    const isOver = allowed.length === 0;
+    this.#board.innerHTML = draw(t, t.frames.length - 1, this.#shown.dark);
+    this.#board.setAttribute("aria-label", describe(frame));
+    this.#roomForSplit(t);
+
+    const said: HTMLElement[] = [];
+    if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
+    if (hint) said.push(made("p", "", "Hint: " + hint));
+    said.push(made("p", "state", isOver ? this.#result(frame) : frame.hands.length > 1 ? `Hand ${frame.hands.findIndex((h) => !h.done) + 1}: your move.` : "Your move."));
+    if (this.#counted) said.push(made("p", "", this.#counted));
+    this.#below.said.replaceChildren(...said);
+
+    const leave = this.#leave ? [made("span", "gap"), button("Return to lesson", this.#leave)] : [];
+    if (!isOver) this.#below.act(...allowed.map((move) => button(capital(move), () => void this.send(move))), ...leave);
+    else if (this.#quiz && !this.#isCounted && !game.drill) this.#below.act(...this.#asksCount(running), ...leave);
+    else this.#below.act(button("Next hand", () => void this.send("next"), "main"), ...leave);
+    this.#settings(game);
+    this.#keep(game, this.#quiz, describe(frame) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]");
+  }
+
+  #result(frame: Frame): string {
+    const won = frame.hands.reduce((sum, hand) => sum + net(frame, hand)!, 0);
+    const how = won > 0 ? `You win ${won} chips.` : won < 0 ? `You lose ${-won} chips.` : "Nobody wins: your bet comes back.";
+    return (isNatural(frame.dealer) ? "The dealer has blackjack. " : "") + how;
+  }
+
+  /** The running count, asked for once a hand and never shown first. */
+  #asksCount(running: number): HTMLElement[] {
+    const input = made("input");
+    Object.assign(input, { maxLength: 4 });
+    input.setAttribute("aria-label", "Running count of this shoe");
+    const answer = () => {
+      const given = Number(input.value.trim().replace("−", "-") || NaN);
+      if (!Number.isInteger(given)) return input.focus();
+      this.#isCounted = true;
+      this.#counted = given === running ? `Right: the running count is ${signed(running)}.` : `The running count is ${signed(running)}, not ${signed(given)}. Low cards 2 to 6 add one; tens and aces take one away.`;
+      this.#show();
+    };
+    input.addEventListener("keydown", (e) => e.key === "Enter" && answer());
+    return [made("span", "", "Running count?"), input, button("Check", answer, "main"), button("Skip", () => { this.#isCounted = true; this.#show(); })];
+  }
+
+  #settings(game: Session): void {
+    const { right, decided } = game.record;
+    const bet = made("select");
+    bet.setAttribute("aria-label", "Bet on the next hand");
+    for (const chips of BETS) bet.add(new Option(`Bet ${chips}`, String(chips), chips === game.bet, chips === game.bet));
+    bet.addEventListener("change", () => void this.send("bet", { value: Number(bet.value) }));
+    const missed = Object.keys(game.record.owed).length;
+    this.#below.settings.replaceChildren(
+      toggle("Hints", game.hints, "Say the best move before you make yours. Moves made with it aren't counted", () => void this.send("hints")),
+      toggle(missed ? `Practise misses (${missed})` : "Practise hard hands", game.drill, "Deal the hands you got wrong until you have each right twice, and others worth practising", () => void this.send("drill")),
+      toggle("Ask me the count", this.#quiz, "After each hand, ask for the Hi-Lo running count of the shoe", () => {
+        this.#quiz = !this.#quiz;
+        this.#show();
+      }),
+      bet,
+      made("span", "tally", [decided ? `${right} of ${decided} right` : "", game.won ? `${signed(game.won)} chips` : ""].filter(Boolean).join(" · ")),
+    );
+  }
+
+  /** A pair may become two hands, which take more room: it is kept from the start of the hand. */
+  #roomForSplit(t: Table): void {
+    const canSplit = actions(t.frames[0]!).includes("split");
+    this.#board.style.aspectRatio = canSplit ? "480 / 606" : "";
+  }
+}
+
+/** A table in a text: a hand walked through, that can be played on from any decision. */
+function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: number, keep: (index: number, words: string) => void, play: (index: number) => void): void {
+  below.said.classList.toggle("short", true);
+  below.settings.hidden = true;
+  if (t.frames.at(-1)!.hands.length > 1) board.style.aspectRatio = "480 / 606";
+  const go = (to: number, isKept = true) => {
+    index = to;
+    const frame = t.frames[index]!;
+    board.innerHTML = draw(t, index, shown.dark);
+    board.setAttribute("aria-label", describe(frame));
+    const results = frame.hands.map((hand) => net(frame, hand));
+    const net_ = results.every((n) => n !== null) ? ` · Net ${signed(results.reduce((a, b) => a! + b!, 0)!)} chips` : "";
+    below.said.replaceChildren(made("p", "", frame.action + net_));
+    const last = t.frames.length - 1;
+    const step = (text: string, to: number, isOff: boolean) => {
+      const element = button(text, () => go(to));
+      element.disabled = isOff;
+      return element;
+    };
+    below.act(
+      ...(last ? [step("Back", index - 1, index === 0), step("Next", index + 1, index === last), made("span", "tally", `${index + 1} / ${last + 1}`), made("span", "gap")] : []),
+      ...(actions(frame).length ? [button("Play from here", () => play(index))] : []),
+    );
+    if (isKept) keep(index, describe(frame) + " Blackjack[" + visibleBlock(t, index).replaceAll("\n", "|") + "]");
+  };
+  go(index, false);
+}
 
 openmente.onShow((root, shown) => {
   const t = table(shown.block);
-  const kept = (shown.kept as { index?: number })?.index;
-  let index = typeof kept === "number" && Number.isInteger(kept) && kept >= 0 && kept < t.frames.length ? kept : 0;
-  root.innerHTML = `<style>
-  main{max-width:480px;margin:auto;text-align:center;font:14px/1.45 system-ui;color:${shown.dark ? "#edf5fc" : "#1e3443"};color-scheme:${shown.dark ? "dark" : "light"}}
-  svg{display:block;width:100%;height:auto}
-  nav,section{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap;margin-block:10px}
-  button,select,input{font:inherit;color:inherit;background:transparent;border:1px solid #81989499;border-radius:9px;padding:7px 12px;min-height:38px;cursor:pointer}
-  button:hover{background:#57b99824}button:disabled{opacity:.4;cursor:default}
-  output{display:block;min-height:3em} [hidden]{display:none}
-  </style><main><div></div><nav></nav><section></section><output aria-live="polite"></output></main>`;
-  const board = root.querySelector("div")!,
-    nav = root.querySelector("nav")!,
-    message = root.querySelector("output")!;
+  const kept = (shown.kept ?? {}) as Kept;
+  const latest = (shown.latest ?? {}) as Kept;
+  let index = Number.isInteger(kept.index) && t.frames[kept.index!] ? kept.index! : 0;
+  const whole = made("div", "bj");
+  whole.style.colorScheme = shown.dark ? "dark" : "light";
+  const board = made("div", "bj-table");
+  board.setAttribute("role", "img");
+  whole.append(made("style", "", STYLE), board);
+  root.replaceChildren(whole);
+  let below = new Below(whole);
   if (shown.graded || shown.answer || t.question) {
-    board.innerHTML = cardsOnly(t, t.frames.length - 1, shown.dark).svg;
-    nav.hidden = message.hidden = true;
-    if (!t.question || (shown.graded && !shown.answer)) return;
-    const panel = root.querySelector("section")!;
-    const label = t.question === "action" ? "Choose a move" : t.question === "count" ? "Hi-Lo from zero" : "Player total";
-    const el = t.question === "action" ? document.createElement("select") : document.createElement("input");
-    if (el instanceof HTMLSelectElement) {
-      el.add(new Option(label, ""));
-      for (const choice of actions(t.frames.at(-1)!)) el.add(new Option(choice, choice));
-    } else {
-      el.placeholder = label;
-      el.maxLength = 4;
-      el.size = 14;
-    }
-    el.setAttribute("aria-label", label);
-    el.value = shown.answer?.given ?? "";
-    panel.append(el);
-    if (shown.answer) {
-      el.disabled = !shown.answer.isOpen;
-      el.oninput = () => {
-        if (shown.answer?.isOpen) openmente.give(el.value);
-      };
-    } else {
-      message.hidden = false;
-      message.textContent =
-        t.question === "action"
-          ? "Which move is basic strategy? The dealer has looked and has no blackjack, and stands on soft 17."
-          : label;
-      const check = button(panel, "Check", async () => {
-        if (check.disabled) return;
-        check.disabled = el.disabled = true;
-        try {
-          const result = (await openmente.ask({ question: shown.block, given: el.value })) as {
-            score: number;
-            feedback: string;
-          } | null;
-          message.textContent = !result
-            ? "Enter a valid answer."
-            : result.score
-              ? "Correct. " + result.feedback
-              : "Try again.";
-        } catch (error) {
-          message.textContent = (error as Error).message;
-        } finally {
-          el.disabled = check.disabled = false;
-        }
-      });
-      el.onkeydown = (e) => {
-        if (e.key === "Enter" && el instanceof HTMLInputElement) check.click();
-      };
-    }
+    const { svg, words } = cardsOnly(t, t.frames.length - 1, shown.dark);
+    board.innerHTML = svg;
+    board.setAttribute("aria-label", words);
+    asks(below, t, shown);
     return;
   }
-  if (t.frames.at(-1)!.hands.length > 1) board.style.aspectRatio = "480 / 606";
-  function button(parent: HTMLElement, label: string, action: () => void) {
-    const el = document.createElement("button");
-    el.type = "button";
-    el.textContent = label;
-    el.onclick = action;
-    parent.append(el);
-    return el;
-  }
-  const back = button(nav, "Back", () => {
-    index--;
-    update();
+  let hand: Practice | undefined;
+  openmente.onTutor?.((what) => what === "asked" && hand?.helped());
+  /** The learner's record goes with them from one table to the next. */
+  let from = kept.game ?? kept.past ?? latest.game ?? latest.past;
+  let quiz = kept.quiz ?? latest.quiz ?? false;
+  const anew = () => {
+    whole.lastElementChild!.remove();
+    board.style.aspectRatio = "";
+    below = new Below(whole);
+  };
+  const play = (action: string, more: object) => {
+    anew();
+    hand = new Practice(board, below, shown, quiz, (game, isQuiz, words) => {
+      from = game;
+      quiz = isQuiz;
+      openmente.keep({ game, index, quiz }, words);
+    }, shown.started ? undefined : back);
+    void hand.send(action, more);
+  };
+  const back = () => {
+    hand = undefined;
+    anew();
+    lesson();
+  };
+  const lesson = () => walk(board, below, t, shown, index, (at, words) => {
+    index = at;
+    openmente.keep({ index, quiz, ...(from ? { past: from } : {}) }, words);
+  }, (at) => {
+    index = at;
+    play("branch", { block: visibleBlock(t, at), ...(from ? { from } : {}) });
   });
-  const next = button(nav, "Next", () => {
-    index++;
-    update();
-  });
-  const replay = button(nav, "Replay", () => {
-    index = 0;
-    update();
-  });
-  const progress = document.createElement("span");
-  nav.append(progress);
-  const controls = root.querySelector("section")!;
-  let game: Session | undefined,
-    busy = false;
-  const branch = button(nav, "Play from here", () => void request("branch"));
-  const lesson = button(controls, "Return to lesson", () => {
-    game = undefined;
-    update();
-  });
-  const hints = button(controls, "Show hints", () => void request("hints"));
-  const decisions = ["hit", "stand", "double", "split", "surrender", "next"].map((action) => {
-    const label = action === "next" ? "Next hand" : action[0]!.toUpperCase() + action.slice(1);
-    return { action, el: button(controls, label, () => void request(action)) };
-  });
-  const fresh = button(controls, "New shoe", () => void request("deal"));
-  const retry = button(controls, "Retry", () => void request(game ? "resume" : "deal"));
-  async function request(action: string) {
-    if (busy) return;
-    busy = true;
-    const disabled = Array.from(root.querySelectorAll("button")).filter((b) => !b.disabled);
-    for (const b of disabled) b.disabled = true;
-    try {
-      const reply = (await openmente.ask({
-        action,
-        ...(game ? { state: game } : {}),
-        ...(action === "branch" ? { block: visibleBlock(t, index) } : {}),
-      })) as ReturnType<typeof practice> | null;
-      if (!reply) throw Error("This hand is unavailable.");
-      const live = table(reply.game.block),
-        frame = live.frames.at(-1)!;
-      game = reply.game;
-      const text =
-        describe(frame) + " Shoe count " + reply.running + ". Blackjack[" + game.block.replaceAll("\n", "|") + "]";
-      openmente.keep({ game, index }, text);
-      nav.hidden = true;
-      controls.hidden = false;
-      retry.hidden = fresh.hidden = true;
-      hints.hidden = false;
-      board.style.aspectRatio = "480 / 606";
-      board.innerHTML = draw(live, live.frames.length - 1, shown.dark);
-      board.setAttribute("aria-label", describe(frame));
-      lesson.hidden = !!shown.started;
-      hints.textContent = game.hints ? "Hide hints" : "Show hints";
-      const allowed = actions(frame);
-      for (const { action, el } of decisions) el.hidden = action === "next" ? !!allowed.length : !allowed.includes(action);
-      const active = frame.hands.findIndex((h) => !h.done);
-      message.textContent =
-        (active >= 0
-          ? (frame.hands.length === 2 ? "Hand " + (active + 1) + " · " : "") + "Choose a move."
-          : "Net " + frame.hands.reduce((sum, h) => sum + net(frame, h)!, 0) + " chips.") +
-        (game.hints ? " Hi-Lo " + reply.running + (reply.hint ? " · Try " + reply.hint : "") : "");
-    } catch (error) {
-      message.textContent = (error as Error).message;
-      if (action === "deal" || action === "resume") {
-        nav.hidden = true;
-        controls.hidden = false;
-        for (const b of controls.querySelectorAll("button")) b.hidden = b !== retry;
-        lesson.hidden = !!shown.started;
-        fresh.hidden = !shown.started || !game;
-      }
-    } finally {
-      busy = false;
-      for (const b of disabled) b.disabled = false;
-    }
-  }
-  function update(save = true) {
-    const frame = t.frames[index]!;
-    board.innerHTML = draw(t, index, shown.dark);
-    controls.hidden = true;
-    branch.hidden = actions(frame).length === 0;
-    nav.hidden = t.frames.length === 1 && branch.hidden;
-    back.hidden = next.hidden = progress.hidden = t.frames.length === 1;
-    replay.hidden = t.frames.length === 1;
-    back.disabled = index === 0;
-    next.disabled = index === t.frames.length - 1;
-    progress.textContent = index + 1 + " / " + t.frames.length;
-    const results = frame.hands.map((h) => net(frame, h));
-    message.textContent =
-      results.every((n) => n !== null) && !shown.graded
-        ? frame.action + " · Net " + results.reduce((a, b) => a + b, 0) + " chips"
-        : frame.action;
-    if (save)
-      openmente.keep({ index }, describe(frame) + " Blackjack[" + visibleBlock(t, index).replaceAll("\n", "|") + "]");
-    board.setAttribute("aria-label", describe(frame));
-  }
-  const saved = (shown.kept as { game?: Session })?.game;
-  if (saved || shown.started) {
-    game = saved;
-    nav.hidden = controls.hidden = true;
-    message.textContent = "Dealing…";
-    void request(saved ? "resume" : "deal");
-  } else update(false);
+  if (kept.game) play("resume", { state: kept.game });
+  else if (shown.started) play("deal", from ? { from } : {});
+  else lesson();
 });

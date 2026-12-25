@@ -1,0 +1,177 @@
+import { actions, isNatural, net, total, type Frame } from "./rules.ts";
+import { count, returns, strategy } from "./strategy.ts";
+
+/**
+ * What a coach beside the table would say of a move, worked out from the rules alone: which was right, why, and what another
+ * costs. No model is asked, so it is there at every decision, at once and for nothing.
+ */
+export interface Verdict {
+  action: string;
+  best: string;
+  isRight: boolean;
+  /** What the move made gives away on average, in parts of the first bet. */
+  cost: number;
+  /** The kind of hand and the dealer's card: "hard 16 v T". */
+  spot: string;
+  why: string;
+}
+
+const RANKS = Array.from("A23456789TJQK");
+const percent = (part: number) => Math.round(part * 100) + "%";
+const DOING: Record<string, string> = { hit: "Hitting", stand: "Standing", double: "Doubling", split: "Splitting", surrender: "Surrendering" };
+const name = (rank: string) => ("TJQK".includes(rank) ? "ten" : rank === "A" ? "ace" : rank);
+const withArticle = (rank: string) => (rank === "A" || rank === "8" ? "an " : "a ") + name(rank);
+const playing = (f: Frame) => f.hands.find((h) => !h.done);
+
+export function spotOf(f: Frame): string {
+  const cards = playing(f)!.cards;
+  const { value, soft } = total(cards);
+  const rank = (card: string) => ("TJQK".includes(card[0]!) ? "T" : card[0]!);
+  const hand = actions(f).includes("split") ? rank(cards[0]!) + "," + rank(cards[1]!) : (soft ? "soft " : "hard ") + value;
+  return hand + " v " + rank(f.dealer[0]!);
+}
+
+/** How often the dealer goes over, once it is known that there is no blackjack. */
+export function dealerBusts(up: string): number {
+  const known = new Map<string, number>();
+  const from = (cards: string[], next = RANKS): number => {
+    const { value, soft } = total(cards);
+    if (value > 21) return 1;
+    if (value >= 17) return 0;
+    const key = value + "/" + soft;
+    const seen = cards.length > 1 ? known.get(key) : undefined;
+    const part = seen ?? next.reduce((sum, r) => sum + from([...cards, r]), 0) / next.length;
+    if (cards.length > 1) known.set(key, part);
+    return part;
+  };
+  return from([up[0]!], RANKS.filter((r) => !isNatural([up, r])));
+}
+
+/** Why the best move is the best, with the numbers that decide it. */
+export function reason(f: Frame): string {
+  const { cards } = playing(f)!;
+  const { value, soft } = total(cards);
+  const up = f.dealer[0]![0]!;
+  const best = returns(f)[0]!;
+  const over = percent(RANKS.filter((r) => total([...cards, r]).value > 21).length / 13);
+  const theirs = percent(dealerBusts(up));
+  const pair = cards[0]![0]!;
+  switch (best.action) {
+    case "surrender":
+      return "Every way of playing " + value + " against " + withArticle(up) + " loses more than half the bet on average, and surrender loses exactly half.";
+    case "split":
+      if (pair === "A") return "Each ace begins a hand with 11, and together they are only 12.";
+      if (pair === "8") return "16 is the worst total there is, and an 8 is a fair start to a hand.";
+      return "Two hands that begin with " + withArticle(pair) + " come to more than one " + value + " here. The dealer goes over " + theirs + " of the time.";
+    case "double":
+      return soft
+        ? "No card can take you over, and the dealer goes over " + theirs + " of the time from " + withArticle(up) + ": have more on the table."
+        : "The likeliest card is a ten, for " + (value + 10) + ", and the dealer goes over " + theirs + " of the time from " + withArticle(up) + ": have twice the bet on it.";
+    case "hit":
+      if (soft) return "No card can take you over, and " + value + " as it stands wins too seldom against " + withArticle(up) + ".";
+      if (value <= 11) return "No card can take you over.";
+      return "From " + withArticle(up) + " the dealer goes over only " + theirs + " of the time, and only then does " + value + " win. A card takes you over " + over + " of the time.";
+    default:
+      if (soft) return "Soft " + value + " is good enough against " + withArticle(up) + " that another card would more often spoil it.";
+      if (value >= 17) return "A card takes you over " + over + " of the time.";
+      return "The dealer goes over " + theirs + " of the time from " + withArticle(up) + ", and a card takes you over " + over + ". Let the dealer take the risk.";
+  }
+}
+
+export function judge(f: Frame, action: string): Verdict {
+  const all = returns(f);
+  const best = all[0]!;
+  const made = all.find((c) => c.action === action)!;
+  const isRight = made.action === best.action;
+  return { action, best: best.action, isRight, cost: isRight ? 0 : Math.max(0, best.value - made.value), spot: spotOf(f), why: reason(f) };
+}
+
+/** A verdict in words. */
+export function say(v: Verdict, bet: number): string {
+  if (v.isRight) return "Right. " + v.why;
+  const chips = v.cost * bet;
+  const cost = chips < 0.1 ? "next to nothing" : "about " + chips.toFixed(1) + " chips on average";
+  return "Basic strategy: " + v.best + ". " + v.why + " " + DOING[v.action] + " costs " + cost + ".";
+}
+
+/** What the learner has decided alone, and what they still owe: each kind of hand they missed, until they have it right twice. */
+export interface Learnt {
+  right: number;
+  decided: number;
+  owed: { [spot: string]: number };
+}
+const MOST_OWED = 40;
+export const BETS = [10, 25, 50, 100];
+export const NOTHING: Learnt = { right: 0, decided: 0, owed: {} };
+
+export function learn(record: Learnt, v: Verdict, wasHelped: boolean): Learnt {
+  const owed = { ...record.owed };
+  if (!v.isRight) {
+    delete owed[v.spot];
+    owed[v.spot] = 2;
+  } else if (owed[v.spot] && !wasHelped) {
+    owed[v.spot]!--;
+    if (owed[v.spot] === 0) delete owed[v.spot];
+  }
+  const spots = Object.entries(owed).slice(-MOST_OWED);
+  return { right: record.right + (v.isRight && !wasHelped ? 1 : 0), decided: record.decided + (wasHelped ? 0 : 1), owed: Object.fromEntries(spots) };
+}
+
+/** Kinds of hand worth asking about: the others nobody gets wrong, or they come up by themselves. */
+const WORTH = [
+  ...[9, 10, 11, 12, 13, 14, 15, 16].map((n) => "hard " + n), ...[13, 14, 15, 16, 17, 18, 19].map((n) => "soft " + n),
+  ...Array.from("2346789A").map((r) => r + "," + r),
+];
+const UPS = Array.from("23456789TA");
+export const SPOTS = WORTH.flatMap((hand) => UPS.map((up) => hand + " v " + up));
+
+/** The next hand to practise: mostly one that is owed, the longest first, else any worth asking about. `random` is from 0 up to 1. */
+export function nextSpot(record: Learnt, random: () => number): string {
+  const owed = Object.keys(record.owed).filter((spot) => cardsFor(spot, () => 0));
+  if (owed.length && random() < 0.7) return owed[Math.floor(random() * Math.min(3, owed.length))]!;
+  return SPOTS[Math.floor(random() * SPOTS.length)]!;
+}
+
+/** The ranks of two cards that make a kind of hand, and the dealer's; nothing when two cards can't. */
+export function cardsFor(spot: string, random: () => number): { player: [string, string]; dealer: string } | undefined {
+  const [hand, dealer] = spot.split(" v ") as [string, string | undefined];
+  if (!dealer || !UPS.includes(dealer)) return undefined;
+  const pair = /^([2-9TA]),\1$/.exec(hand);
+  if (pair) return { player: [pair[1]!, pair[1]!], dealer };
+  const [kind, n] = hand.split(" ") as [string, string | undefined];
+  const value = Number(n);
+  if (kind === "soft" && value >= 13 && value <= 20) return { player: ["A", String(value - 11)], dealer };
+  if (kind !== "hard") return undefined;
+  const pairs: [string, string][] = [];
+  for (let low = 2; low < value / 2; low++) if (value - low <= 10) pairs.push([value - low === 10 ? "T" : String(value - low), String(low)]);
+  return pairs.length ? { player: pairs[Math.floor(random() * pairs.length)]!, dealer } : undefined;
+}
+
+/** The record in a few words, for the learner's tutor. */
+export function told(record: Learnt): string {
+  if (!record.decided) return "";
+  const owed = Object.keys(record.owed).slice(-5);
+  return " Alone they made " + record.right + " of " + record.decided + " decisions right" + (owed.length ? ", and still miss " + owed.join(", ") : "") + ".";
+}
+
+/**
+ * What a model is told of a table: what is needed to talk about it and nothing it would have to work out. Each move is with
+ * what it is worth, in parts of the bet, and why the best is the best.
+ */
+export function facts(f: Frame) {
+  const all = returns(f);
+  const active = f.hands.findIndex((h) => !h.done);
+  return {
+    dealer: f.dealer.join(" "),
+    hands: f.hands.map((h) => {
+      const { value, soft } = total(h.cards);
+      const result = net(f, h);
+      return h.cards.join(" ") + " = " + (soft ? "soft " : "") + value + (result === null ? "" : ", net " + result);
+    }),
+    ...(f.hands.length > 1 && active >= 0 ? { playing: "hand " + (active + 1) } : {}),
+    ...(all.length
+      ? { basicStrategy: strategy(f).join(" or "), why: reason(f), worth: Object.fromEntries(all.map(({ action, value }) => [action, Number(value.toFixed(2))])) }
+      : {}),
+    hiLo: count(f),
+  };
+}

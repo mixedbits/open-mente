@@ -1,6 +1,8 @@
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
+import { randomInt } from "node:crypto";
+import { cardsFor, reason, SPOTS, spotOf } from "./coach.ts";
 import { total } from "./rules.ts";
-import { count, RULES, strategy } from "./strategy.ts";
+import { count, returns, RULES, strategy } from "./strategy.ts";
 import { table, type Question } from "./table.ts";
 
 export function exercise(block: string, difficulty: Exercise["difficulty"] = 2): Exercise {
@@ -34,13 +36,7 @@ export function exercise(block: string, difficulty: Exercise["difficulty"] = 2):
           " for a total of " +
           answer +
           "."
-        : "With " +
-          hand.cards.join(" ") +
-          " against " +
-          frame.dealer[0] +
-          ", " +
-          answers.join(" or ") +
-          " is basic strategy under these rules.";
+        : "Basic strategy with " + hand.cards.join(" ") + " against " + frame.dealer[0] + " is " + answers.join(" or ") + ". " + reason(frame);
   return { ask, block, key: { version: 1, q, answers, solution }, answer, solution, hints: [hint], difficulty };
 }
 const aliases: Record<string, string> = {
@@ -86,27 +82,61 @@ export function exercises(req: Request) {
   const difficulty = req.difficulty === 1 ? 1 : req.difficulty === 3 ? 3 : 2;
   const result: Exercise[] = [],
     seen = new Set(req.avoid.map((s) => s.trim()));
-  const hands =
-    difficulty === 1
-      ? ["Ts7c", "5d6s", "9c7h", "Ks3h", "9h2d", "8s9d", "8c4d", "Td9h"]
-      : difficulty === 2
-        ? ["As7d", "8d8h", "As6h", "9d9s", "5h5s", "Ah3d", "Ts6c", "4c4d"]
-        : ["AsAc", "Ac8h", "2s2d", "7d7h", "6c6h", "3h3s", "As4d", "9d7c"];
-  const upcards = ["6d", "Th", "As", "9c", "3d", "7s", "4h", "2c", "8s", "5h"];
-  // Vary the upcard within a short practice set while covering all 80 deals.
-  for (let offset = 0; offset < upcards.length; offset++)
-    for (const [i, player] of hands.entries()) {
-      const dealer = upcards[(i + offset) % upcards.length]!;
-      const block = [
-        "kind: blackjack.table",
-        "title: Blackjack practice",
-        "dealer: " + dealer,
-        "player: " + player,
-        "ask: " + q,
-      ].join("\n");
-      if (seen.has(block)) continue;
-      result.push(exercise(block, difficulty));
-      if (result.length >= Math.min(req.count, 32)) return result;
-    }
+  // The level's kinds of hand in any order; for a count or a total there is no end of them.
+  const spots = q === "action" ? shuffled(LEVELS[difficulty]) : [];
+  for (let tries = 0; tries < 400 && result.length < Math.min(req.count, 32); tries++) {
+    const spot = spots[tries];
+    if (q === "action" && !spot) break;
+    const block = ["kind: blackjack.table", "title: Blackjack practice", ...(spot ? dealt(spot) : drawn(difficulty)), "ask: " + q].join("\n");
+    // The same kind of hand in other suits is the same question.
+    const same = q === "action" ? [...seen].some((s) => alike(s) === alike(block)) : seen.has(block);
+    if (same) continue;
+    seen.add(block);
+    result.push(exercise(block, difficulty));
+  }
   return result;
+}
+
+const SUITS = "cdhs";
+const random = () => randomInt(2 ** 32) / 2 ** 32;
+const suited = (rank: string) => rank + SUITS[randomInt(4)];
+function shuffled<T>(list: readonly T[]): T[] {
+  return list.map((value) => [random(), value] as const).sort((a, b) => a[0] - b[0]).map(([, value]) => value);
+}
+function dealt(spot: string): string[] {
+  const { player, dealer } = cardsFor(spot, random)!;
+  return ["dealer: " + suited(dealer), "player: " + player.map(suited).join("")];
+}
+/** What a written deal asks about: the kind of hand and the dealer's card. */
+function alike(block: string): string {
+  try {
+    return spotOf(table(block).frames.at(-1)!);
+  } catch {
+    return "";
+  }
+}
+
+/** Every kind of hand worth asking about, by how much the best move is better than the next: the closest are the hardest. */
+const LEVELS = (() => {
+  const levels: { 1: string[]; 2: string[]; 3: string[] } = { 1: [], 2: [], 3: [] };
+  for (const spot of SPOTS) {
+    const { player, dealer } = cardsFor(spot, () => 0)!;
+    const [best, next] = returns({ dealer: [dealer + "c"], hands: [{ cards: [player[0] + "d", player[1] + "h"], bet: 1, done: false, surrendered: false }], action: "" });
+    const margin = Math.abs(best!.value - next!.value);
+    levels[margin > 0.15 ? 1 : margin > 0.05 ? 2 : 3].push(spot);
+  }
+  return levels;
+})();
+
+/** A hand to add up or to count: two cards at first, then drawn to with small ones, with an ace to think about. */
+function drawn(difficulty: 1 | 2 | 3): string[] {
+  const ranks = Array.from("23456789TJQKA");
+  const pick = (from: readonly string[]) => suited(from[randomInt(from.length)]!);
+  for (;;) {
+    const cards = [pick(difficulty === 1 ? ranks : ["A", ..."23456"]), pick(ranks)];
+    const more = difficulty === 1 ? 0 : difficulty === 2 ? 2 : 3 + randomInt(2);
+    while (cards.length < 2 + more) cards.push(pick(["A", ..."2345678"]));
+    if (cards.some((_, n) => n > 0 && total(cards.slice(0, n + 1)).value >= 21)) continue;
+    return ["dealer: " + pick(ranks), "player: " + cards.slice(0, 2).join(""), ...(more ? ["moves: " + cards.slice(2).map((c) => "h" + c).join(" ")] : [])];
+  }
 }

@@ -29,15 +29,6 @@ A natural pays 3:2 unless both sides have blackjack. Other wins pay even money.
 Double on two cards, including after a split. Split an equal-rank pair once and play the left hand first.
 Split aces get one card each. A split 21 is ordinary. There is no insurance.
 
-## Implementation plan
-
-| Step | Deliverable | Verification |
-| --- | --- | --- |
-| BJ1 | Recorded tables, legality, totals, payouts and offline stills | Replay fixed hands through the SDK worker and sealed frame |
-| BJ2 | Tutor facts, strategy, action checks and Hi-Lo | Vary unseen draws and compare visible output |
-| BJ3a | Local practice, play from a decision, optional hints, save and resume | Reopen during splits and verify the same next draw |
-| BJ3b | Practice and graded questions on totals, counts and decisions | Derive answers locally and suppress help in graded work |
-
 ## Licensing and provenance
 
 OpenMente and the FigureFactory core and Blackjack add-on use Apache-2.0. The bundle includes LICENSE and NOTICE.
@@ -47,27 +38,42 @@ The trainer's web app, assets and charting dependencies are outside this build.
 Run `pnpm --filter @openmente/plugin-blackjack test`. After building, run
 `node plugins/blackjack/scripts/browser.mjs` with Playwright Chromium installed.
 
-## Tutor
+## Who works what out
 
-The `inspect` tool takes a table block and a zero-based replay step. After a replay action the tutor receives only
-that step's visible cards, totals, available actions, and the Hi-Lo count starting at zero for this hand.
-The basic strategy calculation compares expected chip returns using independent rank draws under these table rules.
-It does not estimate shoe composition or recommend bet sizes. For one table in a reply, individual lines such as
-`Player total: 11`, `Hi-Lo: +3` and `Basic strategy: double` refer to the last recorded step and are checked locally.
+A model is asked only for words. Which move is right, why, what another costs and which hand to practise next are worked out
+by the plugin's own code, at once and for no tokens.
+
+| File | |
+| --- | --- |
+| `src/rules.ts`, `src/table.ts` | What may be done at the table, a hand as it is written, and drawing it |
+| `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. `chart.test.ts` holds it to the published chart |
+| `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practise; what the tutor is told |
+| `src/practice.ts` | The shoe and the hand being played |
+| `src/exercises.ts` | Questions that count |
+| `src/frame.ts`, `src/style.ts` | The table on the page |
 
 ## Play
 
-**Play blackjack** deals a shuffled six-deck practice shoe. Each new hand starts at 10 chips. **Play from here**
-uses the visible decision and a fresh shoe without the visible cards. Future cards in the lesson do not carry over.
-The dealer has a reserved hole card. The worker reveals it when all player hands finish and draws only if needed.
-**Show hints** displays basic strategy and the running shoe count. The count resets on a fresh shoe, including
-when fewer than 52 cards remain before a new deal. Every decision saves the shoe and hands locally.
-Only visible cards, hand results and the exposed count go to the tutor. **Return to lesson** leaves the practice hand.
+**Play blackjack** deals from a shuffled six-deck shoe. **Play from here** goes on from the decision shown, with a fresh shoe
+without the cards that are out; what the lesson has later doesn't carry over. After each move the table says whether it was basic
+strategy, why, and what it gave away. The dealer's hole card is set aside at the deal and shown when the hands are finished.
+
+- **Practise misses** deals the kinds of hand the learner got wrong until each is right twice, and among them others worth practising.
+- **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
+- **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left.
+- The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.
+
+## Tutor
+
+With a table open the tutor is told its visible cards, the best move and why, what each move is worth in parts of the bet, the
+learner's share and last misses. It is told to go by those and to answer in words, since the learner has the cards in front of them.
+The `inspect` tool takes a table and a step of its replay, and tells the same of that step only. For one table in a reply, lines of
+their own such as `Player total: 11`, `Hi-Lo: +3` and `Basic strategy: double` are checked against its last step.
 
 ## Questions
 
-Use `ask: total`, `ask: count` or `ask: action` at a single unfinished hand.
-A lesson or tutor table gives immediate practice feedback. In OpenMente 0.4 or later, contract 3
-also supplies exercises on blackjack totals, Hi-Lo counting and blackjack basic strategy.
-The host receives a private versioned key. The table sends only the learner's response and
-does not check answers during graded work. Basic strategy uses the independent-draw model above.
+`ask: total`, `ask: count` or `ask: action` at a single unfinished hand. In a lesson or a reply the table answers at once. Those that
+count are made for concepts about totals, Hi-Lo counting and basic strategy: decisions over the whole chart, hardest where the two
+best moves are closest, and totals and counts of up to six of the player's cards. The key is private, and the table says nothing of the answer.
+
+Not yet: a dealer who hits soft 17, the true count, and keeping whole hands to look back at.

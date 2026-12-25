@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { table, visibleBlock } from "./table.ts";
 import { actions, isNatural, net, type Frame } from "./rules.ts";
+import { BETS, cardsFor, judge, learn, nextSpot, NOTHING, reason, say, type Learnt } from "./coach.ts";
 import { count, strategy } from "./strategy.ts";
 
 export interface Session {
@@ -8,7 +9,14 @@ export interface Session {
   shoe: string[];
   hints: boolean;
   prior: number;
+  /** Chips on the next hand, and all won and lost so far. */
+  bet: number;
+  won: number;
+  /** Deal what the learner misses, rather than from the top of the shoe. */
+  drill: boolean;
+  record: Learnt;
 }
+const wonIn = (frame: Frame) => frame.hands.reduce((sum, hand) => sum + (net(frame, hand) ?? 0), 0);
 function cardsOf(frame: Frame) {
   return [...frame.dealer, ...frame.hands.flatMap((h) => h.cards)];
 }
@@ -32,24 +40,48 @@ function finish(game: Session) {
   if (actions(frame).length) return game;
   frame = append(game, "/ " + game.shoe.shift());
   while (frame.hands.some((h) => net(frame, h) === null)) frame = append(game, game.shoe.pop()!);
+  game.won += wonIn(frame);
   return game;
 }
+const random = () => randomInt(2 ** 32) / 2 ** 32;
+/** What goes on from one hand to the next. */
+function carried(previous?: Session) {
+  const { hints = false, bet = BETS[0]!, won = 0, drill = false, record = NOTHING } = previous ?? {};
+  return { hints, bet, won, drill, record };
+}
+function begun(dealer: string, player: string, bet: number) {
+  return "kind: blackjack.table\ndealer: " + dealer + "\nplayer: " + player + (bet === BETS[0] ? "" : "\nbet: " + bet);
+}
+/** It is the player's turn, so the dealer has looked and has no blackjack. */
+function looked(shoe: string[], dealer: string) {
+  const hole = shoe.findIndex((card) => !isNatural([dealer, card]));
+  [shoe[0], shoe[hole]] = [shoe[hole]!, shoe[0]!];
+  return shoe;
+}
 function deal(previous?: Session) {
+  const kept = carried(previous);
+  if (kept.drill) {
+    const { player, dealer } = cardsFor(nextSpot(kept.record, random), random)!;
+    const suited = [...player, dealer].map((rank) => rank + "cdhs"[randomInt(4)]);
+    const shoe = looked(fresh(suited), suited[2]!);
+    return { block: begun(suited[2]!, suited[0]! + suited[1]!, kept.bet), shoe, prior: 0, ...kept };
+  }
+  // A drill's hand is from a shoe of its own.
   const shuffle = !previous || previous.shoe.length < 52;
   const shoe = shuffle ? fresh() : previous.shoe;
   const prior = shuffle ? 0 : previous.prior + count(table(previous.block).frames.at(-1)!);
   const first = shoe.pop()!,
     dealer = shoe.pop()!,
     second = shoe.pop()!;
-  const game = {
-    block: "kind: blackjack.table\ndealer: " + dealer + "\nplayer: " + first + second,
-    shoe,
-    prior,
-    hints: previous?.hints ?? false,
-  };
+  const game = { block: begun(dealer, first + second, kept.bet), shoe, prior, ...kept };
   // The dealer looks at the hole card first. With blackjack there, there is nothing to decide.
   if (isNatural([dealer, shoe[0]!]) && !isNatural([first, second])) append(game, "s");
   return finish(game);
+}
+function isRecord(r: Learnt): boolean {
+  const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
+  return whole(r?.right) && whole(r?.decided) && r.right <= r.decided && typeof r.owed === "object" && r.owed !== null &&
+    Object.entries(r.owed).every(([spot, n]) => /^(?:hard \d{1,2}|soft \d\d|[2-9TA],[2-9TA]) v [2-9TA]$/.test(spot) && (n === 1 || n === 2));
 }
 export function restore(state: unknown): Session {
   const s = state as Session;
@@ -58,6 +90,10 @@ export function restore(state: unknown): Session {
     !Array.isArray(s.shoe) ||
     s.shoe.length > 309 ||
     typeof s.hints !== "boolean" ||
+    typeof s.drill !== "boolean" ||
+    !BETS.includes(s.bet) ||
+    !Number.isFinite(s.won) ||
+    !isRecord(s.record) ||
     !Number.isInteger(s.prior) ||
     Math.abs(s.prior) > 120
   )
@@ -76,28 +112,43 @@ export function restore(state: unknown): Session {
     if (n > 6) throw Error("Invalid shoe.");
     seen.set(c, n);
   }
-  return { block: s.block, shoe: [...s.shoe], hints: s.hints, prior: s.prior };
+  return { block: s.block, shoe: [...s.shoe], prior: s.prior, ...carried(s) };
 }
+/** What was kept by another figure of the learner's, for its record: all that can be read of it. */
+function before(from: unknown): Session | undefined {
+  try {
+    return restore(from);
+  } catch {
+    return undefined;
+  }
+}
+/** `from`: the learner's last table, when this one has none. `asked`: they asked the tutor about this decision. */
 export function practice(data: unknown) {
-  const { action, state, block } = data as { action: string; state?: unknown; block?: string };
+  const { action, state, block, from, asked, value } = data as { action: string; state?: unknown; block?: string; from?: unknown; asked?: boolean; value?: unknown };
   let game: Session;
-  if (action === "deal") game = deal();
+  let verdict = "";
+  let isRight: boolean | undefined;
+  if (action === "deal") game = deal(from === undefined ? undefined : { ...(before(from) ?? { block: "", prior: 0, ...carried() }), shoe: [] });
   else if (action === "branch" && typeof block === "string") {
     const t = table(block),
       frame = t.frames.at(-1)!;
     if (!actions(frame).length) throw Error("Choose a decision.");
-    const shoe = fresh(cardsOf(frame));
-    // It is the player's turn, so the dealer has looked and has no blackjack.
-    const hole = shoe.findIndex((card) => !isNatural([frame.dealer[0]!, card]));
-    [shoe[0], shoe[hole]] = [shoe[hole]!, shoe[0]!];
-    game = { block: visibleBlock(t, t.frames.length - 1), shoe, prior: 0, hints: false };
+    game = { block: visibleBlock(t, t.frames.length - 1), shoe: looked(fresh(cardsOf(frame)), frame.dealer[0]!), prior: 0, ...carried(before(from)), hints: false, drill: false };
   } else {
     game = restore(state);
     const f = table(game.block).frames.at(-1)!;
     if (action === "next" && f.dealer.length >= 2) game = deal(game);
     else if (action === "hints") game.hints = !game.hints;
+    else if (action === "drill") {
+      game.drill = !game.drill;
+      if (f.dealer.length >= 2) game = deal(game);
+    } else if (action === "bet" && BETS.includes(value as number)) game.bet = value as number;
     else if (action !== "resume") {
       if (!actions(f).includes(action)) throw Error("Action unavailable.");
+      const found = judge(f, action);
+      verdict = say(found, f.hands.find((h) => !h.done)!.bet);
+      isRight = found.isRight;
+      game.record = learn(game.record, found, game.hints || asked === true);
       const move =
         action === "split"
           ? "p" + game.shoe.pop() + game.shoe.pop()
@@ -113,5 +164,11 @@ export function practice(data: unknown) {
     }
   }
   const frame = table(game.block).frames.at(-1)!;
-  return { game, hint: game.hints ? strategy(frame).join(" or ") : "", running: game.prior + count(frame) };
+  const best = game.hints ? strategy(frame) : [];
+  return {
+    game,
+    hint: best.length ? best.join(" or ") + ". " + reason(frame) : "",
+    running: game.prior + count(frame),
+    ...(verdict ? { verdict, isRight } : {}),
+  };
 }
