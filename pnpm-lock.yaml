@@ -363,6 +363,8 @@ importers:
 
   packages/plugin-sdk: {}
 
+  packages/simulation-sdk: {}
+
   packages/sketch: {}
 
   plugins/blackjack:
@@ -418,6 +420,9 @@ importers:
       '@openmente/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@openmente/simulation-sdk':
+        specifier: workspace:*
+        version: link:../../packages/simulation-sdk
       figurefactory:
         specifier: github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1
         version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/6188abe0cb3647a92ccb8cef1750c77f17e317f1

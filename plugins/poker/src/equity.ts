@@ -1,3 +1,4 @@
+import { randomStream } from "@openmente/simulation-sdk";
 import ranks from "./ranks.json" with { type: "json" };
 import type { Hand } from "./table.ts";
 
@@ -120,15 +121,14 @@ export function equity(game: string, hands: string, board: string, dead: string)
   // Enumerate ordered assignments for up to two unknowns. Larger spaces use a
   // repeatable partial Fisher-Yates shuffle without replacement on each trial.
   const exact = slots.length <= 2;
-  let seed = 9173301;
+  const random = randomStream(9173301);
   function deal(depth: number) {
     const slot = slots[depth];
     if (!slot) {
       run();
       return;
     }
-    if (!exact) seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const start = exact ? depth : depth + Math.floor(((pool.length - depth) * seed) / 2 ** 32);
+    const start = exact ? depth : depth + Math.floor((pool.length - depth) * random.next());
     for (let i = start; i < (exact ? pool.length : start + 1); i++) {
       slot.row[slot.i] = pool[i]!;
       [pool[depth], pool[i]] = [pool[i]!, pool[depth]!];

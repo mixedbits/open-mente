@@ -28,10 +28,10 @@ jobs:
           python-version: "3.13"
       - run: pnpm install --frozen-lockfile
       - run: node packages/checker/build.mjs
-      - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch --filter "./plugins/*" typecheck
+      - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch --filter @openmente/simulation-sdk --filter "./plugins/*" typecheck
       # Before the tests, which run each plugin as it is built.
       - run: pnpm --filter "./plugins/*" build
-      - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch --filter "./plugins/*" test
+      - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch --filter @openmente/simulation-sdk --filter "./plugins/*" test
       - run: pnpm --filter @openmente/web build
 
   desktop:
