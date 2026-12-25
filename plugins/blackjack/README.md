@@ -23,10 +23,11 @@ Use T for ten and c, d, h or s for suit. Examples of moves are `h4h` (hit), `s` 
 `p3sKh` (split and deal one replacement to each hand) and `r` (surrender).
 After `/`, give the dealer's hole card and any additional draws. Up to 40 steps fit in a recording.
 
-The table uses six decks and no peek. Dealer stands on all 17s. Surrender before the reveal costs half the original bet.
+The table has the rules most casinos of the United States start from, so its strategy is the chart learners meet elsewhere. Six decks. With an ace or a ten up, the dealer looks for
+blackjack before anyone plays, and with one the hand is over: write it `moves: s / Kc`. Dealer stands on all 17s. Surrender of the first two cards costs half the original bet.
 A natural pays 3:2 unless both sides have blackjack. Other wins pay even money.
 Double on two cards, including after a split. Split an equal-rank pair once and play the left hand first.
-Split aces get one card each. A split 21 is ordinary. All split and doubled bets are at risk against dealer blackjack.
+Split aces get one card each. A split 21 is ordinary. There is no insurance.
 
 ## Implementation plan
 

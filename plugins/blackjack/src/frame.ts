@@ -59,7 +59,7 @@ openmente.onShow((root, shown) => {
       message.hidden = false;
       message.textContent =
         t.question === "action"
-          ? "Use basic strategy with independent draws, no peek, early surrender and dealer standing on all 17s."
+          ? "Which move is basic strategy? The dealer has looked and has no blackjack, and stands on soft 17."
           : label;
       const check = button(panel, "Check", async () => {
         if (check.disabled) return;

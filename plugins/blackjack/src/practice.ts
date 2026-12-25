@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { table, visibleBlock } from "./table.ts";
-import { actions, net, type Frame } from "./rules.ts";
+import { actions, isNatural, net, type Frame } from "./rules.ts";
 import { count, strategy } from "./strategy.ts";
 
 export interface Session {
@@ -41,12 +41,15 @@ function deal(previous?: Session) {
   const first = shoe.pop()!,
     dealer = shoe.pop()!,
     second = shoe.pop()!;
-  return finish({
+  const game = {
     block: "kind: blackjack.table\ndealer: " + dealer + "\nplayer: " + first + second,
     shoe,
     prior,
     hints: previous?.hints ?? false,
-  });
+  };
+  // The dealer looks at the hole card first. With blackjack there, there is nothing to decide.
+  if (isNatural([dealer, shoe[0]!]) && !isNatural([first, second])) append(game, "s");
+  return finish(game);
 }
 export function restore(state: unknown): Session {
   const s = state as Session;
@@ -61,7 +64,8 @@ export function restore(state: unknown): Session {
     throw Error("Invalid practice save.");
   const f = table(s.block).frames.at(-1)!;
   if (
-    (f.dealer.length === 1 && (!actions(f).length || s.shoe.length + cardsOf(f).length < 52)) ||
+    (f.dealer.length === 1 &&
+      (!actions(f).length || s.shoe.length + cardsOf(f).length < 52 || isNatural([f.dealer[0]!, s.shoe[0]!]))) ||
     (f.dealer.length > 1 && f.hands.some((h) => net(f, h) === null))
   )
     throw Error("Incomplete save.");
@@ -82,7 +86,11 @@ export function practice(data: unknown) {
     const t = table(block),
       frame = t.frames.at(-1)!;
     if (!actions(frame).length) throw Error("Choose a decision.");
-    game = { block: visibleBlock(t, t.frames.length - 1), shoe: fresh(cardsOf(frame)), prior: 0, hints: false };
+    const shoe = fresh(cardsOf(frame));
+    // It is the player's turn, so the dealer has looked and has no blackjack.
+    const hole = shoe.findIndex((card) => !isNatural([frame.dealer[0]!, card]));
+    [shoe[0], shoe[hole]] = [shoe[hole]!, shoe[0]!];
+    game = { block: visibleBlock(t, t.frames.length - 1), shoe, prior: 0, hints: false };
   } else {
     game = restore(state);
     const f = table(game.block).frames.at(-1)!;

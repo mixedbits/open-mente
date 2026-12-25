@@ -1,7 +1,7 @@
 import { readWidget } from "@openmente/plugin-sdk";
 import { createFigures } from "figurefactory";
 import { blackjack } from "figurefactory-blackjack";
-import { net, type Frame } from "./rules.ts";
+import { isNatural, net, type Frame } from "./rules.ts";
 
 const figures = createFigures({ kinds: [blackjack] });
 export type Question = "total" | "count" | "action";
@@ -47,6 +47,9 @@ export function table(block: string) {
     if (prev.hands.every((h) => net(prev, h) !== null) && prev.dealer.length >= 2)
       throw Error("The dealer cannot draw after settlement.");
   }
+  // The dealer looked first: with blackjack there, the hand was over before the player could do anything but stand.
+  if (isNatural(last.dealer.slice(0, 2)) && moves.split("/")[0]!.trim().toLowerCase().replace(/^s$/, ""))
+    throw Error("The dealer looks for blackjack before the player plays: with one, write only moves: s / and the hole card.");
   const question = fields.get("ask")?.toLowerCase();
   if (question !== undefined) {
     if (question !== "action" && question !== "total" && question !== "count") throw Error("Use total, count or action.");

@@ -20,8 +20,8 @@ test.each<[string, string, string, (number | null)[]]>([
   ["Tc7s", "6s", "h6c", [-10]],
   ["8s8d", "6d", "p3sKh dTh s / Ts 3d", [20, -10]],
   ["AsAd", "6d", "pTs8s / Ts 4d", [10, -10]],
-  ["TsTd", "As", "pAcAd / Kc", [-10, -10]],
-  ["5s6c", "Ad", "dTh / Ts", [-20]],
+  ["TsTd", "As", "pAcAd / 9c", [10, 10]],
+  ["5s6c", "Ad", "s / Ts", [-10]],
 ])("settles %s against %s after %s", (player, dealer, moves, expected) => {
   const f = recorded(player, dealer, moves);
   expect(f.hands.map((h) => net(f, h))).toEqual(expected);
@@ -44,6 +44,14 @@ test.each(["p3sKh", "s / As 2d", "s hAc", "h2h d3h", "h2h r", "/ Ts", "s /", "<i
     expect(() => table(block("5s6c", "6d", moves))).toThrow();
   },
 );
+test("with blackjack the dealer ends the hand before the player plays", () => {
+  for (const [up, hole] of [["Ad", "Ts"], ["Kd", "As"]] as const) {
+    for (const played of ["dTh", "h5h s", "r", "h2c s"])
+      expect(() => table(block("5s6c", up, played + " / " + hole))).toThrow(/looks for blackjack/);
+    expect(() => table(block("5s6c", up, "s / " + hole))).not.toThrow();
+  }
+  expect(() => table(block("AsTc", "Ad", "/ Ts"))).not.toThrow();
+});
 test("six-deck limit, bet limit, duplicate rows and unsafe text", () => {
   expect(() => table(block("2s2s", "2s", "h2s h2s h2s h2s"))).toThrow(/six-deck/);
   for (const row of ["bet: 1000001", "player: AsTc", "constructor: x", "bet: -1", "moves: <svg>"])
