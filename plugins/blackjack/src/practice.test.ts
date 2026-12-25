@@ -94,3 +94,23 @@ test("thousands of hands, played every way there is, keep every card and never g
     game = restore(practice({ action: allowed.length ? allowed[(n * 7) % allowed.length]! : n % 50 ? "next" : "drill", state: game }).game);
   }
 });
+test("a hint read and put away is still help, and an older table takes up what was learnt since", () => {
+  const start = practice({ action: "branch", block }).game;
+  const read = practice({ action: "hints", state: practice({ action: "hints", state: start }).game }).game;
+  expect(read).toMatchObject({ hints: false, told: true });
+  const played = practice({ action: "split", state: restore(JSON.parse(JSON.stringify(read))) }).game;
+  expect(played.record.decided).toBe(0);
+  expect(played.told).toBeUndefined();
+  const since = { ...start, won: 70, record: { right: 5, decided: 9, owed: { "hard 16+ v T": 1 } } };
+  expect(practice({ action: "resume", state: start, from: since }).game).toMatchObject({ block: start.block, won: 70, record: since.record });
+  expect(practice({ action: "resume", state: since, from: start }).game.record).toEqual(since.record);
+});
+test("a new shoe is said to be new, and one left by a drill isn't gone on with", () => {
+  let reply = practice({ action: "deal" });
+  expect(reply.isNewShoe).toBe(true);
+  while (actions(table(reply.game.block).frames.at(-1)!).length) reply = practice({ action: "stand", state: reply.game });
+  expect(practice({ action: "next", state: reply.game }).isNewShoe).toBe(false);
+  reply = practice({ action: "drill", state: reply.game });
+  while (actions(table(reply.game.block).frames.at(-1)!).length) reply = practice({ action: "stand", state: reply.game });
+  expect(practice({ action: "drill", state: reply.game })).toMatchObject({ isNewShoe: true, game: { drill: false, prior: 0 } });
+});

@@ -94,6 +94,33 @@ try {
   await click("Hit");
   await frame.getByText(/Basic strategy: stand\. The dealer goes over 42% .* Hitting costs about/).waitFor();
   await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  // The keyboard stays among the buttons, a failed move loses nothing learnt, and one still on its way doesn't come back over the lesson.
+  const focused = () => frame.evaluate(() => document.activeElement.textContent);
+  await frame.getByRole("button", { name: "Hints", exact: true }).press("Enter");
+  await frame.locator('[title^="Say the best"][aria-pressed="true"]').waitFor();
+  assert.equal(await focused(), "Hints");
+  const last = () => page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state);
+  assert.equal((await last()).game.record.decided, 1);
+  await page.evaluate(() => ((window.realAsk = askBlackjack), (window.askBlackjack = async () => null)));
+  // "Next hand", or another card when the last one didn't end it.
+  await frame.locator(".bj-bar").first().getByRole("button").first().click();
+  await frame.getByText("This hand can't be read any more.").waitFor();
+  await page.evaluate(() => (window.askBlackjack = realAsk));
+  await click("New shoe");
+  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  assert.equal((await last()).game.record.decided, 1);
+  const later = await last();
+  await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h", kept: { latest: later } });
+  await frame.getByRole("button", { name: "Play from here" }).press("Enter");
+  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  assert.equal(await focused(), "Hit");
+  await page.evaluate(() => (window.askBlackjack = (data) => new Promise((done) => setTimeout(() => done(realAsk(data)), 300))));
+  await click("Stand");
+  await click("Return to lesson");
+  await page.waitForTimeout(600);
+  assert.equal(await frame.locator(".bj-said").innerText(), "Initial deal");
+  assert.equal(await frame.getByRole("button", { name: "Next hand" }).count(), 0);
+  await page.evaluate(() => (window.askBlackjack = realAsk));
   await show({ block: "kind: blackjack.table\nplayer: 8c8s\ndealer: 6h\nask: action" });
   await click("Stand");
   await frame.getByText("Not that. Try again.").waitFor();

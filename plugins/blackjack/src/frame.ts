@@ -59,19 +59,28 @@ class Below {
   readonly settings = made("div", "bj-bar quiet");
   readonly #root = made("div", "bj-below");
 
-  constructor(whole: HTMLElement) {
+  #takesFocus: boolean;
+
+  /** `takesFocus`: it stands in the place of one the keyboard was on. */
+  constructor(whole: HTMLElement, takesFocus = false) {
+    this.#takesFocus = takesFocus;
     this.said.setAttribute("aria-live", "polite");
     this.#root.append(this.said, this.bar, this.settings);
     whole.append(this.#root);
   }
   /** Buttons are made anew at each step: the keyboard stays on the one it was on, or goes to the first. */
-  act(...elements: HTMLElement[]): void {
+  redraw(change: () => void): void {
     const active = document.activeElement;
-    const was = active instanceof HTMLElement && this.#root.contains(active) ? active.textContent : null;
-    this.bar.replaceChildren(...elements);
-    if (was === null || this.#root.contains(active)) return;
-    const buttons = [...this.#root.querySelectorAll<HTMLElement>("button:not(:disabled)")];
-    (buttons.find((b) => b.textContent === was) ?? buttons[0])?.focus();
+    const was = active instanceof HTMLElement && this.#root.contains(active) ? active : null;
+    change();
+    if (!(was && !this.#root.contains(was)) && !this.#takesFocus) return;
+    const buttons = [...this.#root.querySelectorAll<HTMLElement>("button:not(:disabled), input")];
+    const same = was && buttons.find((b) => b.textContent === was.textContent || (b.title !== "" && b.title === was.title));
+    (same ?? buttons[0])?.focus();
+    this.#takesFocus = false;
+  }
+  act(...elements: HTMLElement[]): void {
+    this.redraw(() => this.bar.replaceChildren(...elements));
   }
 }
 
@@ -85,6 +94,7 @@ function asks(below: Below, t: Table, shown: Shown): void {
   const isOpen = shown.answer ? shown.answer.isOpen : true;
   const check = async (given: string): Promise<void> => {
     const controls = [...below.bar.querySelectorAll<HTMLInputElement | HTMLButtonElement>("button, input")];
+    const active = document.activeElement as HTMLElement | null;
     for (const control of controls) control.disabled = true;
     try {
       const result = (await openmente.ask({ question: shown.block, given })) as { score: number; feedback: string } | null;
@@ -93,6 +103,7 @@ function asks(below: Below, t: Table, shown: Shown): void {
       say((error as Error).message);
     } finally {
       for (const control of controls) control.disabled = false;
+      active?.focus();
     }
   };
   if (question === "action") {
@@ -140,6 +151,7 @@ class Practice {
   #counted = "";
   #isBusy = false;
   #isAsked = false;
+  #isLeft = false;
 
   constructor(board: HTMLElement, below: Below, shown: Shown, quiz: boolean, keep: KeepHand, leave?: () => void) {
     this.#board = board;
@@ -155,14 +167,20 @@ class Practice {
     this.#isAsked = true;
   }
 
-  async send(action: string, more: object = {}): Promise<void> {
+  /** Whatever still comes is for a table that isn't there any more. */
+  stop(): void {
+    this.#isLeft = true;
+  }
+
+  async send(action: string, more: { block?: string; state?: Session; from?: Session | undefined; value?: number } = {}): Promise<void> {
     if (this.#isBusy) return;
     this.#isBusy = true;
     const isMove = MOVES.includes(action);
     try {
       const reply = (await openmente.ask({ action, ...(this.#reply ? { state: this.#reply.game } : {}), ...(isMove && this.#isAsked ? { asked: true } : {}), ...more })) as Reply | null;
+      if (this.#isLeft) return;
       if (!reply) throw new Error("This hand can't be read any more.");
-      if (isMove) this.#isAsked = false;
+      if (isMove || action === "next") this.#isAsked = false;
       if (action === "next" || action === "drill") {
         this.#isCounted = false;
         this.#counted = "";
@@ -172,10 +190,15 @@ class Practice {
       this.#reply = isSetting && this.#reply?.verdict ? { ...reply, verdict: this.#reply.verdict, isRight: this.#reply.isRight! } : reply;
       this.#show();
     } catch (error) {
+      if (this.#isLeft) return;
       this.#below.said.replaceChildren(made("p", "", (error as Error).message));
       this.#below.act(
         button("Try again", () => void this.send(action, more), "main"),
-        ...(this.#reply || action === "resume" ? [button("New shoe", () => { this.#reply = undefined; void this.send("deal", more); })] : []),
+        ...(this.#reply || action === "resume" ? [button("New shoe", () => {
+          const from = this.#reply?.game ?? more.from ?? more.state;
+          this.#reply = undefined;
+          void this.send("deal", { from });
+        })] : []),
         ...(this.#leave ? [button("Return to lesson", this.#leave)] : []),
       );
     } finally {
@@ -184,7 +207,11 @@ class Practice {
   }
 
   #show(): void {
-    const { game, hint, running, verdict, isRight } = this.#reply!;
+    this.#below.redraw(() => this.#draw());
+  }
+
+  #draw(): void {
+    const { game, hint, running, isNewShoe, verdict, isRight } = this.#reply!;
     const t = table(game.block);
     const frame = t.frames.at(-1)!;
     const allowed = actions(frame);
@@ -197,6 +224,7 @@ class Practice {
     if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
     if (hint) said.push(made("p", "", "Hint: " + hint));
     said.push(made("p", "state", isOver ? this.#result(frame) : frame.hands.length > 1 ? `Hand ${frame.hands.findIndex((h) => !h.done) + 1}: your move.` : "Your move."));
+    if (this.#quiz && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
     this.#below.said.replaceChildren(...said);
 
@@ -306,14 +334,17 @@ openmente.onShow((root, shown) => {
   let hand: Practice | undefined;
   openmente.onTutor?.((what) => what === "asked" && hand?.helped());
   /** The learner's record goes with them from one table to the next. */
-  let from = kept.game ?? kept.past ?? latest.game ?? latest.past;
+  // Whichever table has the most decisions behind it.
+  let from = [kept.game, kept.past, latest.game, latest.past].filter((s) => s !== undefined).sort((a, b) => (b.record?.decided ?? 0) - (a.record?.decided ?? 0))[0];
   let quiz = kept.quiz ?? latest.quiz ?? false;
   const anew = () => {
-    whole.lastElementChild!.remove();
+    const old = whole.lastElementChild!;
+    const hadFocus = old.contains(document.activeElement);
+    old.remove();
     board.style.aspectRatio = "";
-    below = new Below(whole);
+    below = new Below(whole, hadFocus);
   };
-  const play = (action: string, more: object) => {
+  const play = (action: string, more: { block?: string; state?: Session; from?: Session }) => {
     anew();
     hand = new Practice(board, below, shown, quiz, (game, isQuiz, words) => {
       from = game;
@@ -323,6 +354,7 @@ openmente.onShow((root, shown) => {
     void hand.send(action, more);
   };
   const back = () => {
+    hand?.stop();
     hand = undefined;
     anew();
     lesson();
@@ -334,7 +366,7 @@ openmente.onShow((root, shown) => {
     index = at;
     play("branch", { block: visibleBlock(t, at), ...(from ? { from } : {}) });
   });
-  if (kept.game) play("resume", { state: kept.game });
+  if (kept.game) play("resume", { state: kept.game, ...(from ? { from } : {}) });
   else if (shown.started) play("deal", from ? { from } : {});
   else lesson();
 });

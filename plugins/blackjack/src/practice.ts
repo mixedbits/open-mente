@@ -15,6 +15,8 @@ export interface Session {
   /** Deal what the learner misses, rather than from the top of the shoe. */
   drill: boolean;
   record: Learnt;
+  /** The best move was said before this one is made. */
+  told?: boolean;
 }
 const wonIn = (frame: Frame) => frame.hands.reduce((sum, hand) => sum + (net(frame, hand) ?? 0), 0);
 function cardsOf(frame: Frame) {
@@ -62,11 +64,10 @@ function deal(previous?: Session) {
   const kept = carried(previous);
   if (kept.drill) {
     const { player, dealer } = cardsFor(nextSpot(kept.record, random), random)!;
-    const suited = [...player, dealer].map((rank) => rank + "cdhs"[randomInt(4)]);
-    const shoe = looked(fresh(suited), suited[2]!);
-    return { block: begun(suited[2]!, suited[0]! + suited[1]!, kept.bet), shoe, prior: 0, ...kept };
+    const [up, first, second, third] = [dealer, ...player].map((rank) => rank + "cdhs"[randomInt(4)]) as [string, string, string, string?];
+    const shoe = looked(fresh([up, first, second, ...(third ? [third] : [])]), up);
+    return { block: begun(up, first + second, kept.bet) + (third ? "\nmoves: h" + third : ""), shoe, prior: 0, ...kept };
   }
-  // A drill's hand is from a shoe of its own.
   const shuffle = !previous || previous.shoe.length < 52;
   const shoe = shuffle ? fresh() : previous.shoe;
   const prior = shuffle ? 0 : previous.prior + count(table(previous.block).frames.at(-1)!);
@@ -81,7 +82,7 @@ function deal(previous?: Session) {
 function isRecord(r: Learnt): boolean {
   const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
   return whole(r?.right) && whole(r?.decided) && r.right <= r.decided && typeof r.owed === "object" && r.owed !== null &&
-    Object.entries(r.owed).every(([spot, n]) => /^(?:hard \d{1,2}|soft \d\d|[2-9TA],[2-9TA]) v [2-9TA]$/.test(spot) && (n === 1 || n === 2));
+    Object.entries(r.owed).every(([spot, n]) => /^(?:(?:hard \d{1,2}|soft \d\d)\+?|[2-9TA],[2-9TA]) v [2-9TA]$/.test(spot) && (n === 1 || n === 2));
 }
 export function restore(state: unknown): Session {
   const s = state as Session;
@@ -112,9 +113,13 @@ export function restore(state: unknown): Session {
     if (n > 6) throw Error("Invalid shoe.");
     seen.set(c, n);
   }
-  return { block: s.block, shoe: [...s.shoe], prior: s.prior, ...carried(s) };
+  return { block: s.block, shoe: [...s.shoe], prior: s.prior, ...carried(s), ...(s.told === true ? { told: true } : {}) };
 }
-/** What was kept by another figure of the learner's, for its record: all that can be read of it. */
+/** The table with the most decisions behind it knows best what the learner has learnt and won. */
+function caughtUp(game: Session, from?: Session): Session {
+  return from && from.record.decided > game.record.decided ? { ...game, record: from.record, won: from.won } : game;
+}
+/** What was kept by another figure of the learner's: all that can be read of it. */
 function before(from: unknown): Session | undefined {
   try {
     return restore(from);
@@ -135,20 +140,25 @@ export function practice(data: unknown) {
     if (!actions(frame).length) throw Error("Choose a decision.");
     game = { block: visibleBlock(t, t.frames.length - 1), shoe: looked(fresh(cardsOf(frame)), frame.dealer[0]!), prior: 0, ...carried(before(from)), hints: false, drill: false };
   } else {
-    game = restore(state);
+    game = caughtUp(restore(state), before(from));
     const f = table(game.block).frames.at(-1)!;
     if (action === "next" && f.dealer.length >= 2) game = deal(game);
-    else if (action === "hints") game.hints = !game.hints;
+    else if (action === "hints") {
+      if (game.hints && actions(f).length) game.told = true;
+      game.hints = !game.hints;
+    }
     else if (action === "drill") {
       game.drill = !game.drill;
-      if (f.dealer.length >= 2) game = deal(game);
+      // A drill deals from a shoe of its own, and leaves nothing to count on from.
+      if (f.dealer.length >= 2) game = deal({ ...game, shoe: [] });
     } else if (action === "bet" && BETS.includes(value as number)) game.bet = value as number;
     else if (action !== "resume") {
       if (!actions(f).includes(action)) throw Error("Action unavailable.");
       const found = judge(f, action);
       verdict = say(found, f.hands.find((h) => !h.done)!.bet);
       isRight = found.isRight;
-      game.record = learn(game.record, found, game.hints || asked === true);
+      game.record = learn(game.record, found, game.hints || game.told === true || asked === true);
+      delete game.told;
       const move =
         action === "split"
           ? "p" + game.shoe.pop() + game.shoe.pop()
@@ -169,6 +179,8 @@ export function practice(data: unknown) {
     game,
     hint: best.length ? best.join(" or ") + ". " + reason(frame) : "",
     running: game.prior + count(frame),
+    /** Nothing has been dealt from this shoe before this hand: its count starts here. */
+    isNewShoe: game.shoe.length + cardsOf(frame).length === 312,
     ...(verdict ? { verdict, isRight } : {}),
   };
 }

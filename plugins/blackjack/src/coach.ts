@@ -23,11 +23,12 @@ const name = (rank: string) => ("TJQK".includes(rank) ? "ten" : rank === "A" ? "
 const withArticle = (rank: string) => (rank === "A" || rank === "8" ? "an " : "a ") + name(rank);
 const playing = (f: Frame) => f.hands.find((h) => !h.done);
 
+/** A hand that was drawn to has a "+": it can't be doubled or given up any more, so its best move may be another. */
 export function spotOf(f: Frame): string {
   const cards = playing(f)!.cards;
   const { value, soft } = total(cards);
   const rank = (card: string) => ("TJQK".includes(card[0]!) ? "T" : card[0]!);
-  const hand = actions(f).includes("split") ? rank(cards[0]!) + "," + rank(cards[1]!) : (soft ? "soft " : "hard ") + value;
+  const hand = actions(f).includes("split") ? rank(cards[0]!) + "," + rank(cards[1]!) : (soft ? "soft " : "hard ") + value + (cards.length > 2 ? "+" : "");
   return hand + " v " + rank(f.dealer[0]!);
 }
 
@@ -94,6 +95,14 @@ export function say(v: Verdict, bet: number): string {
   return "Basic strategy: " + v.best + ". " + v.why + " " + DOING[v.action] + " costs " + cost + ".";
 }
 
+/** Whether a hand of this kind can be dealt for practice and asks the same: one that came from a split may not. */
+function canPractise(v: Verdict): boolean {
+  const cards = cardsFor(v.spot, () => 0);
+  if (!cards) return false;
+  const [player, dealer] = [cards.player.map((rank, i) => rank + "dhs"[i]), cards.dealer + "c"];
+  return returns({ dealer: [dealer], hands: [{ cards: player, bet: 1, done: false, surrendered: false }], action: "" })[0]!.action === v.best;
+}
+
 /** What the learner has decided alone, and what they still owe: each kind of hand they missed, until they have it right twice. */
 export interface Learnt {
   right: number;
@@ -106,10 +115,10 @@ export const NOTHING: Learnt = { right: 0, decided: 0, owed: {} };
 
 export function learn(record: Learnt, v: Verdict, wasHelped: boolean): Learnt {
   const owed = { ...record.owed };
-  if (!v.isRight) {
+  if (!v.isRight && canPractise(v)) {
     delete owed[v.spot];
     owed[v.spot] = 2;
-  } else if (owed[v.spot] && !wasHelped) {
+  } else if (v.isRight && owed[v.spot] && !wasHelped) {
     owed[v.spot]!--;
     if (owed[v.spot] === 0) delete owed[v.spot];
   }
@@ -132,26 +141,31 @@ export function nextSpot(record: Learnt, random: () => number): string {
   return SPOTS[Math.floor(random() * SPOTS.length)]!;
 }
 
-/** The ranks of two cards that make a kind of hand, and the dealer's; nothing when two cards can't. */
-export function cardsFor(spot: string, random: () => number): { player: [string, string]; dealer: string } | undefined {
-  const [hand, dealer] = spot.split(" v ") as [string, string | undefined];
-  if (!dealer || !UPS.includes(dealer)) return undefined;
+/** The ranks that make a kind of hand, two or with a "+" three, and the dealer's; nothing when none do. */
+export function cardsFor(spot: string, random: () => number): { player: string[]; dealer: string } | undefined {
+  const [, hand, dealer] = /^(.+) v ([2-9TA])$/.exec(spot) ?? [];
+  if (!hand || !dealer) return undefined;
   const pair = /^([2-9TA]),\1$/.exec(hand);
   if (pair) return { player: [pair[1]!, pair[1]!], dealer };
-  const [kind, n] = hand.split(" ") as [string, string | undefined];
-  const value = Number(n);
-  if (kind === "soft" && value >= 13 && value <= 20) return { player: ["A", String(value - 11)], dealer };
-  if (kind !== "hard") return undefined;
-  const pairs: [string, string][] = [];
-  for (let low = 2; low < value / 2; low++) if (value - low <= 10) pairs.push([value - low === 10 ? "T" : String(value - low), String(low)]);
-  return pairs.length ? { player: pairs[Math.floor(random() * pairs.length)]!, dealer } : undefined;
+  const [, kind, total, more] = /^(hard|soft) (\d+)(\+?)$/.exec(hand) ?? [];
+  const value = Number(total);
+  const rank = (n: number) => (n === 10 ? "T" : String(n));
+  /** Two different cards from 2 to ten that come to `sum`. */
+  const pairs = (sum: number) => [2, 3, 4, 5, 6, 7, 8, 9].filter((low) => low < sum - low && sum - low <= 10).map((low) => [rank(sum - low), rank(low)]);
+  const ways: string[][] =
+    kind === "soft"
+      ? value > 20 || value < 13 ? [] : !more ? [["A", rank(value - 11)]] : value === 13 ? [] : [["A", "A", rank(value - 12)], ...pairs(value - 11).map((two) => ["A", ...two])]
+      : kind === "hard"
+        ? value > 20 ? [] : !more ? (value === 20 ? [["T", "J"]] : pairs(value)) : [2, 3, 4, 5, 6].flatMap((last) => pairs(value - last).map((two) => [...two, String(last)]))
+        : [];
+  return ways.length ? { player: ways[Math.floor(random() * ways.length)]!, dealer } : undefined;
 }
 
 /** The record in a few words, for the learner's tutor. */
 export function told(record: Learnt): string {
   if (!record.decided) return "";
   const owed = Object.keys(record.owed).slice(-5);
-  return " Alone they made " + record.right + " of " + record.decided + " decisions right" + (owed.length ? ", and still miss " + owed.join(", ") : "") + ".";
+  return " Alone they made " + record.right + " of " + record.decided + " decisions right" + (owed.length ? ", and still miss " + owed.join(", ").replaceAll("+", " drawn to") : "") + ".";
 }
 
 /**

@@ -26,7 +26,7 @@ test("every kind of hand has a reason for its move, and cards that make it", () 
     expect(reason(frame)).not.toMatch(/NaN|undefined|a 8|an 9/);
     for (const action of actions(frame)) expect(judge(frame, action).cost).toBeGreaterThanOrEqual(0);
   }
-  for (const spot of ["hard 20 v 5", "hard 4 v 5", "soft 21 v 5", "8,9 v 5", "hard 12", ""]) expect(cardsFor(spot, () => 0)).toBeUndefined();
+  for (const spot of ["hard 21 v 5", "hard 4 v 5", "soft 13+ v 5", "soft 21 v 5", "8,9 v 5", "hard 12", ""]) expect(cardsFor(spot, () => 0)).toBeUndefined();
 });
 test("what is missed is owed twice, and dealt before anything new", () => {
   const miss = judge(at("A 7", "9"), "stand");
@@ -43,4 +43,18 @@ test("the tutor is told what it needs in few words", () => {
   const known = facts(at("T 6", "T"));
   expect(known).toMatchObject({ dealer: "Th", hands: ["Tc 6d = 16"], basicStrategy: "surrender", worth: { surrender: -0.5, hit: -0.54 } });
   expect(JSON.stringify(known).length).toBeLessThan(420);
+});
+test("a hand that was drawn to, or came from a split, is owed as what it was", () => {
+  const drawn = judge(at("T 2 4", "T"), "stand");
+  expect(drawn).toMatchObject({ best: "hit", spot: "hard 16+ v T" });
+  const { owed } = learn(NOTHING, drawn, false);
+  expect(Object.keys(owed)).toEqual(["hard 16+ v T"]);
+  expect(told({ right: 0, decided: 1, owed })).toContain("hard 16 drawn to v T");
+  for (const spot of ["hard 16+ v T", "soft 18+ v 6", "soft 14+ v 6", "hard 20 v 6", "hard 9+ v 3"]) for (let n = 0; n < 1; n += 0.1) {
+    const { player, dealer } = cardsFor(spot, () => n)!;
+    expect(spotOf(at(player.join(" "), dealer))).toBe(spot);
+  }
+  // After a split nothing can be given up: a two-card 16 dealt for practice would ask something else.
+  const split: Frame = { dealer: ["Th"], hands: [{ cards: ["8c", "8d"], bet: 10, done: false, surrendered: false }, { cards: ["8s", "3d"], bet: 10, done: false, surrendered: false }], action: "" };
+  expect(learn(NOTHING, judge(split, "stand"), false)).toEqual({ right: 0, decided: 1, owed: {} });
 });
