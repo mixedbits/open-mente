@@ -243,3 +243,11 @@ test("folded cards and bets from the previous street disappear with the artwork"
   const revealed = presentation(showdown.hand, showdown.hand.frames.length - 1);
   expect(revealed.view.seats.map((s) => s.paidThisStreet)).toEqual([0, 0]);
 });
+
+test("a game or seat row after a street is refused, since the opening picture would leave it out", () => {
+  const rows = ["seat A 60 AsKsQsJs", "seat B 60", 'street pre "A:p1"'];
+  const block = (all: string[]) => ["kind: poker.table", ...all].join("\n");
+  expect(() => readTable(block([...rows, "game omaha"]))).toThrow("before the first street");
+  expect(() => readTable(block([rows[0]!, rows[2]!, rows[1]!]))).toThrow("before the first street");
+  expect(() => readTable(block(["game omaha", ...rows]))).not.toThrow();
+});

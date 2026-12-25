@@ -10,7 +10,7 @@ export function numeric(given: unknown, expected: number, tolerance = 0): Score 
   // A decimal endpoint such as 0.8 - 0.1 can round just above the intended 0.7.
   const difference = Math.abs(given - expected);
   const rounding = Number.EPSILON * Math.max(Math.abs(given), Math.abs(expected));
-  return difference <= tolerance || difference - tolerance <= Math.min(rounding, tolerance * 1e-12) ? 1 : 0;
+  return difference <= tolerance || difference - tolerance <= Math.min(rounding, tolerance * 1e-6) ? 1 : 0;
 }
 
 function validToken(value: unknown): value is string {
@@ -68,5 +68,6 @@ export function weighted(parts: readonly { score: Score; weight: number }[]): Sc
     total += relative;
     earned += score! * relative;
   }
-  return earned / total;
+  // Decimal weights such as 0.1 + 0.7 of 1 can round just below the 0.8 they stand for.
+  return Number((earned / total).toPrecision(15));
 }

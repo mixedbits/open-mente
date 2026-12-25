@@ -50,6 +50,7 @@ export function readTable(text: string): Table {
       }
     } else {
       if (!/^(game|seat|street)\s+\S/i.test(row)) throw Error("Use game, seat and street rows.");
+      if (!/^street\s/i.test(row) && script.some((each) => /^street\s/i.test(each))) throw Error("Put game and seat rows before the first street.");
       script.push(row);
     }
   }

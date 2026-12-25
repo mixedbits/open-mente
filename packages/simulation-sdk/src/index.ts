@@ -38,6 +38,13 @@ function validSeed(seed: unknown): seed is number {
   return typeof seed === "number" && Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff;
 }
 
+/** Spread neighboring seeds apart: this stream's first draws from 1, 2 and 3 are nearly the same. */
+function scatter(seed: number) {
+  seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+  seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+  return (seed ^ (seed >>> 16)) >>> 0;
+}
+
 /** Reproduce Poker's sampling stream. Only for public experiments. */
 export function randomStream(seed: number) {
   if (!validSeed(seed)) throw new RangeError("Expected an unsigned 32-bit seed");
@@ -73,7 +80,7 @@ export function simulation<State>(experiment: Experiment<State>, seed: number) {
   if (!validText(key) || !validSeed(seed)) throw new RangeError("Invalid experiment key or seed");
   const initial = structuredClone(experiment.initial);
   function start() {
-    return { states: [{ value: initial, seed }], actions: [] as string[], step: 0 };
+    return { states: [{ value: initial, seed: scatter(seed) }], actions: [] as string[], step: 0 };
   }
   let history = start();
 
