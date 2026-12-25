@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { LuGripVertical } from "react-icons/lu";
+import { LuGripVertical, LuTrash2 } from "react-icons/lu";
 import type { SpaceMaterial } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 
@@ -135,8 +135,8 @@ export function SpaceMaterials({ material, openId, onOpen, onRemove, onReorder }
             </button>
             <button type="button" className={`contents-open ${m.sourceId === openId ? "active" : ""}`} aria-current={m.sourceId === openId ? "true" : undefined} onClick={(e) => (dragged.current && e.detail > 0 ? undefined : onOpen(m.sourceId))}>{m.title}</button>
           </div>
-          <ConfirmButton className="link" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => onRemove(m.sourceId)}>
-            Remove
+          <ConfirmButton className="icon-btn" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => onRemove(m.sourceId)}>
+            <LuTrash2 aria-hidden="true" />
           </ConfirmButton>
         </div>
       ))}

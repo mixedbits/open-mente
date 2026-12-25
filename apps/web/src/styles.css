@@ -1584,10 +1584,13 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .space-contents { display: grid; gap: 12px; font-size: 13.5px; }
 .contents-open { text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
 .contents-open:hover { background: var(--line); color: var(--fg); }
-.contents-list { display: grid; gap: 12px; }
-.contents-doc { display: grid; gap: 2px; }
+.contents-list { display: grid; gap: 6px; }
+/* The bin beside the title; its question goes under it. */
+.contents-doc { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.contents-doc > .icon-btn { flex: none; font-size: 16px; }
+.contents-doc > .confirm-inline { flex-basis: 100%; padding: 4px 8px 6px 30px; }
 /* Dragged into another order: the row follows the pointer, and those it passes make room. */
-.contents-row { display: flex; align-items: center; gap: 2px; user-select: none; -webkit-user-select: none; }
+.contents-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; user-select: none; -webkit-user-select: none; }
 .contents-row .contents-open { flex: 1; min-width: 0; }
 .contents-grip { flex: none; display: grid; padding: 6px 3px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: grab; touch-action: none; }
 .contents-grip:hover { background: var(--line); color: var(--fg); }
@@ -1600,7 +1603,6 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .contents-close { justify-self: start; }
 .contents-open { color: var(--fg); font-weight: 600; }
 .contents-open.active { background: var(--surface); box-shadow: var(--shadow); }
-.contents-doc .link { justify-self: start; margin-left: 30px; font-size: 12px; }
 .space-doc .reader { max-width: none; }
 /* Each tool fills the panel and scrolls by itself; the tutor's conversation scrolls above its question box, which stays in reach (as in a lesson). */
 .space-side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
