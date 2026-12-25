@@ -79,15 +79,18 @@ export function visibleBlock(t: Table, index: number) {
 export function draw(t: Table, index: number, dark = false, width = 480) {
   // Only render the visible prefix. The add-on's timeline otherwise contains future cards.
   const words = visibleMoves(t, index);
+  // A picture of one step doesn't name its parts, which Play goes by: a hand not played yet is drawn as before a stand.
+  if (!words.length && !t.frames[index]!.hands[0]!.done) words.push("s");
   const picture = figures.renderFigure(
     { ...t.deal, ...(words.length ? { moves: words.join(" ") } : {}) },
-    { maxWidth: Math.min(480, width), theme: dark ? "dark" : "light", ...(index ? { step: index } : {}) },
+    { maxWidth: Math.min(480, width), theme: dark ? "dark" : "light", ...(words.length ? { step: index } : {}) },
   );
   if (!picture.ok) throw Error("Cannot draw this deal.");
   return picture.svg;
 }
 
-// A still has no graded flag. Always omit calculated scores from its visible and accessible labels.
+const NAMES: Record<string, string> = { dealer: "Dealer", single: "Player", split0: "Hand 1", split1: "Hand 2" };
+// A still has no graded flag. Always omit calculated scores and results from its visible and accessible labels.
 export function cardsOnly(t: Table, index: number, dark = false, width = 480) {
   const f = t.frames[index]!;
   const words = [
@@ -96,6 +99,8 @@ export function cardsOnly(t: Table, index: number, dark = false, width = 480) {
   ].join(". ");
   const svg = draw(t, index, dark, width)
     .replace(/aria-label="[^"]*"/, 'aria-label="' + words + '"')
+    // Where there is little room a label has no name, and the plate under a result tells it by its color.
+    .replace(/<g data-k="(dealer|single|split[01])x[^"]*"([^>]*)>(?:<path[^>]*>)?(<text[^>]*?) fill="[^"]*">[^<]*<\/text><\/g>/g, (_, hand: string, rest: string, text: string) => `<g${rest}>${text} fill="#fffaf1">${NAMES[hand]}</text></g>`)
     .replace(/>(Dealer|Player|Hand [12]) · [^<]*<\/text>/g, ">$1</text>");
   return { svg, words };
 }

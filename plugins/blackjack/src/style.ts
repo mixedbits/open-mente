@@ -9,7 +9,7 @@ export const STYLE = `
 .bj-said { min-height: 6.4em; }
 .bj-said.short { min-height: 1.45em; }
 .bj-said p + p { margin-top: 4px; }
-.bj-said .right, .bj-said .wrong { padding: 4px 0 4px 10px; border-left: 3px solid #16a34a; }
+.bj-said .right, .bj-said .wrong { border-left: 3px solid #16a34a; }
 .bj-said .wrong { border-color: #d97706; }
 .bj-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 36px; }
 .bj-bar > .gap { flex: 1; }
@@ -17,7 +17,6 @@ export const STYLE = `
 .bj button { cursor: pointer; white-space: nowrap; }
 .bj button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .bj button:disabled { opacity: .4; cursor: default; background: none; }
-.bj button.main { background: #2563eb; border-color: #2563eb; color: #fff; }
 .bj button[aria-pressed="true"] { background: color-mix(in srgb, #2563eb 18%, transparent); border-color: #2563eb; }
 .bj .quiet { font-size: 13px; }
 .bj .quiet button { height: 30px; padding: 0 9px; }
@@ -39,7 +38,7 @@ export const STYLE = `
 .bj button.move, .bj .play button.main { flex: 1 1 84px; font-weight: 600; font-size: 15px; padding: 0 8px; }
 .bj button.move { background: color-mix(in srgb, currentColor 10%, transparent); }
 .bj button.move:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
-.bj .play button.main { background: #0f7a5f; border-color: #0f7a5f; }
+.bj .play button.main { background: #0f7a5f; border-color: #0f7a5f; color: #fff; }
 .bj .play input { height: 46px; }
 .play .bj-said { min-height: 4.6em; }
 .play .bj-said .right, .play .bj-said .wrong { padding: 8px 12px; border-radius: 0 10px 10px 0; background: color-mix(in srgb, #16a34a 12%, transparent); }

@@ -246,12 +246,13 @@ class Practice {
     this.#board.innerHTML = draw(t, t.frames.length - 1, this.#shown.dark, this.#board.clientWidth);
     const state = made("p", isOver ? "result" : "", isOver ? this.#result(frame) : this.#turn(frame));
     const wait = deal(this.#board, before);
-    if (wait) {
-      state.classList.add("told");
-      state.style.setProperty("--wait", wait);
-    }
     const tally = [decided ? `${right} of ${decided} right` : "", game.won ? `${signed(game.won)} chips` : ""].filter(Boolean).join(" · ");
-    this.#below.state.replaceChildren(state, made("span", "tally", tally));
+    const score = made("span", "tally", tally);
+    if (wait) for (const element of [state, score]) {
+      element.classList.add("told");
+      element.style.setProperty("--wait", wait);
+    }
+    this.#below.state.replaceChildren(state, score);
     this.#board.setAttribute("aria-label", describe(frame));
 
     const said: HTMLElement[] = [];
@@ -324,12 +325,17 @@ class Practice {
 function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: number, keep: (index: number, words: string) => void, play: (index: number) => void): void {
   below.said.classList.toggle("short", true);
   below.settings.hidden = true;
-  const width = board.clientWidth;
-  // Room for the tallest step, so that the buttons stay where they are.
-  board.style.minHeight = Math.max(...t.frames.map((_, i) => Number(/height="([\d.]+)"/.exec(draw(t, i, shown.dark, width))![1]))) + "px";
+  let width = 0;
   const go = (to: number, isKept = true) => {
     index = to;
     const frame = t.frames[index]!;
+    const room = board.clientWidth || 480;
+    if (room !== width) {
+      width = room;
+      // Room for the tallest step, so that the buttons stay where they are. A table is drawn from 300 wide and shrunk to less.
+      const heights = t.frames.map((_, i) => Number(/height="([\d.]+)"/.exec(draw(t, i, shown.dark, width))![1]));
+      board.style.minHeight = Math.max(...heights) * Math.min(1, width / 300) + "px";
+    }
     board.innerHTML = draw(t, index, shown.dark, width);
     board.setAttribute("aria-label", describe(frame));
     const results = frame.hands.map((hand) => net(frame, hand));

@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
 import { answer } from "./answer.ts";
 import { actions, total, net } from "./rules.ts";
-import { table, draw } from "./table.ts";
+import { cardsOnly, table, draw } from "./table.ts";
 const block = (player: string, dealer: string, moves = "") =>
   "kind: blackjack.table\nplayer: " + player + "\ndealer: " + dealer + (moves ? "\nmoves: " + moves : "");
 const recorded = (player: string, dealer: string, moves: string) => table(block(player, dealer, moves)).frames.at(-1)!;
@@ -73,4 +73,17 @@ test("fallback still contains the visible cards without calculated answers", () 
   expect(result.words).toContain("8c 3c");
   expect(result.svg).not.toMatch(/(Player|Hand [12]) · (16|11|10)/);
   expect(result.words).not.toMatch(/11|16/);
+});
+test("a graded table tells no total and no result, however little room it has", () => {
+  for (const [player, moves] of [["8c8s", "pTd9h s s / Ts 9c"], ["8c8s", "pAd3h"], ["8c8s", "pTd9h hKd s"], ["AsAc", "p6sTc / Td 2c"], ["As6c", ""], ["AsTc", ""], ["As6c", "r"]] as const) {
+    const t = table(block(player, "6h", moves));
+    for (const width of [260, 300, 340, 400, 480]) {
+      const { svg } = cardsOnly(t, t.frames.length - 1, false, width);
+      const said = [...svg.matchAll(/>([^<>]+)<\/text>/g)].map((m) => m[1]!);
+      expect(said.filter((text) => /Soft|Bust|Win|Loss|Push|Surrender$|Blackjack|·.*\d/.test(text) && text !== "Surrender"), `${moves} at ${width}`).toEqual([]);
+      expect(said.some((text) => /^(Player|Hand 1)$/.test(text))).toBe(true);
+      // Nor by the color of a plate, or in the names of its parts.
+      expect(svg).not.toMatch(/#f3eee1|<path[^>]*fill="#f0c66f"|data-k="(single|split[01]|dealer)x/);
+    }
+  }
 });

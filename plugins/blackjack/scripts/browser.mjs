@@ -121,6 +121,13 @@ try {
     }
   }
   await page.locator("iframe").evaluate((el) => (el.width = "300"));
+  // The first move of a hand deals its own card, not the table again, and what comes of it waits for the card.
+  await show({ block: "kind: blackjack.table\nplayer: 2c3s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Hit");
+  await frame.locator('[data-k^="singlecard2x"]').waitFor();
+  assert.deepEqual(await frame.evaluate(() => [...document.querySelectorAll(".dealt")].map((el) => el.dataset.k.split("x")[0])), ["singlecard2"]);
+  assert(await frame.evaluate(() => [...document.querySelectorAll(".bj-state > *")].every((el) => el.style.getPropertyValue("--wait") === "160ms")));
   // A move that isn't the best is said at once, with why, and is dealt again.
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
   await click("Play from here");
