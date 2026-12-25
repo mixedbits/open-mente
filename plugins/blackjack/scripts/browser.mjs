@@ -176,7 +176,14 @@ try {
   assert.equal(await focused(), "Hit");
   await page.evaluate(() => (window.askBlackjack = (data) => new Promise((done) => setTimeout(() => done(realAsk(data)), 300))));
   await click("Stand");
+  // The page closes up by and by: the figure's height only ever goes down, and never by much at once.
+  const from = await page.evaluate(() => events.filter((e) => e.type === "size").at(-1).height);
+  const before = await page.evaluate(() => events.length);
   await click("Return to lesson");
+  await page.waitForTimeout(600);
+  const heights = [from, ...await page.evaluate((n) => events.slice(n).filter((e) => e.type === "size").map((e) => e.height), before)];
+  assert(heights.length > 5 && heights.every((height, i) => !i || height <= heights[i - 1]), "closes up smoothly: " + heights);
+  assert(heights.every((height, i) => !i || heights[i - 1] - height < (from - heights.at(-1)) / 2), "without a jump: " + heights);
   await page.waitForTimeout(600);
   assert.equal(await frame.locator(".bj-said").innerText(), "Initial deal");
   assert.equal(await frame.getByRole("button", { name: "Next hand" }).count(), 0);
@@ -242,6 +249,21 @@ try {
   assert.equal(await frame.locator(".bj-level .plays span").count(), 21);
   assert(await frame.evaluate(() => document.querySelector("dialog").scrollWidth <= innerWidth));
   await page.keyboard.press("Escape");
+  // Played on from while it still closes up, the hand has its whole room at once; and in a low window the keyboard's button is in view after a return.
+  await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Stand");
+  await click("Return to lesson");
+  await click("Play from here");
+  await frame.getByRole("button", { name: "Hit", exact: true }).waitFor();
+  assert(await frame.evaluate(() => { const whole = document.querySelector(".bj"); return whole.scrollHeight <= whole.offsetHeight + 1; }));
+  await click("Stand");
+  await page.setViewportSize({ width: 1280, height: 450 });
+  await frame.getByRole("button", { name: "Return to lesson" }).press("Enter");
+  await page.waitForTimeout(900);
+  const at = await frame.locator("button:focus").boundingBox();
+  assert(at.y >= 0 && at.y + at.height <= 450, "the focused button is in view: " + JSON.stringify(at));
+  await page.setViewportSize({ width: 1280, height: 720 });
   // In an app that can't show it large (0.6.0) the chart comes into view by itself.
   await load(html.replace("enlarge(given)", "later(given)"));
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
