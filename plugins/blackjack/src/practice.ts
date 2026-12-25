@@ -56,7 +56,7 @@ function finish(game: Session) {
   frame = append(game, "/ " + game.shoe.shift());
   while (frame.hands.some((h) => net(frame, h) === null)) frame = append(game, game.shoe.pop()!);
   game.won += wonIn(frame);
-  game.past = [...(game.past ?? []), inShort(game.playing, frame.hands[0]!.bet, wonIn(frame))].slice(-MOST_PAST);
+  game.past = [...(game.past ?? []), inShort(game.playing, frame, table(game.block).deal.bet)].slice(-MOST_PAST);
   delete game.playing;
   return game;
 }
@@ -111,7 +111,7 @@ function isRecord(r: Learnt): boolean {
     Object.entries(r.owed).every(([spot, n]) => /^(?:(?:hard \d{1,2}|soft \d\d)\+?|[2-9TA],[2-9TA]) v [2-9TA]$/.test(spot) && (n === 1 || n === 2));
 }
 function isPlaying(p: Playing): boolean {
-  return typeof p?.spot === "string" && p.spot.length < 20 && Number.isFinite(p.average) && Number.isFinite(p.gave) && isTexts(p.missed, 3, 30);
+  return typeof p?.spot === "string" && p.spot.length < 20 && (p.average === null || Number.isFinite(p.average)) && Number.isFinite(p.gave) && isTexts(p.missed, 3, 30) && [undefined, "simple", "count"].includes(p.level);
 }
 const isTexts = (list: unknown, most: number, longest: number) => Array.isArray(list) && list.length <= most && list.every((text) => typeof text === "string" && text.length <= longest);
 export function restore(state: unknown): Session {

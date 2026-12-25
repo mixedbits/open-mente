@@ -103,7 +103,7 @@ try {
   await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.game?.shoe.length <= 303);
   // The tutor is told how the hand before came about, and has room for it.
   const words = await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).words);
-  assert.match(words, / Hands finished, .*: 8,8 v 6, bet 10, net -?\d+: average [\d.]+, given away 0, luck -?[\d.]+/);
+  assert.match(words, / Hands finished, .*: 8,8 v 6, bet 10, split, net -?\d+: average [\d.]+, given away 0, luck -?[\d.]+/);
   assert(words.length < 1500, "" + words.length);
   // The Enter that answers the count doesn't go on to press "Next hand".
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
