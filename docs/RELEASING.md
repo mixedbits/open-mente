@@ -43,11 +43,35 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 1. **Choose** the version, in its `plugin.json` and `package.json`. One PR, merged.
 2. **Test**: its tests, and a lesson written with it by a real model when what it tells models changed.
 3. **Build** it on or for each system, any program in it signed and checked by Apple first.
-4. **Sign, pack and list**: `packages/plugin-sdk/scripts/publish.ts`, starting from the published `catalogue`.
+4. **Sign, pack and list**: `packages/plugin-sdk/scripts/publish.ts`, starting from the published `catalogue`. Where the key is and what it is called: the private signing repository's README.
 5. **Publish its release** with notes from [the template](../.github/release-templates/plugin.md), not marked Latest. The app doesn't offer it yet.
+   Then look: `gh release list` must still say **Latest** beside the app. GitHub marked chess 0.4.1 in spite of `--latest=false`; `gh release edit v0.4.0 --latest`, with the app's newest tag, puts it back.
 6. **Replace `catalogue`** in the `plugins` release. From then on the app offers it. Add it in the app to see that it does.
    GitHub has no way to replace a file: upload the new one as `catalogue-2`, delete the old, then rename the new, so that there is none only for a moment (the app then says that
    the list couldn't be fetched, and goes by the one it has). The address may give the old file for some minutes more. Keep a copy of the old file on your computer until the new one answers there.
+
+The commands, for chess 0.4.1 from a clean checkout of the merged commit. `$W` is a new folder outside the repository, and `$KEY` the key file:
+
+```sh
+pnpm install --frozen-lockfile && pnpm --filter @openmente/plugin-chess build
+node plugins/chess/scripts/browser.mjs                              # try what was built
+cp -R plugins/chess/dist $W/chess-0.4.1
+gh release download plugins -p catalogue -D $W/list                 # the list as it is published now
+cp $W/list/catalogue $W/catalogue-before
+node packages/plugin-sdk/scripts/publish.ts $W/list $KEY openmente-1 $W/chess-0.4.1    # sends nothing; prints the new list
+gh release create chess-v0.4.1 $W/list/chess-0.4.1-darwin-arm64.tar.gz --target "$(git rev-parse HEAD)" \
+  --title "Chess plugin 0.4.1" --notes-file $W/notes.md --latest=false
+gh release list                                                     # Latest is the app
+
+cp $W/list/catalogue $W/catalogue-2 && gh release upload plugins $W/catalogue-2
+ID=$(gh api "repos/{owner}/{repo}/releases/tags/plugins" --jq .id)
+gh api "repos/{owner}/{repo}/releases/$ID/assets" --jq '.[] | "\(.id) \(.name)"'
+gh api -X DELETE "repos/{owner}/{repo}/releases/assets/<id of catalogue>"
+gh api -X PATCH "repos/{owner}/{repo}/releases/assets/<id of catalogue-2>" -f name=catalogue
+curl -sfL https://github.com/mixedbits/open-mente/releases/download/plugins/catalogue | cmp - $W/list/catalogue
+```
+
+Before the list is replaced, download it once more and compare it with `catalogue-before`: another session may have released meanwhile. If it did, sign again from the new one.
 
 The list is good for a year (`publish.ts` prints until when). Publish it again before then, even with nothing new, or nobody can add or update a plugin.
 

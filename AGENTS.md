@@ -2,6 +2,15 @@
 
 The design and decisions are in [`docs/DESIGN.md`](docs/DESIGN.md); the roadmap and status are in [`PLAN.md`](PLAN.md).
 
+## What reaches the learner, and how
+
+- **A merge reaches nobody by itself.** The installed app changes with a new app; a plugin (`plugins/*`) changes with a new version of
+  that plugin. The app's installer holds no plugins, so it never brings a plugin fix: say so when asked for one.
+- **To find what is installed:** `~/.openmente/plugins/<id>/<version>`. The installed app runs signed plugins only. To try one that isn't
+  released, run the app from source with `OPENMENTE_PLUGINS` ([writing a plugin](docs/PLUGINS.md)).
+- **To release:** follow [Releasing](docs/RELEASING.md), step by step. Only when the owner says to publish. The signing keys are
+  described in the private signing repository, never here.
+
 ## Pull requests
 
 - One PR per step, branched from `main` and opened against `main`. Update `PLAN.md` in the same PR.
