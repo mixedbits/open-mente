@@ -1,7 +1,7 @@
 import { SKETCH_BRIEF, SKETCH_HELP } from "@openmente/sketch";
-import { FIGURES_BRIEF, FIGURES_HELP, recipeFor } from "figurefactory";
+import { FIGURES_BRIEF, FIGURES_HELP, recipeFor, renderFigure } from "figurefactory";
 import { describe, expect, it } from "vitest";
-import { FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS, figureHelpFor, lessonFigureRule, SUBJECT_GUIDANCE_TOKENS, subjectFigureGuidance } from "./figure-rule.ts";
+import { FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS, figureHelpFor, lessonFigureRule, MOLECULE_RULE, SUBJECT_GUIDANCE_TOKENS, subjectFigureGuidance } from "./figure-rule.ts";
 
 // FE4: what the tutors are told about drawing, figures in place of sketches.
 
@@ -52,7 +52,25 @@ describe("a subject's drawing guidance (FigureFactory's recipes)", () => {
     expect(subjectFigureGuidance(["science"])).toBe("");
     expect(subjectFigureGuidance([])).toBe("");
     const three = subjectFigureGuidance(["chemistry", "biochemistry", "biology"]);
-    expect(three).toBe(`${recipeFor("chemistry")}\n\n${recipeFor("biochemistry")}`);
+    expect(three).toBe(`${recipeFor("chemistry")}\n\n${recipeFor("biochemistry")}\n\n${MOLECULE_RULE}`);
+  });
+
+  it("says how molecules are drawn, in chemistry and biochemistry only, with rows that draw as they are", () => {
+    for (const subject of ["chemistry", "biochemistry"] as const) {
+      expect(lessonFigureRule([subject])!.split(MOLECULE_RULE)).toHaveLength(2);
+      expect(figureHelpFor("draw me a hydrogen bond", "", [subject])).toContain(MOLECULE_RULE);
+    }
+    for (const subject of ["biology", "physics", "system-design"] as const) expect(lessonFigureRule([subject])).not.toContain(MOLECULE_RULE);
+    const rows = [...MOLECULE_RULE.matchAll(/`((?:smiles|view|interactions|atom) [^`]+)`/g)].map((match) => match[1]!);
+    const [bond, several, marked] = [rows.slice(1, 4), rows.slice(4, 6), rows.slice(6)];
+    expect(bond).toEqual(['smiles "O.O"', "view 3d", 'interactions [{"from":0,"to":1,"label":"hydrogen bond"}]']);
+    expect(several).toHaveLength(2);
+    expect(marked).toHaveLength(4);
+    for (const [example, said] of [[bond, ["hydrogen bond"]], [several, ["hydrogen bond"]], [marked, ["Amino", "Thiol", "Carboxyl"]]] as const) {
+      const drawn = renderFigure(["molecule Example", ...example].join("\n"));
+      expect(drawn).toMatchObject({ ok: true, mustFix: [] });
+      for (const label of said) expect(drawn.ok && drawn.svg).toContain(label);
+    }
   });
 
   it("goes with the lesson rule and with a turn that asks for a picture, and nowhere else", () => {
@@ -63,9 +81,9 @@ describe("a subject's drawing guidance (FigureFactory's recipes)", () => {
     expect(figureHelpFor("draw me a heart")).not.toContain(recipeFor("biology")!);
   });
 
-  it("is counted at its most: the two longest recipes", () => {
+  it("is counted at its most: the two longest recipes and the rule for molecules", () => {
     const longest = Math.max(...(["chemistry", "physics", "biology"] as const).map((s) => recipeFor(s)!.length));
     expect(SUBJECT_GUIDANCE_TOKENS * 4).toBeGreaterThanOrEqual(longest);
-    expect(subjectFigureGuidance(["chemistry", "physics"]).length).toBeLessThanOrEqual(SUBJECT_GUIDANCE_TOKENS * 4);
+    expect(Math.max(subjectFigureGuidance(["chemistry", "physics"]).length, subjectFigureGuidance(["chemistry", "biochemistry"]).length)).toBeLessThanOrEqual(SUBJECT_GUIDANCE_TOKENS * 4);
   });
 });

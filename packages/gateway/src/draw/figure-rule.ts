@@ -57,12 +57,25 @@ const RECIPE_OF: Readonly<Record<FigureSubject, string | null>> = {
   science: null,
 };
 
+/**
+ * What the app asks of a molecule, after the recipes of chemistry and biochemistry: they say what can be drawn, and a
+ * writer told only that drew a hydrogen bond flat, and a section on finding groups with none marked. A mark is only as
+ * good as its atom's number, so how to count is said too; whoever looks at the drawing is told the same.
+ */
+export const MOLECULE_RULE = `Molecules in OpenMente:
+- About a molecule's shape, a bond angle, or one hydrogen bond between two molecules: \`view 3d\`. There the bond joins the two O or N atoms, with no \`[H]\` written: rows \`smiles "O.O"\`, \`view 3d\`, \`interactions [{"from":0,"to":1,"label":"hydrogen bond"}]\`.
+- Several hydrogen bonds (a base pair, water's network) or one inside a molecule: no \`view\` row, as 3D draws these wrong. Write each shared H as \`[H]\` and join it to the O or N: \`smiles "[H]O[H].O.O"\`, \`interactions [{"from":0,"to":3,"label":"hydrogen bond"},{"from":2,"to":4}]\`.
+- A reaction is always drawn flat, and 3D doesn't show handedness (L or D, R or S): never say that it does.
+- When the words beside it name groups or atoms of the structure (functional groups, the α or anomeric carbon, what a reaction changes): mark each one on its main atom, a colour for each kind, at most 24, as in \`smiles "NC(CS)C(=O)O"\` with the rows \`atom 0 Amino color=blue\`, \`atom 3 Thiol color=orange\`, \`atom 4 Carboxyl color=green\`. A section that teaches how to find them marks them too; leave them unmarked only when a question the learner answers asks to find them. When you check a drawing with no marks, add none unless its request names them.
+- Number the atoms from 0 in the order the SMILES writes them, on through every molecule and both sides of \`>>\`. Only atoms count: a bracket such as \`[C@@H]\` is one, and ring digits, bonds and parentheses are none. Count again before you finish: a mark on the wrong atom teaches something false.`;
+const DRAWS_MOLECULES: ReadonlySet<FigureSubject> = new Set<FigureSubject>(["chemistry", "biochemistry"]);
+
 /** At most this many subject recipes go with one figure rule: a concept rarely spans more, and each is long. */
 const RECIPES_MOST = 2;
 
 /**
  * How each subject group draws (chemistry's structures, biology's cut-aways, a system's boxes and arrows): the
- * recipes of FigureFactory for the concept's groups, sent only with a figure rule or a turn that asks for a picture.
+ * recipes of FigureFactory for the concept's groups, and the app's rule for molecules, sent only with a figure rule or a turn that asks for a picture.
  */
 export function subjectFigureGuidance(subjects: readonly FigureSubject[]): string {
   const recipes: string[] = [];
@@ -71,16 +84,17 @@ export function subjectFigureGuidance(subjects: readonly FigureSubject[]): strin
     const recipe = name ? recipeFor(name) : undefined;
     if (recipe && !recipes.includes(recipe)) recipes.push(recipe);
   }
-  return recipes.slice(0, RECIPES_MOST).join("\n\n");
+  const molecules = subjects.some((subject) => DRAWS_MOLECULES.has(subject)) ? [MOLECULE_RULE] : [];
+  return [...recipes.slice(0, RECIPES_MOST), ...molecules].join("\n\n");
 }
 
-/** The most the subject guidance adds, at the app's four characters a token: the two longest recipes. */
+/** The most the subject guidance adds, at the app's four characters a token: the two longest recipes and the rule for molecules. */
 export const SUBJECT_GUIDANCE_TOKENS = (() => {
   const lengths = RECIPE_SUBJECTS.map((name) => recipeFor(name)?.length ?? 0).sort((a, b) => b - a);
   // The line that introduces the guidance in a turn or a look ("How figures are drawn in this subject:").
   const heading = 60;
-  const separators = (RECIPES_MOST - 1) * 2 + heading;
-  const longest = lengths.slice(0, RECIPES_MOST).reduce((sum, n) => sum + n, separators);
+  const separators = RECIPES_MOST * 2 + heading;
+  const longest = lengths.slice(0, RECIPES_MOST).reduce((sum, n) => sum + n, separators + MOLECULE_RULE.length);
   return Math.ceil(longest / 4);
 })();
 
