@@ -1,3 +1,4 @@
+import { sample } from "@openmente/simulation-sdk/math";
 import { randomStream } from "@openmente/simulation-sdk";
 import ranks from "./ranks.json" with { type: "json" };
 import type { Hand } from "./table.ts";
@@ -121,22 +122,31 @@ export function equity(game: string, hands: string, board: string, dead: string)
   // Enumerate ordered assignments for up to two unknowns. Larger spaces use a
   // repeatable partial Fisher-Yates shuffle without replacement on each trial.
   const exact = slots.length <= 2;
-  const random = randomStream(9173301);
+
   function deal(depth: number) {
     const slot = slots[depth];
     if (!slot) {
       run();
       return;
     }
-    const start = exact ? depth : depth + Math.floor((pool.length - depth) * random.next());
-    for (let i = start; i < (exact ? pool.length : start + 1); i++) {
+    for (let i = depth; i < pool.length; i++) {
       slot.row[slot.i] = pool[i]!;
       [pool[depth], pool[i]] = [pool[i]!, pool[depth]!];
       deal(depth + 1);
       [pool[depth], pool[i]] = [pool[i]!, pool[depth]!];
     }
   }
-  for (let i = 0; i < (exact ? 1 : 3000); i++) deal(0);
+  if (exact) deal(0);
+  else {
+    const random = randomStream(9173301);
+    for (let trial = 0; trial < 3000; trial++) {
+      const cards = sample(random.next, pool, slots.length);
+      slots.forEach(({ row, i }, j) => {
+        row[i] = cards[j]!;
+      });
+      run();
+    }
+  }
   return {
     game,
     method: exact ? "exact" : "seeded estimate",
