@@ -4,6 +4,12 @@ export function replay(length: number, saved?: unknown) {
   const step = (saved as { step?: unknown } | null)?.step;
   let index = typeof step === "number" && Number.isInteger(step) && step >= 0 && step < length ? step : 0;
   return {
+    get length() {
+      return length;
+    },
+    seek(step: number) {
+      if (Number.isInteger(step) && step >= 0 && step < length) index = step;
+    },
     get index() {
       return index;
     },
@@ -72,8 +78,7 @@ export function simulation<State>(experiment: Experiment<State>, seed: number) {
   let history = start();
 
   function append(target: typeof history, action: string) {
-    if (target.step >= MAX_ACTIONS || !validText(action))
-      return false;
+    if (target.step >= MAX_ACTIONS || !validText(action)) return false;
     const current = target.states[target.step]!;
     const random = randomStream(current.seed);
     const value = advance(structuredClone(current.value), action, random.next);

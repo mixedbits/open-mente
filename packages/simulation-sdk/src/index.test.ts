@@ -125,3 +125,14 @@ test("limits bound action length and replay work", () => {
   expect(run.step("branch")).toBe(true);
   expect(run.state).toBe(256);
 });
+
+test("seeking uses zero-based steps and ignores out-of-range or fractional input", () => {
+  const cursor = replay(4);
+  expect(cursor.length).toBe(4);
+  cursor.seek(3);
+  expect(cursor.canRedo).toBe(false);
+  for (const invalid of [-1, 4, 1.5, NaN, Infinity]) cursor.seek(invalid);
+  expect(cursor.snapshot()).toEqual({ step: 3 });
+  cursor.seek(0);
+  expect(cursor.canUndo).toBe(false);
+});
