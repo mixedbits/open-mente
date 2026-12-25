@@ -1,3 +1,5 @@
+import { replay } from "@openmente/simulation-sdk";
+import { controlStyles, timeline } from "@openmente/simulation-sdk/controls";
 import { spotOf, told } from "./coach.ts";
 import { BETS, decksIn } from "./levels.ts";
 import type { practice, Session } from "./practice.ts";
@@ -382,8 +384,9 @@ function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: n
   below.said.classList.toggle("short", true);
   below.settings.hidden = true;
   let width = 0;
-  const go = (to: number, isKept = true) => {
-    index = to;
+  const cursor = replay(t.frames.length, { step: index });
+  const go = (isKept = true) => {
+    const { index } = cursor;
     const frame = t.frames[index]!;
     const room = board.clientWidth || 480;
     if (room !== width) {
@@ -397,19 +400,11 @@ function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: n
     const results = frame.hands.map((hand) => net(frame, hand));
     const net_ = results.every((n) => n !== null) ? ` · Net ${signed(results.reduce((a, b) => a! + b!, 0)!)} chips` : "";
     below.said.replaceChildren(made("p", "", frame.action + net_));
-    const last = t.frames.length - 1;
-    const step = (text: string, to: number, isOff: boolean) => {
-      const element = button(text, () => go(to));
-      element.disabled = isOff;
-      return element;
-    };
-    below.act(
-      ...(last ? [step("Back", index - 1, index === 0), step("Next", index + 1, index === last), made("span", "tally", `${index + 1} / ${last + 1}`), made("span", "gap")] : []),
-      ...(actions(frame).length ? [button("Play from here", () => play(index))] : []),
-    );
+    below.act(...(actions(frame).length ? [button("Play from here", () => play(index))] : []));
     if (isKept) keep(index, describe(frame) + " Blackjack[" + visibleBlock(t, index).replaceAll("\n", "|") + "]");
   };
-  go(index, false);
+  if (cursor.length > 1) below.bar.before(timeline("Step of the hand", cursor, go).element);
+  go(false);
 }
 
 openmente.onShow((root, shown) => {
@@ -421,7 +416,7 @@ openmente.onShow((root, shown) => {
   whole.style.colorScheme = shown.dark ? "dark" : "light";
   const board = made("div", "bj-table");
   board.setAttribute("role", "img");
-  whole.append(made("style", "", STYLE), board);
+  whole.append(made("style", "", STYLE + controlStyles), board);
   root.replaceChildren(whole);
   let below = new Below(whole);
   if (shown.graded || shown.answer || t.question) {
