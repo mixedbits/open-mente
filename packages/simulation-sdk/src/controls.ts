@@ -123,6 +123,9 @@ export function timeline(label: string, cursor: ReturnType<typeof replay>, chang
     scrub.value = String(cursor.index + 1);
     count.textContent = scrub.value + " / " + cursor.length;
     scrub.setAttribute("aria-valuetext", scrub.value + " of " + cursor.length);
+    // A disabled button drops the focus, and the keyboard with it. Not to Play, which a held Enter would press.
+    const focused = document.activeElement;
+    if ((focused === back && !cursor.canUndo) || (focused === next && !cursor.canRedo)) scrub.focus();
     back.disabled = !cursor.canUndo;
     next.disabled = !cursor.canRedo;
     if (!cursor.canRedo) pause();

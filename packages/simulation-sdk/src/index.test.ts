@@ -136,3 +136,13 @@ test("seeking uses zero-based steps and ignores out-of-range or fractional input
   cursor.seek(0);
   expect(cursor.canUndo).toBe(false);
 });
+
+test("neighboring seeds start differently", () => {
+  const faces = Array(6).fill(0);
+  for (let seed = 0; seed < 600; seed++) {
+    const run = simulation({ key: "die", initial: 0, advance: (_, __, random) => 1 + Math.floor(random() * 6) }, seed);
+    run.step("roll");
+    faces[run.state - 1]++;
+  }
+  for (const count of faces) expect(count).toBeGreaterThan(70);
+});

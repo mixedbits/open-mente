@@ -243,3 +243,18 @@ test("folded cards and bets from the previous street disappear with the artwork"
   const revealed = presentation(showdown.hand, showdown.hand.frames.length - 1);
   expect(revealed.view.seats.map((s) => s.paidThisStreet)).toEqual([0, 0]);
 });
+
+test("game and seat rows after a street draw as they do before it", () => {
+  const street = 'street pre "A:p1"';
+  const words = (rows: string[]) => {
+    const table = readTable(["kind: poker.table", ...rows].join("\n"));
+    if (table.drill) throw Error("Expected a hand");
+    const { svg, words } = presentation(table.hand, 1).still;
+    expect(svg).toContain("<svg");
+    return words;
+  };
+  const seats = ["seat A 60 AsKsQsJs", "seat B 60"];
+  const inOrder = words(["game omaha", ...seats, street]);
+  expect(words([...seats, street, "game omaha"])).toBe(inOrder);
+  expect(words([seats[0]!, street, seats[1]!, "game omaha"])).toBe(inOrder);
+});

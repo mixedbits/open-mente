@@ -26,7 +26,7 @@ function figureData(script: string): Hand {
   });
   const result = reader.normalise(script);
   if (!result.ok || !parsed) throw Error(result.ok ? "Invalid poker table." : result.errors[0]);
-  return { ...parsed, opening: script.split(/\nstreet\s/i, 1)[0]! };
+  return { ...parsed, opening: script.split("\n").filter((row) => !/^street\s/i.test(row)).join("\n") };
 }
 
 export function readTable(text: string): Table {

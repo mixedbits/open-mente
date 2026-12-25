@@ -5,6 +5,11 @@ test("absolute tolerances include both bounds and support exact targets", () => 
   expect(numeric(1.1, 1, 0.1)).toBe(1);
   expect(numeric(0.7, 0.8, 0.1)).toBe(1);
   expect(numeric(1e16 + 4, 1e16, 3)).toBe(0);
+  expect(numeric(1025.7, 1025.6, 0.1)).toBe(1);
+  expect(numeric(101325.1, 101325, 0.1)).toBe(1);
+  expect(numeric(-0.1, 0.2, 0.3)).toBe(1);
+  expect(numeric(-0.23, 0.18, 0.41)).toBe(1);
+  expect(numeric(101325.1001, 101325, 0.1)).toBe(0);
   expect(numeric(0.9, 1, 0.1)).toBe(1);
   expect(numeric(-1.101, -1, 0.1)).toBe(0);
   expect(numeric(0, 0)).toBe(1);
@@ -95,4 +100,10 @@ test("integer rubrics at the host's 80% threshold pass regardless of order", () 
       { score: 1, weight: 0 },
     ]),
   ).toThrow();
+});
+
+test("decimal weights reach the 80% they stand for", () => {
+  for (const [a, b, wrong] of [[0.1, 0.7, 0.2], [0.7, 0.1, 0.2], [0.35, 0.45, 0.2]] as const)
+    expect(weighted([{ weight: a, score: 1 }, { weight: b, score: 1 }, { weight: wrong, score: 0 }])).toBeGreaterThanOrEqual(0.8);
+  expect(weighted([{ weight: 0.79, score: 1 }, { weight: 0.21, score: 0 }])).toBeLessThan(0.8);
 });
