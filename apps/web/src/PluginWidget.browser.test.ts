@@ -59,7 +59,7 @@ describe.runIf(existsSync(CHROME))("a plugin's figure shown large", () => {
     await expect.poll(async () => (await box("iframe")).width).toBeGreaterThan(900);
     await page.mouse.click(5, 5);
     await expect.poll(() => box("iframe")).toEqual(before[0]);
-    expect(await page.frames()[1]!.title()).toBe("ended 2");
+    await expect.poll(() => page.frames()[1]!.title()).toBe("ended 2");
     expect(loads).toBe(1);
   }, 20_000);
 });
