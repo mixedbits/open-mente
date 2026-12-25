@@ -1,8 +1,9 @@
-import { BETS, told } from "./coach.ts";
+import { BETS, spotOf, told } from "./coach.ts";
 import type { practice, Session } from "./practice.ts";
 import { actions, describe, isNatural, net, total, type Frame } from "./rules.ts";
 import { STYLE } from "./style.ts";
 import { cardsOnly, draw, table, visibleBlock, type Table } from "./table.ts";
+import { made, strategyChart, worthBars } from "./visuals.ts";
 
 type Reply = ReturnType<typeof practice>;
 interface Kept {
@@ -26,6 +27,7 @@ declare const openmente: {
   ask(data: unknown): Promise<unknown>;
   keep(state: unknown, words: string): void;
   onShow(fn: (root: HTMLElement, shown: Shown) => void): void;
+  enlarge?(ended: (() => void) | null): void;
   onTutor?(hear: (what: string) => void): void;
 };
 
@@ -34,12 +36,6 @@ const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
 const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 const against = (card: string) => (card[0] === "A" ? "an ace" : card[0] === "8" ? "an 8" : "TJQK".includes(card[0]!) ? "a ten" : "a " + card[0]);
 
-function made<K extends keyof HTMLElementTagNameMap>(name: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const element = document.createElement(name);
-  element.className = className;
-  element.textContent = text;
-  return element;
-}
 function button(text: string, act: () => void, className = ""): HTMLButtonElement {
   const element = made("button", className, text);
   element.type = "button";
@@ -51,6 +47,10 @@ function toggle(text: string, isOn: boolean, says: string, act: () => void): HTM
   element.setAttribute("aria-pressed", String(isOn));
   element.title = says;
   return element;
+}
+/** A button that opens something. */
+function opens(text: string, says: string, act: () => void): HTMLButtonElement {
+  return Object.assign(button(text, act), { title: says, ariaHasPopup: "dialog" });
 }
 
 /** The parts of a drawn table that show: what a step hides stays in the drawing. */
@@ -175,6 +175,8 @@ class Practice {
   #isBusy = false;
   #isAsked = false;
   #isLeft = false;
+  /** The decision last made, and the move. */
+  #last: { frame: Frame; action: string } | undefined;
 
   constructor(board: HTMLElement, below: Below, shown: Shown, quiz: boolean, keep: KeepHand, leave?: () => void) {
     this.#board = board;
@@ -199,12 +201,15 @@ class Practice {
     if (this.#isBusy) return;
     this.#isBusy = true;
     const isMove = MOVES.includes(action);
+    const decision = isMove && this.#reply ? table(this.#reply.game.block).frames.at(-1)! : undefined;
     try {
       const reply = (await openmente.ask({ action, ...(this.#reply ? { state: this.#reply.game } : {}), ...(isMove && this.#isAsked ? { asked: true } : {}), ...more })) as Reply | null;
       if (this.#isLeft) return;
       if (!reply) throw new Error("This hand can't be read any more.");
       if (isMove || action === "next") this.#isAsked = false;
+      if (decision) this.#last = { frame: decision, action };
       if (action === "next" || action === "drill") {
+        this.#last = undefined;
         this.#isCounted = false;
         this.#counted = "";
       }
@@ -219,7 +224,7 @@ class Practice {
         button("Try again", () => void this.send(action, more), "main"),
         ...(this.#reply || action === "resume" ? [button("New shoe", () => {
           const from = this.#reply?.game ?? more.from ?? more.state;
-          this.#reply = undefined;
+          this.#reply = this.#last = undefined;
           this.#below.settings.replaceChildren();
           void this.send("deal", { from });
         })] : []),
@@ -257,16 +262,24 @@ class Practice {
 
     const said: HTMLElement[] = [];
     if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
+    if (verdict && this.#last) said.push(worthBars(this.#last.frame, this.#last.action));
     if (hint) said.push(made("p", "", "Hint: " + hint));
     if (this.#quiz && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
     this.#below.said.replaceChildren(...said);
+    // Once it has had this much to say it keeps the room, so that what is under it stays where it is.
+    this.#below.said.style.minHeight = this.#below.said.offsetHeight + "px";
 
     if (!isOver) this.#below.act(...allowed.map((move) => button(capital(move), () => void this.send(move), "move")));
     else if (this.#quiz && !this.#isCounted && !game.drill) this.#below.act(...this.#asksCount(running));
     else this.#below.act(button("Next hand", () => void this.send("next"), "main"));
     this.#settings(game);
-    this.#keep(game, this.#quiz, describe(frame) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]");
+    this.#keepHand();
+  }
+
+  #keepHand(): void {
+    const { game } = this.#reply!;
+    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]");
   }
 
   #turn(frame: Frame): string {
@@ -279,6 +292,31 @@ class Practice {
     const won = frame.hands.reduce((sum, hand) => sum + net(frame, hand)!, 0);
     const how = won > 0 ? `You win ${won} chips.` : won < 0 ? `You lose ${-won} chips.` : "Nobody wins: your bet comes back.";
     return (isNatural(frame.dealer) ? "The dealer has blackjack. " : "") + how;
+  }
+
+  /** Basic strategy, over the table and as large as the app lets it be. */
+  #chart(): void {
+    const { game } = this.#reply!;
+    const frame = table(game.block).frames.at(-1)!;
+    const isOver = actions(frame).length === 0;
+    if (!isOver) {
+      // Kept with the hand, so that it is still help when the figure is shown again.
+      game.told = true;
+      this.#keepHand();
+    }
+    const at = isOver ? this.#last?.frame : frame;
+    const dialog = made("dialog", "bj-dialog");
+    dialog.setAttribute("aria-label", "Basic strategy chart");
+    const head = made("div", "bj-bar");
+    head.append(made("h2", "", "Basic strategy"), button("Close", () => dialog.close()));
+    dialog.append(head, strategyChart(at && spotOf(at), Object.keys(game.record.owed)));
+    dialog.addEventListener("close", () => {
+      openmente.enlarge?.(null);
+      dialog.remove();
+    });
+    this.#board.parentElement!.append(dialog);
+    openmente.enlarge?.(() => dialog.close());
+    dialog.showModal();
   }
 
   /** The running count, asked for once a hand and never shown first. */
@@ -310,6 +348,7 @@ class Practice {
     const missed = Object.keys(game.record.owed).length;
     this.#below.settings.replaceChildren(
       toggle("Hints", game.hints, "Say the best move before you make yours. Moves made with it aren't counted", () => void this.send("hints")),
+      opens("Chart", "The best move for every hand. Opened before a move it is help, as a hint is, and that move isn't counted", () => this.#chart()),
       toggle(missed ? `Practice misses (${missed})` : "Practice hard hands", game.drill, "Deal the hands you got wrong until you have each right twice, and others worth practicing", () => void this.send("drill")),
       toggle("Ask me the count", this.#quiz, "After each hand, ask for the Hi-Lo running count of the shoe", () => {
         this.#quiz = !this.#quiz;

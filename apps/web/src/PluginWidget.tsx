@@ -28,14 +28,15 @@ const HEIGHT = { least: 40, most: 1600 };
 const MOST_GIVEN = 2000;
 
 /** What a frame said, if it is something a frame may say: how high it is, that it couldn't draw, or what it asks or keeps. */
-export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | { give: string } | { records: number } | { record: string; data: unknown } | "failed" | null {
-  const { om, type, height, id, key, data: asked, state, words, text } = (data ?? {}) as Record<string, unknown>;
+export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | { large: boolean } | { give: string } | { records: number } | { record: string; data: unknown } | "failed" | null {
+  const { om, type, height, id, key, data: asked, state, words, text, on } = (data ?? {}) as Record<string, unknown>;
   if (om !== "widget") return null;
   if (type === "failed") return "failed";
   if (type === "ask" && typeof id === "number") return { ask: id, data: asked ?? null };
   if (type === "records" && typeof id === "number") return { records: id };
   if (type === "record" && typeof key === "string") return { record: key, data: asked ?? null };
   if (type === "give" && typeof text === "string" && text.length <= MOST_GIVEN) return { give: text };
+  if (type === "large") return { large: on === true };
   if (type === "tell") return { tell: asked ?? null };
   if (type === "keep" && typeof words === "string") return { keep: state ?? null, words };
   if (type !== "size" || typeof height !== "number" || !Number.isFinite(height)) return null;
@@ -81,6 +82,9 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
   const give = useRef(answer);
   give.current = answer;
   const frame = useRef<HTMLIFrameElement>(null);
+  /** What the frame stands in: shown over the page when the figure asks for room. The frame stays where it is in the document, or it would start anew. */
+  const holder = useRef<HTMLDivElement>(null);
+  const isLarge = useRef(false);
   // A page that says nothing after it has loaded isn't the plugin's: its files changed under the app, or are gone.
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** What waits to be kept: the last there is of each thing, tried again until it is, so that a slip loses nothing. */
@@ -104,7 +108,12 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
         clearTimeout(quiet.current);
         onHeight(null);
       }
-      else if ("height" in said) onHeight(said.height);
+      else if ("height" in said) {
+        // Its place on the page is kept while it is large.
+        if (!isLarge.current) onHeight(said.height);
+      }
+      // An older browser has no popover: the figure makes do with its own room.
+      else if ("large" in said) isLarge.current = holder.current?.togglePopover?.(said.large) ?? false;
       // In the order they come, so that what is kept is how it was left last.
       else if ("keep" in said || "record" in said) {
         waiting.current.set("keep" in said ? "" : said.record, () => ("keep" in said ? keepWidget(block, said.keep, said.words) : recordWidget(block, said.record, said.data)));
@@ -162,6 +171,17 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
     om: "widget", type: "show", kind: readWidget(block)?.kind, block, dark: matchMedia("(prefers-color-scheme: dark)").matches, kept: view.kept, graded, started, answer: answer && { given: answer.given || null, isOpen: answer.isOpen },
   }, "*");
   return (
+    <div style={{ height: height ?? 0 }}>
+    <div
+      ref={holder}
+      className="plugin-frame"
+      popover="auto"
+      onToggle={(event) => {
+        if (event.newState !== "closed") return;
+        isLarge.current = false;
+        frame.current?.contentWindow?.postMessage({ om: "widget", type: "small" }, "*");
+      }}
+    >
     <iframe
       ref={frame}
       src={`/interactive/plugin/${view.plugin}`}
@@ -174,6 +194,8 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
       style={{ height: height ?? 0 }}
       inert={height === null}
     />
+    </div>
+    </div>
   );
 }
 

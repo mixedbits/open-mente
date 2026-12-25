@@ -46,6 +46,7 @@ by the plugin's own code, at once and for no tokens.
 | File | |
 | --- | --- |
 | `src/rules.ts`, `src/table.ts` | What may be done at the table, a hand as it is written, and drawing it |
+| `src/visuals.ts` | The chart and the bars |
 | `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. `chart.test.ts` holds it to the published chart |
 | `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practice; what the tutor is told |
 | `src/practice.ts` | The shoe and the hand being played |
@@ -59,6 +60,8 @@ without the cards that are out; what the lesson has later doesn't carry over. Af
 strategy, why, and what it gave away. The dealer's hole card is set aside at the deal and shown when the hands are finished.
 
 - **Practice misses** deals the kinds of hand the learner got wrong until each is right twice, and among them others worth practicing.
+- After a move, bars show what each move that was open comes to on average, in chips.
+- **Chart** opens the whole of basic strategy, worked out by the plugin's own code, with this hand outlined and a dot on those still missed. It fills the window in an app that lets a figure be large (after 0.6.0), and the figure before that. Opened before a move it is help, like a hint.
 - **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
 - **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left.
 - The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.
