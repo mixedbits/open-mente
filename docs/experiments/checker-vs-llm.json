@@ -1,0 +1,855 @@
+{
+  "ranAt": "2026-12-19T16:51:09.112Z",
+  "chain": "the grader role's configured model",
+  "checkerColdStartMs": 14.965291000000008,
+  "spentUsd": 0.10558399999999998,
+  "results": [
+    {
+      "id": "ex-product-rule",
+      "kind": "lesson example proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 8.910957999999994,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "3x^2 sin(x) + x^3 cos(x)",
+        "input": 259,
+        "output": 40,
+        "usd": 0.001836,
+        "ms": 910.0487499999999,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "ex-definite-integral",
+      "kind": "lesson example proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 17.254957999999988,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "pi/2",
+        "input": 256,
+        "output": 52,
+        "usd": 0.002064,
+        "ms": 974.488292,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "ex-quadratic",
+      "kind": "lesson example proof",
+      "truth": true,
+      "checker": {
+        "pass": false,
+        "ms": 11.133208000000195,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": false,
+            "reason": "stated answer doesn't parse: invalid syntax (<string>, line 1)"
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "x = 2, x = 3",
+        "input": 223,
+        "output": 29,
+        "usd": 0.001472,
+        "ms": 588.4681659999997,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "ex-chain-rule-wrong",
+      "kind": "lesson example proof",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 32.756209000000126,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": false,
+            "reason": "stated answer cos(x^2) != computed 2*x*cos(x**2)"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "2x cos(x^2)",
+        "input": 224,
+        "output": 55,
+        "usd": 0.001996,
+        "ms": 1109.8655410000001,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "ex-by-parts-wrong",
+      "kind": "lesson example proof",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 53.13308400000005,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": false,
+            "reason": "stated answer 2e - 1 != computed 1"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "1",
+        "input": 262,
+        "output": 256,
+        "usd": 0.006168,
+        "ms": 2172.7321250000005,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "ex-simplify",
+      "kind": "lesson example proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 15.282624999999825,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "x + 1",
+        "input": 234,
+        "output": 24,
+        "usd": 0.001416,
+        "ms": 600.4786249999997,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "cq-compound-interest",
+      "kind": "check question proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 5.520000000000437,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "$1628.89",
+        "input": 212,
+        "output": 52,
+        "usd": 0.001888,
+        "ms": 1174.5573329999997,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "cq-circle-area-wrong",
+      "kind": "check question proof",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 5.626332999999249,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": false,
+            "reason": "stated answer 18.85 != computed 9*pi"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "28.27",
+        "input": 196,
+        "output": 69,
+        "usd": 0.002164,
+        "ms": 1878.1164999999992,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "cq-derivative-at-point",
+      "kind": "check question proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 9.78820799999994,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "8.15",
+        "input": 202,
+        "output": 145,
+        "usd": 0.003708,
+        "ms": 1517.7107500000002,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "pr-sqrt-tolerance",
+      "kind": "practice item proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 7.391999999999825,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "7.07",
+        "input": 201,
+        "output": 49,
+        "usd": 0.001784,
+        "ms": 1022.6996249999993,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "pr-discount-tax-wrong",
+      "kind": "practice item proof",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 5.168040999998993,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": false,
+            "reason": "stated answer 74.40 != computed 1836/25"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "$73.44",
+        "input": 213,
+        "output": 57,
+        "usd": 0.001992,
+        "ms": 1204.3568749999995,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "pr-log-derivative",
+      "kind": "practice item proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 9.424124999999549,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "2x/(x^2 + 1)",
+        "input": 200,
+        "output": 32,
+        "usd": 0.00144,
+        "ms": 683.039291000001,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "pr-partial-fractions",
+      "kind": "practice item proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 13.119833999999173,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "1/x - 1/(x + 1)",
+        "input": 208,
+        "output": 172,
+        "usd": 0.004272,
+        "ms": 1772.6503749999993,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "pr-normal-prob",
+      "kind": "practice item proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 504.43979200000103,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "0.9772",
+        "input": 218,
+        "output": 156,
+        "usd": 0.003992,
+        "ms": 1869.8234999999986,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "pr-binomial-variance-wrong",
+      "kind": "practice item proof",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 39.84608399999706,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": false,
+            "reason": "stated answer 6 != computed 21/5"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "4.2",
+        "input": 200,
+        "output": 140,
+        "usd": 0.0036,
+        "ms": 1591.8650000000016,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "pr-binomial-exact",
+      "kind": "practice item proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 36.27325000000201,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "0.246",
+        "input": 213,
+        "output": 56,
+        "usd": 0.001972,
+        "ms": 1177.3327919999974,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "ch-valid",
+      "kind": "choice proof",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 97.31416700000045,
+        "calls": 4,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          },
+          {
+            "ok": false,
+            "reason": "stated answer exp(2*x) != computed 2*exp(2*x)"
+          },
+          {
+            "ok": false,
+            "reason": "stated answer 2*x*exp(2*x - 1) != computed 2*exp(2*x)"
+          },
+          {
+            "ok": false,
+            "reason": "stated answer exp(2*x)/2 != computed 2*exp(2*x)"
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "0",
+        "input": 218,
+        "output": 167,
+        "usd": 0.004212,
+        "ms": 2391.8513329999987,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "ch-two-correct",
+      "kind": "choice proof",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 189.65650000000096,
+        "calls": 4,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          },
+          {
+            "ok": false,
+            "reason": "stated answer sin(x)*cos(x) != computed sin(2*x)"
+          },
+          {
+            "ok": false,
+            "reason": "stated answer 2*sin(x) != computed sin(2*x)"
+          },
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "0,3",
+        "input": 232,
+        "output": 326,
+        "usd": 0.007448,
+        "ms": 2831.5649169999997,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "gr-expanded-form",
+      "kind": "grading",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 44.55233399999997,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": true,
+            "feedback": null,
+            "parsed": "(x + 1)**2"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "(x+1)^2",
+        "input": 234,
+        "output": 340,
+        "usd": 0.007736,
+        "ms": 3638.4325000000026,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "gr-missing-term",
+      "kind": "grading",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 31.710917000000336,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": false,
+            "feedback": null,
+            "parsed": "x**2 + 1"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "x^2 + 1",
+        "input": 234,
+        "output": 58,
+        "usd": 0.002096,
+        "ms": 1933.947583000001,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "gr-close-number",
+      "kind": "grading",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 18.993249999999534,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": false,
+            "feedback": null,
+            "parsed": "0.700000000000000"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "0.7",
+        "input": 228,
+        "output": 59,
+        "usd": 0.002092,
+        "ms": 1272.8485409999994,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "gr-sign-error",
+      "kind": "grading",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 27.07404200000019,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": false,
+            "feedback": null,
+            "parsed": "12*x + 16"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "y = 12x + 16",
+        "input": 238,
+        "output": 83,
+        "usd": 0.002612,
+        "ms": 1678.473791000004,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "gr-radians-for-degrees",
+      "kind": "grading",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 22.87445800000569,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": true,
+            "feedback": null,
+            "parsed": "0.785000000000000"
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "0.785 (no unit; read as radians, about π/4 = 0.7854 rad = 45°)",
+        "input": 238,
+        "output": 365,
+        "usd": 0.008252,
+        "ms": 3930.908083000002,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "gr-wrong-unit",
+      "kind": "grading",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 23.881375000004482,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": false,
+            "feedback": null,
+            "parsed": "20"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "20 cm",
+        "input": 242,
+        "output": 74,
+        "usd": 0.002448,
+        "ms": 1299.3175000000047,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "gr-fraction-for-percent",
+      "kind": "grading",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 4.571209000001545,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": true,
+            "feedback": null,
+            "parsed": "1/2"
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "1/2",
+        "input": 229,
+        "output": 83,
+        "usd": 0.002576,
+        "ms": 1583.8162499999962,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "sci-free-fall",
+      "kind": "science",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 24.90387500000361,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": true,
+            "reason": null
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "t = √(2h/g) = √(40/9.8) ≈ 2.02 s",
+        "input": 228,
+        "output": 105,
+        "usd": 0.003012,
+        "ms": 1415.6162499999991,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "sci-free-fall-wrong-unit",
+      "kind": "science",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 75.26879200000258,
+        "calls": 1,
+        "raw": [
+          {
+            "ok": false,
+            "reason": "stated answer 2.02 m != computed 2.02031*second (different units)"
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "2.02 s",
+        "input": 228,
+        "output": 280,
+        "usd": 0.006512,
+        "ms": 3720.2264579999974,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "sci-grade-ms",
+      "kind": "science",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 12.622416999998677,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": true,
+            "feedback": "Correct.",
+            "score": 1
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "2020 ms = 2.020 s",
+        "input": 251,
+        "output": 94,
+        "usd": 0.002884,
+        "ms": 1384.096958000002,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "sci-grade-sci-notation",
+      "kind": "science",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 46.47425000000658,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": true,
+            "feedback": "Correct.",
+            "score": 1
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "3.0 x 10^8 m/s",
+        "input": 240,
+        "output": 77,
+        "usd": 0.0025,
+        "ms": 1552.2750410000008,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "sci-balance-not-simplest",
+      "kind": "science",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 22.221958000001905,
+        "calls": 1,
+        "raw": [
+          {
+            "correct": true,
+            "feedback": "Balanced. The simplest form is 2, 1, 2.",
+            "score": 1
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "4, 2, 4",
+        "input": 261,
+        "output": 87,
+        "usd": 0.002784,
+        "ms": 1605.6375419999968,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "code-reference-passes",
+      "kind": "code",
+      "truth": true,
+      "checker": {
+        "pass": true,
+        "ms": 7.192041000002064,
+        "calls": 1,
+        "raw": [
+          {
+            "failures": [],
+            "passed": 4,
+            "stdout": "",
+            "total": 4
+          }
+        ]
+      },
+      "llm": {
+        "correct": true,
+        "value": "4/4",
+        "input": 208,
+        "output": 82,
+        "usd": 0.002472,
+        "ms": 1751.767375000003,
+        "attempts": 1
+      }
+    },
+    {
+      "id": "code-off-by-one",
+      "kind": "code",
+      "truth": false,
+      "checker": {
+        "pass": false,
+        "ms": 8.949542000002111,
+        "calls": 1,
+        "raw": [
+          {
+            "failures": [
+              {
+                "error": "assertion failed",
+                "test": "assert total(1) == 1"
+              },
+              {
+                "error": "assertion failed",
+                "test": "assert total(4) == 10"
+              }
+            ],
+            "passed": 1,
+            "stdout": "",
+            "total": 3
+          }
+        ]
+      },
+      "llm": {
+        "correct": false,
+        "value": "1/3",
+        "input": 171,
+        "output": 175,
+        "usd": 0.004184,
+        "ms": 2325.8580839999995,
+        "attempts": 1
+      }
+    }
+  ]
+}
