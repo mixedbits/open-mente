@@ -1,5 +1,5 @@
-import type { Frame } from "./rules.ts";
-import { chart, returns, UPS } from "./strategy.ts";
+import { BET_RULE, inLine, PLAYS, SIMPLE_RULES, type Level } from "./levels.ts";
+import { chart, UPS } from "./strategy.ts";
 
 export function made<K extends keyof HTMLElementTagNameMap>(name: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(name);
@@ -60,11 +60,28 @@ export function strategyChart(at: string | undefined, missed: string[]): HTMLEle
   return whole;
 }
 
+/** What a learner's level says, beside the chart. */
+export function levelGuide(level: Level): HTMLElement {
+  const whole = made("div", "bj-level");
+  if (level === "simple") {
+    const rules = made("ol");
+    rules.append(...SIMPLE_RULES.map((rule) => made("li", "", rule)));
+    whole.append(made("p", "", "The first rule that fits is the one. They give away about half a chip in every hundred bet against the chart below."), rules);
+    return whole;
+  }
+  const plays = made("div", "plays");
+  plays.append(...PLAYS.map((play) => made("span", "", inLine(play))));
+  whole.append(
+    made("p", "", "Divide the running count by the decks left for the true count. It changes these moves; all others are the chart's. At 0 the chart goes. Drawn: on three cards or more, or after a split."),
+    plays,
+    made("p", "", BET_RULE + " Where insurance is offered, take it from +3."),
+  );
+  return whole;
+}
+
 const chips = (n: number) => (n < -0.05 ? "−" : n > 0.05 ? "+" : "") + Math.abs(n).toFixed(1);
 /** What each move open at a decision comes to on average, in chips, with the one that was made marked. */
-export function worthBars(frame: Frame, action: string): HTMLElement {
-  const all = returns(frame);
-  const bet = frame.hands.find((hand) => !hand.done)!.bet;
+export function worthBars(all: { action: string; value: number }[], bet: number, action: string): HTMLElement {
   const low = Math.min(0, ...all.map((each) => each.value));
   const span = Math.max(0, ...all.map((each) => each.value)) - low || 1;
   const list = made("div", "bj-worth");

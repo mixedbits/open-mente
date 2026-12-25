@@ -1,6 +1,7 @@
 import { exercise, exercises, grade } from "./exercises.ts";
 import { practice } from "./practice.ts";
 import { facts } from "./coach.ts";
+import { strategies, type Level } from "./levels.ts";
 import { total } from "./rules.ts";
 import { count as countOf, strategy } from "./strategy.ts";
 import type { PluginRequest } from "@openmente/plugin-sdk";
@@ -16,9 +17,11 @@ export function answer(request: PluginRequest) {
       case "facts": {
         const context = /Blackjack\[([^\]]+)\]/.exec(request.text)?.[1];
         const text = context?.replaceAll("|", "\n") ?? blocks(request.text).at(-1);
-        return text ? facts(table(text).frames.at(!context && request.place === "tutor" ? 0 : -1)!) : null;
+        const [, level, running, decks] = /Level\[(simple|count) (-?\d+) ([\d.]+)\]/.exec(context ? request.text : "") ?? [];
+        return text ? facts(table(text).frames.at(!context && request.place === "tutor" ? 0 : -1)!, level ? { level: level as Level, running: Number(running), decks: Number(decks) } : undefined) : null;
       }
       case "tool": {
+        if (request.name === "strategies") return strategies();
         const { block, step } = request.args;
         if (
           request.name !== "inspect" ||

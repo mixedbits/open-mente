@@ -1,4 +1,5 @@
 import { actions, isNatural, net, total, type Frame } from "./rules.ts";
+import { advice, PLAYS, said, trueCount, type How } from "./levels.ts";
 import { count, returns, strategy, UPS } from "./strategy.ts";
 
 /**
@@ -14,7 +15,11 @@ export interface Verdict {
   /** The kind of hand and the dealer's card: "hard 16 v T". */
   spot: string;
   why: string;
+  /** What the learner goes by. */
+  how: How;
 }
+/** Basic strategy, with nothing counted. */
+export const BASIC: How = { running: 0, decks: 6 };
 
 const RANKS = Array.from("A23456789TJQK");
 const percent = (part: number) => Math.round(part * 100) + "%";
@@ -79,12 +84,16 @@ export function reason(f: Frame): string {
   }
 }
 
-export function judge(f: Frame, action: string): Verdict {
-  const all = returns(f);
+export function judge(f: Frame, action: string, how = BASIC): Verdict {
+  const all = advice(f, how);
   const best = all[0]!;
   const made = all.find((c) => c.action === action)!;
-  const isRight = made.action === best.action;
-  return { action, best: best.action, isRight, cost: isRight ? 0 : Math.max(0, best.value - made.value), spot: spotOf(f), why: reason(f) };
+  const basic = returns(f)[0]!;
+  // One who plays by the few rules and knows better isn't wrong.
+  const isRight = made.action === best.action || (how.level === "simple" && made.action === basic.action);
+  let why = said(f, how)?.why ?? reason(f);
+  if (how.level === "simple" && best.action !== basic.action) why += " Later, basic strategy says " + basic.action + " here. " + reason(f);
+  return { action, best: best.action, isRight, cost: isRight ? 0 : Math.max(0, best.value - made.value), spot: spotOf(f), why, how };
 }
 
 /** A verdict in words. */
@@ -92,7 +101,7 @@ export function say(v: Verdict, bet: number): string {
   if (v.isRight) return "Right. " + v.why;
   const chips = v.cost * bet;
   const cost = chips < 0.1 ? "next to nothing" : "about " + chips.toFixed(1) + " chips on average";
-  return "Basic strategy: " + v.best + ". " + v.why + " " + DOING[v.action] + " costs " + cost + ".";
+  return (v.how.level === "simple" ? "The simple rules: " : v.how.level === "count" ? "By the count: " : "Basic strategy: ") + v.best + ". " + v.why + " " + DOING[v.action] + " costs " + cost + ".";
 }
 
 /** Whether a hand of this kind can be dealt for practice and asks the same: one that came from a split may not. */
@@ -100,7 +109,7 @@ function canPractice(v: Verdict): boolean {
   const cards = cardsFor(v.spot, () => 0);
   if (!cards) return false;
   const [player, dealer] = [cards.player.map((rank, i) => rank + "dhs"[i]), cards.dealer + "c"];
-  return returns({ dealer: [dealer], hands: [{ cards: player, bet: 1, done: false, surrendered: false }], action: "" })[0]!.action === v.best;
+  return advice({ dealer: [dealer], hands: [{ cards: player, bet: 1, done: false, surrendered: false }], action: "" }, v.how)[0]!.action === v.best;
 }
 
 /** What the learner has decided alone, and what they still owe: each kind of hand they missed, until they have it right twice. */
@@ -110,7 +119,6 @@ export interface Learnt {
   owed: { [spot: string]: number };
 }
 const MOST_OWED = 40;
-export const BETS = [10, 25, 50, 100];
 export const NOTHING: Learnt = { right: 0, decided: 0, owed: {} };
 
 export function learn(record: Learnt, v: Verdict, wasHelped: boolean): Learnt {
@@ -133,11 +141,12 @@ const WORTH = [
 ];
 export const SPOTS = WORTH.flatMap((hand) => UPS.map((up) => hand + " v " + up));
 
-/** The next hand to practice: mostly one that is owed, the longest first, else any worth asking about. `random` is from 0 up to 1. */
-export function nextSpot(record: Learnt, random: () => number): string {
+/** The next hand to practice: mostly one that is owed, the longest first, else any worth asking about. With `isCount`, any that the count decides. `random` is from 0 up to 1. */
+export function nextSpot(record: Learnt, random: () => number, isCount = false): string {
+  const worth = isCount ? PLAYS.map((play) => play.spot) : SPOTS;
   const owed = Object.keys(record.owed).filter((spot) => cardsFor(spot, () => 0));
   if (owed.length && random() < 0.7) return owed[Math.floor(random() * Math.min(3, owed.length))]!;
-  return SPOTS[Math.floor(random() * SPOTS.length)]!;
+  return worth[Math.floor(random() * worth.length)]!;
 }
 
 /** The ranks that make a kind of hand, two or with a "+" three, and the dealer's; nothing when none do. */
@@ -169,10 +178,11 @@ export function told(record: Learnt): string {
 
 /**
  * What a model is told of a table: what is needed to talk about it and nothing it would have to work out. Each move is with
- * what it is worth, in parts of the bet, and why the best is the best.
+ * what it is worth, in parts of the bet, and why the best is the best. A level other than basic strategy is told only to one who plays by it.
  */
-export function facts(f: Frame) {
-  const all = returns(f);
+export function facts(f: Frame, how = BASIC) {
+  const all = advice(f, how);
+  const level = said(f, how);
   const active = f.hands.findIndex((h) => !h.done);
   return {
     dealer: f.dealer.join(" "),
@@ -185,6 +195,7 @@ export function facts(f: Frame) {
     ...(all.length
       ? { basicStrategy: strategy(f).join(" or "), why: reason(f), worth: Object.fromEntries(all.map(({ action, value }) => [action, Number(value.toFixed(2))])) }
       : {}),
+    ...(level ? { [how.level === "simple" ? "simpleRule" : "byCount"]: level.move + ". " + level.why } : how.level === "count" ? { trueCount: Number(trueCount(how).toFixed(1)) } : {}),
     hiLo: count(f),
   };
 }

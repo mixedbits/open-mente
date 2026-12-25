@@ -1,9 +1,10 @@
-import { BETS, spotOf, told } from "./coach.ts";
+import { spotOf, told } from "./coach.ts";
+import { BETS, decksIn } from "./levels.ts";
 import type { practice, Session } from "./practice.ts";
 import { actions, describe, isNatural, net, total, type Frame } from "./rules.ts";
 import { STYLE } from "./style.ts";
 import { cardsOnly, draw, table, visibleBlock, type Table } from "./table.ts";
-import { made, strategyChart, worthBars } from "./visuals.ts";
+import { levelGuide, made, strategyChart, worthBars } from "./visuals.ts";
 
 type Reply = ReturnType<typeof practice>;
 interface Kept {
@@ -197,7 +198,7 @@ class Practice {
     this.#isLeft = true;
   }
 
-  async send(action: string, more: { block?: string; state?: Session; from?: Session | undefined; value?: number } = {}): Promise<void> {
+  async send(action: string, more: { block?: string; state?: Session; from?: Session | undefined; value?: number | string | undefined } = {}): Promise<void> {
     if (this.#isBusy) return;
     this.#isBusy = true;
     const isMove = MOVES.includes(action);
@@ -214,8 +215,8 @@ class Practice {
         this.#counted = "";
       }
       // Changing a setting takes back nothing that was just said.
-      const isSetting = action === "bet" || action === "hints";
-      this.#reply = isSetting && this.#reply?.verdict ? { ...reply, verdict: this.#reply.verdict, isRight: this.#reply.isRight! } : reply;
+      const isSetting = action === "bet" || action === "hints" || action === "level";
+      this.#reply = isSetting && this.#reply?.verdict ? { ...reply, verdict: this.#reply.verdict, isRight: this.#reply.isRight!, worth: this.#reply.worth! } : reply;
       this.#show();
     } catch (error) {
       if (this.#isLeft) return;
@@ -241,7 +242,7 @@ class Practice {
   }
 
   #draw(): void {
-    const { game, hint, running, isNewShoe, verdict, isRight } = this.#reply!;
+    const { game, hint, running, decks, isNewShoe, verdict, isRight, worth, betSaid } = this.#reply!;
     const t = table(game.block);
     const frame = t.frames.at(-1)!;
     const allowed = actions(frame);
@@ -252,6 +253,8 @@ class Practice {
     const state = made("p", isOver ? "result" : "", isOver ? this.#result(frame) : this.#turn(frame));
     const wait = deal(this.#board, before);
     const tally = [decided ? `${right} of ${decided} right` : "", game.won ? `${signed(game.won)} chips` : ""].filter(Boolean).join(" · ");
+    // One who counts sees what is left of the shoe, as at a table. In practice the hands before aren't there to be counted.
+    if (game.level === "count" && !isOver) state.append(" " + (game.drill ? `Running count ${signed(running)}, ` : "") + decksIn(decks) + ".");
     const score = made("span", "tally", tally);
     if (wait) for (const element of [state, score]) {
       element.classList.add("told");
@@ -261,8 +264,9 @@ class Practice {
     this.#board.setAttribute("aria-label", describe(frame));
 
     const said: HTMLElement[] = [];
+    if (betSaid) said.push(made("p", "", betSaid));
     if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
-    if (verdict && this.#last) said.push(worthBars(this.#last.frame, this.#last.action));
+    if (verdict && this.#last) said.push(worthBars(worth!, this.#last.frame.hands.find((hand) => !hand.done)!.bet, this.#last.action));
     if (hint) said.push(made("p", "", "Hint: " + hint));
     if (this.#quiz && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
@@ -278,8 +282,8 @@ class Practice {
   }
 
   #keepHand(): void {
-    const { game } = this.#reply!;
-    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]");
+    const { game, running, decks } = this.#reply!;
+    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]" + (game.level ? ` Level[${game.level} ${running} ${decks}]` : ""));
   }
 
   #turn(frame: Frame): string {
@@ -309,7 +313,7 @@ class Practice {
     dialog.setAttribute("aria-label", "Basic strategy chart");
     const head = made("div", "bj-bar");
     head.append(made("h2", "", "Basic strategy"), button("Close", () => dialog.close()));
-    dialog.append(head, strategyChart(at && spotOf(at), Object.keys(game.record.owed)));
+    dialog.append(head, ...(game.level ? [levelGuide(game.level)] : []), strategyChart(at && spotOf(at), Object.keys(game.record.owed)));
     dialog.addEventListener("close", () => {
       openmente.enlarge?.(null);
       dialog.remove();
@@ -317,6 +321,8 @@ class Practice {
     this.#board.parentElement!.append(dialog);
     openmente.enlarge?.(() => dialog.close());
     dialog.showModal();
+    // An app that can't show it large has it at the top of the figure, which may be above what is in view.
+    if (!openmente.enlarge) this.#board.scrollIntoView();
   }
 
   /** The running count, asked for once a hand and never shown first. */
@@ -345,6 +351,11 @@ class Practice {
     bets.setAttribute("role", "group");
     bets.setAttribute("aria-label", "Bet on the next hand");
     bets.append(made("span", "", "Next bet"), ...BETS.map((chips) => toggle(String(chips), chips === game.bet, `Bet ${chips} chips on the next hand`, () => void this.send("bet", { value: chips }))));
+    const levels = made("div", "bj-bets");
+    levels.setAttribute("role", "group");
+    levels.setAttribute("aria-label", "Strategy");
+    levels.append(made("span", "", "Strategy"), ...([["Simple", "simple", "Six rules to begin with"], ["Basic", undefined, "The best move for every hand"], ["Count", "count", "Basic strategy, changed by the true count, and bets by it"]] as const).map(([text, level, says]) =>
+      toggle(text, game.level === level, says, () => void this.send("level", { value: level }))));
     const missed = Object.keys(game.record.owed).length;
     this.#below.settings.replaceChildren(
       toggle("Hints", game.hints, "Say the best move before you make yours. Moves made with it aren't counted", () => void this.send("hints")),
@@ -354,6 +365,7 @@ class Practice {
         this.#quiz = !this.#quiz;
         this.#show();
       }),
+      levels,
       bets,
       ...(this.#leave ? [button("Return to lesson", this.#leave, "leave")] : []),
     );

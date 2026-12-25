@@ -48,6 +48,7 @@ by the plugin's own code, at once and for no tokens.
 | `src/rules.ts`, `src/table.ts` | What may be done at the table, a hand as it is written, and drawing it |
 | `src/visuals.ts` | The chart and the bars |
 | `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. `chart.test.ts` holds it to the published chart |
+| `src/levels.ts` | The simple rules, the plays and bets by the count. `levels.test.ts` works out what the rules cost, and that each play changes where the plugin's own sums say, within one |
 | `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practice; what the tutor is told |
 | `src/practice.ts` | The shoe and the hand being played |
 | `src/exercises.ts` | Questions that count |
@@ -62,6 +63,10 @@ strategy, why, and what it gave away. The dealer's hole card is set aside at the
 - **Practice misses** deals the kinds of hand the learner got wrong until each is right twice, and among them others worth practicing.
 - After a move, bars show what each move that was open comes to on average, in chips.
 - **Chart** opens the whole of basic strategy, worked out by the plugin's own code, with this hand outlined and a dot on those still missed. It fills the window in an app that lets a figure be large (after 0.6.0), and the figure before that. Opened before a move it is help, like a hint.
+- **Strategy** sets what moves are judged by:
+  - **Simple**: six rules to begin with, which give away about half a bet in a hundred. A verdict names the rule, and what basic strategy will say later where it differs.
+  - **Basic**: the chart.
+  - **Count**: the chart, changed at 21 kinds of hand by the true count (the Illustrious 18 without insurance and the Fab 4 surrenders), and a bet that goes up with it. The table shows how many decks are left; the learner keeps the count. A verdict tells the count, and practice deals those hands with a count near where the move changes.
 - **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
 - **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left.
 - The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.
@@ -70,6 +75,7 @@ strategy, why, and what it gave away. The dealer's hole card is set aside at the
 
 With a table open the tutor is told its visible cards, the best move and why, what each move is worth in parts of the bet, the
 learner's share and last misses. It is told to go by those and to answer in words, since the learner has the cards in front of them.
+A learner who plays by the simple rules or the count has that move told too; the `strategies` tool gives the rules and plays in full when a model asks for them.
 The `inspect` tool takes a table and a step of its replay, and tells the same of that step only. For one table in a reply, lines of
 their own such as `Player total: 11`, `Hi-Lo: +3` and `Basic strategy: double` are checked against its last step.
 
@@ -79,4 +85,4 @@ their own such as `Player total: 11`, `Hi-Lo: +3` and `Basic strategy: double` a
 count are made for concepts about totals, Hi-Lo counting and basic strategy: decisions over the whole chart, hardest where the two
 best moves are closest, and totals and counts of up to six of the player's cards. The key is private, and the table says nothing of the answer.
 
-Not yet: a dealer who hits soft 17, the true count, and keeping whole hands to look back at.
+Not yet: a dealer who hits soft 17, and keeping whole hands to look back at.

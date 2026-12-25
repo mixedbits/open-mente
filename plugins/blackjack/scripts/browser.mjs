@@ -33,7 +33,7 @@ try {
         source.postMessage({ om: "widget", type: "answer", id: data.id, answer: await askBlackjack(data.data) }, "*");
     };
   });
-  await page.locator("iframe").evaluate(
+  const load = (html) => page.locator("iframe").evaluate(
     (el, x) =>
       new Promise((res) => {
         el.onload = () => res(true);
@@ -41,6 +41,7 @@ try {
       }),
     html,
   );
+  await load(html);
   const frame = page.frames()[1];
   const show = (options) =>
     page.evaluate((data) => frames[0].postMessage({ om: "widget", type: "show", kind: "table", dark: true, ...data }, "*"), {
@@ -219,6 +220,36 @@ try {
   await total.fill(exercise.answer);
   await click("Check");
   await frame.getByText(/^Right\./).waitFor();
+  // By the few rules, and by the count: judged, explained and laid out by what the learner goes by.
+  await show({ block: "kind: blackjack.table\nplayer: Tc2s\ndealer: 3h" });
+  await click("Play from here");
+  await click("Simple");
+  await frame.locator('[aria-pressed="true"]', { hasText: "Simple" }).waitFor();
+  await click("Chart");
+  assert.equal(await frame.locator(".bj-level li").count(), 6);
+  await click("Close");
+  await click("Stand");
+  await frame.getByText(/^Right\. With 12 to 16, .* Later, basic strategy says hit here\./).waitFor();
+  await click("Count");
+  await frame.locator('[aria-pressed="true"]', { hasText: "Count" }).waitFor();
+  await frame.getByText(/^Right\. With 12 to 16/).waitFor();
+  await click("Practice hard hands");
+  await frame.getByText(/Running count .*, [\d.]+ decks? left\./).waitFor();
+  assert.match(await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).words), / Level\[count -?\d+ [\d.]+\]$/);
+  await click("Chart");
+  assert.equal(await frame.locator(".bj-level .plays span").count(), 21);
+  assert(await frame.evaluate(() => document.querySelector("dialog").scrollWidth <= innerWidth));
+  await page.keyboard.press("Escape");
+  // In an app that can't show it large (0.6.0) the chart comes into view by itself.
+  await load(html.replace("enlarge(given)", "later(given)"));
+  await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Hit");
+  await frame.locator(".bj-worth").waitFor();
+  await page.evaluate(() => scrollTo(0, 9999));
+  await click("Chart");
+  await page.waitForFunction(() => scrollY < 20);
+  await click("Close");
   console.log("Exercise generation, answer, offline grading and read-only review passed.");
   console.log("Split, hints, restore, dealer settlement and next hand passed.");
   console.log("Worker, still, replay, narrow dark frame, touch, keyboard, mouse and graded decision passed.");
