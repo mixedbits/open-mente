@@ -106,3 +106,38 @@ Compare the absolute position errors. The fixed-step velocity Verlet integrator 
 one-dimensional acceleration that depends on position alone. Use consistent units,
 positive elapsed time and an integer step count. Check convergence by reducing the step
 size. A finite result alone cannot establish accuracy.
+
+## Worker-side grading
+
+Import `@openmente/simulation-sdk/grading` in a plugin worker. The package exports this
+entry point only under the Node condition. A standard browser build fails if a frame imports
+it. Keep the exercise key, accepted answers and solution in the worker. The browser receives
+the public block and submits the learner's response through `openmente.give`. See the
+[plugin contract](../../docs/PLUGINS.md) and [Poker worker](../../plugins/poker/src/answer.ts).
+
+The plugin parses the response and checks whether an action is legal. A score from 0 to 1
+measures credit. Return `null` for a response that cannot be graded. Invalid grading rules
+throw. Pass only `{ score, feedback }` to the host after submission. OpenMente applies its
+own correctness threshold of 0.8.
+
+```ts
+import { numeric, oneOf, sequence, weighted } from "@openmente/simulation-sdk/grading";
+
+const score = weighted([
+  { weight: 2, score: oneOf(finalState, ["stable", "balanced"]) },
+  { weight: 1, score: numeric(measuredSpeed, 5, 0.05) },
+  { weight: 1, score: sequence(actions, [["zero", "measure"], ["calibrate", "measure"]]) },
+]);
+return score === null ? null : { score, feedback };
+```
+
+- `numeric` compares finite numbers with an inclusive absolute tolerance in the answer's units.
+  The default is exact equality. Normalize percentages and units before calling it.
+- `oneOf` accepts any listed canonical ID. Normalize aliases in the plugin. A well-formed
+  unlisted ID scores zero. Do any legality checks before scoring.
+- `sequence` accepts any complete listed path. Pass `true` as the third argument to award
+  the best matching prefix divided by the longer of the two lengths. Extra actions reduce
+  credit. Empty responses are ungraded. IDs and actions are 1–128 characters. Use up to
+  256 outcomes or 64 paths of up to 256 actions each.
+- `weighted` combines up to 256 criteria with positive finite weights. If a part is ungraded,
+  the whole response stays ungraded. Choose weights and partial-credit rules in the plugin.

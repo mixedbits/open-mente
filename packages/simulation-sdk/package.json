@@ -4,6 +4,16 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./controls": "./src/controls.ts", "./math": "./src/math.ts" },
-  "scripts": { "typecheck": "tsc -p .", "test": "vitest run" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./controls": "./src/controls.ts",
+    "./math": "./src/math.ts",
+    "./grading": {
+      "node": "./src/grading.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  }
 }

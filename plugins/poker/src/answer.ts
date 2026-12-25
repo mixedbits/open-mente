@@ -1,3 +1,4 @@
+import { numeric, oneOf } from "@openmente/simulation-sdk/grading";
 import { equity, rangeEquity } from "./equity.ts";
 import { tables, inspect, callEv } from "./model.ts";
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
@@ -20,13 +21,13 @@ const exercise: Exercise = {
 
 export function grade(answer: unknown) {
   if (typeof answer !== "string" || answer.length > 60) return null;
-  const parts = /^(call|fold)\s*\/\s*(\d{1,3}(?:\.\d{1,8})?)\s*%?$/i.exec(answer.trim());
-  if (!parts) return null;
+  const parts = /^([a-z]+)\s*\/\s*(\d{1,3}(?:\.\d{1,8})?)\s*%?$/i.exec(answer.trim());
+  if (!parts || oneOf(parts[1]!.toLowerCase(), ["call", "fold"]) !== 1) return null;
   const equity = Number(parts[2]);
   if (equity > 100) return null;
   const breakEven = (100 * position.call) / (position.pot + position.call);
-  const correct = Math.abs(equity - breakEven) <= 0.1;
-  return { score: correct ? 1 : 0, feedback: SOLUTION };
+  const score = numeric(equity, breakEven, 0.1);
+  return score === null ? null : { score, feedback: SOLUTION };
 }
 
 export function answer(request: PluginRequest) {
