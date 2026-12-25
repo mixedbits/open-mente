@@ -100,7 +100,7 @@ export function figureInUse(store: Store, learnerId: string, plugin: string, { s
 }
 
 /** A picture and its words, if that is what a plugin answered with. The page shows the picture as an image, where no script in it runs. */
-function stillIn(answer: unknown): Still | null {
+export function stillIn(answer: unknown): Still | null {
   if (typeof answer !== "object" || answer === null) return null;
   const { svg, words } = answer as Record<string, unknown>;
   if (typeof svg !== "string" || svg.length > MOST_SVG || /\p{Cs}/u.test(svg)) return null;

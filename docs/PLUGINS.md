@@ -251,7 +251,10 @@ the learner pays for each. Facts: 2,000. A line or facts that don't fit are left
 
 ## Before it is published
 
-1. **Test the code** as any other, and try the figure in the app: by hand and by keyboard, narrow, dark, with the plugin turned off, and closed half way and opened again.
-2. **Have a real model write with it.** What a model does with `help` can't be guessed. (It costs a little.)
-3. **Every false note of a check is a bug.** Run it over right texts too.
-4. **Sign and publish** it as in [`RELEASING.md`](RELEASING.md#releasing-a-plugin). People who have it are told that there is a newer version, and choose when to update: nothing is ever put in unasked.
+1. **Run the kit** on the built folder: `node packages/gateway/scripts/conform.ts path/to/dist`. It opens the plugin's own figures and exercises in Chrome and says what doesn't hold: a picture that isn't
+   the same twice, blocks and saves that break it, results the app would throw away, an answer that shows before it is given (it says when it can't tell), a control with no name, a figure the keyboard can't get into, that is wider than 300 or that asks the internet for something.
+   Other figures to try go in a text file, as its second argument, with an empty line between two. Whether what the plugin says is true is for its own tests.
+2. **Test the code** as any other, and try the figure in the app: by hand and by keyboard, narrow, dark, with the plugin turned off, and closed half way and opened again.
+3. **Have a real model write with it.** What a model does with `help` can't be guessed. (It costs a little.)
+4. **Every false note of a check is a bug.** Run it over right texts too.
+5. **Sign and publish** it as in [`RELEASING.md`](RELEASING.md#releasing-a-plugin). People who have it are told that there is a newer version, and choose when to update: nothing is ever put in unasked.
