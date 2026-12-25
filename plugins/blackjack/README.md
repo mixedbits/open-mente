@@ -49,7 +49,7 @@ by the plugin's own code, at once and for no tokens.
 | `src/visuals.ts` | The chart and the bars |
 | `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. `chart.test.ts` holds it to the published chart |
 | `src/levels.ts` | The simple rules, the plays and bets by the count. `levels.test.ts` works out what the rules cost, and that each play changes where the plugin's own sums say, within one |
-| `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practice; what the tutor is told |
+| `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practice; how much of a result was the moves and how much luck; what the tutor is told |
 | `src/practice.ts` | The shoe and the hand being played |
 | `src/exercises.ts` | Questions that count |
 | `src/frame.ts`, `src/style.ts` | The table on the page |

@@ -169,6 +169,32 @@ export function cardsFor(spot: string, random: () => number): { player: string[]
   return ways.length ? { player: ways[Math.floor(random() * ways.length)]!, dealer } : undefined;
 }
 
+/** A hand while it is played, from the learner's first decision on. In chips. */
+export interface Playing {
+  spot: string;
+  /** What the best play from there wins on average. */
+  average: number;
+  /** What the moves that weren't the best gave away, on average. */
+  gave: number;
+  missed: string[];
+}
+export function play(before: Playing | undefined, f: Frame, v: Verdict, bet: number): Playing {
+  const { spot, average, gave, missed } = before ?? { spot: v.spot, average: advice(f, v.how)[0]!.value * bet, gave: 0, missed: [] };
+  return { spot, average, gave: gave + v.cost * bet, missed: v.isRight ? missed : [...missed, v.action + " for " + v.best].slice(-3) };
+}
+/** A finished hand in a line: its result is the average, less what was given away, and the rest is luck. */
+export function inShort(played: Playing | undefined, bet: number, won: number): string {
+  const chips = (n: number) => String(Number(n.toFixed(1)));
+  if (!played) return "nothing to decide, bet " + bet + ", net " + chips(won);
+  const [average, gave] = [Number(played.average.toFixed(1)), Number(played.gave.toFixed(1))];
+  const missed = played.missed.length ? " (" + played.missed.join(", ") + ")" : "";
+  return played.spot.replace("+", " drawn to") + ", bet " + bet + ", net " + chips(won) + ": average " + average + ", given away " + gave + missed + ", luck " + chips(won - average + gave);
+}
+/** The hands before, for the learner's tutor. */
+export function lately(past: readonly string[] = []): string {
+  return past.length ? " Hands finished, the newest last, in chips, where net = average with best play - given away by wrong moves + luck: " + past.join("; ") + "." : "";
+}
+
 /** The record in a few words, for the learner's tutor. */
 export function told(record: Learnt): string {
   if (!record.decided) return "";

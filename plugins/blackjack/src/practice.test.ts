@@ -114,3 +114,29 @@ test("a new shoe is said to be new, and one left by a drill isn't gone on with",
   while (actions(table(reply.game.block).frames.at(-1)!).length) reply = practice({ action: "stand", state: reply.game });
   expect(practice({ action: "drill", state: reply.game })).toMatchObject({ isNewShoe: true, game: { drill: false, prior: 0 } });
 });
+test("each hand finished is told as what best play gives, what was given away and luck, which add up", () => {
+  let { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Th\nplayer: Tc6s\nbet: 50" });
+  game = practice({ action: "stand", state: game }).game;
+  expect(game.playing).toBeUndefined();
+  expect(game.past).toEqual([expect.stringMatching(/^hard 16 v T, bet 50, net -?50: average -25, given away 2(\.\d)? \(stand for surrender\), luck -?[\d.]+$/)]);
+  let decisions = 0;
+  for (let n = 0; n < 400; n++) {
+    const frame = table(game.block).frames.at(-1)!;
+    const allowed = actions(frame);
+    if (!allowed.length) {
+      const [, net_, average, gave, luck] = /net (\S+): average (\S+), given away (\S+)(?: \(.*\))?, luck (\S+)$/.exec(game.past!.at(-1)!) ?? [];
+      const won = frame.hands.reduce((sum, hand) => sum + net(frame, hand)!, 0);
+      if (net_) expect(Number(average) - Number(gave) + Number(luck)).toBeCloseTo(won, 5);
+      else expect(game.past!.at(-1)).toBe("nothing to decide, bet " + frame.hands[0]!.bet + ", net " + won);
+      expect(game.past!.length).toBeLessThanOrEqual(4);
+    } else decisions++;
+    game = restore(JSON.parse(JSON.stringify(practice({ action: allowed.length ? allowed[(n * 5) % allowed.length]! : "next", state: game }).game)));
+  }
+  expect(decisions).toBeGreaterThan(100);
+  for (const bad of [{ past: [1] }, { past: "x" }, { past: Array(5).fill("x") }, { past: ["x".repeat(201)] }, { playing: {} }, { playing: null }]) expect(() => restore({ ...game, ...bad })).toThrow();
+});
+test("only the learner's own moves are held against a hand played on from a lesson", () => {
+  // The lesson's hit on 12 against a 4 isn't theirs.
+  const { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: 4h\nplayer: Tc2s\nmoves: h7d" });
+  expect(practice({ action: "stand", state: game }).game.past![0]).toMatch(/^hard 19 drawn to v 4, bet 10, .*given away 0, luck/);
+});

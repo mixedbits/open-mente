@@ -1,6 +1,6 @@
 import { replay } from "@openmente/simulation-sdk";
 import { controlStyles, timeline } from "@openmente/simulation-sdk/controls";
-import { spotOf, told } from "./coach.ts";
+import { lately, spotOf, told } from "./coach.ts";
 import { BETS, decksIn } from "./levels.ts";
 import type { practice, Session } from "./practice.ts";
 import { actions, describe, isNatural, net, total, type Frame } from "./rules.ts";
@@ -290,7 +290,7 @@ class Practice {
 
   #keepHand(): void {
     const { game, running, decks } = this.#reply!;
-    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]" + (game.level ? ` Level[${game.level} ${running} ${decks}]` : ""));
+    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + lately(game.past) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]" + (game.level ? ` Level[${game.level} ${running} ${decks}]` : ""));
   }
 
   #turn(frame: Frame): string {
