@@ -1,8 +1,9 @@
 import { randomInt } from "node:crypto";
 import { table, visibleBlock } from "./table.ts";
 import { actions, isNatural, net, type Frame } from "./rules.ts";
-import { BETS, cardsFor, judge, learn, nextSpot, NOTHING, reason, say, type Learnt } from "./coach.ts";
-import { count, strategy } from "./strategy.ts";
+import { cardsFor, judge, learn, nextSpot, NOTHING, reason, say, type Learnt } from "./coach.ts";
+import { advice, betAt, BETS, countIn, playAt, said, trueCount, type How, type Level } from "./levels.ts";
+import { count, returns, strategy } from "./strategy.ts";
 
 export interface Session {
   block: string;
@@ -17,6 +18,14 @@ export interface Session {
   record: Learnt;
   /** The best move was said before this one is made. */
   told?: boolean;
+  /** The count of the cards before this hand was made up, for practice. */
+  isMadeUp?: boolean;
+  /** What the learner goes by, when it isn't basic strategy. */
+  level?: Level;
+}
+/** What is counted now. The decks left are told to the half, as they are judged at a table. */
+function howOf(game: Session, frame: Frame): How {
+  return { level: game.level, running: game.prior + count(frame), decks: Math.max(0.5, Math.round(game.shoe.length / 26) / 2) };
 }
 const wonIn = (frame: Frame) => frame.hands.reduce((sum, hand) => sum + (net(frame, hand) ?? 0), 0);
 function cardsOf(frame: Frame) {
@@ -48,8 +57,8 @@ function finish(game: Session) {
 const random = () => randomInt(2 ** 32) / 2 ** 32;
 /** What goes on from one hand to the next. */
 function carried(previous?: Session) {
-  const { hints = false, bet = BETS[0]!, won = 0, drill = false, record = NOTHING } = previous ?? {};
-  return { hints, bet, won, drill, record };
+  const { hints = false, bet = BETS[0]!, won = 0, drill = false, record = NOTHING, level } = previous ?? {};
+  return { hints, bet, won, drill, record, ...(level ? { level } : {}) };
 }
 function begun(dealer: string, player: string, bet: number) {
   return "kind: blackjack.table\ndealer: " + dealer + "\nplayer: " + player + (bet === BETS[0] ? "" : "\nbet: " + bet);
@@ -63,10 +72,21 @@ function looked(shoe: string[], dealer: string) {
 function deal(previous?: Session) {
   const kept = carried(previous);
   if (kept.drill) {
-    const { player, dealer } = cardsFor(nextSpot(kept.record, random), random)!;
+    const spot = nextSpot(kept.record, random, kept.level === "count");
+    const { player, dealer } = cardsFor(spot, random)!;
     const [up, first, second, third] = [dealer, ...player].map((rank) => rank + "cdhs"[randomInt(4)]) as [string, string, string, string?];
     const shoe = looked(fresh([up, first, second, ...(third ? [third] : [])]), up);
-    return { block: begun(up, first + second, kept.bet) + (third ? "\nmoves: h" + third : ""), shoe, prior: 0, ...kept };
+    const game: Session = { block: begun(up, first + second, kept.bet) + (third ? "\nmoves: h" + third : ""), shoe, prior: 0, ...kept };
+    const frame = table(game.block).frames.at(-1)!;
+    const play = kept.level === "count" && playAt(frame);
+    if (play) {
+      // From the middle of a shoe, with a count within two of where the move changes.
+      const decks = randomInt(3, 10) / 2;
+      shoe.splice(1, shoe.length - decks * 52);
+      game.prior = Math.round((play.from + randomInt(-2, 3)) * decks) - count(frame);
+      game.isMadeUp = true;
+    }
+    return game;
   }
   const shuffle = !previous || previous.shoe.length < 52;
   const shoe = shuffle ? fresh() : previous.shoe;
@@ -92,6 +112,7 @@ export function restore(state: unknown): Session {
     s.shoe.length > 309 ||
     typeof s.hints !== "boolean" ||
     typeof s.drill !== "boolean" ||
+    ![undefined, "simple", "count"].includes(s.level) ||
     !BETS.includes(s.bet) ||
     !Number.isFinite(s.won) ||
     !isRecord(s.record) ||
@@ -113,7 +134,7 @@ export function restore(state: unknown): Session {
     if (n > 6) throw Error("Invalid shoe.");
     seen.set(c, n);
   }
-  return { block: s.block, shoe: [...s.shoe], prior: s.prior, ...carried(s), ...(s.told === true ? { told: true } : {}) };
+  return { block: s.block, shoe: [...s.shoe], prior: s.prior, ...carried(s), ...(s.told === true ? { told: true } : {}), ...(s.isMadeUp === true ? { isMadeUp: true } : {}) };
 }
 /** The table with the most decisions behind it knows best what the learner has learned and won. */
 function caughtUp(game: Session, from?: Session): Session {
@@ -133,6 +154,9 @@ export function practice(data: unknown) {
   let game: Session;
   let verdict = "";
   let isRight: boolean | undefined;
+  let worth: { action: string; value: number }[] = [];
+  let betSaid = "";
+  let isCountTold = false;
   if (action === "deal") game = deal(from === undefined ? undefined : { ...(before(from) ?? { block: "", prior: 0, ...carried() }), shoe: [] });
   else if (action === "branch" && typeof block === "string") {
     const t = table(block),
@@ -142,7 +166,17 @@ export function practice(data: unknown) {
   } else {
     game = caughtUp(restore(state), before(from));
     const f = table(game.block).frames.at(-1)!;
-    if (action === "next" && f.dealer.length >= 2) game = deal(game);
+    if (action === "next" && f.dealer.length >= 2) {
+      const how = howOf(game, f);
+      const right = betAt(trueCount(how));
+      if (game.level === "count" && !game.drill && game.shoe.length >= 52 && (right !== game.bet || right !== BETS[0]))
+        betSaid = "The " + countIn(how) + (right === game.bet ? ": " + right + " is the right bet." : " calls for a bet of " + right + ", and you bet " + game.bet + ".");
+      game = deal(game);
+    }
+    else if (action === "level") {
+      const { level: _, ...rest } = game;
+      game = value === "simple" || value === "count" ? { ...rest, level: value } : rest;
+    }
     else if (action === "hints") {
       if (game.hints && actions(f).length) game.told = true;
       game.hints = !game.hints;
@@ -151,10 +185,18 @@ export function practice(data: unknown) {
       game.drill = !game.drill;
       // A drill deals from a shoe of its own, and leaves nothing to count on from.
       if (f.dealer.length >= 2) game = deal({ ...game, shoe: [] });
+      else if (!game.drill && game.isMadeUp) {
+        game.prior = 0;
+        delete game.isMadeUp;
+      }
     } else if (action === "bet" && BETS.includes(value as number)) game.bet = value as number;
     else if (action !== "resume") {
       if (!actions(f).includes(action)) throw Error("Action unavailable.");
-      const found = judge(f, action);
+      const how = howOf(game, f);
+      const found = judge(f, action, how);
+      isCountTold = how.level === "count" && said(f, how) !== undefined;
+      // By the few rules, the bars show what better play there is.
+      worth = how.level === "simple" ? returns(f) : advice(f, how);
       verdict = say(found, f.hands.find((h) => !h.done)!.bet);
       isRight = found.isRight;
       game.record = learn(game.record, found, game.hints || game.told === true || asked === true);
@@ -174,13 +216,19 @@ export function practice(data: unknown) {
     }
   }
   const frame = table(game.block).frames.at(-1)!;
-  const best = game.hints ? strategy(frame) : [];
+  const how = howOf(game, frame);
+  const level = game.hints ? said(frame, how) : undefined;
+  const best = game.hints ? (level ? [level.move] : strategy(frame)) : [];
   return {
     game,
-    hint: best.length ? best.join(" or ") + ". " + reason(frame) : "",
-    running: game.prior + count(frame),
+    hint: best.length ? best.join(" or ") + ". " + (level?.why ?? reason(frame)) : "",
+    running: how.running,
+    decks: how.decks,
     /** Nothing has been dealt from this shoe before this hand: its count starts here. */
     isNewShoe: game.shoe.length + cardsOf(frame).length === 312,
-    ...(verdict ? { verdict, isRight } : {}),
+    /** The verdict or the hint has said what the count is. */
+    isCountTold: isCountTold || (level !== undefined && how.level === "count"),
+    ...(betSaid ? { betSaid } : {}),
+    ...(verdict ? { verdict, isRight, worth } : {}),
   };
 }

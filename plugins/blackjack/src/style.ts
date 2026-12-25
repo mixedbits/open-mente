@@ -58,7 +58,7 @@ export const STYLE = `
 .bj-worth i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; background: color-mix(in srgb, currentColor 32%, transparent); }
 .bj-worth .made i { background: #d97706; }
 .bj-worth .best i { background: #0f9a77; }
-.bj-dialog { box-sizing: border-box; width: 100%; max-width: none; height: 100%; max-height: min(780px, 100vh); padding: 14px 16px; border: 0; color: CanvasText; background: Canvas; }
+.bj-dialog { box-sizing: border-box; width: 100%; max-width: none; height: 100%; max-height: min(780px, 100vh); margin: 0; padding: 14px 16px; border: 0; color: CanvasText; background: Canvas; }
 .bj-dialog h2 { margin: 0; flex: 1; font-size: 18px; }
 .bj-chart { display: grid; gap: 10px; padding-top: 8px; font-size: 13px; }
 .bj-chart p { margin: 0; }
@@ -79,6 +79,10 @@ export const STYLE = `
 .bj-chart .missed::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .bj-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .bj-chart .legend b { display: inline-block; min-width: 20px; padding: 0 3px; text-align: center; font-weight: 400; }
+.bj-level { padding: 10px 0 4px; font-size: 14px; }
+.bj-level p { margin: 0 0 8px; }
+.bj-level ol { margin: 0 0 8px; padding-left: 1.6em; }
+.bj-level .plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 16px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
 .bj-bets { display: flex; align-items: center; gap: 4px; }
 .bj-bets span { margin-right: 4px; opacity: .8; }
 .bj .leave { margin-left: auto; }
