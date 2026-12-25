@@ -1,9 +1,12 @@
 /** The widest a table is drawn: FigureFactory's own. */
 export const STYLE = `
 .bj { font: 14px/1.45 system-ui, sans-serif; color: CanvasText; max-width: 480px; --sim-accent: #0f7a5f; --sim-on-accent: #fff; }
+/* With a dark accent the browser draws the rest of the slider white. */
+.bj.dark { --sim-accent: #74dfbc; --sim-on-accent: #092c23; }
 .bj [hidden] { display: none; }
 .bj-table svg { display: block; width: 100%; height: auto; }
 .bj-below { display: grid; gap: 10px; padding: 10px 2px 4px; }
+.bj-below > .sim-controls { margin: 0; }
 .bj-below p { margin: 0; overflow-wrap: anywhere; }
 /* Room for the longest of what is said, so that the buttons stay under the hand. */
 .bj-said { min-height: 6.4em; }

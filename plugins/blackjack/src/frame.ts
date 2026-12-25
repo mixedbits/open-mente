@@ -412,7 +412,7 @@ openmente.onShow((root, shown) => {
   const kept = (shown.kept ?? {}) as Kept;
   const latest = (shown.latest ?? {}) as Kept;
   let index = Number.isInteger(kept.index) && t.frames[kept.index!] ? kept.index! : 0;
-  const whole = made("div", "bj");
+  const whole = made("div", shown.dark ? "bj dark" : "bj");
   whole.style.colorScheme = shown.dark ? "dark" : "light";
   const board = made("div", "bj-table");
   board.setAttribute("role", "img");
