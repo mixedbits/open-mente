@@ -185,7 +185,15 @@ try {
         matchMedia("(prefers-reduced-motion: reduce)").matches,
     ),
   );
+  await page.locator("iframe").evaluate((el) => (el.width = "580"));
+  await details.click();
   await timeline.press("End");
+  assert(
+    await frame.evaluate(
+      () => document.documentElement.scrollWidth <= 580 && document.querySelector("main").clientWidth <= 560,
+    ),
+  );
+  assert.equal(await chips.isVisible(), true);
   await play.click();
   await frame.getByText("1 / 8").waitFor();
   await show({ block: replay, graded: true });
