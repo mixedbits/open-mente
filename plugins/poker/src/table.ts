@@ -1,3 +1,4 @@
+import { figureAt } from "@openmente/simulation-sdk/figures";
 import { readWidget } from "@openmente/plugin-sdk";
 import { createFigures } from "figurefactory";
 import { poker } from "figurefactory-poker";
@@ -59,9 +60,8 @@ export function readTable(text: string): Table {
   return { drill: false, hand: figureData(["poker " + JSON.stringify(widget.title || "Poker"), ...script].join("\n")) };
 }
 
-function snapshot(hand: Hand, index: number, dark: boolean) {
-  const chosen = hand.frames[index];
-  if (!chosen) throw Error("That replay step does not exist.");
+type Frame = Parsed["frames"][number];
+function drawFrame(opening: string, game: Hand["game"], chosen: Frame, dark: boolean) {
   const instance = createFigures({
     kinds: [
       {
@@ -69,32 +69,38 @@ function snapshot(hand: Hand, index: number, dark: boolean) {
         steps: () => undefined,
         draw(data, setting) {
           // Only draw the selected snapshot. A complete SVG replay would contain future cards.
-          return poker.draw({ ...data, game: hand.game, frames: [chosen] }, setting);
+          return poker.draw({ ...data, game, frames: [chosen] }, setting);
         },
       },
     ],
   });
-  const result = instance.renderFigure(hand.opening, { maxWidth: 560, theme: dark ? "dark" : "light" });
-  if (!result.ok) throw Error("Could not render the poker table.");
-  return result.svg;
+  return instance.renderFigure(opening, { maxWidth: 560, theme: dark ? "dark" : "light" });
+}
+
+export function presentation({ opening, game, frames, title }: Hand, index: number, dark = false) {
+  return figureAt(frames, index, {
+    draw: (frame) => drawFrame(opening, game, frame, dark),
+    project: (frame, step) => visible(game, frame, step),
+    describe: (view) => title + ". " + describe(view),
+  });
 }
 
 let builtIn: Hand | undefined;
 export function draw(dark = false) {
   builtIn ??= figureData(position.figure);
-  return snapshot(builtIn, builtIn.frames.length - 1, dark);
-}
-
-export function drawStep(hand: Hand, index: number, dark = false) {
-  return snapshot(hand, index, dark);
+  return presentation(builtIn, builtIn.frames.length - 1, dark).still.svg;
 }
 
 export function handView(hand: Hand, index: number) {
   const step = hand.frames[index];
   if (!step) throw Error("That replay step does not exist.");
+  return visible(hand.game, step, index);
+}
+
+function visible(game: Hand["game"], step: Frame, index: number) {
   const price = Math.max(...step.seats.map((seat) => seat.paid));
   return {
-    game: hand.game,
+    game,
     street: step.street,
     action: step.action,
     pot: step.pot,
@@ -103,9 +109,9 @@ export function handView(hand: Hand, index: number) {
     seats: step.seats.map((s) => ({
       id: s.id,
       stack: s.stack,
-      cards: s.cards,
+      cards: s.folded ? [] : s.cards,
       folded: s.folded,
-      paidThisStreet: s.paid,
+      paidThisStreet: step.street === "Showdown" ? 0 : s.paid,
       toMatch: s.folded || step.street === "Showdown" ? 0 : Math.min(s.stack, Math.max(0, price - s.paid)),
     })),
   };
@@ -121,8 +127,7 @@ export function describe(view: ReturnType<typeof handView>) {
     ...view.seats.map(
       (s) =>
         s.id +
-        " " +
-        s.cards.join(" ") +
+        (s.folded ? "" : " " + s.cards.join(" ")) +
         ", stack " +
         s.stack +
         (s.folded ? ", folded" : ", paid " + s.paidThisStreet + ", to match " + s.toMatch),
