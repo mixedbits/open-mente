@@ -47,6 +47,38 @@ export const STYLE = `
 .play .quiet { padding-top: 10px; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
 .bj .play .quiet button { border-radius: 20px; }
 .bj .play .quiet button[aria-pressed="true"] { background: color-mix(in srgb, #0f7a5f 28%, transparent); border-color: #0f9a77; }
+.bj .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bj-worth { display: grid; gap: 3px; margin: 10px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bj-worth p { opacity: .75; }
+.bj-worth > div { display: grid; grid-template-columns: 8.6em 1fr 3.4em; gap: 8px; align-items: center; }
+.bj-worth .made { font-weight: 600; }
+.bj-worth .value { text-align: right; }
+.bj-worth .track { position: relative; height: 10px; }
+.bj-worth .track::after { content: ""; position: absolute; left: var(--zero); top: -3px; bottom: -3px; width: 1px; background: color-mix(in srgb, currentColor 45%, transparent); }
+.bj-worth i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; background: color-mix(in srgb, currentColor 32%, transparent); }
+.bj-worth .made i { background: #d97706; }
+.bj-worth .best i { background: #0f9a77; }
+.bj-dialog { box-sizing: border-box; width: 100%; max-width: none; height: 100%; max-height: min(780px, 100vh); padding: 14px 16px; border: 0; color: CanvasText; background: Canvas; }
+.bj-dialog h2 { margin: 0; flex: 1; font-size: 18px; }
+.bj-chart { display: grid; gap: 10px; padding-top: 8px; font-size: 13px; }
+.bj-chart p { margin: 0; }
+.bj-chart .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 16px; }
+.bj-chart table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; text-align: center; }
+.bj-chart caption { padding-bottom: 6px; text-align: left; font-weight: 600; }
+.bj-chart th { font-weight: 600; padding: 0; }
+.bj-chart th:first-child { width: 2.9em; white-space: nowrap; }
+.bj-chart td { position: relative; height: 21px; padding: 0; }
+@media (min-width: 900px) { .bj-chart td { height: 36px; } }
+.bj-chart td, .bj-chart b { border-radius: 4px; background: color-mix(in srgb, var(--move) 34%, transparent); }
+.bj-chart .h { --move: #16a34a; }
+.bj-chart .s { --move: #94a3b8; }
+.bj-chart .d, .bj-chart .ds { --move: #2563eb; }
+.bj-chart .p { --move: #d97706; }
+.bj-chart .r { --move: #dc2626; }
+.bj-chart .here { outline: 2px solid currentColor; font-weight: 700; }
+.bj-chart .missed::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.bj-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.bj-chart .legend b { display: inline-block; min-width: 20px; padding: 0 3px; text-align: center; font-weight: 400; }
 .bj-bets { display: flex; align-items: center; gap: 4px; }
 .bj-bets span { margin-right: 4px; opacity: .8; }
 .bj .leave { margin-left: auto; }

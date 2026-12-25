@@ -179,6 +179,7 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 | `keep(state, words)` | Keeps this figure as it is now: there as `kept` when it is shown again, and as `latest` in the plugin's other figures. `words` is what the tutor is told: 2,000 characters, and over 4,000 nothing is kept |
 | `record(id, data)`, `records()` | Keeps something for good, or removes it with `null`; a promise of all there are, the last kept first. An `id` is letters, digits, `-` and `_`, at most 40 |
 | `onTutor(hear)` | For the figure in `start`: called with `"asked"` when the learner asks the tutor something with it open, and `"answered"` when that was answered. What they do next isn't all their own |
+| `enlarge(ended)` | From the OpenMente after 0.6.0, so call it as `openmente.enlarge?.(…)`. The figure is shown large, over the page, until `enlarge(null)`. `ended` is called when the learner closes it from outside. Without it a `<dialog>` of the figure's own has the figure's room |
 | `tell(data)`, `onTold(hear)` | What one figure says, the plugin's other figures on the page hear. They hear `null` when one of them is gone |
 
 `ask`, `keep`, `record` and `records` need `"asks": true` on the kind.

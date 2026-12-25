@@ -103,6 +103,27 @@ export function strategy(f: Frame) {
   return all.filter((c) => Math.abs(all[0]!.value - c.value) < 1e-9).map((c) => c.action);
 }
 
+/** The dealer's cards, as a chart has them. */
+export const UPS = Array.from("23456789TA");
+let known: { row: string; moves: string[] }[] | undefined;
+/** The whole of basic strategy: a row for each kind of two cards, a move for each of the dealer's. D is double or else hit, Ds double or else stand. */
+export function chart() {
+  const letters: Record<string, string> = { hit: "H", stand: "S", split: "P", surrender: "R" };
+  const row = (name: string, cards: string) => ({
+    row: name,
+    moves: UPS.map((up) => {
+      const all = returns({ dealer: [up + "h"], hands: [{ cards: [cards[0] + "c", cards[1] + "d"], bet: 1, done: false, surrendered: false }], action: "" });
+      const best = all[0]!.action;
+      return letters[best] ?? (all.find((each) => each.action === "hit" || each.action === "stand")!.action === "hit" ? "D" : "Ds");
+    }),
+  });
+  return (known ??= [
+    ...["26", "27", "28", "29", "T2", "T3", "T4", "T5", "T6", "T7"].map((cards, i) => row("hard " + (8 + i), cards)),
+    ...Array.from("23456789", (low, i) => row("soft " + (13 + i), "A" + low)),
+    ...Array.from("23456789TA", (rank) => row(rank + "," + rank, rank + rank)),
+  ]);
+}
+
 /** The rules of the table, as a learner is told them. */
 export const RULES =
   "Six decks. The dealer looks for blackjack before anyone plays and stands on soft 17. Blackjack pays 3:2. Double on any two cards, also after a split. Split two cards of one rank once; split aces get one card each. Surrender the first two cards for half the bet. No insurance.";

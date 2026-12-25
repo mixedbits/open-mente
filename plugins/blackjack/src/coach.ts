@@ -1,5 +1,5 @@
 import { actions, isNatural, net, total, type Frame } from "./rules.ts";
-import { count, returns, strategy } from "./strategy.ts";
+import { count, returns, strategy, UPS } from "./strategy.ts";
 
 /**
  * What a coach beside the table would say of a move, worked out from the rules alone: which was right, why, and what another
@@ -131,7 +131,6 @@ const WORTH = [
   ...[9, 10, 11, 12, 13, 14, 15, 16].map((n) => "hard " + n), ...[13, 14, 15, 16, 17, 18, 19].map((n) => "soft " + n),
   ...Array.from("2346789A").map((r) => r + "," + r),
 ];
-const UPS = Array.from("23456789TA");
 export const SPOTS = WORTH.flatMap((hand) => UPS.map((up) => hand + " v " + up));
 
 /** The next hand to practice: mostly one that is owed, the longest first, else any worth asking about. `random` is from 0 up to 1. */

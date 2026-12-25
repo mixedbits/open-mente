@@ -128,6 +128,24 @@ try {
   await frame.locator('[data-k^="singlecard2x"]').waitFor();
   assert.deepEqual(await frame.evaluate(() => [...document.querySelectorAll(".dealt")].map((el) => el.dataset.k.split("x")[0])), ["singlecard2"]);
   assert(await frame.evaluate(() => [...document.querySelectorAll(".bj-state > *")].every((el) => el.style.getPropertyValue("--wait") === "160ms")));
+  // What each move was worth stands under the verdict; the chart opens at this hand's part, and a move made with it open isn't counted.
+  await show({ block: "kind: blackjack.table\nplayer: 2c3s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Chart");
+  await frame.locator('.bj-chart td.here', { hasText: "H this hand" }).waitFor();
+  assert.equal(await frame.locator(".bj-chart td").count(), 280);
+  assert(await page.evaluate(() => events.some((e) => e.type === "large" && e.on)));
+  assert(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("dialog").scrollWidth <= innerWidth));
+  await page.keyboard.press("Escape");
+  await frame.locator(".bj-chart").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => events.filter((e) => e.type === "large").at(-1).on), false);
+  assert.equal(await frame.evaluate(() => document.activeElement.textContent), "Chart");
+  await click("Chart");
+  await page.evaluate(() => frames[0].postMessage({ om: "widget", type: "small" }, "*"));
+  await frame.locator(".bj-chart").waitFor({ state: "detached" });
+  await click("Hit");
+  await frame.locator(".bj-worth .best.made").filter({ hasText: "Hit (you)" }).waitFor();
+  assert.equal(await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state.game.record.decided), 0);
   // A move that isn't the best is said at once, with why, and is dealt again.
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
   await click("Play from here");

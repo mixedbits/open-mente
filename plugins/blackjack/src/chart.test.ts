@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { strategy } from "./strategy.ts";
+import { squareOf } from "./visuals.ts";
+import { chart, strategy } from "./strategy.ts";
 
 /**
  * The published chart (wizardofodds.com, basic strategy for four to eight decks) for this table's rules: dealer looks and stands on soft 17, double after a split,
@@ -23,4 +24,16 @@ test.each(Object.entries(CHART))("basic strategy with %s is the published chart'
   const found = [..."23456789TA"].map((up) =>
     strategy({ dealer: [up + "h"], hands: [{ cards, bet: 10, done: false, surrendered: false }], action: "" }));
   expect(found).toEqual([...row].map((letter) => [NAMES[letter]]));
+});
+
+test("the chart a learner opens is the published one, and every kind of hand has its square in it", () => {
+  const published = (hand: string) => [...CHART[hand]!].map((letter) => (letter === "d" ? "Ds" : letter));
+  const rows = Object.fromEntries(chart().map(({ row, moves }) => [row, moves]));
+  for (const [hand, name] of [["2 6", "hard 8"], ["2 9", "hard 11"], ["T 6", "hard 16"], ["T 7", "hard 17"], ["A 2", "soft 13"], ["A 7", "soft 18"], ["A 9", "soft 20"]])
+    expect(rows[name!], name).toEqual(published(hand!));
+  for (const rank of "23456789TA") expect(rows[rank + "," + rank]).toEqual(published(rank + " " + rank));
+  expect(squareOf("hard 16+ v T")).toBe("hard 16 v T");
+  expect(squareOf("hard 20 v 2")).toBe("hard 17 v 2");
+  expect(squareOf("hard 5 v A")).toBe("hard 8 v A");
+  expect(squareOf("8,8 v 6")).toBe("8,8 v 6");
 });

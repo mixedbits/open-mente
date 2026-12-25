@@ -26,12 +26,14 @@ import type { PluginHost } from "./host.ts";
  *
  * `openmente.tell(data)` is heard by the plugin's other figures on the page, by what they gave `openmente.onTold(hear)`:
  * so a figure in the tutor's reply can point at the one the learner has open. They hear `null` when one of them is gone.
+ *
+ * `openmente.enlarge(ended)` shows the figure large, over the page, until `openmente.enlarge(null)`. `ended` is called when the learner closes it from outside.
  */
 const bridge = String.raw`
 const openmente = (() => {
   "use strict";
   const root = document.getElementById("figure");
-  let draw, shown, hear, tutor, drawn = false;
+  let draw, shown, hear, tutor, ended, drawn = false;
   const say = (type, more) => parent.postMessage({ om: "widget", type, ...more }, "*");
   const size = () => { if (drawn) say("size", { height: Math.ceil(root.getBoundingClientRect().height) }); };
   const asked = new Map();
@@ -66,6 +68,11 @@ const openmente = (() => {
       tutor?.(String(data.what));
       return;
     }
+    if (data.type === "small") {
+      ended?.();
+      ended = null;
+      return;
+    }
     if (data.type === "told") {
       hear?.(data.data);
       return;
@@ -83,6 +90,7 @@ const openmente = (() => {
     record(id, data) { say("record", { key: String(id), data }); },
     give(text) { say("give", { text: String(text) }); },
     tell(data) { say("tell", { data }); },
+    enlarge(given) { ended = given; say("large", { on: Boolean(given) }); },
     onTold(given) { hear = given; },
     onTutor(given) { tutor = given; },
     keep(state, words = "") { say("keep", { state, words: String(words) }); },
