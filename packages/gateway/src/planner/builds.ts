@@ -78,7 +78,7 @@ export class PlanBuilds {
     return entry.promise;
   }
 
-  /** Cancelled, and still winding down. */
+  /** Canceled, and still winding down. */
   isStopping(goalId: string): boolean {
     return this.#running.get(goalId)?.abort.signal.aborted ?? false;
   }

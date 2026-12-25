@@ -109,8 +109,8 @@ export async function sendConceptPractice(ctx: PracticeContext, conceptId: strin
 
 /** The pack that writes this concept's problems, or the reason the concept has no practice of its own here. */
 function packToPractise({ deps }: PracticeContext, { concept, goal }: ConceptWithGoal): Pack {
-  if (concept.subgoal) throw new HttpError(409, "has_roadmap", `"${concept.title}" has its own roadmap: practise its concepts there.`);
-  if (concept.sameAs) throw new HttpError(409, "elsewhere", `"${concept.title}" is studied in another goal, as "${concept.sameAs.title}": practise it there.`);
+  if (concept.subgoal) throw new HttpError(409, "has_roadmap", `"${concept.title}" has its own roadmap: practice its concepts there.`);
+  if (concept.sameAs) throw new HttpError(409, "elsewhere", `"${concept.title}" is studied in another goal, as "${concept.sameAs.title}": practice it there.`);
   if (concept.big) throw new HttpError(409, "big_topic", `"${concept.title}" is a big topic: plan its roadmap first, or choose to study it as one concept.`);
   const pack = packFor(concept, goal.id);
   if (!pack) throw new HttpError(409, "pack_unsupported", `Practice for ${concept.pack} concepts isn't available yet.`);

@@ -12,7 +12,7 @@ import { CARD_RATING_MEANS, cardCounts, cardRating, directionOf, directionText, 
  * A milestone's report card (GI6): its rating in a word, a warning for what was under 80%, each concept's rating, the
  * way its score was heading and what moves it up next (GI6f); then the checkpoint's missed questions, mix-ups, the
  * effort and how each concept got there (its history, GI5). Read from what was recorded: no model is called.
- * `review`: from the roadmap, which concepts can be practised there and how to open one's practice. `lessons`: from
+ * `review`: from the roadmap, which concepts can be practiced there and how to open one's practice. `lessons`: from
  * the roadmap, each concept's latest finished lesson and how to open it, so a concept's name links to its lesson.
  */
 export interface Review {

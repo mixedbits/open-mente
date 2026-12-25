@@ -88,7 +88,7 @@ export function WorksheetMaker({
   const [picked, setPicked] = useState<string[]>(only ? [only.id] : []);
   const [count, setCount] = useState(preset?.count ?? 10);
   const [title, setTitle] = useState(preset?.title ?? "");
-  // How the problems are worded (WS8): names, places, what the learners know. Only the wording; the maths is the same.
+  // How the problems are worded (WS8): names, places, what the learners know. Only the wording; the math is the same.
   const [wording, setWording] = useState("");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [busy, setBusy] = useState(false);

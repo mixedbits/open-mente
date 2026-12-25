@@ -77,7 +77,7 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
 }) {
   const plot = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
-  // Light or dark: drawn again in the theme's colours when the computer changes over.
+  // Light or dark: drawn again in the theme's colors when the computer changes over.
   const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");

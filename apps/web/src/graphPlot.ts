@@ -4,7 +4,7 @@ import { implicitPieces } from "./graphImplicit.ts";
 import type { Graph } from "./graphTypes.ts";
 import type { Range } from "./graphSample.ts";
 
-/** A colour for each function on a graph: told apart in light and in dark, and by someone who can't tell red from green. */
+/** A color for each function on a graph: told apart in light and in dark, and by someone who can't tell red from green. */
 export const COLOURS = ["#f5a524", "#3b82f6", "#10b981", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#a16207", "#6366f1", "#64748b"];
 
 /** What a function is worked out through (the tutor's graphs put a stop-watch on it). */
@@ -16,7 +16,7 @@ const FINE_SHARED = 600;
 /** How many values of t a curve traced by t is read at. */
 const PARAMETRIC_SAMPLES = 1000;
 
-/** The curve where an equation in x and y holds (GC3: traced finely, `implicitPieces`), as a line in its colour. */
+/** The curve where an equation in x and y holds (GC3: traced finely, `implicitPieces`), as a line in its color. */
 export function implicitTrace(g: Extract<Graph, { kind: "implicit2" }>, range: Range, colour: string, timed: Timed, fineMax?: number): unknown {
   const s = implicitPieces(timed(g.f), range, range, fineMax);
   return { type: "scatter", mode: "lines", x: s.x, y: s.y, line: { color: colour, width: 2.5 }, connectgaps: false, hoverinfo: "x+y" };
@@ -42,7 +42,7 @@ export function parametricTrace(g: Extract<Graph, { kind: "parametric" }>, colou
 /** How many values the shaded area under a curve is drawn at. */
 const AREA_SAMPLES = 300;
 
-/** The area under a curve between its ends (GC5), filled down to the x-axis in its colour, lightly. */
+/** The area under a curve between its ends (GC5), filled down to the x-axis in its color, lightly. */
 export function areaTrace(g: Extract<Graph, { kind: "curve" }>, colour: string, timed: Timed): unknown | null {
   if (!g.area) return null;
   const f = timed(g.f);
@@ -58,13 +58,13 @@ export function areaTrace(g: Extract<Graph, { kind: "curve" }>, colour: string, 
   return { type: "scatter", mode: "lines", x, y, fill: "tozeroy", fillcolor: colour, opacity: 0.3, line: { width: 0, color: colour }, hoverinfo: "skip" };
 }
 
-/** A histogram or a box plot of a list (GC5), in its colour. The box's quartiles are the ones said under it (as a spreadsheet's QUARTILE.INC). */
+/** A histogram or a box plot of a list (GC5), in its color. The box's quartiles are the ones said under it (as a spreadsheet's QUARTILE.INC). */
 export function statsTrace(g: Extract<Graph, { kind: "stats" }>, colour: string): unknown {
   if (g.plot === "histogram") return { type: "histogram", x: g.values, marker: { color: colour, line: { color: colour, width: 1 } }, opacity: 0.75, hoverinfo: "x+y" };
   return { type: "box", x: g.values, name: "", marker: { color: colour }, line: { color: colour }, boxpoints: "all", jitter: 0.3, pointpos: 0, hoverinfo: "x", quartilemethod: "inclusive" };
 }
 
-/** A point or a list of points (GC3), as dots in its colour. */
+/** A point or a list of points (GC3), as dots in its color. */
 export function pointsTrace(g: Extract<Graph, { kind: "points" }>, colour: string): unknown {
   return { type: "scatter", mode: "markers", x: g.xs, y: g.ys, marker: { color: colour, size: 9 }, hoverinfo: "x+y" };
 }
@@ -73,7 +73,7 @@ export function pointsTrace(g: Extract<Graph, { kind: "points" }>, colour: strin
 const REGION_MESH = 160;
 
 /**
- * Where an inequality holds (GC3): the region shaded in its colour, then its edge, dashed when the edge isn't part of
+ * Where an inequality holds (GC3): the region shaded in its color, then its edge, dashed when the edge isn't part of
  * it (y < x^2), solid when it is (y <= x^2).
  */
 export function regionTraces(g: Extract<Graph, { kind: "region" }>, range: Range, colour: string, timed: Timed): unknown[] {
@@ -92,7 +92,7 @@ export function regionTraces(g: Extract<Graph, { kind: "region" }>, range: Range
 
 /**
  * Several functions on one set of axes, as Plotly draws them (the tutor's graphs, X3; the Graph tab, GR5): all
- * curves in the plane, all polar curves, or all surfaces in space, each in its own colour.
+ * curves in the plane, all polar curves, or all surfaces in space, each in its own color.
  */
 export function figure(
   spec: Pick<GraphBlock, "kind" | "range" | "ranged" | "items">,

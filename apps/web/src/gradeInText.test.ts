@@ -21,7 +21,7 @@ describe("the grade a goal's words name", () => {
   it("takes none when no one grade is named", () => {
     for (const text of ["", "Linear algebra", "Pass this Electricity and Magnetism course", "Get a grade of 90 in calculus", "Improve my grades", "13th grade", "0th grade", "grade 2 to grade 4 fractions", "from 6th grade to 8th grade math", "upgrade 7 servers", "A grade A paper", "7th graders vs kindergarten",
       // A mark or a level, not a school grade.
-      "get a grade 9 in GCSE maths", "Get a grade 4 or above in GCSE English", "ABRSM grade 5 piano", "raise my grade 10 points", "improve my grade 5%", "grade 7.5 GPA",
+      "get a grade 9 in GCSE math", "Get a grade 4 or above in GCSE English", "ABRSM grade 5 piano", "raise my grade 10 points", "improve my grade 5%", "grade 7.5 GPA",
       // Several grades.
       "grade 7 and 8", "grade 6-8 science", "from grade 2-4", "7th and 8th grade math", "2nd through 4th grade", "11th grade → 12th", "grades 6-8", "K-12 math", "seventh and eighth grade science",
       // Someone's job, or before kindergarten.

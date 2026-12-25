@@ -34,7 +34,7 @@ export function Modal({ title, onClose, children, busy = false, keep = false, sh
       ref={ref}
       className="modal"
       aria-label={title}
-      // The maths keyboard is put on the page, which is behind a dialog: brought into it while one of its fields is typed in.
+      // The math keyboard is put on the page, which is behind a dialog: brought into it while one of its fields is typed in.
       onFocus={() => keyboardTo(ref.current)}
       onCancel={(e) => {
         // A file picker closed without a file also says "cancel", from its input: not the dialog's.

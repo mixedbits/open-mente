@@ -26,7 +26,7 @@ export function sampleCurve(f: (v: number) => number, range: Range, n = 800): { 
   const pad = (high - low) * 0.15;
   low -= pad;
   high += pad;
-  // A step across the whole view between two neighbours is a jump: not drawn as a line.
+  // A step across the whole view between two neighbors is a jump: not drawn as a line.
   for (let i = 1; i < v.length; i++) {
     const a = v[i - 1];
     const b = v[i];

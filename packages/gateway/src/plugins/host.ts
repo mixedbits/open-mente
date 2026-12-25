@@ -127,7 +127,7 @@ export class PluginHost {
         done();
         reject(error);
       };
-      const stopped = () => leave(new Error("Plugin request was cancelled."));
+      const stopped = () => leave(new Error("Plugin request was canceled."));
       const timer = setTimeout(() => leave(new Error("Plugin workers are busy.")), urgent ? WAIT.urgent : WAIT.other);
       const done = () => {
         clearTimeout(timer);
@@ -222,7 +222,7 @@ function workerReply(worker: string, id: number, input: string, time: number, si
       if (error) reject(new Error(error));
       else resolve(value);
     };
-    const abort = () => done(null, "Plugin request was cancelled.");
+    const abort = () => done(null, "Plugin request was canceled.");
     const timer = setTimeout(() => done(null, "Plugin timed out."), time);
     signal?.addEventListener("abort", abort, { once: true });
     subprocess.on("error", () => done(null, "Plugin could not start."));

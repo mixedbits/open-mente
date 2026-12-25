@@ -186,7 +186,7 @@ describe("research spaces (RS1)", () => {
     const goal = store.getGoal(slug);
     const concepts = store.concepts(goal.id);
     const reading = (title: string) => sourcesFor(store, concepts.find((c) => c.title === title)!.id).reading!;
-    // Real headings are kept (however they were capitalised); one that isn't in the material is dropped.
+    // Real headings are kept (however they were capitalized); one that isn't in the material is dropped.
     expect(reading("Why attention alone").locator).toBe("1 Introduction");
     expect(reading("How self-attention works").locator).toBe("2 Self-Attention; 3 Positional Encoding");
     expect(reading("What it showed").locator).toBe("4 Results");

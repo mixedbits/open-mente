@@ -322,7 +322,7 @@ export function Usage({ onDone, onBudgetChanged }: { onDone: () => void; onBudge
                     <td>
                       {PURPOSE_LABEL[c.purpose ?? ""] ?? c.purpose ?? "—"}
                       {c.background && <span className="tag">prepared ahead</span>}
-                      {c.status !== "ok" && <span className="tag warn">{c.status === "error" ? "failed" : "cancelled"}</span>}
+                      {c.status !== "ok" && <span className="tag warn">{c.status === "error" ? "failed" : "canceled"}</span>}
                       {c.fallback && <span className="tag">fallback</span>}
                     </td>
                     <td><code>{c.model}</code></td>

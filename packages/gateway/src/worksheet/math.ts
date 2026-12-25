@@ -191,7 +191,7 @@ export function loadMath(): Promise<DrawMath> {
       import("mathjax-full/js/adaptors/liteAdaptor.js"),
       import("mathjax-full/js/handlers/html.js"),
     ]);
-    // The LaTeX it reads: the base, AMS (cases, matrices, aligned), bold symbols, cancelling, enclosures (long
+    // The LaTeX it reads: the base, AMS (cases, matrices, aligned), bold symbols, canceling, enclosures (long
     // division) and text macros. Not the packages that make links, load others, define macros or run markup.
     await Promise.all([
       import("mathjax-full/js/input/tex/base/BaseConfiguration.js"),

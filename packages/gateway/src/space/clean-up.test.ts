@@ -446,7 +446,7 @@ describe("Save a new copy (RT4)", () => {
     expect(replayPlan(kept, [block("Running head"), block("One."), block("Three."), block("Running head"), block("Two.")]).fit).toBe(0);
   });
 
-  it("doesn't put an operation on a repeated text whose neighbours aren't the same on both sides", () => {
+  it("doesn't put an operation on a repeated text whose neighbors aren't the same on both sides", () => {
     const block = (text: string): Block => ({ type: "paragraph", text });
     const old = ["Intro", "Dup", "X", "Intro", "Dup", "Y"].map(block);
     const kept = [{ ops: [{ op: "remove" as const, block: 1 }], before: old, lines: ["Takes out a paragraph: Dup"] }];

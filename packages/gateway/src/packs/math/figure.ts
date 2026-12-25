@@ -6,7 +6,7 @@ import type { MathItem } from "./items.ts";
  * A problem's figure (GM2): a geometry block in its prompt gives what the problem gives, never its answer. A figure
  * that can't be read drops the problem (its words are likely to point at a figure that wouldn't be there), and so
  * does one with the answer among its labels, as a problem whose proof fails is dropped. So does one not drawn as it is
- * labelled (GM3): a side labelled 8 cm drawn as long as one labelled 4 cm.
+ * labeled (GM3): a side labeled 8 cm drawn as long as one labeled 4 cm.
  */
 
 /** A figure's text: its title and free text, and the labels of its marks and solids' dimensions. */
@@ -170,7 +170,7 @@ export function figureProblem(item: MathItem): string | null {
       if (forms.some((form) => labelGives(label, form))) return `the figure gives the answer away ("${label}")`;
     }
     const disagreements = figureDisagreements(fig);
-    if (disagreements.length) return `the figure isn't drawn as it is labelled: ${disagreements.join("; ")}`;
+    if (disagreements.length) return `the figure isn't drawn as it is labeled: ${disagreements.join("; ")}`;
   }
   return null;
 }

@@ -11,7 +11,7 @@ export type PracticeStatus =
   | { kind: "making"; progress: ItemProgress }
   /** Made: the page is taking them, and shows them without a click. */
   | { kind: "ready"; progress: ItemProgress }
-  /** Taken out of the queue before they were made (cancelled from the toast or the Queue page). */
+  /** Taken out of the queue before they were made (canceled from the toast or the Queue page). */
   | { kind: "stopped" }
   /** `progress`: the failed item, for the queue's line about it; null when the queue couldn't be asked. */
   | { kind: "failed"; message: string; progress: ItemProgress | null };
@@ -39,7 +39,7 @@ export function statusOf(view: LessonQueueView, item: QueueItem): PracticeStatus
  * - the item is ready: the page takes the problems (`onReady`), and the item is taken out of the queue;
  * - the problems aren't owed any more (`pending` is false): nothing to do;
  * - the item is waiting, being made or failed: the status says so;
- * - there is no item: they are put in the queue, once. If the item then disappears (the learner cancelled it),
+ * - there is no item: they are put in the queue, once. If the item then disappears (the learner canceled it),
  *   the status is "stopped" and `retry` puts them in again.
  */
 export function usePracticeQueue(opts: {
@@ -120,7 +120,7 @@ export function usePracticeQueue(opts: {
     };
   }, [atPractice, sessionId, attempt]);
 
-  /** Put the problems in the queue again (after a failure, or after they were cancelled), and start following anew. */
+  /** Put the problems in the queue again (after a failure, or after they were canceled), and start following anew. */
   function retry() {
     if (!sessionId) return;
     void api

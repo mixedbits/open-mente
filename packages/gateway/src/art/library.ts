@@ -208,7 +208,7 @@ export class ArtLibrary {
    * The picture at the head of the work's English Wikipedia article, when the article is about
    * the work asked for (by its name, a name it redirects from, its picture's name or its short
    * description) and the picture is in the public domain. "not free": there is such an article,
-   * and the picture at its head isn't under a free licence (the work is in copyright). An article
+   * and the picture at its head isn't under a free license (the work is in copyright). An article
    * with no picture, or one that is free but needs credit, says nothing either way.
    */
   async #wikipediaPicture(asked: { artist: string | null; title: string }, q: string): Promise<Found | "not free" | null> {
@@ -229,7 +229,7 @@ export class ArtLibrary {
       const file = page.pageimage ? (await this.#commonsFiles({ titles: `File:${page.pageimage}` }))[0] : undefined;
       if (file) return { ...file, title: page.title.slice(0, 300), pageUrl: page.fullurl ?? file.pageUrl };
       if (page.pageimage) continue;
-      // No free picture at its head: is there one at all? (Asked again for a picture under any licence.)
+      // No free picture at its head: is there one at all? (Asked again for a picture under any license.)
       const any = Object.values(
         ((await this.#json(`${api}?${new URLSearchParams({ action: "query", format: "json", titles: page.title, prop: "pageimages", piprop: "name", pilicense: "any" })}`)) as { query?: { pages?: Record<string, { title: string; pageimage?: string }> } }).query?.pages ?? {},
       ).find((p) => p.title === page.title);

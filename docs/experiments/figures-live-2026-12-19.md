@@ -128,7 +128,7 @@ The package has 127 tests.
 ## What the track is measured against
 
 FE7 makes the 18 prompts a script and runs it once, after FE5 and FE6 (about $0.80 a first-shot run, before retries
-and the judge's calls). A model is shown each picture, unlabelled and in random order, beside the baseline's (for the
+and the judge's calls). A model is shown each picture, unlabeled and in random order, beside the baseline's (for the
 12 subjects it has) and this run's, with a written rubric: likeness to the subject, labels readable and attached,
 nothing overlapping or cut off, use of the card, depth and polish. It also answers yes or no for each picture: good
 enough to show. The project's owner looks at the 18 as well. It is done when:

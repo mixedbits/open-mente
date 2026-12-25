@@ -787,7 +787,7 @@ describe("what the learner didn't ask for is held back (PI2)", () => {
       reason: "Typos.",
       ops: [
         { op: "edit", block: 1, text: "The lamp is bright." },
-        { op: "edit", block: 2, text: "The room is 40 metres large." },
+        { op: "edit", block: 2, text: "The room is 40 meters large." },
         { op: "edit", block: 3, text: "The door is “never to be opened”." },
       ],
     });

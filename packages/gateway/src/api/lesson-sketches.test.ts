@@ -56,13 +56,13 @@ const LESSON: VerifiedLesson = {
   intro: "Water moves between the sea, the air and the land.",
   explore: [],
   sections: [
-    { heading: "Evaporation", body: "The sun warms the sea, and water rises as vapour." },
-    { heading: "Rain", body: "Vapour cools into clouds, and falls as rain." },
+    { heading: "Evaporation", body: "The sun warms the sea, and water rises as vapor." },
+    { heading: "Rain", body: "Vapor cools into clouds, and falls as rain." },
   ],
   workedExamples: [],
-  keyIdeas: ["Water goes round: up as vapour, down as rain."],
-  commonMistakes: ["Thinking clouds are vapour: they are droplets."],
-  cards: [{ front: "Evaporation?", back: "Water turning to vapour." }],
+  keyIdeas: ["Water goes round: up as vapor, down as rain."],
+  commonMistakes: ["Thinking clouds are vapor: they are droplets."],
+  cards: [{ front: "Evaporation?", back: "Water turning to vapor." }],
   tooBig: null,
   checkQuestions: [{ kind: "explain", question: "Why does rain fall?", rubric: ["droplets grow heavy"] }],
 };
@@ -171,7 +171,7 @@ describe("the lesson's Sketchbook", () => {
     expect(own.older).toBe(0);
     expect((await book(goalId, orbits)).sketches.map((s) => s.name)).toEqual(["An orbit"]);
 
-    // The goal's lists both, each labelled by its lesson.
+    // The goal's lists both, each labeled by its lesson.
     const all = await book(goalId);
     expect(all.sketches.map((s) => [s.name, s.from])).toEqual([
       ["An orbit", { kind: "lesson", sessionId: orbits, title: "Orbits", messageId: store.tutorMessages(orbits).at(-1)!.id }],

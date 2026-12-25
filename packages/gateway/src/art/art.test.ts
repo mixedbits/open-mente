@@ -276,7 +276,7 @@ const withWikimedia = (async (input: string | URL | Request, init?: RequestInit)
     if (q.get("titles")) return Response.json({ query: { pages: { 7: file(q.get("titles")!, 7, /photo/.test(q.get("titles")!) ? "CC BY-SA 4.0" : "Public domain") } } });
     if (/Guernica/.test(q.get("gsrsearch") ?? "")) return Response.json({ query: { pages: { 31: file("File:Picasso Guernica at the museum.jpg", 31, "Public domain") } } });
     if (/Parthenon/.test(q.get("gsrsearch") ?? "")) return Response.json({ query: { pages: { 32: file("File:The Parthenon in 1890.jpg", 32, "Public domain") } } });
-    // A search: a file under a licence that needs credit, a scan that isn't a picture format we show, and one that will do.
+    // A search: a file under a license that needs credit, a scan that isn't a picture format we show, and one that will do.
     return Response.json({ query: { pages: { 21: file("File:Cezanne Basket of Apples photo.jpg", 21, "CC BY-SA 4.0"), 22: file("File:Cezanne Basket of Apples.tif", 22, "Public domain", "image/tiff"), 23: file("File:Cézanne - The Basket of Apples.jpg", 23, "Public domain") } } });
   }
   if (url.hostname === "thumb.wikimedia.org") return new Response(JPEG, { headers: { "content-type": "image/jpeg" } });

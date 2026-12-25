@@ -68,13 +68,13 @@ const GOAL = skill
   : artGoal
   ? {
       statement: "Recognize the major Impressionist painters and describe their styles",
-      explain: "Impressionism began when painters the Salon kept out showed their own work in 1874. They painted outdoors in quick, visible strokes of colour to catch changing light, and a critic mocking Monet's Impression, Sunrise gave the movement its name.",
+      explain: "Impressionism began when painters the Salon kept out showed their own work in 1874. They painted outdoors in quick, visible strokes of color to catch changing light, and a critic mocking Monet's Impression, Sunrise gave the movement its name.",
       warmUp: "Warm-up: looking closely at a painting",
-      written: ["Monet painted outdoors", "quick strokes of colour", "their own show in 1874"],
+      written: ["Monet painted outdoors", "quick strokes of color", "their own show in 1874"],
       readBack: [/Monet/i, /1874/],
       why: "Museum visits mean more",
       chapter: "Chapter 1. In 1874 a group of painters refused by the official Paris Salon showed their work on their own. A critic mocked Monet's Impression, Sunrise, and the name Impressionism stuck. They painted outdoors, in quick visible strokes, to catch changing light.\n",
-      book: "It's the art history textbook my course follows, written by a museum curator and used in many introductory courses. It has good colour plates and dates for each work. It's light on the painters' own letters, so I'll check those in a biography.",
+      book: "It's the art history textbook my course follows, written by a museum curator and used in many introductory courses. It has good color plates and dates for each work. It's light on the painters' own letters, so I'll check those in a biography.",
     }
   : history
   ? {
@@ -112,12 +112,12 @@ const GOAL = skill
   : science
   ? {
       statement: "Understand motion in one dimension (intro kinematics)",
-      explain: "Displacement is the change in position with a direction, while distance is the total path travelled. Velocity is displacement divided by the time taken, so it has a direction too.",
+      explain: "Displacement is the change in position with a direction, while distance is the total path traveled. Velocity is displacement divided by the time taken, so it has a direction too.",
       warmUp: "Warm-up: reading a graph",
       written: ["displacement = 40 m east", "time = 4 s", "velocity = 10 m/s east"],
       readBack: [/40/, /10/],
       why: "Refreshing physics",
-      chapter: "Chapter 1. Displacement is the change in position, with a direction; distance is how far you travelled in total. Velocity is displacement per unit of time.\n",
+      chapter: "Chapter 1. Displacement is the change in position, with a direction; distance is how far you traveled in total. Velocity is displacement per unit of time.\n",
       book: "It's the physics textbook my course is built around, written by a university physics professor and used widely. It derives its equations and gives worked examples. It's light on everyday applications, so I'll check those against lecture videos.",
     }
   : {
@@ -251,7 +251,7 @@ async function typeMath(page: Page, scope: ReturnType<Page["locator"]>, text: st
 
 /**
  * A small, valid one-page PDF with these lines of text (Helvetica), to test reading PDFs in the browser.
- * With `figure`: a picture (a 48×36 colour gradient, drawn 240×180) with that caption under it (D97).
+ * With `figure`: a picture (a 48×36 color gradient, drawn 240×180) with that caption under it (D97).
  */
 function makePdf(lines: string[], figure?: string): Buffer {
   const esc = (t: string) => t.replace(/[\\()]/g, (c) => `\\${c}`);
@@ -442,7 +442,7 @@ async function whyThisScore(page: Page) {
   const row = (await studying.count()) ? studying.first() : earned.first();
   // GI2: the row says what is left to its next level, for this concept.
   const next = row.locator(".concept-progress");
-  if (!(await next.count()) || !/Your score is|To master it|Practised/.test(await next.innerText())) throw new Error(`the studied concept's row doesn't say what is left to its next level: ${(await next.count()) ? await next.innerText() : "(no line)"}`);
+  if (!(await next.count()) || !/Your score is|To master it|Practiced/.test(await next.innerText())) throw new Error(`the studied concept's row doesn't say what is left to its next level: ${(await next.count()) ? await next.innerText() : "(no line)"}`);
   await row.scrollIntoViewIfNeeded();
   await shot(page, "08a0a0-next-step-on-row");
   log(`next step on the row: ${(await next.innerText()).replace(/\s+/g, " ")}`);
@@ -615,7 +615,7 @@ async function skResearchSketches(page: Page) {
     "# 2 The water molecule",
     "Water, H2O, has an oxygen atom bonded to two hydrogen atoms. Its two lone pairs push the bonds together, so the molecule is bent, with an angle of about 104.5 degrees between the bonds.",
     "# 3 The bracket",
-    "The bracket is a steel block 60 mm long, 40 mm wide and 20 mm high, with a round hole 10 mm across drilled straight down through its centre. Its drawing shows it from the front, the top and the right.",
+    "The bracket is a steel block 60 mm long, 40 mm wide and 20 mm high, with a round hole 10 mm across drilled straight down through its center. Its drawing shows it from the front, the top and the right.",
   ].join("\n\n");
   // The run's budget is spent by now: none for these questions, and the run's back at the end.
   const settings = (body: object) => fetch(`${url}/api/usage/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -755,7 +755,7 @@ async function pxEditPrompt(editor: Locator, sentence: string) {
 
 /**
  * PX2–PX4 on a concept whose lesson is under way: the roadmap's made line; Build it again offers the choice of
- * prompt and its editor (opened, then cancelled: a lesson build is the dearest); the practice page's ⌄ offers it too,
+ * prompt and its editor (opened, then canceled: a lesson build is the dearest); the practice page's ⌄ offers it too,
  * and 5 problems are made with an edited prompt (one cheap call); their batch says how it was made: Edited.
  */
 async function pxPromptChoice(page: Page, title: string) {
@@ -787,8 +787,8 @@ async function pxPromptChoice(page: Page, title: string) {
   await panel.getByRole("button", { name: "Cancel", exact: true }).click();
   await panel.waitFor({ state: "detached", timeout: 5_000 });
   const queued = ((await (await fetch(`${url}/api/lesson-queue`)).json()) as { items: { conceptTitle: string }[] }).items.filter((q) => q.conceptTitle === title).length;
-  if (queued) throw new Error("cancelling the prompt editor and Build it again queued a lesson");
-  log(`PX3: Build it again offers Build it fresh / Same as last time / Edit… (${againCost}); the editor marks the change and estimates it (${editCost}); cancelled, nothing queued`);
+  if (queued) throw new Error("canceling the prompt editor and Build it again queued a lesson");
+  log(`PX3: Build it again offers Build it fresh / Same as last time / Edit… (${againCost}); the editor marks the change and estimates it (${editCost}); canceled, nothing queued`);
 
   // PX4: the practice page's ⌄ beside 5 problems offers the choice too; made with an edit, once.
   await row.getByRole("button", { name: /^More for / }).click();
@@ -927,7 +927,7 @@ const apiLog: string[] = [];
 page.on("response", async (r) => {
   if (!r.url().includes("/api/") || r.request().method() === "GET") return;
   const sse = (r.headers()["content-type"] ?? "").includes("event-stream");
-  // Error bodies, and the last events of streamed responses (done / error / cancelled).
+  // Error bodies, and the last events of streamed responses (done / error / canceled).
   const body = r.status() >= 400 || sse ? ` ${(await r.text().catch(() => "")).slice(sse ? -400 : 0, sse ? undefined : 300).replace(/\n+/g, " ⏎ ")}` : "";
   apiLog.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${r.request().method()} ${new URL(r.url()).pathname} → ${r.status()}${body}`);
 });
@@ -1104,7 +1104,7 @@ try {
   await homeCard.locator(".home-goal").click();
   await page.getByRole("heading", { level: 1, name: GOAL.statement }).waitFor({ timeout: 15_000 });
 
-  // D44: before any study, changing what the roadmap was planned for offers a rebuild (cancelled here; R1 rebuilds below).
+  // D44: before any study, changing what the roadmap was planned for offers a rebuild (canceled here; R1 rebuilds below).
   await page.getByRole("button", { name: "Edit goal" }).click();
   await page.getByLabel("Your goal").fill("Become competent at linear algebra and its proofs");
   await page.getByRole("button", { name: "Save and rebuild roadmap" }).waitFor({ timeout: 10_000 });
@@ -1163,7 +1163,7 @@ try {
     const find = page.locator(".suggested .find-link").first();
     if (!(await find.getAttribute("href"))?.startsWith("https://duckduckgo.com/?q=")) throw new Error("a suggested resource has no search link");
     // A click on it asks for a new window with window.open, which is what the desktop app hands to the
-    // browser; the link's own click is cancelled there. (Recorded, not opened: nothing leaves this run.)
+    // browser; the link's own click is canceled there. (Recorded, not opened: nothing leaves this run.)
     await page.context().route("https://duckduckgo.com/**", (route) => route.abort());
     await page.evaluate(() => {
       const w = window as unknown as { opened: string[] };
@@ -1521,7 +1521,7 @@ try {
   // The tutor's worksheet skill (WS5), in a math or science lesson: asked for a worksheet, it offers one under its reply; the
   // button opens the form on what it offered, with the cost by its button. Closed without making it.
   if (!history && !writing && !programming && !artGoal && !skill) {
-    await drawer.locator("textarea").fill("Can you make me a worksheet of 5 problems on this to practise?");
+    await drawer.locator("textarea").fill("Can you make me a worksheet of 5 problems on this to practice?");
     await drawer.getByRole("button", { name: "Send" }).click({ timeout: 120_000 }); // (enabled once the reply before it has finished)
     const offer = drawer.getByRole("list", { name: "Worksheet", exact: true }).last();
     await offer.waitFor({ timeout: 120_000 }).catch(async () => {
@@ -1566,7 +1566,7 @@ try {
     log("tutor's question box: a formula from the editor and a symbol went into the question; the formula is drawn under the box");
   }
   // The tutor graphs functions: asked for two on one graph, it writes them and the app draws both, each in its own
-  // colour, with what each is under the picture. (It used to say it could only plot points.) In a math or science
+  // color, with what each is under the picture. (It used to say it could only plot points.) In a math or science
   // lesson: another course's tutor rightly declines (TU1).
   if (!history && !writing && !programming && !artGoal && !skill) {
     await drawer.locator("textarea").fill("Graph y = x^2 and y = 2x - 1 on one graph, from -3 to 3. One sentence of text at most.");
@@ -1778,7 +1778,7 @@ try {
   await page.locator(".graph-plot .main-svg").first().waitFor({ timeout: 20_000 });
   await page.locator(".graph-drawer").getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 5_000 });
   await shot(page, "05g-graph-curve");
-  // GR5: several functions, one a line, on one graph, each in its colour and named under it as it reads.
+  // GR5: several functions, one a line, on one graph, each in its color and named under it as it reads.
   {
     const before = await graphBox.inputValue();
     await graphBox.fill("y = x^2\ny = 2x - 1\ny = -x");
@@ -1911,7 +1911,7 @@ try {
     await graphBox.fill(before);
     await graphPanel.getByRole("status").filter({ hasText: "as a function of" }).waitFor({ timeout: 10_000 });
   }
-  // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colours when the theme changes.
+  // In the dark, the graph's numbers and lines are light: it is drawn again in the theme's colors when the theme changes.
   {
     await page.emulateMedia({ colorScheme: "dark" });
     const light = (rgb: string) => {
@@ -2065,7 +2065,7 @@ try {
       await shot(page, "06a-check-formula-editor");
       await worked.locator("textarea").fill("");
       log("check: a formula from the editor and a symbol went into the answer; the formula is drawn under the box");
-      // Cancelling a term (T2): "cancel to a value" opens the editor with a struck slot and a slot for the value; it goes
+      // Canceling a term (T2): "cancel to a value" opens the editor with a struck slot and a slot for the value; it goes
       // into the answer as \cancelto, drawn under the box. Cleared afterwards.
       await worked.getByRole("button", { name: "Insert cancel to a value" }).click();
       await worked.locator("math-field").waitFor({ timeout: 30_000 });
@@ -2078,11 +2078,11 @@ try {
       await shot(page, "06a2-check-cancel-editor");
       await worked.getByRole("button", { name: "Insert", exact: true }).click();
       const cancelled = await worked.locator("textarea").inputValue();
-      if (!cancelled.includes("\\cancelto{0}{x}") || !cancelled.includes("\\cancel{y}")) throw new Error(`cancelled terms went into the answer as ${JSON.stringify(cancelled)}`);
+      if (!cancelled.includes("\\cancelto{0}{x}") || !cancelled.includes("\\cancel{y}")) throw new Error(`canceled terms went into the answer as ${JSON.stringify(cancelled)}`);
       await worked.locator(".worked-preview .katex").first().waitFor({ timeout: 5_000 });
       await shot(page, "06a3-check-cancel");
       await worked.locator("textarea").fill("");
-      log(`check: cancelled terms went into the answer (${cancelled.trim()}) and are drawn under the box`);
+      log(`check: canceled terms went into the answer (${cancelled.trim()}) and are drawn under the box`);
       // A formula copied from the question is pasted as it is written (between dollar signs), not as its glyphs: selected
       // on the page, copied with the keyboard, pasted into the answer box, where it is drawn under the box. Cleared afterwards.
       const card = page.locator(".check-question:has(.worked-answer)").first();
@@ -2119,7 +2119,7 @@ try {
       await shot(page, "06-check-choice");
       log(`check: a multiple-choice question was answered and checked against its key ("${(await choice.locator(".fit").innerText()).replace(/\s+/g, " ").slice(0, 80)}")`);
     } else log("check: this lesson has no multiple-choice question (the writer may ask at most one)");
-    // More to practise on while checking (CK2): written now, its cost by the button, added below.
+    // More to practice on while checking (CK2): written now, its cost by the button, added below.
     const more = page.locator(".more-checks");
     await more.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
     await more.getByRole("button", { name: /More (problems|check questions)/ }).click();
@@ -2956,7 +2956,7 @@ try {
     await page.getByRole("button", { name: "Approve roadmap" }).first().click();
     // (Start lesson, or Open that goal when what comes first is studied in the other goal: Review if it is proficient there.)
     await page.getByRole("button", { name: "Start lesson" }).or(page.getByRole("button", { name: /^(Open that goal|Review)$/ })).first().waitFor({ timeout: 30_000 });
-    // (Counted by the row's button: one already proficient in the other goal is labelled "Proficient" (or "Mastered"), not "In another goal", and its
+    // (Counted by the row's button: one already proficient in the other goal is labeled "Proficient" (or "Mastered"), not "In another goal", and its
     // button says Review. Nothing is studied in this new goal yet, so no Review here is its own.)
     if ((await page.locator("ol.concepts > li", { has: page.getByRole("button", { name: /^(Open that goal|Review)$/ }) }).count()) !== planned) throw new Error("the concepts the draft marked as another goal's aren't linked after approving");
     log(`planner: told of the first goal's concepts, it marked ${planned} of the new roadmap's as the same`);
@@ -3366,7 +3366,7 @@ try {
       // (A goal with one such concept has it chosen already, and no list to choose from.)
       if (await panel.locator(".worksheet-concepts input").count()) await panel.locator(".worksheet-concepts input").first().check();
       await panel.locator(".worksheet-maker select").selectOption("5"); // (the one menu of the form: how many problems)
-      // WS8: worded with names and a place; the maths is unchanged (whether the model used them is its call: logged).
+      // WS8: worded with names and a place; the math is unchanged (whether the model used them is its call: logged).
       await panel.getByLabel(/^Wording/).fill("Use the names Ana, Kofi and Mei; set the problems at a market in Accra.");
       await panel.getByText(/≈ \$|tokens/).first().waitFor({ timeout: 15_000 });
       await shot(page, "16-worksheet-maker");

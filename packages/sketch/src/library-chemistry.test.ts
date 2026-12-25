@@ -6,7 +6,7 @@ import type { Item, Pt, Scene } from "./types.ts";
 
 /** The chemistry library's gallery: molecules from atoms and bonds, the VSEPR shapes, and equations. */
 
-/** Each atom of a molecule: its element and where its centre is. */
+/** Each atom of a molecule: its element and where its center is. */
 function atomsOf(scene: Scene, molecule: string): { el: string; at: Pt }[] {
   return partsOf(scene, molecule)
     .filter((it) => it.shape.kind === "circle" && it.label)
@@ -56,7 +56,7 @@ describe("the chemistry library's gallery", () => {
     const { scene } = drawn(BONDS);
     const lines = scene.items.filter((it) => it.shape.kind === "line");
     expect(lines.length).toBe(2 + 2 + 3);
-    // Each bond stops 11 short of its atoms' centres (an atom's circle is 10, to fit "Cl"): the atoms are 40 apart.
+    // Each bond stops 11 short of its atoms' centers (an atom's circle is 10, to fit "Cl"): the atoms are 40 apart.
     expect(lines.map(lengthOf)).toEqual([18, 18, 18, 18, 18, 18, 18]);
     const ring = partsOf(scene, "b");
     expect(kindsOf(ring)).toEqual(["poly", "circle"]);

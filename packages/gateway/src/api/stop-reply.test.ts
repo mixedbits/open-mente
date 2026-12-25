@@ -18,7 +18,7 @@ import { UsageLedger } from "../usage/ledger.ts";
 import { setUsageRecorder } from "../usage/scope.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
-// Stop (TS1): the browser drops the request, the model call is cancelled, and nothing of the turn is kept.
+// Stop (TS1): the browser drops the request, the model call is canceled, and nothing of the turn is kept.
 
 let home: string;
 let store: Store;
@@ -113,7 +113,7 @@ async function askThenStop(path: string, body: unknown, stopPath?: string): Prom
   stop.abort();
   if (stopPath) await post(stopPath, {});
   await pending;
-  // The model call ends as cancelled, and is in the usage ledger like any other (what it spent is counted): one call, no more.
+  // The model call ends as canceled, and is in the usage ledger like any other (what it spent is counted): one call, no more.
   await vi.waitFor(async () => {
     await ledger.flush();
     expect(ledger.calls()).not.toHaveLength(0);
@@ -141,7 +141,7 @@ describe("a request dropped before the gateway listened for it", () => {
   });
 });
 
-describe("Stop: the model call is cancelled and nothing is kept", () => {
+describe("Stop: the model call is canceled and nothing is kept", () => {
   it("the lesson's tutor keeps neither the question nor a part of the reply, and the next question has no orphan before it", async () => {
     const goal = store.createGoal({ kind: "competence", statement: "Calculus", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
     store.addConcept(goal.id, { title: "Chain rule", pack: "math", masteryCriteria: "Differentiate compositions" });

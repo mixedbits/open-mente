@@ -73,7 +73,7 @@ const MAX_LEFT_OUT_RUNS = 500;
  * Whether a piece of a PDF's text isn't seen on its page (PI1): all of it outside the page's box (`view`: its left,
  * bottom, right and top), or letters too small to read, along the line (their size there, `hypot(a, b)`), up from it
  * (their height, `|ad − bc| / hypot(a, b)`) or squeezed together. pdf.js doesn't say how a piece is painted, so text
- * drawn invisibly or in the page's own colour can't be told from here.
+ * drawn invisibly or in the page's own color can't be told from here.
  */
 export function isUnseenPdfText(item: PdfTextItem, view: number[]): boolean {
   const letters = item.str.trim().length;

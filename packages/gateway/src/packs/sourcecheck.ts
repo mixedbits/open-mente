@@ -77,7 +77,7 @@ export async function checkAgainstSources(ctx: PackContext, items: { prompt: str
         }
       }
     } catch (err) {
-      // Cancelled (the learner left): stop, so unchecked questions aren't stored as if they had passed.
+      // Canceled (the learner left): stop, so unchecked questions aren't stored as if they had passed.
       if (ctx.signal?.aborted || err instanceof CancelledError) throw err instanceof Error ? err : new CancelledError();
       // Otherwise the check couldn't run for this source: keep what it would have checked, and say so in the log.
       console.error(`source check skipped for "${source.title.replace(/\s+/g, " ").slice(0, 80)}": ${(err as Error).message}`);

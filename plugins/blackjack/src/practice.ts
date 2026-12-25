@@ -115,7 +115,7 @@ export function restore(state: unknown): Session {
   }
   return { block: s.block, shoe: [...s.shoe], prior: s.prior, ...carried(s), ...(s.told === true ? { told: true } : {}) };
 }
-/** The table with the most decisions behind it knows best what the learner has learnt and won. */
+/** The table with the most decisions behind it knows best what the learner has learned and won. */
 function caughtUp(game: Session, from?: Session): Session {
   return from && from.record.decided > game.record.decided ? { ...game, record: from.record, won: from.won } : game;
 }

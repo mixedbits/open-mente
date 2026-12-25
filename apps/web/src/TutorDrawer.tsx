@@ -477,7 +477,7 @@ export function TutorDrawer({
       if (canAsk) void ask();
     }
   };
-  // A formula still being written isn't in the question yet: it is put in, or cancelled, before the question goes.
+  // A formula still being written isn't in the question yet: it is put in, or canceled, before the question goes.
   // While the tutor answers, Stop takes Send's place.
   const sendButton = (
     <SendOrStop busy={busy} onStop={() => replyStop.stop()} className="btn small">

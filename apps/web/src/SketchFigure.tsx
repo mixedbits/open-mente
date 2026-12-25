@@ -138,7 +138,7 @@ export function expandedLimit(svg: string): CSSProperties {
 
 /**
  * A sketch large, in a dialog sized to the window (SK8): still moving, with its steps and Replay, at most four times
- * its own size and centred. Named by the sketch's title and described by its words. Drawn by the sketchbook from the
+ * its own size and centered. Named by the sketch's title and described by its words. Drawn by the sketchbook from the
  * block, as in the text.
  */
 export function SketchDialog({ block, opener, onClose }: { block: string; opener: HTMLElement | null; onClose: () => void }) {

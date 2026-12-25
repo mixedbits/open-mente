@@ -84,8 +84,8 @@ function narrow(f: Curve, a: number, b: number, sign: 1 | -1): number {
 }
 
 /**
- * The turning points of f: a value above both its neighbours (a maximum) or below both (a minimum), made exact. A
- * spike at an asymptote also stands above its neighbours: it is left out when narrowing in finds values far beyond
+ * The turning points of f: a value above both its neighbors (a maximum) or below both (a minimum), made exact. A
+ * spike at an asymptote also stands above its neighbors: it is left out when narrowing in finds values far beyond
  * the ones around it.
  */
 function turnsOf(f: Curve, xs: number[]): { kind: "maximum" | "minimum"; x: number; y: number }[] {
@@ -95,7 +95,7 @@ function turnsOf(f: Curve, xs: number[]): { kind: "maximum" | "minimum"; x: numb
     const [before, here, after] = [ys[i - 1]!, ys[i]!, ys[i + 1]!];
     if (![before, here, after].every(Number.isFinite)) continue;
     let sign: 1 | -1;
-    // Above (or below) both neighbours: a flat step (floor(x)) is neither.
+    // Above (or below) both neighbors: a flat step (floor(x)) is neither.
     if (here > before && here > after) sign = 1;
     else if (here < before && here < after) sign = -1;
     else continue;
@@ -108,7 +108,7 @@ function turnsOf(f: Curve, xs: number[]): { kind: "maximum" | "minimum"; x: numb
     if (sign * f(xs[i]!) >= sign * f(x)) x = xs[i]!;
     const y = f(x);
     if (!Number.isFinite(y) || sign * (y - here) < -1e-12 || Math.abs(y - here) > rise) continue;
-    // A jump stands above its neighbours too: just either side of a turn the values are close to it.
+    // A jump stands above its neighbors too: just either side of a turn the values are close to it.
     const near = (xs[1]! - xs[0]!) * 1e-4;
     if (Math.abs(f(x - near) - y) + Math.abs(f(x + near) - y) > rise / 2) continue;
     found.push({ kind: sign === 1 ? "maximum" : "minimum", x, y });

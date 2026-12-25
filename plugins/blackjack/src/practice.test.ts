@@ -94,7 +94,7 @@ test("thousands of hands, played every way there is, keep every card and never g
     game = restore(practice({ action: allowed.length ? allowed[(n * 7) % allowed.length]! : n % 50 ? "next" : "drill", state: game }).game);
   }
 });
-test("a hint read and put away is still help, and an older table takes up what was learnt since", () => {
+test("a hint read and put away is still help, and an older table takes up what was learned since", () => {
   const start = practice({ action: "branch", block }).game;
   const read = practice({ action: "hints", state: practice({ action: "hints", state: start }).game }).game;
   expect(read).toMatchObject({ hints: false, told: true });

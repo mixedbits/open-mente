@@ -120,7 +120,7 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
   const setup = () => {
     const quant = store.createGoal({ ...GOAL, statement: "I want to become a Junior Quantitative Analyst" });
     const topic = store.addConcept(quant.id, { title: "Linear algebra", pack: "math", masteryCriteria: "t" });
-    const after = store.addConcept(quant.id, { title: "Portfolio optimisation", pack: "math", masteryCriteria: "p" });
+    const after = store.addConcept(quant.id, { title: "Portfolio optimization", pack: "math", masteryCriteria: "p" });
     store.addPrereq(topic, after);
     const made = store.createSubgoal(topic, null);
     const la = store.createGoal({ ...GOAL, statement: "Learn linear algebra for machine learning" });
@@ -137,7 +137,7 @@ describe("a topic covered by a goal the learner already has (D96)", () => {
     expect(store.coverCandidates(topic).map((g) => [g.slug, g.fit, g.total])).toEqual([[la.slug, true, 2], [spanish.slug, false, 1]]);
     // What is in a goal counts, not only what it is called: a goal named otherwise whose concepts are the topic's fits too,
     // and says which of its concepts are why.
-    const maths = store.createGoal({ ...GOAL, statement: "Maths I need for data science" });
+    const maths = store.createGoal({ ...GOAL, statement: "Math I need for data science" });
     for (const t of ["Linear algebra: vectors and matrices", "Eigenvalues", "Probability"]) store.addConcept(maths.id, { title: t, pack: "math", masteryCriteria: "x" });
     const found = store.coverCandidates(topic);
     expect(found.map((g) => [g.slug, g.fit])).toEqual([[la.slug, true], [maths.slug, true], [spanish.slug, false]]);

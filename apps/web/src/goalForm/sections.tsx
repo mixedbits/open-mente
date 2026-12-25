@@ -243,7 +243,7 @@ export function tutorSection(form: GoalFormState) {
         <label className={`card-choice ${mode === "relaxed" ? "selected" : ""}`}>
           <input type="radio" name="mode" checked={mode === "relaxed"} onChange={() => setMode("relaxed")} />
           <span className="option-label">Relaxed</span>
-          <span className="option-hint">Skip around: study or practise any concept, any time. Checkpoints and reviews are advice.</span>
+          <span className="option-hint">Skip around: study or practice any concept, any time. Checkpoints and reviews are advice.</span>
         </label>
         <label className={`card-choice ${mode === "strict" ? "selected" : ""}`}>
           <input type="radio" name="mode" checked={mode === "strict"} onChange={() => setMode("strict")} />

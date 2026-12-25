@@ -122,7 +122,7 @@ describe("ledger", () => {
     ]);
   });
 
-  it("records cancelled calls", async () => {
+  it("records canceled calls", async () => {
     const abort = new AbortController();
     const p = run(streamer({ "claude-opus-5-5": "hang" }), abort.signal);
     setTimeout(() => abort.abort(), 10);

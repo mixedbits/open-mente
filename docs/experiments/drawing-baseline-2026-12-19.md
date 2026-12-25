@@ -31,7 +31,7 @@ All 12 produced a picture. 3 were good.
 |---|---|---|---|---|
 | 1 | A neuron | yes | no | A circle, a straight line with four pills, stick dendrites; three labels overlap each other and the cell body; uses a third of the card; the biology library's neuron wasn't used |
 | 2 | An erupting volcano, cut through | yes | no | The best likeness (cone, conduit, chamber, ash, lava) but flat: one pale fill, strata as two dashed lines; a label wider than its shape, others over the cone's edges |
-| 3 | A heart with its blood flow | yes | no | Six labelled boxes with arrows, not a heart; boxes overlap, curved links cut through boxes, link labels far from their arrows; one line unread (a closed `flow` loop) |
+| 3 | A heart with its blood flow | yes | no | Six labeled boxes with arrows, not a heart; boxes overlap, curved links cut through boxes, link labels far from their arrows; one line unread (a closed `flow` loop) |
 | 4 | A plant cell | yes | yes | The tidiest; rounded rectangles and ellipses with no organelle detail; three labels struck through by their own arrows |
 | 5 | The water cycle | yes | no | Reads as the cycle but crude: a five-point polygon for land, an ellipse for the cloud, a box for the ocean; three of four labels struck by arrows or edges |
 | 6 | A four-stroke engine | yes | no | The weakest still: a three-sided box and a piston; all the teaching is in one cylinder's motion |
@@ -80,7 +80,7 @@ D160's rule 4 says what must stay at or below these, and what is exempt.
 ## What the track is measured against
 
 DW9 runs the same 12 prompts again, once, after the track's last feature ($0.56 a run at this cost, before the
-judge's calls). A model is given each pair of pictures, the baseline's and the new one, unlabelled and in random
+judge's calls). A model is given each pair of pictures, the baseline's and the new one, unlabeled and in random
 order, with a written rubric: likeness to the subject, labels readable and attached, nothing overlapping or cut off,
 use of the card, depth and polish. The project's owner looks at the 12 pairs as well. It is done when:
 

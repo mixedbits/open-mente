@@ -85,7 +85,7 @@ Problem sets and exams cover math, science, Python programming, history, writing
 
 - **A mastery score for every concept,** computed by code from your graded answers and weighted toward your recent work. A model grades an answer; it never sets your score.
 - **What you learn stays learned.** Mix-ups come back in the next lesson on that concept, flashcards follow spaced repetition, and earlier concepts return in later practice.
-- **Standing** shows your level in each field on a ladder people recognise, from elementary school to researcher. Take an exam to back it up. A level is marked “needs review” when it goes too long without review.
+- **Standing** shows your level in each field on a ladder people recognize, from elementary school to researcher. Take an exam to back it up. A level is marked “needs review” when it goes too long without review.
 
 ## A plan that listens
 
@@ -95,11 +95,11 @@ Ask the tutor on a goal's page why the plan is ordered as it is, or to change it
 
 ## One app for the whole house
 
-![A 7th-grade math lesson on adding fractions: bars that show a half and a third, a classmate's mistake to test, larger coloured headings, and a note that it was written for grade 7 and reads at about grade 7](docs/images/grade7-lesson.png)
+![A 7th-grade math lesson on adding fractions: bars that show a half and a third, a classmate's mistake to test, larger colored headings, and a note that it was written for grade 7 and reads at about grade 7](docs/images/grade7-lesson.png)
 
 Add a learner for each person: you, your kids, anyone you teach. Each has their own goals, level, standing, reviews and notebooks; switch between them in the sidebar. There is no sign-in.
 
-Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and the feedback. Younger learners get larger type, shorter lines and more colour, and the youngest answer with a number, a word or a pick. A 7th grader studying for the state math exam gets fraction bars and a classmate's mistake to find, with examples from recipes and sports; an adult on a quant roadmap gets the theory. Each lesson notes the grade it was written for and the grade it reads at. Past school, choose College, Graduate school or Adult, and lessons are taught the way that level learns best, in every subject.
+Set a learner's school grade and everything is written for that age: lessons, problems, the tutor and the feedback. Younger learners get larger type, shorter lines and more color, and the youngest answer with a number, a word or a pick. A 7th grader studying for the state math exam gets fraction bars and a classmate's mistake to find, with examples from recipes and sports; an adult on a quant roadmap gets the theory. Each lesson notes the grade it was written for and the grade it reads at. Past school, choose College, Graduate school or Adult, and lessons are taught the way that level learns best, in every subject.
 
 ## Read with a tutor
 

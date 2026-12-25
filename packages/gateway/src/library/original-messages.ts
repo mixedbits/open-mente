@@ -33,7 +33,7 @@ export type FromFrame = { om: 1 } & (
 /** From the app to the frame. */
 export type ToFrame = { om: 1 } & (
   /** The passages to mark, in place of any before. `note`: it has the learner's own words on it. */
-  | { type: "marks"; marks: { id: number; quote: string; note: boolean; /** The bookmark: its own colour, told by its neighbours. */ bookmark?: boolean; context?: { before: string; after: string } }[] }
+  | { type: "marks"; marks: { id: number; quote: string; note: boolean; /** The bookmark: its own color, told by its neighbors. */ bookmark?: boolean; context?: { before: string; after: string } }[] }
   /** Bring these words into view and point them out for a moment. */
   | { type: "where"; seq: number }
   | { type: "find"; seq: number; quote: string; top?: { before: string; after: string } }

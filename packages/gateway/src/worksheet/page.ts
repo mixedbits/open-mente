@@ -7,7 +7,7 @@ const PAGE = { width: 612, height: 792, side: cm(1.9), top: cm(1.8), bottom: cm(
 export const LEFT = PAGE.side;
 export const TEXT_WIDTH = PAGE.width - 2 * PAGE.side;
 
-/** A grey, from 0 (black) to 255 (white). */
+/** A gray, from 0 (black) to 255 (white). */
 export const grey = (n: number): string => `#${n.toString(16).padStart(2, "0").repeat(3)}`;
 export const INK = "#000000";
 

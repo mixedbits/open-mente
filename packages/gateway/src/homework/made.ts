@@ -80,7 +80,7 @@ export function provedAnswers(store: Store, a: Assignment): string[] {
   });
 }
 
-/** Maths as it is written, one way: `3*x**2`, `$3x^{2}$` and `3x^2` alike; `1,250` as `1250`; `\\frac{1}{2}` as `1/2`. */
+/** Math as it is written, one way: `3*x**2`, `$3x^{2}$` and `3x^2` alike; `1,250` as `1250`; `\\frac{1}{2}` as `1/2`. */
 const flat = (s: string) =>
   s
     .toLowerCase()
@@ -89,7 +89,7 @@ const flat = (s: string) =>
     .replace(/\\(cdot|times)/g, "*")
     .replace(/\$|\\[()[\]]|[{}]/g, "")
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, "")
-    // A product's `*` before a letter or a bracket, as maths leaves it out; between two numbers it stays. Not italics.
+    // A product's `*` before a letter or a bracket, as math leaves it out; between two numbers it stays. Not italics.
     .replace(/(?<=[\p{L}\p{N})])(?:\*| \* )(?=[\p{L}(])/gu, "")
     .replace(/(?<=\S) \* (?=\S)/g, "*")
     .replace(/(?<=\S) ([+\-/^=]) (?=\S)/g, "$1")

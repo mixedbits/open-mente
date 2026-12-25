@@ -112,7 +112,7 @@ export const writingPack: Pack<WritingItem> = {
     const young = youngPracticeLine(ctx.goal, true) !== null;
     if (young && item.type === "revise") return { reason: "a passage to revise is too long for a young student" };
     if (young && item.type === "essay" && item.maxWords > 12) return { reason: "a young student's piece is one short sentence" };
-    if (!young && item.type === "essay" && item.minWords < 20) return { reason: "the piece is too short to practise on" };
+    if (!young && item.type === "essay" && item.minWords < 20) return { reason: "the piece is too short to practice on" };
     if (!young && item.type === "essay" && item.maxWords - item.minWords < 20) return { reason: "the word range is too narrow" };
     if (item.type === "revise" && wordCount(item.passage) < 30) return { reason: "the passage is too short to revise" };
     return { item };

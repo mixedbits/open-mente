@@ -57,7 +57,7 @@ c = (1, 2, 3, 4)`)!;
     const x = project3d([1, 0, 0], 0, 0);
     close(x.x, 1);
     close(x.y, 0);
-    // Turned a quarter: x points away from the viewer, so it is drawn at the centre.
+    // Turned a quarter: x points away from the viewer, so it is drawn at the center.
     close(project3d([1, 0, 0], Math.PI / 2, 0).x, 0);
     // Tipped toward the viewer, the ground plane opens up: y shows as downward on the page.
     expect(project3d([0, 1, 0], 0, 0.5).y).toBeLessThan(0);

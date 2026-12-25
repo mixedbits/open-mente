@@ -30,7 +30,7 @@ describe("a sketch block in the text (SK2)", () => {
     const html = shown(STILL);
     expect(html).toContain('<figure class="sketch">');
     // Its own width goes to the page's styles, which draw it larger where there's room and scroll it where there isn't (SK12).
-    expect(html).toMatch(/<div class="sketch-picture" style="--sketch-w:[\d.]+" role="img" aria-label="The sun and the earth\. Labelled: Sun, Earth\.">\s*<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    expect(html).toMatch(/<div class="sketch-picture" style="--sketch-w:[\d.]+" role="img" aria-label="The sun and the earth\. Labeled: Sun, Earth\.">\s*<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toMatch(/<button type="button" class="sketch-expand" aria-haspopup="dialog">.*Expand<\/button>/);
     // The block's lines aren't shown as text.

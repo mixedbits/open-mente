@@ -55,10 +55,10 @@ describe("works of art a tutor names in a reply (D89)", () => {
   });
 
   it("reads a reply's goals and works together", () => {
-    const parts = replyParts("Look at it first.\nARTWORK: Claude Monet | Water Lilies\nGOAL: Learn to describe colour | It comes before interpretation.");
+    const parts = replyParts("Look at it first.\nARTWORK: Claude Monet | Water Lilies\nGOAL: Learn to describe color | It comes before interpretation.");
     expect(parts.rest).toBe("Look at it first.");
     expect(parts.works).toEqual([{ artist: "Claude Monet", title: "Water Lilies" }]);
-    expect(parts.goals.map((g) => g.title)).toEqual(["Learn to describe colour"]);
+    expect(parts.goals.map((g) => g.title)).toEqual(["Learn to describe color"]);
   });
 
   it("reads a worksheet the tutor offered out of its reply (WS5)", () => {

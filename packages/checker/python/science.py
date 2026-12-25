@@ -232,7 +232,7 @@ def om_grade_quantity(response, expected, rel, sig=None):
         got = _parse_quantity(response, scale)
     except Exception:
         return unreadable
-    # A word that isn't a unit ("metres", "about", "down"), or a comma where a decimal point was meant: not read.
+    # A word that isn't a unit ("meters", "about", "down"), or a comma where a decimal point was meant: not read.
     if isinstance(got, (tuple, sp.Tuple)) or any(type(s) is sp.Symbol for s in getattr(got, "free_symbols", set())):
         return unreadable
     want = _parse_quantity(expected)

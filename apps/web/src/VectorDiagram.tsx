@@ -3,13 +3,13 @@ import { readGraph } from "./graph.ts";
 import { angleBetween, frame2d, planeAxes, plainFormula, project3d, reach3d, show, tip, type Vector, type VectorSpec } from "./vectors.ts";
 
 /**
- * The arrows take the colours `v0` … `v5` in turn (blue, orange, green, purple, red, teal: set in the styles,
+ * The arrows take the colors `v0` … `v5` in turn (blue, orange, green, purple, red, teal: set in the styles,
  * a shade for light and one for dark, so the picture follows the app's theme). Lines, planes and what a
- * matrix does are in the `accent` colour (angles too). A field is blue when it is drawn alone, and in the text's
- * quieter colour (`muted`) beside arrows or points, so it is never taken for one of them.
+ * matrix does are in the `accent` color (angles too). A field is blue when it is drawn alone, and in the text's
+ * quieter color (`muted`) beside arrows or points, so it is never taken for one of them.
  */
 const HUES = 6;
-/** A field's colour: blue alone, the quieter text colour beside arrows or points. */
+/** A field's color: blue alone, the quieter text color beside arrows or points. */
 const fieldHue = (spec: VectorSpec) => (spec.vectors.length ? "muted" : "v0");
 /** A field's formulas as written, kept on one line when the key wraps (a break could otherwise follow a minus). */
 const formula = (parts: readonly string[]) => <span className="key-formula">({parts.join(", ")})</span>;
@@ -74,7 +74,7 @@ function fieldArrows(at: (p: number[]) => number[], places: number[][], longest:
 
 /**
  * Vectors drawn from what a tutor wrote (X2): in the plane on a grid with both axes to one scale,
- * or in space, where dragging turns the picture so depth can be seen. Each arrow has its colour,
+ * or in space, where dragging turns the picture so depth can be seen. Each arrow has its color,
  * its name beside it, and a line in the key with its components.
  */
 export function VectorDiagram({ spec }: { spec: VectorSpec }) {
@@ -114,7 +114,7 @@ const keyKind = (v: Vector): KeyKind => {
 
 /**
  * What a line of the key stands for, drawn small as it looks in the picture (an arrow, a dashed arrow, a dot, a
- * line, a patch, a wedge): one element, its shape a mask in the styles, in the colour of what it stands for.
+ * line, a patch, a wedge): one element, its shape a mask in the styles, in the color of what it stands for.
  */
 function keyMark({ kind, hue }: { kind: KeyKind; hue: string }) {
   return <span className={`key-mark ${kind} ${hue}`} aria-hidden="true" />;
@@ -147,8 +147,8 @@ export function arrow(x1: number, y1: number, x2: number, y2: number, size: numb
 }
 
 /**
- * An arrow drawn: its shaft (dashed when asked) and its head, in the colour of what holds it. An arrow `ringed`
- * ends where another's head already is: it stops 3 px short and its head has an edge in the page's colour, so
+ * An arrow drawn: its shaft (dashed when asked) and its head, in the color of what holds it. An arrow `ringed`
+ * ends where another's head already is: it stops 3 px short and its head has an edge in the page's color, so
  * both heads read.
  */
 function arrowShape({ x1, y1, x2, y2, size = HEAD, dashed = false, ringed = false }: { x1: number; y1: number; x2: number; y2: number; size?: number; dashed?: boolean; ringed?: boolean }) {
@@ -169,8 +169,8 @@ function arrowShape({ x1, y1, x2, y2, size = HEAD, dashed = false, ringed = fals
 type PageArrow = { x1: number; y1: number; x2: number; y2: number };
 
 /**
- * A field's arrows, in four shades of one colour by their length (how strong the field is there), each shade
- * one path: the faintest for the weakest quarter, full colour for the strongest.
+ * A field's arrows, in four shades of one color by their length (how strong the field is there), each shade
+ * one path: the faintest for the weakest quarter, full color for the strongest.
  */
 function fieldShape({ arrows, hue }: { arrows: PageArrow[]; hue: string }) {
   const length = (a: PageArrow) => Math.hypot(a.x2 - a.x1, a.y2 - a.y1);
@@ -187,7 +187,7 @@ function fieldShape({ arrows, hue }: { arrows: PageArrow[]; hue: string }) {
   );
 }
 
-/** Many small arrows as one path (a field's): each a shaft and a head; the path is stroked and filled in one colour. */
+/** Many small arrows as one path (a field's): each a shaft and a head; the path is stroked and filled in one color. */
 function arrowsPath(arrows: { x1: number; y1: number; x2: number; y2: number }[], size: number): string {
   let d = "";
   for (const { x1, y1, x2, y2 } of arrows) {
@@ -197,7 +197,7 @@ function arrowsPath(arrows: { x1: number; y1: number; x2: number; y2: number }[]
   return d;
 }
 
-/** A field's arrow moved back by half its length, so it is centred on the place it is for. */
+/** A field's arrow moved back by half its length, so it is centered on the place it is for. */
 function centred(f: { from: number[]; to: number[] }): { from: number[]; to: number[] } {
   const half = f.to.map((c, i) => (c - f.from[i]!) / 2);
   return { from: f.from.map((c, i) => c - half[i]!), to: f.to.map((c, i) => c - half[i]!) };
@@ -264,11 +264,11 @@ function onCanvas(s: Spot, half: number): Spot {
 
 /**
  * How much a shape about `centre` can be kept of its size and stay on the picture, 6 px in from its edges:
- * 1 when it fits, less when a corner would go past an edge (the centre is on the picture).
+ * 1 when it fits, less when a corner would go past an edge (the center is on the picture).
  */
 function fits(centre: Spot, corners: Spot[]): number {
   const [lo, hi] = [6, SIZE - 6];
-  // What part of the way from the centre to a corner, along one axis, stays inside.
+  // What part of the way from the center to a corner, along one axis, stays inside.
   const inside = (c: number, p: number) => {
     if (p < lo) return (c - lo) / (c - p);
     if (p > hi) return (hi - c) / (p - c);
@@ -363,9 +363,9 @@ interface PlacedName {
   x: number;
   y: number;
   label: string;
-  /** Its colour: the arrow's or point's, or the accent for a line or plane. */
+  /** Its color: the arrow's or point's, or the accent for a line or plane. */
   hue: string;
-  /** Set from its start (beside a point or a line), not centred on its spot. */
+  /** Set from its start (beside a point or a line), not centered on its spot. */
   start: boolean;
 }
 
@@ -399,7 +399,7 @@ function placeNames(spec: VectorSpec, page: (p: readonly number[]) => Spot, line
   return names;
 }
 
-/** The names, drawn last so each is over every line, with a halo in the page's colour. */
+/** The names, drawn last so each is over every line, with a halo in the page's color. */
 function namesText({ names }: { names: PlacedName[] }) {
   return names.map((n, i) => nameText(n, `n${i}`));
 }
@@ -472,7 +472,7 @@ function Plane({ spec, id }: { spec: VectorSpec; id: string }) {
           fieldShape({
             hue: fieldHue(spec),
             arrows:
-              // In the middle of each square of the grid, each arrow centred on its place and at most 0.6 of a square
+              // In the middle of each square of the grid, each arrow centered on its place and at most 0.6 of a square
               // long: none reaches an axis or its numbers.
               fieldArrows(field, xs.slice(1).flatMap((x) => ys.slice(1).map((y) => [x - step / 2, y - step / 2])), step * 0.6)
                 .map(centred)
@@ -526,7 +526,7 @@ function Plane({ spec, id }: { spec: VectorSpec; id: string }) {
           </g>
         );
       })}
-      {/* Names last, over every line, each with a halo in the page's colour. */}
+      {/* Names last, over every line, each with a halo in the page's color. */}
       {namesText({ names: names })}
     </svg>
   );

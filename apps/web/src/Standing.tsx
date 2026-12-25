@@ -106,7 +106,7 @@ function HowItWorks({ exams }: { exams: StandingState["exams"]["calibration"] })
       </p>
       {examined > 0 && (
         <p>
-          Standing exams passed: {passed} of {examined}.{generous && " Your levels from practice may be generous: keep practising before the next exam."}
+          Standing exams passed: {passed} of {examined}.{generous && " Your levels from practice may be generous: keep practicing before the next exam."}
         </p>
       )}
     </details>

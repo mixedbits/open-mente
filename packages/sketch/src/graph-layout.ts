@@ -7,8 +7,8 @@ import type { Item, Placement, Pt, Scene } from "./types.ts";
  * A graph is laid out in stages (Sugiyama). Links that close a cycle are turned round; each shape gets a layer (the
  * longest path to it, a shape nothing points to just before the first it points to); a link longer than one layer
  * gets a bend in each layer it passes. The shapes in each layer are ordered to cross fewer links: a few sweeps that
- * sort each layer by its neighbours' medians, each followed by swapping neighbours that cross less swapped. Then each
- * gets a place as near its neighbours as the gaps allow. A tree is laid out tidily instead (Reingold–Tilford).
+ * sort each layer by its neighbors' medians, each followed by swapping neighbors that cross less swapped. Then each
+ * gets a place as near its neighbors as the gaps allow. A tree is laid out tidily instead (Reingold–Tilford).
  *
  * Links are routed square, in channels: each side of a shape gives its links their own ports, spread evenly and in the
  * order of where they go, so they don't cross at the shape; across each gap between layers, runs that would overlap
@@ -35,13 +35,13 @@ export interface Routed {
 /** Bends of links across layers, in all: a cap on the work, far above any drawing that can be read. */
 const MAX_BENDS = 2000;
 /**
- * Sweeps of the crossing reduction, and passes of swapping neighbours after each: caps on the work. It also stops
+ * Sweeps of the crossing reduction, and passes of swapping neighbors after each: caps on the work. It also stops
  * once two sweeps in a row find no fewer crossings.
  */
 const SWEEPS = 6;
 const SWAP_PASSES = 4;
 const SWEEPS_WITHOUT_GAIN = 2;
-/** Rounds of moving each layer's shapes toward their neighbours. */
+/** Rounds of moving each layer's shapes toward their neighbors. */
 const ROUNDS = 4;
 /** How far short of a shape a link ends. */
 const MARGIN = 2;
@@ -71,7 +71,7 @@ interface Node {
   w: number;
   d: number;
   layer: number;
-  /** Its centre across the layers. */
+  /** Its center across the layers. */
   u: number;
   up: number[];
   down: number[];
@@ -265,7 +265,7 @@ function median(values: number[]): number {
   return (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** Orders a layer by the median place of each node's neighbours on one side; a node with none keeps its place. */
+/** Orders a layer by the median place of each node's neighbors on one side; a node with none keeps its place. */
 function sortByMedian(layer: number[], nodes: Node[], side: "up" | "down", place: number[]): void {
   const key = new Map<number, number>();
   for (const n of layer) {
@@ -299,14 +299,14 @@ function crossings(layers: number[][], nodes: Node[]): number {
   return count;
 }
 
-/** How many of two neighbours' links to one side cross, with `a` before `b`. */
+/** How many of two neighbors' links to one side cross, with `a` before `b`. */
 function pairCrossings(a: number, b: number, nodes: Node[], side: "up" | "down", place: number[]): number {
   let count = 0;
   for (const p of nodes[a]![side]) for (const q of nodes[b]![side]) if (place[p]! > place[q]!) count++;
   return count;
 }
 
-/** Swaps each pair of neighbours in a layer whose links cross less swapped; true if any were. */
+/** Swaps each pair of neighbors in a layer whose links cross less swapped; true if any were. */
 function swapNeighbours(layer: number[], nodes: Node[], place: number[]): boolean {
   let swapped = false;
   for (let i = 0; i + 1 < layer.length; i++) {
@@ -326,7 +326,7 @@ function swapNeighbours(layer: number[], nodes: Node[], place: number[]): boolea
 
 /**
  * Orders each layer to cross fewer links: sweeps down and up in turn, sorting by medians, each sweep followed by a few
- * passes of swapping neighbours. Keeps the order with the fewest crossings.
+ * passes of swapping neighbors. Keeps the order with the fewest crossings.
  */
 function reduceCrossings(layers: number[][], nodes: Node[]): number[][] {
   let best = layers.map((layer) => [...layer]);
@@ -353,16 +353,16 @@ function reduceCrossings(layers: number[][], nodes: Node[]): number[][] {
   return best;
 }
 
-/** The least distance between two neighbours' centres in a layer. */
+/** The least distance between two neighbors' centers in a layer. */
 function separation(a: Node, b: Node, gap: number): number {
   const bothShapes = a.item && b.item;
-  // A bend keeps clear of its neighbours however small the gap, so its link never grazes a box.
+  // A bend keeps clear of its neighbors however small the gap, so its link never grazes a box.
   return (a.w + b.w) / 2 + (bothShapes ? gap : Math.max(gap / 2, TRACK));
 }
 
 /**
  * The places nearest the wished ones that keep each node its separation from the one before: least squares under
- * those limits, by pooling neighbours that would be too close (pool adjacent violators).
+ * those limits, by pooling neighbors that would be too close (pool adjacent violators).
  */
 function nearestPlaces(wished: number[], seps: number[], weights: number[]): number[] {
   const offsets: number[] = [];
@@ -404,7 +404,7 @@ function alignLayer(layer: number[], nodes: Node[], side: "up" | "down", gap: nu
   layer.forEach((n, i) => (nodes[n]!.u = places[i]!));
 }
 
-/** Each node's place across its layer: packed, then moved toward its neighbours, a few times down and up. */
+/** Each node's place across its layer: packed, then moved toward its neighbors, a few times down and up. */
 function assignPlaces(layers: number[][], nodes: Node[], gap: number): void {
   for (const layer of layers) {
     let u = 0;
@@ -430,7 +430,7 @@ function layoutGraph(nodes: Node[], edges: Edge[], gap: number): number[][] {
   return layers;
 }
 
-/** A subtree's outline: its left and right edge at each depth, from its root's centre. */
+/** A subtree's outline: its left and right edge at each depth, from its root's center. */
 interface Outline {
   left: number[];
   right: number[];
@@ -662,7 +662,7 @@ function byGap(stretches: Stretch[]): Map<number, Stretch[]> {
 
 /**
  * A run's end on a shape in line with a run leaving the layer above: the two would be drawn one over the other. The
- * end moves along its side to the nearest place clear of every run leaving, between the side's neighbouring ports so
+ * end moves along its side to the nearest place clear of every run leaving, between the side's neighboring ports so
  * their order stays; it stays put when there is no such place.
  */
 function clearOfLeaving(gap: Stretch[], arriving: Stretch, range: [number, number], side: number[], ends: number[], self: number): number {
@@ -793,7 +793,7 @@ const MAX_STACK = 8;
 
 /**
  * How deep each gap is: enough for its tracks and a stub out of each shape; with a label, enough for it beside its
- * link clear of an arrowhead: by the middle of a link straight across, or beside a stub past the tracks. Labelled
+ * link clear of an arrowhead: by the middle of a link straight across, or beside a stub past the tracks. Labeled
  * links between the same two shapes run close together, too close for their labels side by side: the gap is deep
  * enough for those labels one past another (up to `MAX_STACK`).
  */
@@ -874,7 +874,7 @@ function routeEdge(edge: Edge, nodes: Node[], bands: Band[], stretches: Stretch[
   return simplify(pts);
 }
 
-/** How far to move the laid-out picture: centred on `at`, or under what is already laid out, or on the canvas. */
+/** How far to move the laid-out picture: centered on `at`, or under what is already laid out, or on the canvas. */
 function placement(extent: Box, p: Graph, scene: Scene, above: Box | undefined): Pt {
   const [cx, cy] = centre(extent);
   if (p.at) return [p.at[0] - cx, p.at[1] - cy];

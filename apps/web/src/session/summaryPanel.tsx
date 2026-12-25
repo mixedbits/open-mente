@@ -12,7 +12,7 @@ import { ObjectiveResults, objectiveResults } from "./objectiveResults.tsx";
 /** What this lesson did for the concept, and so what comes next. */
 function whatComesNext(concept: string, now: NonNullable<SessionSummary["standing"]>) {
   if (now.mastered) return <>You've mastered <strong>{concept}</strong>: your roadmap moves on from it.</>;
-  if (now.proficient) return <>You're proficient in <strong>{concept}</strong>: you've shown you can do it, and your roadmap moves on from it. Practise it, and it is mastered once it holds up on a later day.</>;
+  if (now.proficient) return <>You're proficient in <strong>{concept}</strong>: you've shown you can do it, and your roadmap moves on from it. Practice it, and it is mastered once it holds up on a later day.</>;
   if (now.estimate !== null) return <>Your work on <strong>{concept}</strong> is now at {standing(now.estimate, false)}: that is your recent graded answers on it, the latest counting most. There is more to do on it: another lesson, a new one, goes back over what was shaky.</>;
   return null;
 }

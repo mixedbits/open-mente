@@ -16,7 +16,7 @@ import type { Drawn } from "./drawings.ts";
  *     ```
  *
  * From kindergarten shapes to graduate geometry: points given or constructed (midpoints, feet, intersections, a
- * triangle's centres, reflections, rotations, dilations), segments, rays, lines, polygons and regular polygons,
+ * triangle's centers, reflections, rotations, dilations), segments, rays, lines, polygons and regular polygons,
  * circles, arcs, sectors, tangents, bisectors, ellipses, parabolas and hyperbolas, axes and a grid when the
  * figure is on coordinates, the marks of a figure (lengths, heights, angles, right angles, equal and parallel
  * sides), hyperbolic lines in the Poincaré disk, solids in perspective with their hidden edges dashed, and the
@@ -32,7 +32,7 @@ type Pt3 = [number, number, number];
 export const GEOMETRY_HELP =
   'The app draws geometry figures for you, exactly, as a textbook would: put a fenced block with the language "geometry" on lines of its own where the figure should appear, one figure a block, like this:\n```geometry\ntitle: A trapezoid\nA = (0, 0)\nB = (8, 0)\nC = (6, 4)\nD = (2, 4)\npolygon A B C D shaded\nside A B: 8 cm\nheight D to A B: 4 cm\n```\n' +
   "Plane figures are drawn to scale from their points, one statement a line. Points are capital letters (with a digit or ' after: A1, A'): `A = (0, 0)`, or constructed: `M = midpoint A B` · `F = foot C on A B` · `P = intersection A B and C D` (of the lines) · `P = intersection A B and circle O` (add `2` for the other point) · `G = centroid A B C` (also `circumcenter`, `incenter`, `orthocenter`) · `P = on circle O at 30°` · `P = along A B at 0.25` · `A' = reflect A over B C` (or `over O`, a point) · `A' = rotate A about O by 90°` · `A' = translate A by (3, 1)` · `A' = dilate A from O by 2`; add `hidden` to use a point without showing it. " +
-  "Then: `polygon A B C D` · `regular 6 centre O radius 3` (add `named A B C D E F` to name its vertices) · `segment A B` · `ray A B` · `line A B` (across the figure) · `circle O radius 3` · `circle O through A` · `circle through A B C` · `incircle A B C` · `arc O from A to B` (counterclockwise) · `sector O radius 3 from 0° to 90°` · `tangent to circle O at A` · `bisector A B C` (of the angle at B) · `perpendicular bisector A B` · `perpendicular to A B through C` · `parallel to A B through C` · `ellipse O radii 4 2` (add `rotated 30°`) · `hyperbola O radii 2 1` · `parabola vertex V a 0.5` (y = a·x² from V; a negative opens down). Add `shaded` to fill a polygon, circle or ellipse, `dashed` to any line or circle. " +
+  "Then: `polygon A B C D` · `regular 6 center O radius 3` (add `named A B C D E F` to name its vertices) · `segment A B` · `ray A B` · `line A B` (across the figure) · `circle O radius 3` · `circle O through A` · `circle through A B C` · `incircle A B C` · `arc O from A to B` (counterclockwise) · `sector O radius 3 from 0° to 90°` · `tangent to circle O at A` · `bisector A B C` (of the angle at B) · `perpendicular bisector A B` · `perpendicular to A B through C` · `parallel to A B through C` · `ellipse O radii 4 2` (add `rotated 30°`) · `hyperbola O radii 2 1` · `parabola vertex V a 0.5` (y = a·x² from V; a negative opens down). Add `shaded` to fill a polygon, circle or ellipse, `dashed` to any line or circle. " +
   "Marks: `side A B: 8 cm` (a length or name beside a side) · `height D to A B: 4 cm` (dashed perpendicular with its right angle) · `angle A B C: 60°` (an arc at B, the middle letter; the label can be a letter) · `right angle A B C` · `equal A B, C D` (tick marks; a second `equal` line gets two ticks) · `parallel A B, D C` (arrows) · `radius O: 3 cm` or `diameter O: 6 cm` (drawn in the circle at O; `radius O at 45°: 3 cm` turns it) · `text (2, 1): A = 12 cm²`. Add `axes` and, if wanted, `grid` for a figure on coordinates (points alone can then be plotted); without them there are none. `poincare disk` draws the unit disk; `geodesic A B` draws the hyperbolic segment between two points inside it, and `geodesic line A B` the whole hyperbolic line through them. " +
   "Solids, in perspective with hidden edges dashed, from dimensions that are numbers (an optional unit at the end) or single letters (then drawn in typical proportions): `box 5 by 3 by 2 cm` (length by width by height) · `cube 3 cm` · `cylinder radius 2 height 5 cm` · `cone radius 2 height 4 cm` · `frustum radii 3 2 height 4 cm` · `sphere radius 3 cm` · `hemisphere radius 3 cm` · `prism base 4 height 3 length 6 cm` (a triangular prism) · `pyramid base 4 height 5 cm` (square base) · `tetrahedron 3 cm` · `octahedron 3 cm` · `net cube 2 cm` · `net box 4 by 3 by 2 cm` (unfolded, with lengths). Up to 3 solids a block, side by side, beside any plane figure. " +
   "Labels are short (up to 24 characters: letters, numbers, units, °, ², ³, =, +, −, ×, /, π, √, ?). The figure is drawn to scale from your numbers, so make them agree with what you state; what you write about a figure must be true of it. A line the app can't read is left out, and nothing else can go in a geometry block.";
@@ -75,7 +75,7 @@ type Item =
   | { kind: "text"; at: Pt; label: string }
   | { kind: "geodesic"; a: string; b: string; whole: boolean; style: Style };
 
-/** A solid's dimension: a number (drawn to scale, labelled with it and the unit) or a letter (labelled with it). */
+/** A solid's dimension: a number (drawn to scale, labeled with it and the unit) or a letter (labeled with it). */
 interface Dim {
   value: number | null;
   label: string;
@@ -412,7 +412,7 @@ function readLine(raw: string, r: Reading): void {
     const pts = words.slice(1);
     if (pts.length >= 3 && pts.length <= 12 && allNamed(pts)) fig.items.push({ kind: "polygon", points: pts, style });
   } else if (key === "regular" && words[2] === "centre" || key === "regular" && words[2] === "center") {
-    // regular 6 centre O radius 3 [named A B C D E F]
+    // regular 6 center O radius 3 [named A B C D E F]
     const n = num(words[1]);
     const o = P(words[3]);
     const radius = num(words[5]);
@@ -421,7 +421,7 @@ function readLine(raw: string, r: Reading): void {
     if (names.length && (names.length !== n || !names.every((x) => NAME.test(x)))) return;
     const vertices: string[] = [];
     for (let i = 0; i < n; i++) {
-      // A side at the bottom: the first vertex below and to the left of the centre.
+      // A side at the bottom: the first vertex below and to the left of the center.
       const a = -90 - 180 / n + (360 * i) / n;
       const name = names[i] ?? `_${fig.items.length}_${i}`;
       fig.points.set(name, add(o, [radius * Math.cos(rad(a)), radius * Math.sin(rad(a))]));
@@ -436,10 +436,10 @@ function readLine(raw: string, r: Reading): void {
     if (a && b && len(sub(b, a)) > 0) fig.items.push({ kind: "line", through: a, dir: sub(b, a), style, about: `the line ${words[1]}${words[2]}` });
   } else if (key === "circle") {
     // circle O radius 3 · circle O through A · circle through A B C
-    if (words[2] === "radius" && words.length === 4) circleAt(words[1]!, num(words[3]) ?? 0, `a circle centred at ${words[1]}`);
+    if (words[2] === "radius" && words.length === 4) circleAt(words[1]!, num(words[3]) ?? 0, `a circle centered at ${words[1]}`);
     else if (words[2] === "through" && words.length === 4) {
       const [o, a] = [P(words[1]), P(words[3])];
-      if (o && a) circleAt(words[1]!, len(sub(a, o)), `a circle centred at ${words[1]} through ${words[3]}`);
+      if (o && a) circleAt(words[1]!, len(sub(a, o)), `a circle centered at ${words[1]} through ${words[3]}`);
     } else if (words[1] === "through" && words.length === 5) {
       const [a, b, c] = [P(words[2]), P(words[3]), P(words[4])];
       const o = a && b && c ? circumcentre(a, b, c) : null;
@@ -547,7 +547,7 @@ const PARALLEL_TOLERANCE = 2;
 /** Enough for a writer to fix a figure: one wrong label can disagree with every other one. */
 const DISAGREEMENTS_MAX = 8;
 
-/** A length the figure labels with a number: what it is, how long it is drawn, and what it is labelled. */
+/** A length the figure labels with a number: what it is, how long it is drawn, and what it is labeled. */
 interface LabelledLength {
   name: string;
   drawn: number;
@@ -568,7 +568,7 @@ function measurement(label: string): { value: number; unit: string } | null {
   const unit = m[3]!.toLowerCase();
   if (!(value > 0)) return null;
   if (!unit && !named) return null;
-  // One letter is a unit only for metres.
+  // One letter is a unit only for meters.
   if (unit.length === 1 && unit !== "m") return null;
   return { value, unit };
 }
@@ -587,7 +587,7 @@ function angleAt(a: Pt, o: Pt, c: Pt): number | null {
   return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
 }
 
-/** The circle a radius or diameter mark is drawn in: the last one centred at its point, as it is drawn. */
+/** The circle a radius or diameter mark is drawn in: the last one centered at its point, as it is drawn. */
 function circleOf(fig: Figure, centre: string): Extract<Item, { kind: "circle" }> | undefined {
   const at = fig.points.get(centre);
   return [...fig.items].reverse().find((x): x is Extract<Item, { kind: "circle" }> => x.kind === "circle" && x.centre === at);
@@ -596,7 +596,7 @@ function circleOf(fig: Figure, centre: string): Extract<Item, { kind: "circle" }
 const times = (x: number) => `${Number(x.toFixed(2))}×`;
 const degrees = (x: number) => `${Math.round(x)}°`;
 
-/** The figure's lengths labelled with numbers: sides, heights, radii and diameters. */
+/** The figure's lengths labeled with numbers: sides, heights, radii and diameters. */
 function labelledLengths(fig: Figure): LabelledLength[] {
   const P = (n: string) => fig.points.get(n)!;
   const out: LabelledLength[] = [];
@@ -620,20 +620,20 @@ function labelledLengths(fig: Figure): LabelledLength[] {
   return out;
 }
 
-/** Labelled lengths in the same unit, compared two by two: drawn in the proportions of their labels. */
+/** Labeled lengths in the same unit, compared two by two: drawn in the proportions of their labels. */
 function lengthDisagreements(fig: Figure): string[] {
   const lengths = labelledLengths(fig);
   const found: string[] = [];
   for (let i = 0; i < lengths.length; i++) {
     for (let j = i + 1; j < lengths.length; j++) {
       if (lengths[i]!.unit !== lengths[j]!.unit) continue;
-      // The longer label first: "drawn 1× as long as …, labelled 4 cm" reads more plainly than "0.5×".
+      // The longer label first: "drawn 1× as long as …, labeled 4 cm" reads more plainly than "0.5×".
       const [a, b] = lengths[i]!.value >= lengths[j]!.value ? [lengths[i]!, lengths[j]!] : [lengths[j]!, lengths[i]!];
       const labelled = a.value / b.value;
       const drawn = a.drawn / b.drawn;
       const off = drawn / labelled;
       if (off <= 1 + LENGTH_TOLERANCE && off >= 1 / (1 + LENGTH_TOLERANCE)) continue;
-      found.push(`${a.name} is labelled ${a.label} and drawn ${times(drawn)} as long as ${b.name}, labelled ${b.label} (it should be ${times(labelled)})`);
+      found.push(`${a.name} is labeled ${a.label} and drawn ${times(drawn)} as long as ${b.name}, labeled ${b.label} (it should be ${times(labelled)})`);
     }
   }
   return found;
@@ -656,7 +656,7 @@ function angleDisagreements(fig: Figure): string[] {
     // The arc is drawn on the inner side; a label for the reflex angle on the other side says the same angle.
     const inner = Math.abs(measured - labelled) <= ANGLE_TOLERANCE;
     const reflex = Math.abs(360 - measured - labelled) <= ANGLE_TOLERANCE;
-    if (!inner && !reflex) found.push(`angle ${name} is labelled ${it.label} and drawn ${degrees(measured)}`);
+    if (!inner && !reflex) found.push(`angle ${name} is labeled ${it.label} and drawn ${degrees(measured)}`);
   }
   return found;
 }
@@ -687,8 +687,8 @@ function markDisagreements(fig: Figure): string[] {
 }
 
 /**
- * Where a figure's drawing disagrees with what it states (GM3), in plain words: lengths labelled with numbers not drawn
- * in their proportions, a right angle that isn't one, an angle not drawn as labelled, equal marks on sides that aren't,
+ * Where a figure's drawing disagrees with what it states (GM3), in plain words: lengths labeled with numbers not drawn
+ * in their proportions, a right angle that isn't one, an angle not drawn as labeled, equal marks on sides that aren't,
  * parallel marks on sides that aren't. Labels that aren't measurements ("x", "2a", "?", a bare "1") say nothing to check. A solid's
  * dimensions are drawn from its own numbers, so it always agrees with them.
  */
@@ -701,9 +701,9 @@ export function figureDisagreements(fig: Figure): string[] {
 /**
  * The look, shared with the app's other drawings: the theme's ink and surface, six hues (blue, orange, green, purple,
  * red, teal) with fills of the same hue, lines of even widths with round ends, points as small dots with a ring,
- * labels with a halo. The colours are classes of a small style sheet, so a figure on a dark page gets the dark look:
- * a picture in an <img> can't read the page's CSS variables, but the browser may tell it the colour scheme (one that
- * doesn't shows the light look). On paper (`print`) the light look, in plain colours a PDF reads, and labels on a
+ * labels with a halo. The colors are classes of a small style sheet, so a figure on a dark page gets the dark look:
+ * a picture in an <img> can't read the page's CSS variables, but the browser may tell it the color scheme (one that
+ * doesn't shows the light look). On paper (`print`) the light look, in plain colors a PDF reads, and labels on a
  * box (a PDF ignores `paint-order`, and a halo drawn as a second text would put each label twice in the PDF's text).
  */
 const LIGHT = {
@@ -760,7 +760,7 @@ const TEXT = {
 };
 type TextKind = keyof typeof TEXT;
 
-/** The rules of the style sheet, each colour given by `colour` (a CSS variable on screen, the light colour on paper). */
+/** The rules of the style sheet, each color given by `colour` (a CSS variable on screen, the light color on paper). */
 function rules(colour: (r: Role) => string): string {
   return (
     `.s,.c,.t,.a,.r,.pa,.h{fill:none;stroke-linecap:round;stroke-linejoin:round}` +
@@ -793,15 +793,15 @@ function rules(colour: (r: Role) => string): string {
 }
 
 const ROLES = Object.keys(LIGHT) as Role[];
-/** A colour's variable: `--a`, `--b`, … in the order of the palette. */
+/** A color's variable: `--a`, `--b`, … in the order of the palette. */
 const varName = (r: Role) => `--${String.fromCharCode(97 + ROLES.indexOf(r))}`;
 const variables = (p: Palette) => ROLES.map((r) => `${varName(r)}:${p[r]}`).join(";");
-/** On screen: the colours as variables, the dark ones when the page is dark, and labels with a halo. */
+/** On screen: the colors as variables, the dark ones when the page is dark, and labels with a halo. */
 const SCREEN_STYLE =
   `<style>svg{${variables(LIGHT)}}${rules((r) => `var(${varName(r)})`)}` +
   `text{paint-order:stroke;stroke:var(${varName("surface")});stroke-width:4px;stroke-linejoin:round}` +
   `@media (prefers-color-scheme:dark){svg{${variables(DARK)}}.f,.fg{fill-opacity:.16}.af{fill-opacity:.3}}</style>`;
-/** On paper: the light colours, plainly (the PDF's SVG reader knows no variables). */
+/** On paper: the light colors, plainly (the PDF's SVG reader knows no variables). */
 const PRINT_STYLE = `<style>${rules((r) => LIGHT[r])}.hb{fill:${LIGHT.surface};fill-opacity:.85}</style>`;
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -812,7 +812,7 @@ const esc = (s: string) => (MARKUP.test(s) ? s.replace(/&/g, "&amp;").replace(/<
 const segmentSvg = (a: Pt, b: Pt, cls = "s") => `<line x1="${r1(a[0])}" y1="${r1(a[1])}" x2="${r1(b[0])}" y2="${r1(b[1])}" class="${cls}"/>`;
 const pathSvg = (d: string, cls = "s") => `<path d="${d}" class="${cls}"/>`;
 const circleSvg = (c: Pt, r: number, cls = "s") => `<circle cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r1(r)}" class="${cls}"/>`;
-/** A point: a small dot with a ring of the paper's colour, so it reads over lines. */
+/** A point: a small dot with a ring of the paper's color, so it reads over lines. */
 const dotSvg = (p: Pt) => `<circle cx="${r1(p[0])}" cy="${r1(p[1])}" r="3.6" class="p"/>`;
 /** The class of a line the writer drew plain or dashed. */
 const lineClass = (st: Style) => (st.dashed ? "c" : "s");
@@ -823,7 +823,7 @@ function reachOf(s: string, kind: TextKind): Pt {
   return [(s.length * t.size * t.em) / 2, t.size * 0.36];
 }
 
-/** A text centred at a place. On paper, on a box of the paper's colour so it reads across lines and fills. */
+/** A text centered at a place. On paper, on a box of the paper's color so it reads across lines and fills. */
 function textSvg(centre: Pt, s: string, kind: TextKind, print: boolean): string {
   const size = TEXT[kind].size;
   // A plain label is the style sheet's default text: it needs no class.
@@ -910,7 +910,7 @@ function conicRuns(it: Extract<Item, { kind: "conic" | "parabola" }>, fig: Figur
     for (let i = 0; i <= 96; i++) run.push(turn([it.a * Math.cos((2 * Math.PI * i) / 96), it.b * Math.sin((2 * Math.PI * i) / 96)]));
     return [run];
   }
-  // A hyperbola, out to where it is `reach` from its centre.
+  // A hyperbola, out to where it is `reach` from its center.
   const top = Math.max(1, Math.min(Math.acosh(Math.max(1.5, reach / it.a)), Math.asinh(reach / it.b)));
   const branch = (sign: number) => {
     const run: Pt[] = [];
@@ -1316,7 +1316,7 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
         const half = rad(it.from + sweep / 2);
         labels.push(placed([c[0] + r * 0.55 * Math.cos(half), c[1] - r * 0.55 * Math.sin(half)], it.label, "l"));
       }
-      words.push(`a sector of ${r1(sweep)}° centred at ${it.centre}${it.label ? `: ${it.label}` : ""}`);
+      words.push(`a sector of ${r1(sweep)}° centered at ${it.centre}${it.label ? `: ${it.label}` : ""}`);
     } else if (it.kind === "conic" || it.kind === "parabola") {
       const reach = Math.max(maxX - minX, maxY - minY);
       const filled = st.shaded && it.kind === "conic" && it.shape === "ellipse";
@@ -1328,7 +1328,7 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
         if (filled) fills.push(pathSvg(d, `${lineClass(st)} f`));
         else strokes.push(pathSvg(d, lineClass(st)));
       }
-      words.push(it.kind === "parabola" ? `a parabola with vertex ${it.vertex}` : `${it.shape === "ellipse" ? "an ellipse" : "a hyperbola"} centred at ${it.centre}`);
+      words.push(it.kind === "parabola" ? `a parabola with vertex ${it.vertex}` : `${it.shape === "ellipse" ? "an ellipse" : "a hyperbola"} centered at ${it.centre}`);
     } else if (it.kind === "geodesic") {
       const [a, b] = [fig.points.get(it.a)!, fig.points.get(it.b)!];
       // A point moved out of the disk after the line was read has no hyperbolic line.
@@ -1336,7 +1336,7 @@ function drawPlane(fig: Figure, room: Pt, view: PlaneView = {}): { body: string;
       const g = geodesic(a, b);
       const cls = st.dashed ? "h k" : "h";
       if (g.kind === "segment") {
-        // Through the centre: a diameter, or the part of it between the points.
+        // Through the center: a diameter, or the part of it between the points.
         const d = unit(len(sub(b, a)) > 1e-9 ? sub(b, a) : a);
         strokes.push(it.whole ? line(at(mul(d, -1)), at(d), cls) : line(at(a), at(b), cls));
       } else if (it.whole) {
@@ -1783,7 +1783,7 @@ function itemKey(it: Item): string {
   return `${it.kind} ${namesIn(it).join(" ")}${extra}`;
 }
 
-/** What a labelled item measures in a figure: a length, an angle in degrees, or whether a mark holds (1 or 0). Null for anything else. */
+/** What a labeled item measures in a figure: a length, an angle in degrees, or whether a mark holds (1 or 0). Null for anything else. */
 function measureOf(it: Item, fig: Figure): number | null {
   const at = (n: string) => fig.points.get(n)!;
   if (it.kind === "side") return len(sub(at(it.b), at(it.a)));

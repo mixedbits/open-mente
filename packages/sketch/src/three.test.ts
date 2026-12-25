@@ -46,7 +46,7 @@ mesh (0, 0, 0) (10, 0, 0) (0, 10, 0) (0, 0, 10) faces (0, 2, 1) (0, 1, 3) (0, 3,
     expect(svg).toContain('<g class="sk-3d"><polygon');
     expect(svg).toContain(">Corner</text>");
     expect(svg).not.toMatch(/NaN|Infinity/);
-    expect(words).toContain("Labelled: Box, Corner.");
+    expect(words).toContain("Labeled: Box, Corner.");
   });
 
   it("turns an extrusion drawn clockwise to face out like one drawn counterclockwise", () => {

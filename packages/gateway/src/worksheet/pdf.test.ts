@@ -96,7 +96,7 @@ async function textModes(pdf: Buffer): Promise<number[]> {
   return modes;
 }
 
-/** The fill and stroke colours a PDF's pages set, as "#rrggbb". */
+/** The fill and stroke colors a PDF's pages set, as "#rrggbb". */
 async function colours(pdf: Buffer): Promise<Set<string>> {
   const doc = await getDocument({ data: new Uint8Array(pdf), verbosity: 0 }).promise;
   const found = new Set<string>();
@@ -117,10 +117,10 @@ describe("the worksheet's PDF (D103, WS2, SZ1)", () => {
     expect(withoutHalos(plain)).toBe(plain);
   });
 
-  it("prints a drawing made by code in its light colours (LR4b)", async () => {
+  it("prints a drawing made by code in its light colors (LR4b)", async () => {
     const { pdf } = await worksheetPdf({ ...SHEET, items: [numeric("Look:\n\n```draw\nfraction-bars 3/4\nhundred-chart 5\nten-frame 14\n```")] });
     const used = await colours(pdf);
-    // The light ink, a bar's blue, the marked square's orange; none of the dark-mode colours (paper, ink, blue).
+    // The light ink, a bar's blue, the marked square's orange; none of the dark-mode colors (paper, ink, blue).
     for (const light of ["#1f1a12", "#4a7fd6", "#d4581c"]) expect(used).toContain(light);
     for (const dark of ["#1d1a16", "#eee8de", "#7fadf5"]) expect(used).not.toContain(dark);
   });
@@ -460,10 +460,10 @@ describe("a document of the app's own on paper (a report card, GI6b)", () => {
 
   it("keeps a heading on the page with what follows it", async () => {
     const filler = Array.from({ length: 34 }, (_, i) => ({ kind: "paragraph" as const, text: `Line ${i + 1} of what came before.` }));
-    const { pdf } = await documentPdf({ ...CARD, blocks: [...filler, { kind: "heading", text: "Keep practising" }, { kind: "list", items: ["Continuity: practise it."] }] });
+    const { pdf } = await documentPdf({ ...CARD, blocks: [...filler, { kind: "heading", text: "Keep practicing" }, { kind: "list", items: ["Continuity: practice it."] }] });
     const { pages } = await readPdf(pdf);
     const at = (text: string) => pages.findIndex((p) => p.text.includes(text));
     expect(pages.length).toBeGreaterThan(1);
-    expect(at("Keep practising")).toBe(at("Continuity: practise it."));
+    expect(at("Keep practicing")).toBe(at("Continuity: practice it."));
   });
 });

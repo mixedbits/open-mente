@@ -231,7 +231,7 @@ export class SessionPreparer {
   ): Promise<SessionRow> {
     const current = this.#deps.store.currentSession(goalId);
     const notReady = () => new StateError("conflict", "This lesson isn't ready: it is built through the queue.");
-    /** Asked only to take: a lesson would have to be written for this. (Checked before anything is cancelled or set aside.) */
+    /** Asked only to take: a lesson would have to be written for this. (Checked before anything is canceled or set aside.) */
     const wouldWrite = (chosen: string | null, focus: string | null) => takeOnly && this.#wouldWriteLesson(goalId, chosen, focus);
     /** Join the preparation in flight, or start one: never one that writes a lesson when asked only to take. */
     const prepare = (chosen: string | null = null, focus: string | null = null): Promise<SessionRow> => {
@@ -278,7 +278,7 @@ export class SessionPreparer {
     if (regenerate) {
       if (wouldWrite(chosenId, context)) throw notReady();
       if (this.#inflight.has(goalId)) this.cancel(goalId);
-      // Let a cancelled run record its "discarded" status before replacing it.
+      // Let a canceled run record its "discarded" status before replacing it.
       await this.#inflight.get(goalId)?.promise.catch(() => {});
       if (current && current.status !== "done") {
         this.stopPractice(current.id);
@@ -574,7 +574,7 @@ export class SessionPreparer {
         made.rejectedPractice = r.rejected.length;
 
         // Interleaving: two problems on the earlier concept practiced longest ago, so older
-        // material gets retrieved, not just recognised on a flashcard.
+        // material gets retrieved, not just recognized on a flashcard.
         const earlier = interleaveCandidate(store, goal.id, concepts, concept.id);
         const earlierPack = earlier ? packFor(earlier, goal.id) : undefined;
         if (earlier && earlierPack && (!earlierPack.needsVerifier || this.#deps.verifier) && (earlierPack.minutesPerItem ?? 5) < 10) {
@@ -608,7 +608,7 @@ export class SessionPreparer {
     return done;
   }
 
-  /** Resolves once any in-flight preparation for the goal has finished (or been cancelled). */
+  /** Resolves once any in-flight preparation for the goal has finished (or been canceled). */
   async settled(goalId: string): Promise<void> {
     await this.#inflight.get(goalId)?.promise.catch(() => {});
   }
@@ -720,7 +720,7 @@ export class SessionPreparer {
       return done;
     } catch (err) {
       if (signal.aborted || err instanceof CancelledError) {
-        store.updateSession(id, { status: "discarded", error: "Cancelled." });
+        store.updateSession(id, { status: "discarded", error: "Canceled." });
         throw new CancelledError();
       }
       store.updateSession(id, { status: "failed", error: (err as Error).message });

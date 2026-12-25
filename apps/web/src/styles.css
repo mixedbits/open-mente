@@ -230,7 +230,7 @@ details.advanced[open] summary { margin-bottom: 10px; }
 .icon-btn:hover { background: var(--surface-2); color: var(--err); }
 
 /* ---------- app shell (after onboarding) ---------- */
-/* The sidebar colour is painted on the grid so it runs the full height of long pages. */
+/* The sidebar color is painted on the grid so it runs the full height of long pages. */
 .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; background: linear-gradient(to right, var(--surface-2) 247px, var(--line) 247px 248px, transparent 248px); }
 .sidebar { display: flex; flex-direction: column; gap: 20px; padding: 20px 14px; position: sticky; top: 0; height: 100vh; }
 .sidebar .brand { padding: 2px 8px 6px; }
@@ -433,9 +433,9 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
 .math-text p { margin: 0; }
 /* A drawing made by code: on a white card of its own, in light and dark, never wider than the text. */
 .math-text .drawing { display: block; max-width: 100%; height: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; }
-/* A sketch (SK2): the sketchbook draws on paper white; in dark mode its card is the surface and its colours the
+/* A sketch (SK2): the sketchbook draws on paper white; in dark mode its card is the surface and its colors the
    package's DARK palette (below). Drawn a quarter larger than
-   its own size where there is room (its text then the page's size), centred; where there isn't, it shrinks, never
+   its own size where there is room (its text then the page's size), centered; where there isn't, it shrinks, never
    below 92% (its text at least 11px), and scrolls across (SK12). --sketch-w: its own width, set by the page. Its width
    is contained, so the picture's least width can't widen the reply, card or column it is in: it scrolls inside. */
 .sketch { margin: 10px 0; }
@@ -454,7 +454,7 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .sketch-dialog .head-row h2 { margin: 0; font-size: 18px; }
 .sketch-dialog .sketch { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 8px 0 0; }
 .sketch-dialog .sketch-picture { flex: 1; min-height: 0; max-width: none; overflow: auto; display: flex; align-items: safe center; justify-content: safe center; }
-/* At most four times its own size (SK10), centred: a small sketch's labels don't grow huge. */
+/* At most four times its own size (SK10), centered: a small sketch's labels don't grow huge. */
 .sketch-dialog .sketch-picture svg { width: 100%; height: 100%; max-width: var(--sketch-max-w, none); max-height: var(--sketch-max-h, none); min-width: calc(var(--sketch-w, 400) * 0.92px); }
 /* A figure (FE4): FigureFactory draws its own card, in the light or dark theme, so it gets no frame of its own. Never
    wider than the text: the engine lays it out to the room it has, and its SVG scales down past that. */
@@ -490,7 +490,7 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .sketchbook-text .note-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sketchbook-text .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sketchbook-older { margin: 10px 0 0; font-size: 13px; }
-/* A sketch in dark mode: each light colour the sketchbook draws with (its LIGHT palette) swapped for its DARK one,
+/* A sketch in dark mode: each light color the sketchbook draws with (its LIGHT palette) swapped for its DARK one,
    on the surface. After the sketch and Sketchbook rules, so its backgrounds win. A still sent as an image (the phone)
    stays on white. */
 @media (prefers-color-scheme: dark) {
@@ -688,7 +688,7 @@ dialog.modal:has(.queue-output) { width: min(820px, calc(100vw - 32px)); max-wid
 @container (max-width: 640px) { .lesson .section-body.has-note { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---- Age bands (D100, D101): one set of values a band. Grades 9–12 keep the app's look (only the lesson's length and wording
-   change); K–2, 3–5 and 6–8 get the livelier one. Colours hold in light and dark; a note's paper stays yellow with dark ink. ---- */
+   change); K–2, 3–5 and 6–8 get the livelier one. Colors hold in light and dark; a note's paper stays yellow with dark ink. ---- */
 .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]), .check-question:is([data-band="k2"], [data-band="35"], [data-band="68"]) {
   --band-a: #d9730d; --band-b: #23568f; --band-ink: #fff; --band-note: #fff3b8;
   --band-size: 16.5px; --band-lh: 1.6; --band-measure: 58ch; --band-radius: 12px;
@@ -705,7 +705,7 @@ dialog.modal:has(.queue-output) { width: min(820px, calc(100vw - 32px)); max-wid
   --band-size: 18px; --band-lh: 1.65; --band-measure: 48ch; --band-radius: 16px;
   --band-font: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
 }
-/* On a dark page the two colours are lighter, and what is written on them is dark. (After the bands' own values: same weight, later wins.) */
+/* On a dark page the two colors are lighter, and what is written on them is dark. (After the bands' own values: same weight, later wins.) */
 @media (prefers-color-scheme: dark) {
   .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]), .check-question:is([data-band="k2"], [data-band="35"], [data-band="68"]) { --band-a: #f59a3e; --band-b: #6aa9ee; --band-ink: #10151c; }
 }
@@ -715,7 +715,7 @@ dialog.modal:has(.queue-output) { width: min(820px, calc(100vw - 32px)); max-wid
 .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) :is(.lede, .section-body > .math-text, .explore-steps) { max-width: var(--band-measure); }
 .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .lede { font-size: 1.05em; }
 .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .lesson-section > h2:not(.block-banner) { font-size: 1.35em; line-height: 1.2; color: var(--band-a); }
-/* A term in bold is a new term: in colour, as in a textbook. (Not in a margin note, whose paper is yellow.) */
+/* A term in bold is a new term: in color, as in a textbook. (Not in a margin note, whose paper is yellow.) */
 .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .section-body > .math-text strong { color: var(--band-b); }
 .lesson:is([data-band="k2"], [data-band="35"], [data-band="68"]) .margin-note :is(strong, a) { color: inherit; }
 /* The fixed parts carry a banner. */
@@ -826,19 +826,19 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 /* --- roadmap labels & rebuild --- */
 .concept-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 20px; }
 /* Vectors drawn from what a tutor wrote (X2): a square picture, its key beside or under it. */
-/* A graph written into a text (a tutor's reply, a lesson): the plot, then what each colour is. */
+/* A graph written into a text (a tutor's reply, a lesson): the plot, then what each color is. */
 .graph-figure { margin: 6px 0 14px; display: grid; gap: 8px; }
 .graph-figure-plot { width: 100%; max-width: 460px; height: 300px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .graph-figure[data-kind="space"] .graph-figure-plot { height: 340px; }
 .graph-figure figcaption { display: grid; gap: 4px; font-size: 13.5px; }
 .graph-figure ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .graph-figure li { display: inline-flex; align-items: center; gap: 6px; }
-/* The Graph tab with several functions (GR5): each in its colour. */
+/* The Graph tab with several functions (GR5): each in its color. */
 .graph-key { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; }
 .graph-key li { display: inline-flex; align-items: center; gap: 6px; }
 .graph-key .swatch, .graph-figure .swatch { width: 14px; height: 3px; border-radius: 2px; flex: none; }
-/* Vector diagrams (X2): a textbook figure in the app's colours. Arrows take v0 … v5 in turn; lines, planes and
-   what a matrix does are in the accent; every text has a halo in the page's colour so it reads over lines. */
+/* Vector diagrams (X2): a textbook figure in the app's colors. Arrows take v0 … v5 in turn; lines, planes and
+   what a matrix does are in the accent; every text has a halo in the page's color so it reads over lines. */
 .vector-diagram {
   --v0: #2f6ccf; --v1: #cf6519; --v2: #2c8545; --v3: #8448bd; --v4: #c93c3c; --v5: #12808a; --v-accent: var(--accent-text);
   margin: 6px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
@@ -1188,7 +1188,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .panel.next.stacked .cta { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
 
 /* A toast that follows you while something is prepared in the background */
-/* Bottom centre: clear of the tutor drawer (right) and the sidebar (left). */
+/* Bottom center: clear of the tutor drawer (right) and the sidebar (left). */
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; z-index: 50; max-width: 380px; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
 .toast.failed { border-color: var(--err); }
 /* The queue's toast: what it says reads across the whole toast, and its actions (up to three) go in a row under it. */
@@ -1354,13 +1354,13 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .reader-body .reader-item::before { content: "•"; position: absolute; left: 6px; color: var(--muted); }
 .reader-body mark { background: var(--accent-soft); color: inherit; border-bottom: 2px solid var(--accent); padding: 1px 0; }
 /* Saved passages found again in the text (NB6): painted by the browser, so the page's own elements stay as they are.
-   Colours are written out: a highlight can't always read the page's variables. */
+   Colors are written out: a highlight can't always read the page's variables. */
 ::highlight(note-passage) { background-color: rgb(245 165 36 / 0.26); }
 ::highlight(note-own) { text-decoration: underline; text-decoration-color: #f5a524; text-decoration-thickness: 2px; }
 .note-mark-tip { position: fixed; z-index: 53; max-width: 280px; padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); font-size: 13px; line-height: 1.4; pointer-events: none; white-space: pre-wrap; }
 @media (max-width: 700px) { .reader-body { padding: 18px 16px; } }
 
-/* The page as it looks (OV3): in a frame of its own, which scrolls by itself. Its paper is white whatever the app's colours. */
+/* The page as it looks (OV3): in a frame of its own, which scrolls by itself. Its paper is white whatever the app's colors. */
 .reader.as-original { max-width: none; }
 .reader-body[hidden] { display: none; }
 .original { display: grid; gap: 8px; }
@@ -1409,7 +1409,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .section-map li > span:first-child { margin-right: 10px; }
 .section-map .muted { font-size: 13px; white-space: nowrap; }
 
-/* The notebook at the centre of a space (RS2) */
+/* The notebook at the center of a space (RS2) */
 .note-kind { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .keep-reply { display: block; margin-top: 6px; font-size: 13px; }
 .keep-reply:disabled { color: var(--muted); text-decoration: none; cursor: default; }
@@ -1437,7 +1437,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .depth-card.chosen .depth-check { background: var(--accent); border-color: var(--accent); }
 .depth-can { flex: 1; font-size: 14.5px; line-height: 1.45; color: var(--fg); }
 .depth-facts { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
-/* Where color-mix isn't known (older webviews) the divider keeps its ordinary colour. */
+/* Where color-mix isn't known (older webviews) the divider keeps its ordinary color. */
 @supports (color: color-mix(in srgb, red, blue)) { .depth-card.chosen .depth-facts { border-top-color: color-mix(in srgb, var(--accent) 35%, transparent); } }
 .depth-facts strong { color: var(--fg); font-size: 15px; }
 .depth-facts .hint { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
@@ -1500,7 +1500,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .tutor-prose > div.tutor-s > .math-text { flex: 1 1 auto; min-width: 0; }
 .tutor-prose > div.tutor-s table { font-size: 13.5px; }
 /* A sentence of the tutor's own, beside those the document backs. */
-/* The tutor's own words, set back from the document's: in dark mode the muted grey is too dim to read at length. */
+/* The tutor's own words, set back from the document's: in dark mode the muted gray is too dim to read at length. */
 .tutor-s.own { color: var(--muted); }
 @media (prefers-color-scheme: dark) { .tutor-s.own { color: color-mix(in srgb, var(--fg) 80%, var(--muted)); } }
 .cite { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 3px; padding: 0 4px; border: 0; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); font: inherit; font-size: 11px; font-weight: 650; line-height: 1; vertical-align: 2px; cursor: pointer; }
@@ -1716,7 +1716,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 /* Find in the page (the desktop app's ⌘F): every match, and the one being looked at. */
 ::highlight(find) { background-color: #f4d874; color: #1f1a12; }
 ::highlight(find-current) { background-color: #f08a24; color: #1f1a12; }
-/* Top centre: clear of the sidebar, the tools and an open panel's own heading. */
+/* Top center: clear of the sidebar, the tools and an open panel's own heading. */
 .find-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.22); }
 .find-bar input { width: 220px; height: 32px; }
 .find-count { min-width: 64px; padding: 0 6px; font-size: 12.5px; color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1740,7 +1740,7 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .panel-resizer::after { content: ""; position: absolute; inset: 0 3px; transition: background 0.12s; }
 .panel-resizer:hover::after, .panel-resizer.dragging::after, .panel-resizer:focus-visible::after { background: var(--accent); }
 html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
-/* Room for the strip and an open panel comes from the page's margin, so the lesson keeps its column and is centred in what is left. */
+/* Room for the strip and an open panel comes from the page's margin, so the lesson keeps its column and is centered in what is left. */
 @media (min-width: 701px) { .main:has(.lesson-rail) { padding-right: calc(var(--rail-w) + 40px); } html:has(.lesson-rail) .phone-link { right: calc(var(--rail-w) + 24px); } }
 @media (min-width: 900px) {
   .main:has(.workspace.with-tutor) { padding-right: calc(var(--rail-w) + var(--lesson-panel-w, 420px) + 40px); }

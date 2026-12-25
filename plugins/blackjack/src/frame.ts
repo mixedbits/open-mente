@@ -8,7 +8,7 @@ type Reply = ReturnType<typeof practice>;
 interface Kept {
   index?: number;
   game?: Session;
-  /** The hand left for the lesson: only what the learner has learnt is still of use. */
+  /** The hand left for the lesson: only what the learner has learned is still of use. */
   past?: Session;
   quiz?: boolean;
 }

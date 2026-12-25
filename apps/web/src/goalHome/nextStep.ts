@@ -19,7 +19,7 @@ function toProficient(step: Extract<NextStep, { to: "proficient" }>): string {
   if (check) return `${score}: finish ${check} at 80% or more`;
   // Enough work behind it: its level is worked out again with the next answer.
   if (step.enoughEvidence) return `${score}: one more good answer makes it proficient`;
-  return `${score} on little graded work: finish a lesson's check at 80% or more, or keep practising`;
+  return `${score} on little graded work: finish a lesson's check at 80% or more, or keep practicing`;
 }
 
 /**
@@ -29,26 +29,26 @@ function toProficient(step: Extract<NextStep, { to: "proficient" }>): string {
 function toMastered(step: Extract<NextStep, { to: "mastered" }>, now: Date): string | null {
   if (step.estimate !== undefined && step.estimate !== null && Math.round(step.estimate * 100) < MARK * 100) {
     const score = `Your score is ${percent(step.estimate)}: Mastered needs 80%`;
-    return step.practised ? `${score}. Keep answering well to bring it up` : `${score}. Practise it, answering well, to bring it up`;
+    return step.practised ? `${score}. Keep answering well to bring it up` : `${score}. Practice it, answering well, to bring it up`;
   }
   const waiting = new Date(step.recallFrom).getTime() > now.getTime();
   const onOrAfter = `on or after ${dayWithWeekday(step.recallFrom)}`;
   if (!step.practised) {
-    if (waiting) return `To master it: practise it, then two good answers ${onOrAfter}`;
-    return "To master it: practise it; two good answers in a row (80% on average) make it mastered";
+    if (waiting) return `To master it: practice it, then two good answers ${onOrAfter}`;
+    return "To master it: practice it; two good answers in a row (80% on average) make it mastered";
   }
-  if (waiting) return `Practised: now two good answers ${onOrAfter}`;
-  if (step.laterAnswers === 0) return "Practised: now two good answers (80% on average)";
-  if (step.laterAnswers === 1 && (step.laterAverage ?? 0) >= MARK) return "Practised: one more good answer makes it mastered";
-  if (step.laterAnswers === 1) return "Practised: now two good answers in a row (80% on average)";
-  if ((step.laterAverage ?? 0) < MARK) return `Practised: your latest two answers average ${percent(step.laterAverage ?? 0)}; two good ones in a row make it mastered`;
-  // Practised, and the latest two hold up: it is mastered once its level is worked out again.
+  if (waiting) return `Practiced: now two good answers ${onOrAfter}`;
+  if (step.laterAnswers === 0) return "Practiced: now two good answers (80% on average)";
+  if (step.laterAnswers === 1 && (step.laterAverage ?? 0) >= MARK) return "Practiced: one more good answer makes it mastered";
+  if (step.laterAnswers === 1) return "Practiced: now two good answers in a row (80% on average)";
+  if ((step.laterAverage ?? 0) < MARK) return `Practiced: your latest two answers average ${percent(step.laterAverage ?? 0)}; two good ones in a row make it mastered`;
+  // Practiced, and the latest two hold up: it is mastered once its level is worked out again.
   return null;
 }
 
 /**
  * What is left to a concept's next level, said for it and with dates (GI2): "Your score is 71%: finish this lesson's
- * check (2 of 3 answered) at 80% or more"; "Practised: now two good answers on or after Thursday 17 Dec". Null when
+ * check (2 of 3 answered) at 80% or more"; "Practiced: now two good answers on or after Thursday 17 Dec". Null when
  * nothing is left (mastered) or there is nothing to say.
  */
 export function nextStepText(step: NextStep | null | undefined, now: Date = new Date()): string | null {

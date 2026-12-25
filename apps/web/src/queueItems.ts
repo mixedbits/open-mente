@@ -139,7 +139,7 @@ export interface ItemActions {
   retry: boolean;
   /** Waiting: it can be moved sooner or later. */
   move: boolean;
-  /** The word for taking it out of the queue: cancelled while it waits or is built, removed once that is over. */
+  /** The word for taking it out of the queue: canceled while it waits or is built, removed once that is over. */
   takeOut: "Cancel" | "Remove";
 }
 

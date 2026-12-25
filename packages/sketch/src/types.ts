@@ -9,7 +9,7 @@ export type Colour = (typeof COLOURS)[number];
 
 export interface Style {
   stroke: Colour;
-  /** A colour, or `tint`: the stroke's colour, light; `solid`: the stroke's colour (a wedge bond). */
+  /** A color, or `tint`: the stroke's color, light; `solid`: the stroke's color (a wedge bond). */
   fill?: Colour | "tint" | "solid";
   width: number;
   dash?: "dashed" | "dotted";
@@ -46,14 +46,14 @@ export interface Item {
   shape: Shape;
   style: Style;
   label?: string;
-  /** Where the item's own origin sits: the centre of a rect, circle, ellipse, dot, text or arc; 0, 0 for shapes given by points. */
+  /** Where the item's own origin sits: the center of a rect, circle, ellipse, dot, text or arc; 0, 0 for shapes given by points. */
   x: number;
   y: number;
   /** Given `at`, or placed by a placement line. */
   placed: boolean;
   /** The step (0 first) in which the item first appears. */
   step: number;
-  /** Made by the app (a flow's travelling dot): never shown in a still. */
+  /** Made by the app (a flow's traveling dot): never shown in a still. */
   hidden?: boolean;
 }
 

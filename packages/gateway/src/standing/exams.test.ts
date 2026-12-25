@@ -50,7 +50,7 @@ function model() {
           answer = { matches: Array.from({ length: n }, (_, i) => ({ concept: i + 1, full: [Number(/Skill (\d+)/.exec(user.split("Concepts:")[1]!.split("\n").filter((l) => /^\d+\. /.test(l))[i]!)![1])] })) };
         } else if (system.includes("deliberate-practice tasks")) {
           const sub = /Sub-skill: (.+)/.exec(user)![1];
-          answer = { items: [{ type: "task", prompt: `Practise ${sub} for ten minutes in front of a mirror (variant ${++tasks}).`, submit: "report", rubric: ["keeps eye contact", "pauses before key points"], solution: "A strong attempt looks like this.", difficulty: 3 }] };
+          answer = { items: [{ type: "task", prompt: `Practice ${sub} for ten minutes in front of a mirror (variant ${++tasks}).`, submit: "report", rubric: ["keeps eye contact", "pauses before key points"], solution: "A strong attempt looks like this.", difficulty: 3 }] };
         } else {
           grades++;
           answer = { score: 0.9, feedback: "Second look: solid.", misconception: null };

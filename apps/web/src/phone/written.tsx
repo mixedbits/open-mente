@@ -18,7 +18,7 @@ function nothingToSend(q: Question, draft: Draft | undefined, value: string, sam
   return same || (!value.trim() && !draft);
 }
 
-/** What was read from the photo, as its maths reads: shown only where there is maths to show. */
+/** What was read from the photo, as its math reads: shown only where there is math to show. */
 function readPreview(q: Question, phone: PhoneState, value: string) {
   if (!(phone.readFrom.has(q.key) && value.includes("$"))) return null;
   return (

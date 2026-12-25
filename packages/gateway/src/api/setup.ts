@@ -17,7 +17,7 @@ export interface SetupDeps {
   fetch?: typeof fetch;
   home?: string;
   env?: NodeJS.ProcessEnv;
-  /** The models were changed: what was being created with the old ones is cancelled (D107). */
+  /** The models were changed: what was being created with the old ones is canceled (D107). */
   onModelsChanged?: () => void;
 }
 
@@ -267,7 +267,7 @@ async function keepListedConnection(home: string, provider: ProviderInfo, conn: 
   if (!keyIsNew && !settingsChanged) return false;
 
   if (keyIsNew) await keepKey(config, provider.id, conn.apiKey!, home);
-  // Nothing in use changed, so nothing being made is cancelled.
+  // Nothing in use changed, so nothing being made is canceled.
   await saveConfig(config, home);
   return true;
 }

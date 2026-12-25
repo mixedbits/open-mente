@@ -170,7 +170,7 @@ export function tableCells(row: string): string[] {
 /** A paragraph's lines as runs of plain lines and tables (a header row, a separator row, then rows). */
 const NUMBERED = /^\s*(\d{1,3})[.)]\s+(.*)$/;
 const BULLET = /^\s*[-*•]\s+(.*)$/;
-/** "- 3x = 6", "- 5", "- x = 2": a minus sign in front of maths, not a bullet. */
+/** "- 3x = 6", "- 5", "- x = 2": a minus sign in front of math, not a bullet. */
 const MATHS = /^(?:[\d.(+\-]|\S{1,8}\s*[=<>≤≥≠])/;
 const bullet = (line: string) => {
   const m = BULLET.exec(line);

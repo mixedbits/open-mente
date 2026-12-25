@@ -30,7 +30,7 @@ export interface Drawn {
 export const DRAWINGS_HELP =
   'The app can draw these for you, exactly, from numbers: put a fenced block with the language "draw" on lines of its own, one drawing a line, where the drawing should appear (in a section\'s body, an explore step, a worked example or a problem\'s prompt): ' +
   "`ten-frame 7` (counters in a frame of ten: two rows of five, filled along the top row first and then the bottom row, so 8 shows a full top row and three in the bottom row with two empty spaces at its end; 0 to 20, where more than 10 is one full frame and a second frame beside it) · `number-line 0 10 3 7` (from, to, then up to 10 numbers to mark, each with a dot and its number above; no jumps or arrows between them; whole numbers between -999 and 999) · `fraction-bars 3/4 2/3` (one bar a fraction, each bar the same length, cut into equal parts with the first ones shaded, one bar under the other; up to 4; denominators up to 12, and no fraction above 1) · " +
-  "`hundred-chart 5 10 15` (the chart from 1 to 100, ten in a row, with those numbers coloured) · `algebra-tiles 1 3 -2` (how many x² tiles, x tiles and unit tiles: the x² tiles first, then the x tiles, then the unit tiles stacked two high; up to 4, 8 and 12; a negative count is drawn in the other colour). " +
+  "`hundred-chart 5 10 15` (the chart from 1 to 100, ten in a row, with those numbers colored) · `algebra-tiles 1 3 -2` (how many x² tiles, x tiles and unit tiles: the x² tiles first, then the x tiles, then the unit tiles stacked two high; up to 4, 8 and 12; a negative count is drawn in the other color). " +
   "A line outside these limits is not drawn at all, and a text has at most 4 drawings. What you write about a drawing must be true of it as described here (which row is full, where the empty spaces are, what is marked). When something changes (counters added, a ten made, a part shaded), show it before and after: one drawing, the sentence about the change, then the second drawing. Use one where seeing it helps (counting, place value, fractions, skip counting, combining like terms), write the text around it, and never describe a picture the app can't draw as if it were shown. Nothing else can go in a draw block.";
 
 const INT = /^-?\d{1,3}$/;
@@ -68,8 +68,8 @@ export function parseDrawing(line: string): Drawing | null {
   return null;
 }
 
-// The look (LR4b): a textbook figure on a card of its own. Each colour is written as an attribute (what paper gets:
-// the PDF reader takes attributes and no style sheet), and a style block gives the screen its dark-mode colours when
+// The look (LR4b): a textbook figure on a card of its own. Each color is written as an attribute (what paper gets:
+// the PDF reader takes attributes and no style sheet), and a style block gives the screen its dark-mode colors when
 // the computer is in dark mode. The reader stops at that block's first rule (a media query), so paper stays light.
 const PAPER = "#ffffff";
 const INK = "#1f1a12";
@@ -81,7 +81,7 @@ const TRAY = "#f3eee6";
 const MARKED = "#d4581c";
 const ON_MARKED = "#fffefa";
 
-/** A colour of the small palette: `base` fills (a counter, a shaded part, or a tile's soft tint), `deep` draws its edges and words. */
+/** A color of the small palette: `base` fills (a counter, a shaded part, or a tile's soft tint), `deep` draws its edges and words. */
 interface Hue {
   base: string;
   deep: string;
@@ -94,7 +94,7 @@ const RED: Hue = { base: "#d9534c", deep: "#a8312c" };
 /** How strong a tile's soft fill is. */
 const SOFT = 0.2;
 
-/** Each light colour, what it is in dark mode, and what it colours (a hue's base only fills, a rule only strokes). */
+/** Each light color, what it is in dark mode, and what it colors (a hue's base only fills, a rule only strokes). */
 const DARK: [string, string, "fill" | "stroke" | "both"][] = [
   [PAPER, "#1d1a16", "both"],
   [INK, "#eee8de", "both"],
@@ -124,19 +124,19 @@ function rect(x: number, y: number, w: number, h: number, look: { fill: string; 
   if (look.rx) attrs += ` rx="${look.rx}"`;
   return `<rect ${attrs}/>`;
 }
-/** Words or a number, centred on x by its group; the size and colour are the group's when not given. */
+/** Words or a number, centered on x by its group; the size and color are the group's when not given. */
 function label(x: number, y: number, text: string, look: { size?: number; fill?: string } = {}): string {
   let attrs = `x="${r1(x)}" y="${r1(y)}"`;
   if (look.size) attrs += ` font-size="${look.size}"`;
   if (look.fill) attrs += ` fill="${look.fill}"`;
   return `<text ${attrs}>${text}</text>`;
 }
-/** Texts sharing a size and colour, centred. */
+/** Texts sharing a size and color, centered. */
 const texts = (size: number, fill: string, body: string, weight = 400) =>
   `<g font-size="${size}" fill="${fill}" text-anchor="middle"${weight === 400 ? "" : ` font-weight="${weight}"`}>${body}</g>`;
 const stroked = (d: string, stroke: string, width: number) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}"/>`;
 
-/** The dark-mode colours, for the screen (a picture in an image can't see the page's). */
+/** The dark-mode colors, for the screen (a picture in an image can't see the page's). */
 function darkRule([light, dark, what]: (typeof DARK)[number]): string {
   const fill = `[fill="${light}"]{fill:${dark}}`;
   const stroke = `[stroke="${light}"]{stroke:${dark}}`;
@@ -170,7 +170,7 @@ const LINE_GROW_SPARSER: Grow = { rules: LINE_GROW.rules + ".k{display:none}" };
 const CHART_GROW = grow([12, 13], 1.2);
 const TILES_GROW = grow([17, 14, 12], 1.3);
 
-/** The picture: on screen with its style sheet (dark mode, a phone's larger words); for paper (`print`) without, in its light colours. */
+/** The picture: on screen with its style sheet (dark mode, a phone's larger words); for paper (`print`) without, in its light colors. */
 function wrap(width: number, height: number, content: string, alt: string, grow: Grow, print: boolean): Drawn {
   const body = rect(0, 0, width, height, { fill: PAPER, rx: 10 }) + content;
   const style = print ? "" : `<style>${DARK_RULES}${growRules(width, grow)}</style>`;
@@ -277,7 +277,7 @@ const ROW = 20;
  */
 const MARK_CHAR = 14;
 const MARK_HIGH = 17;
-/** From a raised dot's centre to its number beside it, and from the centre down to the number's baseline. */
+/** From a raised dot's center to its number beside it, and from the center down to the number's baseline. */
 const BESIDE = 9.5;
 const BESIDE_DROP = 6;
 
@@ -288,24 +288,24 @@ interface Box {
   bottom: number;
 }
 const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-/** Whether a mark's dot's centre is in a box. */
+/** Whether a mark's dot's center is in a box. */
 const holds = (b: Box, m: { x: number; level: number }) => m.x > b.left && m.x < b.right && -LEVEL * m.level > b.top && -LEVEL * m.level < b.bottom;
 
 /** A mark as drawn: its dot (`level` 0 on the line, above it on a stem otherwise) and its number. Heights are from the line, upwards negative. */
 interface Mark {
   x: number;
   level: number;
-  /** Where its number is written, and how: centred above the dot, or beside it (ending left of it, starting right of it). */
+  /** Where its number is written, and how: centered above the dot, or beside it (ending left of it, starting right of it). */
   textX: number;
   textY: number;
   anchor: "middle" | "end" | "start";
   /** Its number's box, at a phone's size. */
   box: Box;
-  /** Where no other dot's centre may be: none beside its number, nor nearer it than its own (it would read as that dot's number). */
+  /** Where no other dot's center may be: none beside its number, nor nearer it than its own (it would read as that dot's number). */
   keep: Box;
 }
 
-/** A mark on the line, its number centred above its dot (`row` 1: a row higher, clear of a neighbour's number). */
+/** A mark on the line, its number centered above its dot (`row` 1: a row higher, clear of a neighbor's number). */
 function onLine(x: number, w: number, row: number): Mark {
   const textY = -17 - row * ROW;
   const box = { left: x - w / 2, right: x + w / 2, top: textY - MARK_HIGH, bottom: textY };
@@ -370,7 +370,7 @@ function placeGroup(xs: number[], words: string[], start: number, end: number, p
 
 /**
  * Where each mark of a number line goes, at `xs` (left to right): a mark whose dot touches no other is a dot on the
- * line with its number centred above (a row higher where its neighbour's number is in the way); marks whose dots would
+ * line with its number centered above (a row higher where its neighbor's number is in the way); marks whose dots would
  * touch rise as a tower, each number beside its own dot. A group whose place is taken
  * rises a level and is tried again (a dot and its number always move together); one that finds no place joins the
  * group before it, in one tower (whose marks never clash with one another).
@@ -439,7 +439,7 @@ function fractionBars(fractions: { n: number; d: number }[], print: boolean): Dr
   fractions.forEach((f, row) => {
     const y = pad + row * (barH + gap);
     const w = barW / f.d;
-    // On paper one colour with ink lines between all the parts, so the shading reads in grey too.
+    // On paper one color with ink lines between all the parts, so the shading reads in gray too.
     const hue = print ? ORANGE : hues[row]!;
     body += rect(pad, y, barW, barH, { fill: PAPER, rx: r });
     if (f.n) body += `<path d="${shadedRun(pad, y, w * f.n, barH, r, f.n === f.d)}" fill="${hue.base}"/>`;
@@ -490,7 +490,7 @@ function hundredChart(marked: number[], print: boolean): Drawn {
   if (markedNumbers) body += texts(13, ON_MARKED, markedNumbers, 700);
   const sorted = [...marked].sort((a, b) => a - b);
   const said = sorted.length > 12 ? `${sorted.slice(0, 12).join(", ")} and ${sorted.length - 12} more` : sorted.join(", ");
-  return wrap(size, size, body, `A hundred chart${sorted.length ? ` with ${said} coloured` : ""}.`, CHART_GROW, print);
+  return wrap(size, size, body, `A hundred chart${sorted.length ? ` with ${said} colored` : ""}.`, CHART_GROW, print);
 }
 
 function algebraTiles(squares: number, xs: number, units: number, print: boolean): Drawn {
@@ -530,7 +530,7 @@ function algebraTiles(squares: number, xs: number, units: number, print: boolean
   return wrap(x - gap + pad, pad * 2 + big, body, `Algebra tiles: ${[said(squares, "x-squared"), said(xs, "x"), said(units, "unit")].filter(Boolean).join(", ")}.`, TILES_GROW, print);
 }
 
-/** A drawing's picture: for the screen, or (`print`) for paper, in its light colours with no style sheet. */
+/** A drawing's picture: for the screen, or (`print`) for paper, in its light colors with no style sheet. */
 export function drawingSvg(d: Drawing, print = false): Drawn {
   if (d.kind === "ten-frame") return tenFrame(d.count, print);
   if (d.kind === "number-line") return numberLine(d.from, d.to, d.marks, print);

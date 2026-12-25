@@ -54,7 +54,7 @@ interface Props extends CheckpointProps {
 
 /**
  * The milestone's report cards (GI6): the current one, and one from before a roadmap change undid its pass. A slipping
- * concept can be reviewed from the card when this roadmap can practise it (as its row's Practice, not one studied
+ * concept can be reviewed from the card when this roadmap can practice it (as its row's Practice, not one studied
  * elsewhere or made a goal of its own).
  */
 function ReportCardLinks({ slug, cards, concepts, rows }: { slug: string; cards: readonly StoredReportCard[]; concepts: readonly ConceptView[]; rows: RowTools }) {

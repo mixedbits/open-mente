@@ -41,7 +41,7 @@ describe("editor LaTeX → checker text", () => {
     expect(conv("\\pm2")).toContain("±");
   });
 
-  it("reads cancelled terms for their value (T2)", () => {
+  it("reads canceled terms for their value (T2)", () => {
     // A slash, backslash or cross through a term marks it; the term is still there, in brackets.
     expect(conv("\\frac{\\cancel{x}y}{\\cancel{x}}")).toBe("((x)y)/((x))");
     expect(conv("2\\bcancel{x+1}")).toBe("2(x+1)");

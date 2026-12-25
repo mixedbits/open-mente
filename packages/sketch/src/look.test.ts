@@ -5,7 +5,7 @@ import { read, still } from "./index.ts";
 import { labelBoxAt } from "./labels.ts";
 
 // The look (D143 and its textbook polish): arrowheads that end exactly at a line's end with the line stopping inside
-// them, labels beside their lines with a paper-coloured halo, links in full ink, and a dark palette for every colour.
+// them, labels beside their lines with a paper-colored halo, links in full ink, and a dark palette for every color.
 
 /** The numbers of a path's `d`, as points. */
 function pointsOf(d: string): [number, number][] {
@@ -33,7 +33,7 @@ describe("the look of a sketch", () => {
     expect(head).toMatch(/^M[^LQ]+L[^LQ]+Q[^LQ]+Z$/);
   });
 
-  it("puts a link's label beside its line at the middle, above it, with a paper-coloured halo and no pill", () => {
+  it("puts a link's label beside its line at the middle, above it, with a paper-colored halo and no pill", () => {
     const scene = read('a = rect "A"\nb = rect "B"\nrow a b gap 80\na -> b "sends"');
     const out = still(scene).svg;
     expect(out).toMatch(new RegExp(`<text [^>]*stroke="${LIGHT.paper}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">sends</text>`));
@@ -83,7 +83,7 @@ describe("the look of a sketch", () => {
     expect(out).toMatch(/^<svg [^>]*font-family=/);
   });
 
-  it("has a dark colour for every light one, lighter than the dark paper it is drawn on", () => {
+  it("has a dark color for every light one, lighter than the dark paper it is drawn on", () => {
     expect(Object.keys(DARK).sort()).toEqual(Object.keys(LIGHT).sort());
     const lightness = (hex: string) => parseInt(hex.slice(1, 3), 16) + parseInt(hex.slice(3, 5), 16) + parseInt(hex.slice(5, 7), 16);
     for (const key of Object.keys(LIGHT) as (keyof typeof LIGHT)[]) {

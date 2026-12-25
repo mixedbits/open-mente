@@ -68,7 +68,7 @@ function lastMove(evidence: readonly InsightEvidence[], now: Date, after: number
  * What is left to the next level (GI2, by the rules of D126):
  * - to Proficient: the score, whether there is enough graded work behind it, and a lesson's check begun and not finished
  *   (in a lesson still open), with whether 80% on it can still be reached;
- * - to Mastered: whether it was practised since it became proficient, the day from which later recall counts, and the
+ * - to Mastered: whether it was practiced since it became proficient, the day from which later recall counts, and the
  *   graded answers since that day (how many, and the latest two's average);
  * - mastered: nothing left (`to` is null).
  * Null when there is no work on the concept yet.

@@ -629,7 +629,7 @@ export const MOST_CALLS_A_PART = 4;
 /**
  * Run `work` on each item, a few at a time, keeping their order. The first that fails stops the rest from starting
  * (those already running finish), and the whole fails with its error. `signal` aborted (Stop) starts nothing more
- * either, and the whole fails as cancelled.
+ * either, and the whole fails as canceled.
  */
 async function eachAFewAtATime<T, R>(items: T[], work: (item: T) => Promise<R>, signal?: AbortSignal): Promise<R[]> {
   const results: R[] = new Array(items.length);

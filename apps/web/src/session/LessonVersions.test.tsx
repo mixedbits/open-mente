@@ -56,7 +56,7 @@ describe("the line under a reply that changed the lesson", () => {
   it("shows under the reply in the tutor's conversation, and the send button shows the estimate that covers a change", () => {
     const messages: TutorMessage[] = [
       { role: "user", text: "use metric units", ts: "" },
-      { role: "assistant", text: "Done: everything is in metres now.", ts: "", change: { n: 3, summary: "Metric units throughout" } },
+      { role: "assistant", text: "Done: everything is in meters now.", ts: "", change: { n: 3, summary: "Metric units throughout" } },
     ];
     const estimate: Estimate = { tokens: [3000, 19000], costUsd: [0.01, 0.12], unpriced: [], free: [], calibrated: false, models: { tutor: "anthropic/a-model" } };
     const html = renderToStaticMarkup(
@@ -75,7 +75,7 @@ describe("the line under a reply that changed the lesson", () => {
         renderChange={(c) => <ChangeLine change={c} latest={3} busy={false} error={null} onUndo={() => {}} onVersions={() => {}} />}
       />,
     );
-    expect(html).toMatch(/everything is in metres now\.[\s\S]*Metric units throughout[\s\S]*Undo/);
+    expect(html).toMatch(/everything is in meters now\.[\s\S]*Metric units throughout[\s\S]*Undo/);
     expect(html).toContain("≈ $0.01–0.12 a reply");
   });
 });

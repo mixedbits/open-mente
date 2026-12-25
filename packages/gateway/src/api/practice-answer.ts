@@ -168,7 +168,7 @@ function readAnswer({ deps }: PracticeContext, { row, pack, item, goal }: Proble
 /** Grade the answer: a worked one by a model (the working and the result), any other as its pack grades it. */
 async function gradeResponse({ deps, store }: PracticeContext, { row, pack, item, goal }: Problem, config: Config, answer: { response: string; worked: boolean }, photo: GradePhoto | undefined): Promise<GradeResult & { transcript?: string }> {
   // Billed to the item's goal; an answer in a standing exam or original work is billed to that feature (U2).
-  // Only while the exam is open: practising one of its questions afterwards is ordinary practice.
+  // Only while the exam is open: practicing one of its questions afterwards is ordinary practice.
   const feature = row.examOpen ? examFeature(store, row.assessmentId) : undefined;
   try {
     return await withUsage({ goalId: goal.id, ...(feature ? { feature } : {}) }, () => {

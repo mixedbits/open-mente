@@ -218,7 +218,7 @@ describe("history: independent date check", () => {
     expect(await historyPack.verify(ancient, {} as never)).toMatchObject({ item: ancient });
   });
 
-  it("never shows events sorted, without favouring the reversed order", () => {
+  it("never shows events sorted, without favoring the reversed order", () => {
     const sorted = HistoryItemSchema.parse({ ...CHRON, prompt: "Order these.", events: [{ text: "A happens", year: 1 }, { text: "B happens", year: 2 }, { text: "C happens", year: 3 }] }) as Chron;
     for (let k = 0; k < 40; k++) {
       const item = { ...sorted, prompt: `Order these (${k}).` };

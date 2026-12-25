@@ -99,7 +99,7 @@ function overlaps(a: Box, b: Box): boolean {
   return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 }
 
-/** Every line's label (a link's, or a labelled arrow's), with its box as drawn. */
+/** Every line's label (a link's, or a labeled arrow's), with its box as drawn. */
 export function lineLabels(scene: Scene): { item: Item; box: Box }[] {
   return scene.items.flatMap((item) => {
     if (!item.label || item.hidden || !("pts" in item.shape)) return [];

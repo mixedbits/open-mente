@@ -30,7 +30,7 @@ export interface Look {
   main: string;
   accent: string;
 }
-/** Type size, answer room and the two colours of the band's lessons: younger hands write bigger. Without a band, the app's own ink and amber. */
+/** Type size, answer room and the two colors of the band's lessons: younger hands write bigger. Without a band, the app's own ink and amber. */
 const PLAIN: Look = { size: 11.5, work: 2.2, line: 18, rounded: false, main: "#3a3328", accent: "#9a5200" };
 const LOOK: Record<BandId, Look> = {
   k2: { size: 16, work: 3.4, line: 28, rounded: true, main: "#2a7de1", accent: "#f0780f" },
@@ -102,7 +102,7 @@ export function textsOf(svg: string): string[] {
 }
 
 /**
- * An SVG with the halos round its labels left out: a halo is a paper-coloured stroke drawn under the letters by
+ * An SVG with the halos round its labels left out: a halo is a paper-colored stroke drawn under the letters by
  * `paint-order`, which a PDF ignores, so there it would be drawn over them and hide them. Each stroke attribute of a
  * text with `paint-order="stroke"` goes, in whatever order they are written.
  */

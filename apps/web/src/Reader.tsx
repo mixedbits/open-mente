@@ -370,7 +370,7 @@ export function Reader({
       const text = squash(selectionText(range));
       const r = range.getBoundingClientRect();
       if (text.length < 3 || (r.width === 0 && r.height === 0) || r.bottom < 0 || r.top > window.innerHeight) return setPick(null);
-      // x is the middle of the selection: the buttons are centred on it when shown, however many there are.
+      // x is the middle of the selection: the buttons are centered on it when shown, however many there are.
       setPick({ text: text.slice(0, 4000), x: r.left + r.width / 2, y: Math.max(8, r.top - 40), top: r.top, bottom: r.bottom, blocks: blocksOfSelection(body.current, range) });
     };
     // The buttons sit by the selection, so they go when the text moves under them. Something else

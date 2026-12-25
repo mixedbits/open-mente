@@ -19,7 +19,7 @@ An official plugin, like [chess](../chess). It isn't in the app's download. In a
 The board is [FigureFactory](https://github.com/mixedbits/figure-factory)'s Go add-on; the engine is [KataGo](engine/README.md). Where there is no build of
 it, boards, liberties, questions of capture and escape, and problems still work, and there is nobody to play against.
 
-Not yet: enough problems about snapbacks and double atari to practise them, a rating for the learner, a build for anything but Macs with Apple silicon, and more than the first move of a longer problem.
+Not yet: enough problems about snapbacks and double atari to practice them, a rating for the learner, a build for anything but Macs with Apple silicon, and more than the first move of a longer problem.
 
 ## Writing it
 

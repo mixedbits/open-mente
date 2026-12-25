@@ -36,14 +36,14 @@ describe("tables in a saved copy (OV4)", () => {
 
   it("reads an infobox: a title over both columns, labels beside values, lists, a picture kept after it", () => {
     const blocks = read(`<table class="infobox"><tbody>
-      <tr><th colspan="2">Wolf</th></tr><tr><td colspan="2"><img src="/wolf.jpg" alt="A grey wolf"></td></tr>
+      <tr><th colspan="2">Wolf</th></tr><tr><td colspan="2"><img src="/wolf.jpg" alt="A gray wolf"></td></tr>
       <tr><td colspan="2">A wolf in Norway</td></tr>
       <tr><th>Kingdom:</th><td>Animalia</td></tr><tr><th>Found in</th><td><ul><li>Asia</li><li>Europe</li></ul></td></tr></tbody></table>`);
     expect(blocks.map((b) => b.type)).toEqual(["table", "figure"]);
     expect(blocks[0]!.text).toBe("| Wolf |  |\n|---|---|\n| A wolf in Norway |  |\n| Kingdom: | Animalia |\n| Found in | Asia; Europe |");
     expect(blocks[0]!.rows![0]).toEqual([{ text: "Wolf", header: true, columns: 2 }]);
     expect(blocks[0]!.rows![3]![1]!.text).toBe("Asia\nEurope");
-    expect(blocks[1]).toEqual({ type: "figure", text: "A grey wolf", src: "https://x.test/wolf.jpg" });
+    expect(blocks[1]).toEqual({ type: "figure", text: "A gray wolf", src: "https://x.test/wolf.jpg" });
   });
 
   it("keeps cells that cover several columns or rows, says each one's words once, and drops padding", () => {

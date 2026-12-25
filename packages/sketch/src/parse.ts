@@ -186,7 +186,7 @@ class Reader {
     const name = words[0] ?? "";
     if (!/^[A-Za-z_]\w*$/.test(name) || RESERVED.has(name)) return this.problem(`"${name}" can't be the name of a def`);
     const params = words.slice(1).map((p) => p.replace(/^\$/, ""));
-    if (params.some((p) => !/^[A-Za-z_]\w*$/.test(p))) return this.problem("a def's inputs are names: def box $label $colour:");
+    if (params.some((p) => !/^[A-Za-z_]\w*$/.test(p))) return this.problem("a def's inputs are names: def box $label $color:");
     if (this.tooManyBindings(params.length)) return;
     if (this.readingLibrary) {
       this.libraryDefs.get(this.readingLibrary)!.set(name, { params, body, library: this.readingLibrary });

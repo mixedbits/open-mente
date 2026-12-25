@@ -112,7 +112,7 @@ class Planner {
     return s;
   }
 
-  /** Where an item's centre is now: where the scene put it, moved as its first drawn part has moved. */
+  /** Where an item's center is now: where the scene put it, moved as its first drawn part has moved. */
   centreNow(name: string): Pt | undefined {
     const item = this.byName.get(name);
     const box = item && boxOf(item, this.byName);
@@ -248,7 +248,7 @@ class Planner {
   pulse(names: string[], delay: number, dur: number): void {
     for (const leaf of this.leavesOf(names)) {
       const s = this.state(leaf.name);
-      // About the item's centre, unless it was scaled before: then about the same point, so it doesn't jump.
+      // About the item's center, unless it was scaled before: then about the same point, so it doesn't jump.
       const c = s.s !== 1 ? ([s.qx, s.qy] as Pt) : (this.centreThen(names[0]!) ?? [0, 0]);
       const rest = { ...s, qx: c[0], qy: c[1] };
       const big = { ...rest, s: s.s * 1.15 };

@@ -14,7 +14,7 @@ const NOT_THE_LEARNER = /\bteach(?:er|ers|es|ing)?\b|\bpre-?k/;
  * so a goal written for a grade is taught and shown for that grade without a second step. English only.
  *
  * It errs toward none: "grade 4" counts only where it reads as a school grade (at the start, or after
- * "for", "in" or "of"), since "get a grade 9 in GCSE maths" and "grade 5 piano" are marks and levels; and
+ * "for", "in" or "of"), since "get a grade 9 in GCSE math" and "grade 5 piano" are marks and levels; and
  * several grades, or a grade that is the writer's job, set nothing.
  */
 export function gradeInText(text: string): SchoolGrade | null {

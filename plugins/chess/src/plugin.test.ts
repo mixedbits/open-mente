@@ -30,7 +30,7 @@ const fenced = (block: string) => `Look:\n\n\`\`\`interactive\n${block}\n\`\`\`\
 /** Right texts that an eager reading of their moves would call wrong. */
 const RIGHT = [
   "After 1. e4 e5 2. Nf3, e5 is attacked.", "After 1. e4 e5 2. Nf3 e5 is attacked.", "1. e4 e5 2. Nf3 Nc6 3. Bc4, f7 is under fire.",
-  "1. e4 e5 2. Nf3 Nc6 3. Bb5, Bc4 or d4 are the main moves.", "White opens 1. e4, d4 or c4.", "1. e4, d4, e5, d5: the centre squares.",
+  "1. e4 e5 2. Nf3 Nc6 3. Bb5, Bc4 or d4 are the main moves.", "White opens 1. e4, d4 or c4.", "1. e4, d4, e5, d5: the center squares.",
   "The Italian is 1. e4 e5 2. Nf3 Nc6 3. Bc4. The Najdorf runs 2. Nf3 d6 3. d4 cxd4 4. Nxd4.",
   fenced(RUY) + "Against the French, 3. Nc3 Bb4 4. e5 c5.", "1. e4 (1. d4 d5) e5 2. Nf3 Nc6 3. Bb5", "1. e4 {King's pawn} c5 2. Nf3 d6 3. d4 cxd4",
   "Pawn ending: 1. e4 Kf7 2. Ke2 Ke6", "Back rank: 1. h3 Rd1+ 2. Kh2", "Puzzle A: 1. Nf3+ Kh1 2. Qg2#", fenced(FORK) + "Another: 1. Nf6+ Kh8 2. Rg8#",
@@ -198,7 +198,7 @@ describe("what stands how on a board", () => {
     expect(check(fenced(RUY.replace("The Ruy Lopez", "The pinned knight on c6")))).toMatchObject({ ok: false });
     for (const right of [
       "The knight on c6 is not pinned: the d7 pawn is in the way", "If the d-pawn moves, the knight on c6 is pinned", "After d6 the knight on c6 is pinned", "Is the knight on c6 pinned?", "True or false: the knight on c6 is pinned",
-      "d6 leaves the knight on c6 pinned", "The pawn that defends the knight on c6 is pinned", "The pressure pins down the knight on c6", "Many think the knight on c6 is pinned", "In the Steinitz Defence the knight on c6 is pinned", "The knight on f6 is pinned",
+      "d6 leaves the knight on c6 pinned", "The pawn that defends the knight on c6 is pinned", "The pressure pins down the knight on c6", "Many think the knight on c6 is pinned", "In the Steinitz Defense the knight on c6 is pinned", "The knight on f6 is pinned",
     ]) expect(says(right), right).toEqual({ ok: true });
     // On the way through a step, not only where it ends.
     expect(check(fenced(`kind: chess.board\nmoves "e4 e5 Nf3 d6 d4"\nstep "The bishop pins the knight on f3" moves="Bg4 dxe5 Bxf3 Qxf3"`))).toEqual({ ok: true });
@@ -223,7 +223,7 @@ describe("what stands how on a board", () => {
     expect(await facts("Concept: The Ruy Lopez and the Italian Game")).toBeNull();
     expect(await facts("Concept: Ruy Lopez: 3... Nd4 4. Nxd4 exd4")).toBeNull();
     // In passing, or another opening whose name holds this one's.
-    for (const other of ["Lessons already written: The Ruy Lopez, Pins.\nConcept: The Lucena position", "Concept: The Semi-Slav Defence", "Concept: The Accelerated Dragon variation", "Concept: Philidor's Defence in rook endings", "Concept: Not the Sicilian: 1. d4"]) expect(await facts(other), other).toBeNull();
+    for (const other of ["Lessons already written: The Ruy Lopez, Pins.\nConcept: The Lucena position", "Concept: The Semi-Slav Defense", "Concept: The Accelerated Dragon variation", "Concept: Philidor's Defense in rook endings", "Concept: Not the Sicilian: 1. d4"]) expect(await facts(other), other).toBeNull();
   });
 });
 

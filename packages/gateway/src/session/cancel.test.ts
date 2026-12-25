@@ -50,7 +50,7 @@ let slug: string;
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-cancel-"));
-  // Two models in the chain: a cancelled call must not fall back to the second one.
+  // Two models in the chain: a canceled call must not fall back to the second one.
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/a", fallbacks: ["ollama/b"] } }), home);
   store = new Store(statePath(home));
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 30 }] });
@@ -71,7 +71,7 @@ afterAll(async () => {
 
 const post = (path: string, body: unknown = {}) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-describe("cancelling and regenerating sessions", () => {
+describe("canceling and regenerating sessions", () => {
   it("cancel stops an in-flight preparation without failing over, and discards the half-made session", async () => {
     hang = true;
     // Capture the outcome now so the rejection is handled the moment it happens.
@@ -84,7 +84,7 @@ describe("cancelling and regenerating sessions", () => {
     expect(await outcome).toBeInstanceOf(CancelledError);
     expect(preparer.isPreparing(goalId)).toBe(false);
     const last = store.db.get<{ status: string; error: string }>("SELECT status, error FROM sessions ORDER BY created_at DESC LIMIT 1")!;
-    expect(last).toEqual({ status: "discarded", error: "Cancelled." });
+    expect(last).toEqual({ status: "discarded", error: "Canceled." });
     expect(lessonsWritten).toBe(0); // the fallback model was never asked
     expect((await (await post(`/api/goals/${slug}/session/cancel`)).json()).cancelled).toBe(false);
   });

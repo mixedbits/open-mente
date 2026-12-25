@@ -87,9 +87,9 @@ export function isTooLong(err: ModelCallError): boolean {
   return /prompt is too long|too many tokens|context[ _-]?(length|window)|maximum context|input is too long|exceeds? the context/i.test(err.message);
 }
 
-/** The caller cancelled (e.g. the learner stopped preparing a session). Never retried or failed over. */
+/** The caller canceled (e.g. the learner stopped preparing a session). Never retried or failed over. */
 export class CancelledError extends Error {
-  constructor(message = "Cancelled.") {
+  constructor(message = "Canceled.") {
     super(message);
     this.name = "CancelledError";
   }
@@ -167,7 +167,7 @@ const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n
 
 /**
  * Stream one model call. `onDelta` sees text as it arrives. Every call — finished, failed or
- * cancelled — is recorded in the usage ledger with the attribution from `withUsage`.
+ * canceled — is recorded in the usage ledger with the attribution from `withUsage`.
  */
 export async function streamText(
   streamer: Streamer,
@@ -402,7 +402,7 @@ async function streamOnce(
       }
       return { ...(await ask(undefined)), failures, sentPdf: false };
     } catch (err) {
-      // A cancelled call isn't a model failure: don't fall back to the next model.
+      // A canceled call isn't a model failure: don't fall back to the next model.
       if (options.signal?.aborted) throw new CancelledError();
       const failure = err instanceof ModelCallError ? err : new ModelCallError(ref, String(err));
       if (emitted) throw failure;

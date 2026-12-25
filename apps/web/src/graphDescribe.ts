@@ -35,7 +35,7 @@ function valuesAcross(f: (x: number) => number, a: number, b: number, n = SAMPLE
   return ys;
 }
 
-/** How values run: up, down, both, or level; and whether in steps (many neighbours equal), as floor(x) does. */
+/** How values run: up, down, both, or level; and whether in steps (many neighbors equal), as floor(x) does. */
 function runAcross(ys: number[]): { way: "rises" | "falls" | "both" | "level"; steps: boolean } {
   let ups = 0;
   let downs = 0;

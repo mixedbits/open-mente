@@ -76,7 +76,7 @@ export interface ConceptView {
   subgoal?: { slug: string; statement: string; planned: boolean; mastered: number; total: number; /** A goal of its own that covers this topic (D96), not a sub-goal made for it. */ shared?: boolean } | null;
   /** The same concept as one in another goal (D93): studied there; its status, score and lessons here are that concept's. */
   sameAs?: { conceptId: string; title: string; goalSlug: string; goalStatement: string } | null;
-  /** Proficient: it passed its check. Mastered: practised, and held up on a later day (D126). In progress: Familiar. */
+  /** Proficient: it passed its check. Mastered: practiced, and held up on a later day (D126). In progress: Familiar. */
   status: "mastered" | "proficient" | "in_progress" | "ready" | "locked";
   mastery: { estimate: number | null; confidence: number; evidenceCount: number };
   /** Lessons finished on this concept. */

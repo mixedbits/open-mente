@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 
 describe("an official plugin", () => {
-  it("is recognised, and runs", async () => {
+  it("is recognized, and runs", async () => {
     expect(await checkOfficial(folder, { keys, platform })).toEqual({ ok: true, manifest: MANIFEST, version: "1.2.0", worker: join(folder, "worker.mjs") });
     const checked = await officialPlugin(folder, { keys, platform });
     if (!checked.ok) throw new Error(checked.message);

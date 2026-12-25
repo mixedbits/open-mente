@@ -24,7 +24,7 @@ export function itemOf(scene: Scene, name: string): Item {
   return found;
 }
 
-/** The centre of an item's box on the page (a def's: its parts'). */
+/** The center of an item's box on the page (a def's: its parts'). */
 export function centreOf(scene: Scene, name: string): Pt {
   const byName = new Map(scene.items.map((it) => [it.name, it]));
   return centre(boxOf(itemOf(scene, name), byName)!);

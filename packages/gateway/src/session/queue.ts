@@ -142,7 +142,7 @@ export class LessonQueue {
 
   /**
    * Stop for good (the app is shutting down; a test is done with it): its timers are cleared, what it is building
-   * is cancelled, and it starts nothing more. An item it was building stays as it is in the database: it is built
+   * is canceled, and it starts nothing more. An item it was building stays as it is in the database: it is built
    * again when the app next starts.
    */
   stop(): void {
@@ -476,7 +476,7 @@ export class LessonQueue {
     } else this.#kick();
   }
 
-  /** The models were changed: the lesson being built with the old ones is cancelled, and waits to be built again. */
+  /** The models were changed: the lesson being built with the old ones is canceled, and waits to be built again. */
   modelsChanged(): void {
     if (this.#running && !this.#running.why) {
       this.#running.why = "models";
@@ -624,7 +624,7 @@ export class LessonQueue {
     const builds = planBuildsFor(store);
     const gone = () => this.#gone(item.id);
     const goal = store.getGoal(item.goalId);
-    // A build of it that was just cancelled is let finish first, so this never joins a dying one. (That wait isn't
+    // A build of it that was just canceled is let finish first, so this never joins a dying one. (That wait isn't
     // build time, QD1: the item is "building" from when its own build can start.)
     if (builds.isStopping(goal.id)) await builds.settled(goal.id);
     this.#setState(item.id, "building", { stage: null, message: null });
@@ -635,7 +635,7 @@ export class LessonQueue {
     };
     // Taken out of the queue, or the models changed: the build is stopped, and nothing is saved.
     abort.signal.addEventListener("abort", () => builds.cancel(goal.id));
-    // (Stopped already, while the dying build was let finish: nothing is started, and it ends as cancelled below.)
+    // (Stopped already, while the dying build was let finish: nothing is started, and it ends as canceled below.)
     const prompt = store.queueItemPrompt(item.id);
     if (!abort.signal.aborted) await builds.build(goal.id, listener, (signal, onProgress) => this.#buildPlan(goal, item.context, signal, onProgress, prompt));
 

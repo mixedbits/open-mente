@@ -347,7 +347,7 @@ export function stepsOf(shape: Shape): PathStep[] | undefined {
   }
 }
 
-/** Where a ray from an item's centre towards `toward` leaves its outline. */
+/** Where a ray from an item's center towards `toward` leaves its outline. */
 export function edgePoint(item: Item, box: Box, toward: Pt): Pt {
   const c = centre(box);
   const dx = toward[0] - c[0];

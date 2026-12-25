@@ -111,7 +111,7 @@ export function PanelResizer({ width, max, resize, reset }: Resizing) {
       }}
       onPointerMove={(e) => dragging && moved(e.clientX) && resize(fromPointer(e.clientX), false)}
       onPointerUp={(e) => dragging && moved(e.clientX) && resize(fromPointer(e.clientX))}
-      // The drag is over however it ended (released, cancelled, the window lost it): what it reached is kept.
+      // The drag is over however it ended (released, canceled, the window lost it): what it reached is kept.
       onLostPointerCapture={() => {
         if (!dragging) return;
         setDragging(false);

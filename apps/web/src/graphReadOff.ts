@@ -7,7 +7,7 @@ import { kindSaid, traced, zoomed, type KeyPoint } from "./graphPoints.ts";
  * does, worked out here; the panel only keeps the state and draws.
  */
 
-/** A curve y = f(x) on the graph that can be traced: its function, its colour, its trace in the plot, and how it reads. */
+/** A curve y = f(x) on the graph that can be traced: its function, its color, its trace in the plot, and how it reads. */
 export interface Traceable {
   f: (x: number) => number;
   colour: string;
@@ -54,7 +54,7 @@ export function pointSaid(p: KeyPoint): string {
 
 /**
  * What is drawn over the graph to read it: the key points as open circles (their trace comes first, so a click on
- * one can be told by its place), the chosen point filled in its curve's colour, and its coordinates beside it.
+ * one can be told by its place), the chosen point filled in its curve's color, and its coordinates beside it.
  */
 export function marks(curves: Traceable[], points: KeyPoint[], cursor: Cursor | null, ink: string): { data: unknown[]; annotations: unknown[] } {
   const data: unknown[] = [];

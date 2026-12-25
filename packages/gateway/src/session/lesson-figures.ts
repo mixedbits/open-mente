@@ -17,7 +17,7 @@ Reply with one JSON object in a \`\`\`json code block:
 {"figures": [ { "figure": 1, "block": "the corrected statements of figure 1, one a line, without the fence" } ]}
 
 Rules:
-- Keep each figure's labels: the lesson's text relies on them. Move its points so that the drawing agrees with them (a side labelled 8 cm twice as long as one labelled 4 cm, a right angle at 90°, sides marked equal drawn equal).
+- Keep each figure's labels: the lesson's text relies on them. Move its points so that the drawing agrees with them (a side labeled 8 cm twice as long as one labeled 4 cm, a right angle at 90°, sides marked equal drawn equal).
 - Use only the statements already in the figures, in the same grammar. Change nothing else.
 - Give every figure you were sent, by its number.`;
 

@@ -24,24 +24,24 @@ function hashOf(text: string): string {
 
 /** The lesson writer's instructions as the app made them before they were a template (PX5), by their hash. */
 const LESSON_BEFORE: Record<string, string> = {
-  "adding, grade 1": "24b502187a2dead9fc4b0769ee5ad293f81e09a6024e846ba68ffa18173e04c6",
-  "eigenvalues, adult": "b7ca2dcfde6c33b9f506955c287e62a5680ac26fe006a8e3ce543be281c04a1b",
-  "limits, college": "f080c117e088337fa0ee0be6cd3fccb602711d0ea122723cea0be1d82dba4a1d",
-  "triangle area, grade 7": "e078dcfd21c44063d3fb2116b047dda32819c1b1f9dbd3dd9b3f5608aeb0b2d2",
-  "triangle area with figures": "beeb4047010ddb53e7a986e64237ec1537e7282260a142e4dd0729c1ac1e7300",
-  "shapes, kindergarten": "b2f298adb6075ea662b13c620457c7846c5046a9a6ac70f8b5526b1074961ae0",
+  "adding, grade 1": "fbc48fd936ae9b8c4bc709c67e1287ae6c65653eb55cb5c399b2c8feb93218a1",
+  "eigenvalues, adult": "a039178263b5f6d714ae7a37c07c800ca0b0c01661ba1822010a1ea912a02c36",
+  "limits, college": "6cb39e725ef2b41b29d6d6888cd5a15e0bf439d5065364a821f22dc5d1ea5077",
+  "triangle area, grade 7": "be234200b787ce38a6caef747dd9ddf6b7a36ff8afdf28bf968e9f0ae357df68",
+  "triangle area with figures": "6fab9963442a9879b14506f2ea8083eabd6dbbe1d09d51ae681e3c22779df4ec",
+  "shapes, kindergarten": "1775de0e737f871a58d05a72948bafd1af385e9b5189c2c3fa62e8a6c860a869",
   // The two science lessons draw figures since FE4: their instructions carry the FigureScript rule and lesson line format.
-  "newton, grade 10": "8609fec9dc8d9bbc08bcdaee82a4761bf75a94c06ce270c8edcce01bdc070bb9",
-  "cells, adult": "d368a6aaafdc4d77a28728470b1f4f4d465520fc2278181dce013e54207e00bf",
-  "loops": "0f7b4b2549acdf6c37361c897cfac3dd45356de1f8a8db912b3663d221202a84",
-  "estates-general": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
-  "gothic cathedrals": "568b7c25ca6c13926a26599b7216d2992d11c681feee4229d9b30b3b8e6d033b",
-  "vermeer": "117b2338d9f603a63137b0087be3e0ffbf247b9e0fe8a7f34dc0d537d6933816",
-  "essays, grade 5": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
-  "poetry, grade 3": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
-  "statistics, general": "f931e0d5c0386a623fd87783d35f2fd4d15a26295f6a492a0a80cfc885eced63",
-  "spanish, general": "bef7ae2f37086cfecab1814ed389b3b9a0f5fe213d606622cf2c8a239f6d5218",
-  "public speaking": "87a51e92869e360e217f0adf02c1affd46e6c4d2a5aba1171c169a14ebc20286",
+  "newton, grade 10": "8ca289228ad955ea7bb64983464360bfbf9f6dd6ec889a0b7309a645382a8438",
+  "cells, adult": "ba04aa32df65cd2a72a161fa344c96c0bc8dd475db170c0df3d61af9cd55f39c",
+  "loops": "cfc07226ee0018cde8c3c81f3f3291809420858bb4267dbe899ea364806c8574",
+  "estates-general": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
+  "gothic cathedrals": "7dda004e1c1a4e54c1681f1fd191dc8386b75435411f7aeab594a95964db6bdc",
+  "vermeer": "9be54fe21a2edc45b8d26358dac91ec9d26e0eb1f7f9ca08e99044ef3d33bf2e",
+  "essays, grade 5": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
+  "poetry, grade 3": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
+  "statistics, general": "55064579662d3469fb8251712deef2c7c56fdbdec40329bb88e37caf6c8de565",
+  "spanish, general": "640aa86a5af6ce8f64f1b9615053567de39c94a48c470db2b212afc53ee16865",
+  "public speaking": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
 };
 
 describe("the lesson writer's instructions stay as they were (PX5)", () => {

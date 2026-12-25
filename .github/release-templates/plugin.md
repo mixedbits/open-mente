@@ -24,9 +24,9 @@
 | Download | 00 MB |
 
 <details>
-<summary>What is in it, and licences</summary>
+<summary>What is in it, and licenses</summary>
 
 - Commit:
-- <!-- Every program or work of someone else's: name, version, author, licence. -->
+- <!-- Every program or work of someone else's: name, version, author, license. -->
 
 </details>

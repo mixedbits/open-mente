@@ -2,7 +2,7 @@ import { atLeastProficient, type ConceptView } from "../api.ts";
 import { nextStepText } from "./nextStep.ts";
 
 /** What the two levels mean (D126), in plain words. */
-export const LEVELS_HINT = "Proficient: you passed its check. Mastered: you practised it and it held up on a later day.";
+export const LEVELS_HINT = "Proficient: you passed its check. Mastered: you practiced it and it held up on a later day.";
 
 /** A proficient or mastered concept's tag: its level, in the tag style; placed out by the starting-point check is proficient. */
 function levelLabel(c: ConceptView): { label: string; badge: string; title: string } {

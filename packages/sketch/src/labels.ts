@@ -4,7 +4,7 @@ import type { Item, Pt, Scene } from "./types.ts";
 /**
  * Room for lines' labels (D143). Shapes placed side by side are spread far enough apart for the labels of the links
  * between them, and each label is put beside its line, never on it: where it covers no shape, no other label and no
- * arrowhead, and crosses as few lines as it can. It is drawn with a halo of the paper's colour, not on a pill.
+ * arrowhead, and crosses as few lines as it can. It is drawn with a halo of the paper's color, not on a pill.
  */
 
 type Names = ReadonlyMap<string, Item>;
@@ -19,9 +19,9 @@ const LINKED_GAP = 32;
 const CLEARANCE = 3;
 /** How far a label's box keeps from its own line. */
 const BESIDE = 3;
-/** How far a labelled arrow's label keeps from it: past the half-width of its head. */
+/** How far a labeled arrow's label keeps from it: past the half-width of its head. */
 const BESIDE_HEADED = 5;
-/** The halo drawn round a label's letters, in the paper's colour: part of its box. */
+/** The halo drawn round a label's letters, in the paper's color: part of its box. */
 const HALO = 1.5;
 /** Where along its link a label is tried, as a share of the link's length: the middle first. */
 const ALONG = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
@@ -41,7 +41,7 @@ function joins(link: Item, a: string, b: string): boolean {
 }
 
 /**
- * The gap two neighbours need along an axis (0 across, 1 down) for the links between them: their longest label with
+ * The gap two neighbors need along an axis (0 across, 1 down) for the links between them: their longest label with
  * space either side and an arrowhead, at least enough for an arrow to read. None when no link joins them.
  */
 export function roomBetween(a: string, b: string, axis: 0 | 1, links: Item[]): number {
@@ -54,7 +54,7 @@ export function roomBetween(a: string, b: string, axis: 0 | 1, links: Item[]): n
   return room;
 }
 
-/** The gap two neighbours need whichever way the link between them runs: room for its label across or down. */
+/** The gap two neighbors need whichever way the link between them runs: room for its label across or down. */
 export function roomAnyWay(a: string, b: string, links: Item[]): number {
   return Math.max(roomBetween(a, b, 0, links), roomBetween(a, b, 1, links));
 }
@@ -78,7 +78,7 @@ function drawnLabelSize(item: Item): Pt {
   return [w * WIDTH_SLACK + 2 * HALO, h + 2 * HALO];
 }
 
-/** A line's label's box as drawn, its halo included, centred at `at`. */
+/** A line's label's box as drawn, its halo included, centered at `at`. */
 export function labelBoxAt(item: Item, at: Pt): Box {
   const [w, h] = drawnLabelSize(item);
   return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
@@ -126,7 +126,7 @@ function bowOf(pts: Pt[]): Pt {
   return [at[0] - (first[0] + last[0]) / 2, at[1] - (first[1] + last[1]) / 2];
 }
 
-/** The centre of a label of a size beside a line at `at`, out to one side, its box `gap` clear of the line. */
+/** The center of a label of a size beside a line at `at`, out to one side, its box `gap` clear of the line. */
 function besideAt(at: Pt, side: Pt, size: Pt, gap: number): Pt {
   const away = Math.abs(side[0]) * (size[0] / 2) + Math.abs(side[1]) * (size[1] / 2) + gap;
   return [at[0] + side[0] * away, at[1] + side[1] * away];
@@ -148,7 +148,7 @@ function hasHeads(item: Item): boolean {
 }
 
 /**
- * Where a line's label goes, around the line's own origin: where layout put a link's; for any other line (a labelled
+ * Where a line's label goes, around the line's own origin: where layout put a link's; for any other line (a labeled
  * arrow), beside its middle, above it or right of it, past its head.
  */
 export function lineLabelAt(item: Item): Pt | undefined {
@@ -406,7 +406,7 @@ function bestSpot(link: Item, pts: Pt[], obstacles: Obstacles, until: number): P
   return best;
 }
 
-/** Every drawn shape, every labelled arrow's label and every arrowhead: what a link's label must keep off. */
+/** Every drawn shape, every labeled arrow's label and every arrowhead: what a link's label must keep off. */
 function solidBoxes(scene: Scene, byName: Names): Box[] {
   const boxes: Box[] = [];
   for (const item of scene.items) {
@@ -438,7 +438,7 @@ function extentOf(solids: Box[], links: { pts: Pt[] }[]): Box {
 }
 
 /**
- * Gives each labelled link a spot beside it that covers no shape, label or arrowhead, if there is one along it.
+ * Gives each labeled link a spot beside it that covers no shape, label or arrowhead, if there is one along it.
  * Returns the tests it took (at most `LABEL_WORK`, and one spot's worth more).
  */
 export function placeLinkLabels(scene: Scene, byName: Names): number {
