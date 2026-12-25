@@ -79,7 +79,7 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * Graphs of equations of one to three variables (GR1, D86): a curve, a polar curve, the curve where an
  * equation in x and y holds, a surface z = f(x, y), or the surface where an equation in x, y and z
  * holds. Drawn on this computer from what is typed; no model is called and nothing is sent. Up to ten functions,
- * one a line, share one graph, each in its own colour (GR5).
+ * one a line, share one graph, each in its own color (GR5).
  */
 export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }: {
   /** A formula to start from (one selected in the lesson). */
@@ -121,7 +121,7 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
   const [writing, setWriting] = useState(false);
   const [noEditor, setNoEditor] = useState(false);
   const plot = useRef<HTMLDivElement | null>(null);
-  // Light or dark: when the computer changes over, the graph is drawn again in the new colours.
+  // Light or dark: when the computer changes over, the graph is drawn again in the new colors.
   const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");
@@ -357,7 +357,7 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
     if (!el) return;
     setDrawing(true);
     const P = await loadPlotly();
-    // The theme's own colours, light or dark: the text colour for numbers, names and axes, the stronger line for the grid.
+    // The theme's own colors, light or dark: the text color for numbers, names and axes, the stronger line for the grid.
     const ink = css("--fg", "#1f1a12");
     const line = css("--accent", "#f5a524");
     const grid = css("--line-strong", "#d6cdbf");
@@ -484,7 +484,7 @@ export function GraphPanel({ start = "", startSeq = 0, startView, keep, onAsk }:
       </div>
       {/* The equation as it reads, typeset, then what is drawn of it in words. */}
       {!error && !several && parsed?.tex && <div className="graph-equation" aria-label="The equation, as it reads"><MathText text={`$$${parsed.tex}$$`} /></div>}
-      {/* Several: each in its colour, as it reads. */}
+      {/* Several: each in its color, as it reads. */}
       {!error && several && (
         <ul className="graph-key" role="list" aria-label="The functions, as they read">
           {several.map((s, k) => (

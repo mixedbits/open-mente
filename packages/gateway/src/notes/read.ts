@@ -16,7 +16,7 @@ const SYSTEM = `You copy a photo from a learner's notebook into text. You are sh
 
 Rules:
 - Write what is on it, in reading order, as it is written: handwriting and print alike. Mathematics as LaTeX between $…$ (or $$…$$ for a line of its own). A table as a Markdown table. A drawing or graph in one short bracketed phrase, such as [sketch of a parabola].
-- Do not correct, answer, explain or summarise anything, and add nothing of your own.
+- Do not correct, answer, explain or summarize anything, and add nothing of your own.
 - What you cannot read is written [unreadable].
 - If you were given no picture, or it holds no writing or drawing, reply with exactly: ${NOTHING}
 - Reply with the copied text only.

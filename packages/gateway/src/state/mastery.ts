@@ -14,7 +14,7 @@
  * the estimate doesn't fade.
  *
  * A concept's level (D126) is read from its evidence history by `conceptLevel`: Proficient once
- * the learner passed its check, Mastered once it was practised, held up on a later day and the
+ * the learner passed its check, Mastered once it was practiced, held up on a later day and the
  * estimate is at the mark (D164). A level is kept through one slip, and while the estimate holds at
  * `HELD` or more (`stillHeld`).
  */
@@ -250,7 +250,7 @@ export interface LevelMoment {
  *   confident evidence says otherwise.
  * - Mastered: proficient, then a practice answer, then later recall (`reachesMastered`).
  * - Drops a level when, since it reached it, two graded answers in a row fall short with the
- *   estimate under `HELD` (`stillHeld`): mastered drops to proficient (and has to be practised and
+ *   estimate under `HELD` (`stillHeld`): mastered drops to proficient (and has to be practiced and
  *   recalled again), proficient to none.
  */
 export function conceptLevel(evidence: readonly LevelEvidence[], history: LevelHistory = {}, visit?: (moment: LevelMoment) => void): ConceptLevel {

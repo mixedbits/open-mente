@@ -27,7 +27,7 @@ export const THEMES = {
   sacrifice: "a sacrifice",
   quietMove: "a quiet move, with no check or capture",
   zugzwang: "zugzwang: whoever has to move loses by it",
-  defensiveMove: "a precise defence",
+  defensiveMove: "a precise defense",
   exposedKing: "a king without cover",
   kingsideAttack: "an attack on the castled king",
   attackingF2F7: "the weak square f2 or f7",

@@ -255,7 +255,7 @@ describe("which way a waiting item can be moved (QC1)", () => {
     expect(arrows(queue, "last")).toEqual({ sooner: true, later: false });
   });
 
-  it("doesn't count a neighbour that is being built, is ready or has failed: there is no turn to change places with", () => {
+  it("doesn't count a neighbor that is being built, is ready or has failed: there is no turn to change places with", () => {
     const queue = view(at("done", "ready"), at("now", "building"), at("only", "waiting"), at("broken", "failed"));
     expect(arrows(queue, "only")).toEqual({ sooner: false, later: false });
     // Past what isn't waiting, the nearest waiting item is the one to change places with.

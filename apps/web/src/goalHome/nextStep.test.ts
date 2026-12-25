@@ -29,26 +29,26 @@ describe("what is left to the next level (GI2)", () => {
     expect(nextStepText({ to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: { ...open, passable: false } })).toBe("Your score is 71% (80% for proficient): answer well in a lesson's check or in practice");
     expect(nextStepText({ to: "proficient", estimate: 0.84, enoughEvidence: true, openCheck: null })).toBe("Your score is 84%: one more good answer makes it proficient");
     expect(nextStepText({ to: "proficient", estimate: 0.71, enoughEvidence: false, openCheck: null })).toBe("Your score is 71% (80% for proficient): answer well in a lesson's check or in practice");
-    expect(nextStepText({ to: "proficient", estimate: 0.84, enoughEvidence: false, openCheck: null })).toBe("Your score is 84% on little graded work: finish a lesson's check at 80% or more, or keep practising");
+    expect(nextStepText({ to: "proficient", estimate: 0.84, enoughEvidence: false, openCheck: null })).toBe("Your score is 84% on little graded work: finish a lesson's check at 80% or more, or keep practicing");
   });
 
-  it("to Mastered: practise it, then two good answers on or after the day later recall counts", () => {
-    expect(nextStepText(mastered({ practised: false }), NOW)).toBe(`To master it: practise it, then two good answers on or after ${dayWithWeekday(THURSDAY)}`);
-    expect(nextStepText(mastered({}), NOW)).toBe(`Practised: now two good answers on or after ${dayWithWeekday(THURSDAY)}`);
+  it("to Mastered: practice it, then two good answers on or after the day later recall counts", () => {
+    expect(nextStepText(mastered({ practised: false }), NOW)).toBe(`To master it: practice it, then two good answers on or after ${dayWithWeekday(THURSDAY)}`);
+    expect(nextStepText(mastered({}), NOW)).toBe(`Practiced: now two good answers on or after ${dayWithWeekday(THURSDAY)}`);
     const later = new Date("2026-12-18T12:00:00Z");
-    expect(nextStepText(mastered({}), later)).toBe("Practised: now two good answers (80% on average)");
-    expect(nextStepText(mastered({ laterAnswers: 1, laterAverage: 0.9 }), later)).toBe("Practised: one more good answer makes it mastered");
-    expect(nextStepText(mastered({ laterAnswers: 1, laterAverage: 0.5 }), later)).toBe("Practised: now two good answers in a row (80% on average)");
-    expect(nextStepText(mastered({ laterAnswers: 3, laterAverage: 0.65 }), later)).toBe("Practised: your latest two answers average 65%; two good ones in a row make it mastered");
-    expect(nextStepText(mastered({ practised: false }), later)).toContain("practise it; two good answers in a row");
+    expect(nextStepText(mastered({}), later)).toBe("Practiced: now two good answers (80% on average)");
+    expect(nextStepText(mastered({ laterAnswers: 1, laterAverage: 0.9 }), later)).toBe("Practiced: one more good answer makes it mastered");
+    expect(nextStepText(mastered({ laterAnswers: 1, laterAverage: 0.5 }), later)).toBe("Practiced: now two good answers in a row (80% on average)");
+    expect(nextStepText(mastered({ laterAnswers: 3, laterAverage: 0.65 }), later)).toBe("Practiced: your latest two answers average 65%; two good ones in a row make it mastered");
+    expect(nextStepText(mastered({ practised: false }), later)).toContain("practice it; two good answers in a row");
   });
 
   it("to Mastered with the score under 80%: that comes first, whatever the later answers (D164)", () => {
     const later = new Date("2026-12-18T12:00:00Z");
     expect(nextStepText(mastered({ laterAnswers: 2, laterAverage: 0.875, estimate: 0.69 }), later)).toBe("Your score is 69%: Mastered needs 80%. Keep answering well to bring it up");
-    expect(nextStepText(mastered({ practised: false, estimate: 0.72 }), later)).toBe("Your score is 72%: Mastered needs 80%. Practise it, answering well, to bring it up");
+    expect(nextStepText(mastered({ practised: false, estimate: 0.72 }), later)).toBe("Your score is 72%: Mastered needs 80%. Practice it, answering well, to bring it up");
     // Shown as 80%: the later answers are what's left.
-    expect(nextStepText(mastered({ laterAnswers: 1, laterAverage: 0.9, estimate: 0.796 }), later)).toBe("Practised: one more good answer makes it mastered");
+    expect(nextStepText(mastered({ laterAnswers: 1, laterAverage: 0.9, estimate: 0.796 }), later)).toBe("Practiced: one more good answer makes it mastered");
   });
 
   it("mastered: nothing left on the row; its page says since when", () => {
@@ -63,7 +63,7 @@ describe("what is left to the next level (GI2)", () => {
     // Without a next step, as before.
     expect(conceptProgress(concept("in_progress", null))!.text).toBe("1 lesson done · your work so far: 71% (80% for proficient)");
     // A proficient row says what is left to master it; a mastered row says nothing (its label does).
-    expect(conceptProgress(concept("proficient", mastered({ practised: false })))).toMatchObject({ text: expect.stringMatching(/^To master it: practise it/), percent: null });
+    expect(conceptProgress(concept("proficient", mastered({ practised: false })))).toMatchObject({ text: expect.stringMatching(/^To master it: practice it/), percent: null });
     expect(conceptProgress(concept("mastered", { to: null, since: SUNDAY }))).toBeNull();
   });
 });

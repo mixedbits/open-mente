@@ -64,7 +64,7 @@ function pictureRules(fit: SubjectFit, hasFigures: boolean): (string | null)[] {
     hasFigures ? `- Figures from the learner's course document are listed (codes F1, F2, …, each with its page and caption). Use them: a figure that shows what a section explains (a diagram, a worked example, a plot) goes in that section's "figures", as its code, like ["F2"]. The app shows it above the section's text with its caption and page, as a textbook does, so write the section around it ("in the figure above, from page 12 of your document, …"). You can't see the figures: go by caption and page, and place only those that clearly belong. At most 2 a section, each figure once in the lesson; never a code that wasn't listed; "figures" is empty in the other sections.` : null,
     fit.vectors ? `- ${DRAW_VECTORS_RULE} ${inBody}.` : null,
     fit.graphs ? `- ${DRAW_GRAPH_RULE} ${inBody}, where the section is about what the graph shows.` : null,
-    fit.geometry ? `- Geometry figures. ${GEOMETRY_HELP} ${inBody}, where a figure shows what the section explains. A lesson about shapes, angles, area, perimeter, volume, surface area, circles, solids, constructions, transformations or a theorem of geometry has at least one figure: a formula is shown on the figure it measures (its sides, heights and radii labelled), not on its own.` : null,
+    fit.geometry ? `- Geometry figures. ${GEOMETRY_HELP} ${inBody}, where a figure shows what the section explains. A lesson about shapes, angles, area, perimeter, volume, surface area, circles, solids, constructions, transformations or a theorem of geometry has at least one figure: a formula is shown on the figure it measures (its sides, heights and radii labeled), not on its own.` : null,
     fit.counting ? `- Drawings for arithmetic and early algebra. ${DRAWINGS_HELP} For a student in grade 5 or below, a lesson about counting, adding, taking away, place value, skip counting or fractions has at least one.` : null,
     lessonFigureRule(fit.figureSubjects),
   ];
@@ -210,7 +210,7 @@ export function lessonSystem(goal: Goal, concept: ConceptView, opts: Pick<Lesson
  * question that asks for a program anyway is known and left out.
  */
 export const NO_PROGRAMMING =
-  "Never ask the learner to write a program, a function or any code, in any language, in a check question, a worked example or a step to try: this is mathematics, done by hand. An algorithm or a recurrence is practised by carrying it out on given numbers.";
+  "Never ask the learner to write a program, a function or any code, in any language, in a check question, a worked example or a step to try: this is mathematics, done by hand. An algorithm or a recurrence is practiced by carrying it out on given numbers.";
 // A program asked for, not mathematics that happens to say "write the function" or "code" (Gray code, code words,
 // an indicator function, a drawing block): a named language, writing code or a program or script, a function to
 // implement, a programmer's function name, or a fenced block of code.
@@ -244,7 +244,7 @@ const LITERACY = /\b(?:language arts|ela|literacy|reading|phonics|phonemic|decod
 /** Words that say a concept planned as "general" is social studies (SP1). English only, as for literacy. */
 const SOCIAL_STUDIES = /\b(?:social studies|histor(?:y|ies|ical|ians?)|geograph\w*|civics?|governments?|citizen\w*|economics|economies|the economy|constitution\w*|democra\w*|elections?|voting|parliament|congress|supreme court|(?:human|civil) rights|scarcity|opportunity cost|supply and demand|inflation|taxes|landforms?|latitude|longitude|continents?|migration|civili[sz]ations?|world religions)\b/i;
 
-export const MORE_SYSTEM = `You write more check questions for a lesson the learner is in the middle of, so they can practise what it taught. They are given the lesson's key ideas and the questions already asked.
+export const MORE_SYSTEM = `You write more check questions for a lesson the learner is in the middle of, so they can practice what it taught. They are given the lesson's key ideas and the questions already asked.
 
 Reply with one JSON object in a \`\`\`json code block:
 {"checkQuestions": [ { "objective": "O1" or null, "kind": "problem" | "explain", "question": "...", "rubric": ["what a good answer must contain"], "answer": "plain math, or null", "check": "SymPy expression that computes the answer, or null", "variables": [] } ]}

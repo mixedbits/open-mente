@@ -8,7 +8,7 @@ describe("a turn that asks for a picture (SK2)", () => {
       "Can you draw the water cycle?",
       "Draw it again, bigger",
       "sketch the system",
-      "could you visualise the orbit",
+      "could you visualize the orbit",
       "visualize the data flow",
       "illustrate the cycle",
       "diagram the steps",

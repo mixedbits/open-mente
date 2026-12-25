@@ -11,7 +11,7 @@
 <h1>Sketch gallery</h1>
 <p>Each picture is the still of the sketch beside it, drawn by <code>@openmente/sketch</code>.</p>
 <figure>
-  <img src="a-request.svg" alt="A request. A user calls the API, which reads the database. Labelled: User, Orders API, Database. Connections: User to Orders API (HTTPS); Orders API to Database. In 2 steps: The request travels.">
+  <img src="a-request.svg" alt="A request. A user calls the API, which reads the database. Labeled: User, Orders API, Database. Connections: User to Orders API (HTTPS); Orders API to Database. In 2 steps: The request travels.">
   <figcaption><a href="a-request.sketch">a-request.sketch</a><pre>title: A request
 alt: A user calls the API, which reads the database.
 user = circle &quot;User&quot;
@@ -25,7 +25,7 @@ flow user -&gt; api -&gt; db
 highlight db</pre></figcaption>
 </figure>
 <figure>
-  <img src="placing-an-order.svg" alt="Placing an order. Labelled: Web client, API gateway, Auth service, Orders service, Stock service, Orders DB, Cache. Connections: Web client to API gateway (HTTPS); API gateway to Auth service (check token); API gateway to Orders service; API gateway to Stock service; Orders service to Orders DB (write); Stock service to Cache; Orders service to Stock service; Stock service to Orders DB.">
+  <img src="placing-an-order.svg" alt="Placing an order. Labeled: Web client, API gateway, Auth service, Orders service, Stock service, Orders DB, Cache. Connections: Web client to API gateway (HTTPS); API gateway to Auth service (check token); API gateway to Orders service; API gateway to Stock service; Orders service to Orders DB (write); Stock service to Cache; Orders service to Stock service; Stock service to Orders DB.">
   <figcaption><a href="placing-an-order.sketch">placing-an-order.sketch</a><pre>title: Placing an order
 client = rect &quot;Web client&quot;
 api = rect &quot;API gateway&quot; fill blue
@@ -44,7 +44,7 @@ orders -&gt; stock --&gt; db
 layout graph down</pre></figcaption>
 </figure>
 <figure>
-  <img src="web-app.svg" alt="A three-tier web app. Labelled: Learner, Browser, LB, App 1, App 2, Redis, Postgres. Connections: _1 to Browser; Browser to LB (HTTPS); LB to App 1; LB to App 2; App 1 to Redis; App 2 to Redis; App 1 to _9; App 2 to _9.">
+  <img src="web-app.svg" alt="A three-tier web app. Labeled: Learner, Browser, LB, App 1, App 2, Redis, Postgres. Connections: _1 to Browser; Browser to LB (HTTPS); LB to App 1; LB to App 2; App 1 to Redis; App 2 to Redis; App 1 to _9; App 2 to _9.">
   <figcaption><a href="web-app.sketch">web-app.sketch</a><pre>use systems
 title: A three-tier web app
 u = user &quot;Learner&quot;
@@ -62,7 +62,7 @@ a1 -&gt; db; a2 -&gt; db
 layout graph</pre></figcaption>
 </figure>
 <figure>
-  <img src="queue.svg" alt="Work through a queue. Labelled: Public internet, Orders API, Jobs, Worker, Order history. Connections: _1 to Orders API; Orders API to Jobs; Jobs to Worker; Worker to _6. In 3 steps: An order arrives; A worker takes it.">
+  <img src="queue.svg" alt="Work through a queue. Labeled: Public internet, Orders API, Jobs, Worker, Order history. Connections: _1 to Orders API; Orders API to Jobs; Jobs to Worker; Worker to _6. In 3 steps: An order arrives; A worker takes it.">
   <figcaption><a href="queue.sketch">queue.sketch</a><pre>use systems
 title: Work through a queue
 net = cloud &quot;Public internet&quot;
@@ -78,7 +78,7 @@ flow q -&gt; w -&gt; db
 layout graph down</pre></figcaption>
 </figure>
 <figure>
-  <img src="molecule-shapes.svg" alt="Water and methane. Labelled: O, H, C, N.">
+  <img src="molecule-shapes.svg" alt="Water and methane. Labeled: O, H, C, N.">
   <figcaption><a href="molecule-shapes.sketch">molecule-shapes.sketch</a><pre>use chemistry
 title: Water and methane
 w = bent &quot;O&quot; &quot;H&quot; at (40, 50)
@@ -87,7 +87,7 @@ a = pyramidal &quot;N&quot; &quot;H&quot; at (240, 50)
 row w m a gap 40</pre></figcaption>
 </figure>
 <figure>
-  <img src="vsepr-by-hand.svg" alt="Labelled: Be, F, B, C, 109.5°, P, S.">
+  <img src="vsepr-by-hand.svg" alt="Labeled: Be, F, B, C, 109.5°, P, S.">
   <figcaption><a href="vsepr-by-hand.sketch">vsepr-by-hand.sketch</a><pre>size 400 200
 def bond $t: line {polar((0, 0), 8, $t)} {polar((0, 0), 30, $t)}
 def front $t: line {polar((0, 0), 8, $t)} {polar((0, 0), 30, $t)} wedge
@@ -121,7 +121,7 @@ d = bipyramid at (280, 60)
 e = octahedral at (360, 60)</pre></figcaption>
 </figure>
 <figure>
-  <img src="bonds.svg" alt="Double and triple bonds, and a ring. Labelled: O, C, N.">
+  <img src="bonds.svg" alt="Double and triple bonds, and a ring. Labeled: O, C, N.">
   <figcaption><a href="bonds.sketch">bonds.sketch</a><pre>use chemistry
 title: Double and triple bonds, and a ring
 let $c = (60, 40)
@@ -135,7 +135,7 @@ atom &quot;N&quot; at $n1; atom &quot;N&quot; at $n2; triple $n1 $n2
 b = benzene at (260, 40)</pre></figcaption>
 </figure>
 <figure>
-  <img src="equations.svg" alt="Two reactions. Labelled: 2 H₂ + O₂, spark, 2 H₂O, N₂ + 3 H₂, 2 NH₃.">
+  <img src="equations.svg" alt="Two reactions. Labeled: 2 H₂ + O₂, spark, 2 H₂O, N₂ + 3 H₂, 2 NH₃.">
   <figcaption><a href="equations.sketch">equations.sketch</a><pre>use chemistry
 title: Two reactions
 r = text &quot;2 H₂ + O₂&quot;
@@ -148,7 +148,7 @@ h = text &quot;2 NH₃&quot;
 row n e h at (100, 70)</pre></figcaption>
 </figure>
 <figure>
-  <img src="series-circuit.svg" alt="A series circuit. Labelled: 6 V, S, Lamp, R. Connections: a to _24; _24 to _23; _23 to a; b to a; b to a; b to _25; _25 to _26; _26 to b. In 2 steps: Close the switch: a current flows.">
+  <img src="series-circuit.svg" alt="A series circuit. Labeled: 6 V, S, Lamp, R. Connections: a to _24; _24 to _23; _23 to a; b to a; b to a; b to _25; _25 to _26; _26 to b. In 2 steps: Close the switch: a current flows.">
   <figcaption><a href="series-circuit.sketch">series-circuit.sketch</a><pre>use circuits
 title: A series circuit
 bat = battery &quot;6 V&quot; at (110, 120)
@@ -164,7 +164,7 @@ step: Close the switch: a current flows
 flow bat.b -&gt; c4 -&gt; c3</pre></figcaption>
 </figure>
 <figure>
-  <img src="parallel-circuit.svg" alt="Two lamps in parallel. Labelled: L1, L2, A. Connections: a to _20; _20 to _21; _21 to a; b to _23; _23 to _24; _24 to b; _24 to _25; _25 to b; a to b; a to _22; _22 to _26; _26 to _21.">
+  <img src="parallel-circuit.svg" alt="Two lamps in parallel. Labeled: L1, L2, A. Connections: a to _20; _20 to _21; _21 to a; b to _23; _23 to _24; _24 to b; _24 to _25; _25 to b; a to b; a to _22; _22 to _26; _26 to _21.">
   <figcaption><a href="parallel-circuit.sketch">parallel-circuit.sketch</a><pre>use circuits
 title: Two lamps in parallel
 l1 = lamp &quot;L1&quot; at (110, 30)
@@ -181,14 +181,14 @@ bat.a -- am.b
 am.a -- c2 -- c5 -- j1</pre></figcaption>
 </figure>
 <figure>
-  <img src="circuit-parts.svg" alt="The parts. Labelled: R, C, L, D, V.">
+  <img src="circuit-parts.svg" alt="The parts. Labeled: R, C, L, D, V.">
   <figcaption><a href="circuit-parts.sketch">circuit-parts.sketch</a><pre>use circuits
 title: The parts
 r = resistor &quot;R&quot;; c = capacitor &quot;C&quot;; i = inductor &quot;L&quot;; d = diode &quot;D&quot;; v = voltmeter &quot;V&quot;; g = ground
 row r c i d v g gap 14 at (160, 30)</pre></figcaption>
 </figure>
 <figure>
-  <img src="animal-cell.svg" alt="An animal cell. Labelled: Animal cell. In 2 steps: Its nucleus holds the DNA.">
+  <img src="animal-cell.svg" alt="An animal cell. Labeled: Animal cell. In 2 steps: Its nucleus holds the DNA.">
   <figcaption><a href="animal-cell.sketch">animal-cell.sketch</a><pre>use biology
 title: An animal cell
 c = cell &quot;Animal cell&quot; at (100, 60)
@@ -196,7 +196,7 @@ step: Its nucleus holds the DNA
 highlight c.nucleus</pre></figcaption>
 </figure>
 <figure>
-  <img src="living-parts.svg" alt="Parts of living things. Labelled: Neuron, DNA, Cell membrane, Mitochondrion.">
+  <img src="living-parts.svg" alt="Parts of living things. Labeled: Neuron, DNA, Cell membrane, Mitochondrion.">
   <figcaption><a href="living-parts.sketch">living-parts.sketch</a><pre>use biology
 title: Parts of living things
 n = neuron &quot;Neuron&quot;
@@ -206,7 +206,7 @@ mi = mitochondrion &quot;Mitochondrion&quot;
 row n d m mi gap 20 at (210, 50)</pre></figcaption>
 </figure>
 <figure>
-  <img src="mitosis.svg" alt="Mitosis. Labelled: Interphase, Prophase, Metaphase, Anaphase, Telophase. In 5 steps: Interphase: the cell copies its DNA; Prophase: the chromosomes condense; Metaphase: they line up across the middle; Anaphase: the copies are pulled apart; Telophase: two nuclei form, and the cell divides.">
+  <img src="mitosis.svg" alt="Mitosis. Labeled: Interphase, Prophase, Metaphase, Anaphase, Telophase. In 5 steps: Interphase: the cell copies its DNA; Prophase: the chromosomes condense; Metaphase: they line up across the middle; Anaphase: the copies are pulled apart; Telophase: two nuclei form, and the cell divides.">
   <figcaption><a href="mitosis.sketch">mitosis.sketch</a><pre>use biology
 title: Mitosis
 size 460 90
@@ -223,7 +223,7 @@ t = telophase &quot;Telophase&quot;
 row i p m a t gap 12 at (230, 60)</pre></figcaption>
 </figure>
 <figure>
-  <img src="food-web.svg" alt="A food web. Labelled: Grass, Rabbit, Grasshopper, Bird, Fox, Fungi. Connections: Grass to Rabbit; Grass to Grasshopper; Grasshopper to Bird; Rabbit to Fox; Bird to Fox; Fox to Fungi.">
+  <img src="food-web.svg" alt="A food web. Labeled: Grass, Rabbit, Grasshopper, Bird, Fox, Fungi. Connections: Grass to Rabbit; Grass to Grasshopper; Grasshopper to Bird; Rabbit to Fox; Bird to Fox; Fox to Fungi.">
   <figcaption><a href="food-web.sketch">food-web.sketch</a><pre>use biology
 title: A food web
 g = producer &quot;Grass&quot;

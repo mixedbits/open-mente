@@ -134,7 +134,7 @@ try {
   await click("Hit");
   await frame.getByText(/Basic strategy: stand\. The dealer goes over 42% .* Hitting costs about/).waitFor();
   await frame.getByRole("button", { name: "Practice misses (1)" }).waitFor();
-  // The keyboard stays among the buttons, a failed move loses nothing learnt, and one still on its way doesn't come back over the lesson.
+  // The keyboard stays among the buttons, a failed move loses nothing learned, and one still on its way doesn't come back over the lesson.
   const focused = () => frame.evaluate(() => document.activeElement.textContent);
   await frame.getByRole("button", { name: "Hints", exact: true }).press("Enter");
   await frame.locator('[title^="Say the best"][aria-pressed="true"]').waitFor();

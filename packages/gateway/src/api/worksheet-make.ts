@@ -166,7 +166,7 @@ export function freshWorksheetPrompts(store: Store, goal: Goal, body: MakeReques
 /** Write every concept's share, one concept after another. */
 export async function writeProblems(deps: WorksheetDeps, job: WritingJob, concepts: Concept[]): Promise<{ made: WrittenProblem[]; rejected: number; unreadable: boolean }> {
   const shares = shareOut(job.body.count, concepts.length);
-  // Kept here until every concept is written: nothing is stored unless the whole worksheet is made, so cancelling,
+  // Kept here until every concept is written: nothing is stored unless the whole worksheet is made, so canceling,
   // or a failure part-way, leaves no stray problems behind.
   const made: WrittenProblem[] = [];
   let rejected = 0;

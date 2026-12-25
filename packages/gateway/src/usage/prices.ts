@@ -84,7 +84,7 @@ export const BUILTIN_PRICES: Record<string, Record<string, Price>> = {
     "o3-pro": p(20, 80, 20, 20),
     "o3": p(2, 8, 0.5, 2),
   },
-  // aistudio.google.com/docs/pricing, paid tier, Standard, prompts ≤ 200K tokens. Not modelled: cache
+  // aistudio.google.com/docs/pricing, paid tier, Standard, prompts ≤ 200K tokens. Not modeled: cache
   // storage (per token-hour) and the long-context tier, so those costs read low. Note: the 3.6 and
   // 3.8 Flash prices double on 2027-01-01 (to $1.50 / $0.15 / $7.50) — update this table then.
   google: {

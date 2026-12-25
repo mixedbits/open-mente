@@ -13,7 +13,7 @@ import { INK, TEXT_WIDTH, type Page, type Row } from "./page.ts";
 
 export type DocumentBlock =
   | { kind: "heading"; text: string }
-  /** `muted`: said in a smaller, grey type (a note). */
+  /** `muted`: said in a smaller, gray type (a note). */
   | { kind: "paragraph"; text: string; muted?: boolean | undefined }
   | { kind: "list"; items: string[] }
   | { kind: "table"; head: string[]; rows: string[][] };
@@ -24,7 +24,7 @@ export interface PrintDocument {
   byline: string | null;
   /** At the foot of every page, beside its number. */
   footer: string;
-  /** The type and colours of the learner's age band, as on their worksheets; null for the plain ones. */
+  /** The type and colors of the learner's age band, as on their worksheets; null for the plain ones. */
   band: BandId | null;
   language: string;
   blocks: DocumentBlock[];
@@ -55,7 +55,7 @@ export function readDocument(document: PrintDocument, draw: DrawMath): ReadDocum
   return { document, blocks };
 }
 
-/** The title, the line under it, and a rule in the band's colour. */
+/** The title, the line under it, and a rule in the band's color. */
 function headerRows(page: Page, document: PrintDocument): Row[] {
   const look = lookOfBand(document.band);
   const { size } = look;
@@ -65,7 +65,7 @@ function headerRows(page: Page, document: PrintDocument): Row[] {
   return [...title, ...byline, rule];
 }
 
-/** A heading, in the band's main colour. */
+/** A heading, in the band's main color. */
 function headingRows(page: Page, text: Inline[], size: number, color: string): Row[] {
   const style: TextStyle = { size: size * 1.15, color, bold: true };
   return paragraph(page, spansOf(page, text, style, TEXT_WIDTH), TEXT_WIDTH, style.size, page.root, { type: "H2", gap: BETWEEN * size * 1.4 });

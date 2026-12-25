@@ -2,7 +2,7 @@ import { gradeNumber, schoolGrade } from "../learner/band.ts";
 import type { Grade } from "../state/store-types.ts";
 
 /**
- * Fields and ladders (K1, DESIGN §13a). Standing is a rung on a ladder people already recognise,
+ * Fields and ladders (K1, DESIGN §13a). Standing is a rung on a ladder people already recognize,
  * not a score: "a talented high-school student" vs "a PhD". Ladders and fields are fixed here, in
  * code; only subfields and rung syllabi come from a model.
  */
@@ -127,7 +127,7 @@ export const startsBelowHighSchool = (ladderId: string, start: number): boolean 
 /**
  * Which ladder a new subfield uses: Languages → CEFR, Music → graded exams, Programming →
  * engineering; practical skills when its concepts are all skills and they come from a skill goal or
- * have no academic field (General); otherwise academic. A maths subfield whose concepts happen to be
+ * have no academic field (General); otherwise academic. A math subfield whose concepts happen to be
  * tagged as skills stays academic.
  */
 export function ladderFor(field: Field, kinds: readonly ("knowledge" | "skill")[], skillGoal = false): LadderId {

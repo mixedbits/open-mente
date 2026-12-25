@@ -9,7 +9,7 @@ import { checkLessonFigures } from "./lesson-figures.ts";
 const fence = (lines: string[]) => "```geometry\n" + lines.join("\n") + "\n```";
 const RECTANGLE = ["A = (0, 0)", "B = (8, 0)", "C = (8, 4)", "D = (0, 4)", "polygon A B C D", "side A B: 8 cm"];
 const GOOD = fence([...RECTANGLE, "side B C: 4 cm"]);
-/** Drawn 8 by 4 and labelled 8 by 2. */
+/** Drawn 8 by 4 and labeled 8 by 2. */
 const WRONG = fence([...RECTANGLE, "side B C: 2 cm"]);
 const FIXED = [...RECTANGLE.slice(0, 2), "C = (8, 2)", "D = (0, 2)", ...RECTANGLE.slice(4), "side B C: 2 cm"].join("\n");
 
@@ -67,7 +67,7 @@ describe("a lesson's figures agree with what they state (GM3)", () => {
     // Only the figure that disagrees is sent, by its number in the lesson, with what code found.
     expect(asked[0]).toContain("Figure 2:");
     expect(asked[0]).not.toContain("Figure 1:");
-    expect(asked[0]).toContain("side AB is labelled 8 cm and drawn 2× as long as side BC, labelled 2 cm (it should be 4×)");
+    expect(asked[0]).toContain("side AB is labeled 8 cm and drawn 2× as long as side BC, labeled 2 cm (it should be 4×)");
     expect(value.sections[0]!.body).toBe(written.sections[0]!.body);
     expect(value.workedExamples[0]!.steps).toBe(`Draw it:\n${fence([FIXED])}\nMultiply 8 by 2.`);
     expect(steps.filter((s) => s.kind === "code")).toEqual([{ kind: "code", label: "Check the figures", found: "Figures checked: 1 of 2 agreed; 1 fixed." }]);

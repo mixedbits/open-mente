@@ -378,7 +378,7 @@ describe("which of the learner's goals fit a topic, by the tutor (D96)", () => {
 
   it("stops after the names when none could match", async () => {
     const quant = store.createGoal({ kind: "competence", statement: "Read French novels", weeklyHours: 5, targetLevel: "proficient", mode: "relaxed", language: "en" });
-    const topic = store.addConcept(quant.id, { title: "The passé simple", pack: "general", masteryCriteria: "Recognise it in print" });
+    const topic = store.addConcept(quant.id, { title: "The passé simple", pack: "general", masteryCriteria: "Recognize it in print" });
     store.createSubgoal(topic, null);
     replies.push({ possible: [] });
     const checked = await (await post(`/api/concepts/${topic}/covered-by/check`)).json();

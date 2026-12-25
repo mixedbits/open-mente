@@ -107,7 +107,7 @@ describe("a report card's ratings (GI6f)", () => {
     expect(nextText(concept({ level: "mastered", score: 0.94 }), PASSED)).toBe("Mastered: keep it fresh with your reviews");
     expect(nextText(concept({ level: "proficient", placed: true, score: null }), PASSED)).toBe("Show it holds up, in a lesson or in practice");
     const next = { to: "mastered" as const, since: "2026-12-18T10:00:00Z", practised: true, recallFrom: "2026-12-21T00:00:00Z", laterAnswers: 0, laterAverage: null };
-    expect(nextText(concept({ level: "proficient", score: 0.96, next }), PASSED)).toMatch(/^Practised: now two good answers on or after /);
+    expect(nextText(concept({ level: "proficient", score: 0.96, next }), PASSED)).toMatch(/^Practiced: now two good answers on or after /);
   });
 
   it("reads the Derivatives card as it was: Limits recovering from 53% to 69%, two concepts dipping, Shaky", () => {

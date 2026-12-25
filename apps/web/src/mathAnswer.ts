@@ -93,9 +93,9 @@ export function braced(s: string, start: number): { inner: string; end: number }
 }
 
 /**
- * Terms cancelled in the working (T2) count for what they are: \cancel{x}, \bcancel{x} and \xcancel{x}
+ * Terms canceled in the working (T2) count for what they are: \cancel{x}, \bcancel{x} and \xcancel{x}
  * are x, a mark on the page and not a change to the value; \cancelto{0}{x} is what the arrow points to, 0.
- * Each in brackets, so a cancelled sum stays one term.
+ * Each in brackets, so a canceled sum stays one term.
  */
 export function uncancel(t: string): string {
   const head = /\\(cancelto|[bx]?cancel)(?![A-Za-z])/g;

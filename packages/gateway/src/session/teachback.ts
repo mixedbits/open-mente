@@ -73,7 +73,7 @@ export interface TeachGap {
 
 const QuestionsSchema = z.object({ questions: atMost(3, text(400, 5)).default([]) });
 
-const STUDENT_SYSTEM = `You play a student listening to someone explain a concept, in OpenMente, a personal tutor. The person explaining is a learner practising the Feynman technique: teaching it shows them what they don't yet understand.
+const STUDENT_SYSTEM = `You play a student listening to someone explain a concept, in OpenMente, a personal tutor. The person explaining is a learner practicing the Feynman technique: teaching it shows them what they don't yet understand.
 
 Ask up to 3 short, genuine questions that a student at the stated level would ask: where the explanation is vague, skips a step, uses a term you wouldn't know, relies on "it just works", or wouldn't convince you. Ask about the weakest part first.
 

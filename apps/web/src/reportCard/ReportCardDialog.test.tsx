@@ -56,11 +56,11 @@ describe("the report card on screen (GI6f)", () => {
     expect(said).toMatch(/⚠ Continuity is slipping: by the pass, your score was at 69%\. A short review keeps it mastered\. Review it now/);
     expect(said).toMatch(/Concept Rating Direction Next/);
     expect(said).toMatch(/Continuity ●●● Mastered slipping 69% Review it: good answers/);
-    expect(said).toMatch(/Extrema ●●○ Proficient 96% Practise it/);
+    expect(said).toMatch(/Extrema ●●○ Proficient 96% Practice it/);
     expect(said).not.toMatch(/Objectives/);
   });
 
-  it("offers no review for a concept this roadmap can't practise, nor on a card from before a roadmap change", () => {
+  it("offers no review for a concept this roadmap can't practice, nor on a card from before a roadmap change", () => {
     const slipped = stored([concept({ id: "b", score: 0.7 })]);
     expect(renderToStaticMarkup(<ReportCardDialog slug="g" stored={slipped} onClose={noop} review={{ can: () => false, open: noop }} />)).not.toMatch(/Review it now/);
     const earlier = { ...stored([concept({ id: "a", score: 0.7 })]), current: false };

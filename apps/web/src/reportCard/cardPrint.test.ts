@@ -44,7 +44,7 @@ describe("a report card's text on paper (GI6b)", () => {
       kind: "table",
       head: ["Concept", "Rating", "Direction", "Next", "Objectives"],
       rows: [
-        ["Limits", "●●○ Proficient", "84%", "Practise it", "1 of 1 objective shown"],
+        ["Limits", "●●○ Proficient", "84%", "Practice it", "1 of 1 objective shown"],
         ["Continuity", "●●● Mastered, slipping", "69%", "Review it: good answers bring your score back over 80%", "—"],
       ],
     });
@@ -56,7 +56,7 @@ describe("a report card's text on paper (GI6b)", () => {
 
   it("has no Objectives column when no lesson named objectives, and no warning when nothing slipped", () => {
     const blocks = printBlocks(stored());
-    expect(blocks.find((b) => b.kind === "table")).toMatchObject({ head: ["Concept", "Rating", "Direction", "Next"], rows: [["Limits", "●●○ Proficient", "84%", "Practise it"]] });
+    expect(blocks.find((b) => b.kind === "table")).toMatchObject({ head: ["Concept", "Rating", "Direction", "Next"], rows: [["Limits", "●●○ Proficient", "84%", "Practice it"]] });
     expect(blocks.some((b) => b.kind === "paragraph" && b.text.startsWith("**Slipping"))).toBe(false);
   });
 

@@ -58,7 +58,7 @@ const LONG_LABELS = `cust = rect "Customer's bank account"
 proc = rect "Card network and payment processor" fill blue
 merch = rect "Merchant's settlement account"
 row cust proc merch
-cust -> proc "authorises the charge when the card is used"
+cust -> proc "authorizes the charge when the card is used"
 proc -> merch "settles the funds after the daily batch closes"`;
 
 const GRID = `a = rect "Sensor"
@@ -146,13 +146,13 @@ describe("room for labels (SK12)", () => {
     const svg = still(read(LONG_LABELS)).svg;
     expect(svg).toContain("<tspan");
     expect(svg).toMatch(/<tspan [^>]*>Card network and payment<\/tspan><tspan [^>]*>processor<\/tspan>/);
-    expect(svg).toMatch(/<tspan [^>]*>authorises the<\/tspan>/);
+    expect(svg).toMatch(/<tspan [^>]*>authorizes the<\/tspan>/);
   });
 
   it("keeps every label inside the picture, a label wider than its shape and a wide script's too", () => {
     const sketches = [
-      'circle 5 "centre of mass here"',
-      'a = circle 5 "Centre of mass" at (100, 60)\nb = rect 30 20 "Nucleus membrane" at (140, 60)',
+      'circle 5 "center of mass here"',
+      'a = circle 5 "Center of mass" at (100, 60)\nb = rect 30 20 "Nucleus membrane" at (140, 60)',
       'd = dot "a point with a long name" at (0, 0)',
       't = text "데이터베이스 서버" at (190, 10)',
       LONG_LABELS,

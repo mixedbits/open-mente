@@ -283,13 +283,13 @@ describe("worked examples in a change", () => {
 
   it("a geometry figure in new text that disagrees with itself is fixed or taken out, as at build time", async () => {
     const id = startedLesson();
-    // Drawn 8 by 4 and labelled 8 by 2.
+    // Drawn 8 by 4 and labeled 8 by 2.
     const figure = "```geometry\nA = (0, 0)\nB = (8, 0)\nC = (8, 4)\nD = (0, 4)\npolygon A B C D\nside A B: 8 cm\nside B C: 2 cm\n```";
-    replies = [`Drew it.\n${fence({ summary: "Added a figure", ops: [{ op: "section", after: "s1", heading: "A picture", body: `Look at the rectangle.\n\n${figure}\n\nIts sides are labelled.` }] })}`, '{"figures": []}'];
+    replies = [`Drew it.\n${fence({ summary: "Added a figure", ops: [{ op: "section", after: "s1", heading: "A picture", body: `Look at the rectangle.\n\n${figure}\n\nIts sides are labeled.` }] })}`, '{"figures": []}'];
     await ask(id, "add a picture");
     // The writer was asked to fix it (one call), and the figure that still disagrees is taken out of the new text.
     expect(systems.at(-1)).toContain("You fix geometry figures");
-    expect(lessonOf(id).sections[1]!.body).toBe("Look at the rectangle.\n\nIts sides are labelled.");
+    expect(lessonOf(id).sections[1]!.body).toBe("Look at the rectangle.\n\nIts sides are labeled.");
   });
 });
 

@@ -222,7 +222,7 @@ describe("text a page hides with its own style sheet, or in plain sight (PI1)", 
   });
 
   it.each([
-    // A part inside that sets a colour of its own, or a weight: the text that keeps its parent's look is still unseen.
+    // A part inside that sets a color of its own, or a weight: the text that keeps its parent's look is still unseen.
     `<div style="color:#fff;background:#fff">${ORDER}<span style="color:#c00">.</span></div>`,
     `<div style="font-size:1px">${ORDER}<b style="font-weight:700">.</b></div>`,
     `<div style="font-size:1px"><span style="font-size:1em">${ORDER}</span></div>`,
@@ -288,7 +288,7 @@ describe("text a page hides with its own style sheet, or in plain sight (PI1)", 
       ["", `<div style="background-color:oklch(20% 0.02 250)"><p style="color:#fff">${SEEN}</p></div>`],
       ["", `<div style="background:color-mix(in srgb, #000 90%, blue) no-repeat"><p style="color:#fff">${SEEN}</p></div>`],
       ["", `<div style="background:#fff"><p style="color:#777">${SEEN}</p></div>`],
-      // A part inside that sets a readable size or colour of its own.
+      // A part inside that sets a readable size or color of its own.
       ["", `<div style="font-size:0"><span style="font-size:16px">${SEEN}</span></div>`],
       ["", `<div style="color:#fff;background:#fff"><p style="color:#000">${SEEN}</p></div>`],
       // Fading in, with a picture of a real size.
@@ -299,7 +299,7 @@ describe("text a page hides with its own style sheet, or in plain sight (PI1)", 
     for (const [css, inner] of kept) expect(copyOf(styled(css, inner)), inner).toContain("seen from space");
     // A page whose style sheet is linked: white text may be on a dark page, so it stays (and the reader shows it).
     expect(copyOf(styled("", `<p style="color:#fff">${SEEN}</p>`, '<link rel="stylesheet" href="/site.css">'))).toContain("seen from space");
-    // So may one that sets colours in rules not read here, imports another, or has a sheet for print.
+    // So may one that sets colors in rules not read here, imports another, or has a sheet for print.
     for (const css of ["nav .btn + a { background: #036 }", "@media (prefers-color-scheme: dark) { body { background: #000 } }", '@import "site.css";']) {
       expect(copyOf(styled(css, `<p style="color:#fff">${SEEN}</p>`)), css).toContain("seen from space");
     }

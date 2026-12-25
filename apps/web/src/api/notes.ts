@@ -101,7 +101,7 @@ function figureImage(render: typeof renderFigure, block: string): Record<string,
  * Text written as a tutor writes it (paragraphs, lists, fenced code, **bold**, formulas between
  * `$…$`) as a note's document, so a reply kept in the notebook looks like the reply. A sketch is
  * kept as its picture (SK2), and a figure too (FE4) when the engine is given (`noteDoc` loads it).
- * Anything it doesn't recognise stays as plain text.
+ * Anything it doesn't recognize stays as plain text.
  */
 export function textToDoc(text: string, render?: typeof renderFigure): Record<string, unknown> {
   type Node = Record<string, unknown>;

@@ -6,7 +6,7 @@ import { ProblemTools } from "../ProblemTools.tsx";
 import { MODEL_GRADED } from "./itemTypes.ts";
 import type { ItemCardState, LastResult } from "./useItemCard.ts";
 
-/** The card's colour once it is answered (not in an exam, which says nothing until it is finished). */
+/** The card's color once it is answered (not in an exam, which says nothing until it is finished). */
 export function resultClass({ item, last }: ItemCardState): string {
   if (!last || item.exam) return "";
   if (last.correct) return "is-correct";
@@ -102,7 +102,7 @@ export function cardActions(card: ItemCardState) {
   );
 }
 
-/** How the grade is coloured: replaced by a second opinion, or good, middling or wrong. */
+/** How the grade is colored: replaced by a second opinion, or good, middling or wrong. */
 function fitClass({ appealed }: ItemCardState, last: LastResult): string {
   if (appealed) return "replaced";
   if (last.grader === "llm") {

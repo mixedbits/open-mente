@@ -1,7 +1,7 @@
-// Writes licenses/THIRD_PARTY_LICENSES.txt: the packages the desktop app ships, with their licence texts. The app's
+// Writes licenses/THIRD_PARTY_LICENSES.txt: the packages the desktop app ships, with their license texts. The app's
 // bundle takes the whole licenses/ folder. Run it again (`pnpm licenses:generate`) when a dependency changes.
 // Needs `pnpm install`, the math checker built (packages/checker/build.mjs), cargo, tar, and the network: for the
-// notices of what is inside Bun and the checker's Python, and the standard text of a licence whose package has no file.
+// notices of what is inside Bun and the checker's Python, and the standard text of a license whose package has no file.
 // It covers the computer it runs on, as the desktop build does, and lists some packages that don't ship (one the
 // bundler leaves out, a Rust macro). resvg's crates are in a file of their own; the plugins carry their own notices.
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,7 @@ const LICENCE_FILE = /^(licen[cs]es?|copying|notice|unlicense|copyright)([-_.]|$
 
 const run = (command, args) => execFileSync(command, args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
 
-/** The licence files at the top of a package's folder, and those in a `licenses` folder there. */
+/** The license files at the top of a package's folder, and those in a `licenses` folder there. */
 function licenceTexts(dir) {
   return readdirSync(dir).filter((name) => LICENCE_FILE.test(name)).sort().flatMap((name) => {
     const path = join(dir, name);
@@ -46,14 +46,14 @@ function standardText(id) {
   return standardTexts.get(id);
 }
 
-/** For a package without a licence file: the standard text, MIT's where the package offers a choice with it. */
+/** For a package without a license file: the standard text, MIT's where the package offers a choice with it. */
 async function textsFor(licence) {
   const ids = licence.replace(/[()]/g, "").split(/\s+(?:OR|AND|WITH)\s+|\s*\/\s*/);
   const chosen = ids.includes("MIT") && !/ AND /.test(licence) ? ["MIT"] : ids;
   return Promise.all(chosen.map(standardText));
 }
 
-/** Notices that npm packages without a licence file have elsewhere: in the README, or at the top of a source file. */
+/** Notices that npm packages without a license file have elsewhere: in the README, or at the top of a source file. */
 const NPM_NOTICES = {
   brotli: { files: ["dec/decode.js"], also: ["MIT", "Apache-2.0"] },
   "data-uri-to-buffer": { files: ["README.md"], also: [] },
@@ -62,7 +62,7 @@ const NPM_NOTICES = {
   seedrandom: { files: ["seedrandom.js", "lib/alea.js"], also: [] },
 };
 
-/** A README's licence section, or the comment a source file opens with. */
+/** A README's license section, or the comment a source file opens with. */
 function noticeIn(path) {
   const text = readFileSync(path, "utf8");
   const notice = path.endsWith(".md") ? text.match(/^#* *licen[cs]e\b[^]*/im) : text.match(/^\s*(\/\*[^]*?\*\/|(\/\/.*\n)+)/);
@@ -170,7 +170,7 @@ async function pythonPackages() {
   ];
 }
 
-/** The licence files of the libraries Bun links, which its own notices only point to. */
+/** The license files of the libraries Bun links, which its own notices only point to. */
 const BUN_LIBRARIES = [
   "google/boringssl/HEAD/LICENSE", "google/brotli/HEAD/LICENSE", "libarchive/libarchive/HEAD/COPYING", "cloudflare/lol-html/HEAD/LICENSE",
   "litespeedtech/ls-hpack/HEAD/LICENSE", "litespeedtech/ls-qpack/HEAD/LICENSE", "litespeedtech/lsquic/HEAD/LICENSE", "litespeedtech/lsquic/HEAD/LICENSE.chrome",
@@ -213,21 +213,21 @@ for (const pkg of packages) {
   });
   list.push([
     `${pkg.name} ${pkg.version}`.trim(),
-    `  Licence: ${pkg.licence}`,
+    `  License: ${pkg.licence}`,
     `  Source: ${pkg.source}`,
-    `  Text: ${[...new Set(numbers)].map((number) => `[${number}]`).join(" ")}${standard ? " (the standard text: the package has no licence file)" : ""}`,
+    `  Text: ${[...new Set(numbers)].map((number) => `[${number}]`).join(" ")}${standard ? " (the standard text: the package has no license file)" : ""}`,
     ...(pkg.by ? [`  By: ${pkg.by}`] : []),
   ].join("\n"));
 }
 
 const rule = "=".repeat(80);
-writeFileSync(out, `Third-party licences
+writeFileSync(out, `Third-party licenses
 
-The software from other projects in the OpenMente desktop app (${target}), and its licences.
+The software from other projects in the OpenMente desktop app (${target}), and its licenses.
 Written by scripts/licenses/third-party.mjs: don't edit it by hand. See also THIRD_PARTY_NOTICES.md.
 
 ${list.join("\n\n")}
 
 ${[...texts.values()].map(({ number, text }) => `${rule}\n[${number}]\n${rule}\n\n${text}`).join("\n\n")}
 `);
-console.log(`${packages.length} packages, ${texts.size} licence texts → ${out}`);
+console.log(`${packages.length} packages, ${texts.size} license texts → ${out}`);

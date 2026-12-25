@@ -5,7 +5,7 @@ import type { Pt, Scene } from "./types.ts";
 
 /** The circuits library's gallery: parts with two ends, wired with links through corners and junctions. */
 
-/** Where a wire's end is: the centre of the end, corner or junction it names. */
+/** Where a wire's end is: the center of the end, corner or junction it names. */
 function endAt(scene: Scene, name: string): Pt {
   return centreOf(scene, name);
 }
@@ -32,7 +32,7 @@ describe("the circuits library's gallery", () => {
     expect(linksOf(scene).length).toBe(8);
     for (const end of ["bat.a", "bat.b", "sw.a", "sw.b", "l.a", "l.b", "r.a", "r.b"]) expect(wiresAt(scene, end)).toBe(1);
     for (const corner of ["c1", "c2", "c3", "c4"]) expect(wiresAt(scene, corner)).toBe(2);
-    // The ends are 20 either side of a part's centre.
+    // The ends are 20 either side of a part's center.
     expect(centreOf(scene, "l.a")).toEqual([90, 30]);
     expect(centreOf(scene, "l.b")).toEqual([130, 30]);
     // A wire runs flush to a corner's dot, so the corner's lines meet.

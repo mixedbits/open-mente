@@ -73,7 +73,7 @@ def equilibrium $label:
   text "$label" at (0, -12) small
 `;
 
-/** Each part's ends are \`a\` (left) and \`b\` (right), 20 from its centre, to link with \`--\`. */
+/** Each part's ends are \`a\` (left) and \`b\` (right), 20 from its center, to link with \`--\`. */
 const CIRCUITS = `
 def resistor $label:
   line (-20, 0) (-12, 0) (-10, -5) (-6, 5) (-2, -5) (2, 5) (6, -5) (10, 5) (12, 0) (20, 0)

@@ -105,7 +105,7 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
   // Closed once the queue has it; refused, it stays open with what was typed and why.
   const build = async () => {
     setAgain({ ...again, busy: true, error: null });
-    // (The length picked is kept only now: cancelled, nothing of the concept changed.)
+    // (The length picked is kept only now: canceled, nothing of the concept changed.)
     const pickedLength = prompts.how === "fresh" ? again.length : undefined;
     const refused = pickedLength === undefined ? null : await api.setLessonLength(c.id, pickedLength).then(() => null, (e: Error) => e.message);
     const error = refused ?? (await rows.lessons.rebuild(c, again.focus.trim() || null, prompts.choice));

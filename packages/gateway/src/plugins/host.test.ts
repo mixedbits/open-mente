@@ -65,7 +65,7 @@ describe("a plugin that is slow or broken", () => {
     const urgent = host.call("fixture", facts, undefined, true).then(() => order.push("tutor"), () => order.push("tutor refused"));
     const started = performance.now();
     stop.abort();
-    expect(await stopped).toContain("cancelled");
+    expect(await stopped).toContain("canceled");
     expect(performance.now() - started).toBeLessThan(200);
     await Promise.all([...busy, ...later, urgent]);
     // Among the first four to have a worker, though twelve were there before it.

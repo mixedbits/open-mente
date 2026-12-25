@@ -9,7 +9,7 @@ The gateway validates those lines and writes the fence. Saved v1 JSON figures st
 ## The idea
 
 The model writes a short script that says what is in the picture. The engine decides where everything goes and how
-it looks, and gives back a picture and notes. For diagrams and charts the model writes no coordinates, colours, fonts
+it looks, and gives back a picture and notes. For diagrams and charts the model writes no coordinates, colors, fonts
 or sizes. For illustrations it gives rough outlines in a 0–100 box and a material name; for solids, sizes and a
 material.
 
@@ -72,7 +72,7 @@ the figure’s own kind and subject guidance when available.
 ## SVG, PNG, motion and 3D
 
 - The core gives SVG and has no runtime dependencies.
-- PNG comes from an optional rasteriser package. Install it where the host shows images as PNG, as most harnesses do
+- PNG comes from an optional rasterizer package. Install it where the host shows images as PNG, as most harnesses do
   for a tool's result.
 - Steps, motion and turning a solid need a live page. A host with a web view mounts the player on an element. Any
   other host gets the still: the last step, or the steps as lettered panels.

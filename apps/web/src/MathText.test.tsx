@@ -27,7 +27,7 @@ describe("a concept's mastery criteria (InlineText)", () => {
 });
 
 describe("MathText", () => {
-  it("draws cancelled terms (T2)", () => {
+  it("draws canceled terms (T2)", () => {
     for (const t of ["\\cancel{x}", "\\bcancel{x}", "\\xcancel{x}", "\\cancelto{0}{x}"]) {
       const html = renderToStaticMarkup(<MathText text={`so $${t}$`} />);
       expect(html).toContain("katex");
@@ -101,7 +101,7 @@ describe("MathText", () => {
     expect(html).toContain('<hr class="md-rule"/>');
     expect(html).toContain("#1 is not a heading, nor is a # in a line.");
     expect(html).not.toContain("##");
-    // A minus sign in front of maths is still not a rule, and a table's separator row is still a table's.
+    // A minus sign in front of math is still not a rule, and a table's separator row is still a table's.
     expect(renderToStaticMarkup(<MathText text={"- 3x = 6\n- x = 2"} />)).not.toContain("md-rule");
     expect(renderToStaticMarkup(<MathText text={"| a | b |\n|---|---|\n| 1 | 2 |"} />)).toContain("md-table");
   });
@@ -215,7 +215,7 @@ describe("MathText", () => {
     expect(renderToStaticMarkup(<MathText text={"2 * 3 * 4 and a * b"} />)).not.toContain("<em>");
   });
 
-  it("never mistakes maths for formatting", () => {
+  it("never mistakes math for formatting", () => {
     const r = (md: string) => renderToStaticMarkup(<MathText text={md} />);
     // A minus sign at the start of a line stays a minus sign.
     expect(r("2x - 3x = 6\n- 3x = 6\n- x = 2")).not.toContain("<li>");

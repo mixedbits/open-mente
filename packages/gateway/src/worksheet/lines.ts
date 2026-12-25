@@ -216,7 +216,7 @@ function seenOrder(atoms: Atom[]): Atom[] {
   return order;
 }
 
-/** Neighbours in the same font, size and left-to-right direction drawn as one stretch, so that copied text keeps its spaces. */
+/** Neighbors in the same font, size and left-to-right direction drawn as one stretch, so that copied text keeps its spaces. */
 function joined(atoms: Atom[]): Atom[] {
   const out: Atom[] = [];
   for (const atom of atoms) {

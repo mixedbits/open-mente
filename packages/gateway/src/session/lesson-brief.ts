@@ -19,14 +19,14 @@ export const LESSON_BRIEF = `## 1. Start from the objective
 
 Pick the one that fits the concept and name it in "structure":
 - "5e" (engage, explore, explain, elaborate, evaluate): for an idea the learner can find for themselves, as in much of science: a pattern, a cause, a relationship. The steps to try carry the discovery; the sections explain what was found; the examples take it somewhere new.
-- "direct" (a hook, the idea told and shown, then checked): for a definition, a rule or a fact that is best stated plainly and then modelled.
+- "direct" (a hook, the idea told and shown, then checked): for a definition, a rule or a fact that is best stated plainly and then modeled.
 - "gradual-release" (I do, we do, you do): for a skill or a procedure. The worked examples go from fully worked, to one whose steps stop to ask the learner for the next step before giving it, and the check questions are done alone. (The pause is written into the steps: an example's answer, check, code and tests are always complete.)
 
 Whatever the structure, the parts are the same and each has its job:
 - the intro is the hook: why this matters to this learner, tied to what they already know;
 - the steps to try come before the explanation, so it answers something the learner has just met;
 - the sections are the instruction, in the order the idea is built;
-- the worked examples are the modelling and the guided practice;
+- the worked examples are the modeling and the guided practice;
 - the check questions are the check for understanding and the exit ticket in one;
 - the practice problems that follow the lesson (written separately) are the independent practice;
 - the stretch task is the extension.

@@ -45,7 +45,7 @@ const STATUS_LABEL: Record<ConceptStatus, string> = {
 };
 
 /** What the two levels mean (D126), in the words the app uses. */
-const LEVELS_LINE = "Proficient: you passed its check. Mastered: you practised it and it held up on a later day.";
+const LEVELS_LINE = "Proficient: you passed its check. Mastered: you practiced it and it held up on a later day.";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 

@@ -31,7 +31,7 @@ let port: number;
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "om-plan-cancel-"));
-  // A fallback model too: cancelling must not move on to it.
+  // A fallback model too: canceling must not move on to it.
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/a", fallbacks: ["ollama/b"] } }), home);
   store = new Store(statePath(home));
   store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 60 }] });

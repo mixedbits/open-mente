@@ -95,7 +95,7 @@ export function nextText(c: ConceptReport, passedAt: string): string {
   if (trend === "recovering") return "Keep going: more good answers bring your score back over 80%";
   if (c.placed) return "Show it holds up, in a lesson or in practice";
   if (c.level === "mastered") return "Mastered: keep it fresh with your reviews";
-  return nextStepText(c.next, new Date(passedAt)) ?? "Practise it";
+  return nextStepText(c.next, new Date(passedAt)) ?? "Practice it";
 }
 
 /**

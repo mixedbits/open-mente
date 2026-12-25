@@ -90,7 +90,7 @@ const QuestionSchema = z.union([
 
 const QUESTION_SYSTEM = `You write one connection question for OpenMente, a personal tutor. The learner has mastered two concepts separately; the question asks them to connect the two.
 
-A good connection question can only be answered well by someone who understands both concepts, and its answer IS the link between them: a shared structure, one as a special case, tool or generalisation of the other, an analogy that holds (and where it breaks), or a problem that needs both. Ask one focused question, answerable in a paragraph or two. Don't ask for two separate definitions.
+A good connection question can only be answered well by someone who understands both concepts, and its answer IS the link between them: a shared structure, one as a special case, tool or generalization of the other, an analogy that holds (and where it breaks), or a problem that needs both. Ask one focused question, answerable in a paragraph or two. Don't ask for two separate definitions.
 
 Return ONLY a JSON object in a \`\`\`json code block:
 { "question": "...", "rubric": ["2–4 points a good answer must make, at least one of which is the connection itself"], "reference": "A model answer in a short paragraph." }

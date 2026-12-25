@@ -59,7 +59,7 @@ describe("notebooks (NB1)", () => {
     expect(docText({ type: "doc", content: [null, { type: "paragraph", content: [{ type: "text", text: "ok" }] }] })).toBe("ok");
   });
 
-  it("gives the tutor this goal's and general notes as delimited material, concept first, and honours both switches", () => {
+  it("gives the tutor this goal's and general notes as delimited material, concept first, and honors both switches", () => {
     const g = goal();
     const other = goal("Learn Greek");
     const book = goalNotebook(store, g.id);
@@ -76,7 +76,7 @@ describe("notebooks (NB1)", () => {
     expect(p).not.toContain("private thought");
     expect(p).not.toContain("alpha beta");
 
-    // Questions (RS2): an open one leads, labelled; answered, it is just a note that says so. An explanation says what it is.
+    // Questions (RS2): an open one leads, labeled; answered, it is just a note that says so. An explanation says what it is.
     const q = addNote(store, general.id, { title: "Why divide by the square root?", kind: "question" });
     const at = { sessionId: "s1", conceptId: "c-today", label: "Span", check: 0 };
     expect(keepWrittenAnswer(store, g.id, at, "What is a span?", "I don't know.", 0.2)).toBeNull(); // a wrong answer isn't what you understand

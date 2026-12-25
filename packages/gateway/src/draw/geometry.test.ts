@@ -107,7 +107,7 @@ describe("geometry figures made by code (GM1)", () => {
         "perpendicular bisector A B",
         "perpendicular to O A through B",
         "parallel to O A through B",
-        "regular 5 centre O radius 1 named P Q R S T",
+        "regular 5 center O radius 1 named P Q R S T",
         "P1 = (0.2, 0.1)",
         "P2 = (-0.4, 0.5)",
         "geodesic P1 P2",
@@ -179,11 +179,11 @@ describe("geometry figures made by code (GM1)", () => {
     expect([...tags].every((t) => ["svg", "style", "rect", "g", "line", "path", "circle", "ellipse", "text"].includes(t!))).toBe(true);
   });
 
-  it("draws in the shared look: a halo on screen, dark colours for a dark page, boxes on paper (GM5)", () => {
+  it("draws in the shared look: a halo on screen, dark colors for a dark page, boxes on paper (GM5)", () => {
     const block = ["title: The triangle's angles", "A = (0, 0)", "B = (4, 0)", "C = (0, 3)", "polygon A B C shaded", "right angle B A C", "angle A B C: 37°", "side A B: 4 cm"].join("\n");
     const screen = geometryIn(block)!.svg;
     const style = /<style>([\s\S]*?)<\/style>/.exec(screen)![1]!;
-    // Labels read over lines by a halo of the paper's colour, not on boxes.
+    // Labels read over lines by a halo of the paper's color, not on boxes.
     expect(style).toContain("paint-order:stroke");
     expect(screen).not.toContain('class="hb"');
     // A dark page gets light ink on the dark surface; never pure black or white ink.
@@ -195,7 +195,7 @@ describe("geometry figures made by code (GM1)", () => {
     expect(screen).toMatch(/<path d="M\S+ \S+ L\S+ \S+ L\S+ \S+ L\S+ \S+ Z" class="af"\/><path d="M\S+ \S+ L\S+ \S+ L\S+ \S+" class="a"\/>/);
     // Text is escaped as it was.
     expect(screen).toContain(">The triangle&#39;s angles<");
-    // On paper: the light look in plain colours (a PDF reads no variables, @media or paint-order), labels on boxes.
+    // On paper: the light look in plain colors (a PDF reads no variables, @media or paint-order), labels on boxes.
     const paper = geometryIn(block, { print: true })!.svg;
     expect(paper).not.toMatch(/var\(|@media|paint-order/);
     expect(paper).toContain("#1f1a12");

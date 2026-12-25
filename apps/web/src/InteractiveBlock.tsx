@@ -13,7 +13,7 @@ export function UnreadFigure({ coming = false }: { coming?: boolean }) {
   return <p className="plugin-widget-title">{coming ? "A figure is on its way…" : "A figure here can't be shown."}</p>;
 }
 
-/** A fixed renderer in an opaque frame. It receives only the checked description and colour scheme. */
+/** A fixed renderer in an opaque frame. It receives only the checked description and color scheme. */
 function PlaneBlock({ block }: { block: string }) {
   const plane = useMemo(() => readPlane(block), [block]);
   const frame = useRef<HTMLIFrameElement>(null);

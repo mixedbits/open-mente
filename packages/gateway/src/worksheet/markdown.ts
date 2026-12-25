@@ -148,7 +148,7 @@ export function tableCells(row: string): string[] {
   return cells;
 }
 
-/** How each column is aligned, from the rule line (":--" left, ":-:" centre, "--:" right; left otherwise). */
+/** How each column is aligned, from the rule line (":--" left, ":-:" center, "--:" right; left otherwise). */
 function columnAligns(rule: string): Align[] {
   return tableCells(rule).map((c) => {
     if (c.startsWith(":") && c.endsWith(":")) return "center";

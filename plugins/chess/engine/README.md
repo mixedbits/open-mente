@@ -1,6 +1,6 @@
 # The engine
 
-[Arasan](https://github.com/jdart1/arasan-chess) by Jon Dart, under the MIT licence in `LICENSE`. Built from our fork,
+[Arasan](https://github.com/jdart1/arasan-chess) by Jon Dart, under the MIT license in `LICENSE`. Built from our fork,
 `mixedbits/arasan-chess`, at commit `55370d2e` (27.0 and later work), with `no-tablebases.patch`: it lets the engine be built
 without endgame tablebases, which it isn't given here.
 

@@ -497,7 +497,7 @@ describe("a social studies lesson for a school student (SP1, D120)", () => {
   const ASIDE = "If this concept is social studies (history, geography, civics or government, economics), teach it as follows; if it is another subject, leave this aside.";
   const HEADS = { k2: "For kindergarten to grade 2 (concrete social understanding)", "35": "For grades 3 to 5 (connected knowledge, guided inquiry)", "68": "For grades 6 to 8 (disciplinary analysis)", "912": "For grades 9 to 12 (synthesis, independent investigation)" };
 
-  it("is told how social studies is taught, with the part for the student's grade band and no other; sources real or labelled, no side taken", { timeout: 180_000 }, async () => {
+  it("is told how social studies is taught, with the part for the student's grade band and no other; sources real or labeled, no side taken", { timeout: 180_000 }, async () => {
     reply = { ...lesson, workedExamples: [] };
     for (const [grade, band] of [["2", "k2"], ["3", "35"], ["6", "68"], ["10", "912"]] as const) {
       await write(grade, "history");
@@ -537,7 +537,7 @@ describe("a science lesson for a school student (SE1, D121)", () => {
       { minutes: 20, remediation: [], prereqTitles: [] },
     );
   const CORE = "Teaching science and engineering to a school student";
-  const HEADS = { k2: "For kindergarten to grade 2 (observe and explore)", "35": "For grades 3 to 5 (connect and investigate)", "68": "For grades 6 to 8 (explain systems and relationships)", "912": "For grades 9 to 12 (analyse, model and optimize)" };
+  const HEADS = { k2: "For kindergarten to grade 2 (observe and explore)", "35": "For grades 3 to 5 (connect and investigate)", "68": "For grades 6 to 8 (explain systems and relationships)", "912": "For grades 9 to 12 (analyze, model and optimize)" };
 
   it("is told how science is taught, with the part for the student's grade band and no other; safety first, nothing fabricated", { timeout: 180_000 }, async () => {
     reply = { ...lesson, workedExamples: [] };

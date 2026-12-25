@@ -132,7 +132,7 @@ describe("setup API", () => {
     expect(available.map((m: { ref: string }) => m.ref)).toContain("omlx/Qwen3-8B-4bit");
   });
 
-  it("keeps how long Ollama keeps a model loaded, without cancelling what's being made", async () => {
+  it("keeps how long Ollama keeps a model loaded, without canceling what's being made", async () => {
     let changed = 0;
     await new Promise((r) => server.close(r));
     server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
@@ -155,7 +155,7 @@ describe("setup API", () => {
     expect(changed).toBe(1);
   });
 
-  it("keeps Ollama's thinking turned off, without cancelling what's being made", async () => {
+  it("keeps Ollama's thinking turned off, without canceling what's being made", async () => {
     let changed = 0;
     await new Promise((r) => server.close(r));
     server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
@@ -254,7 +254,7 @@ describe("setup API", () => {
     expect(await (await post("/api/setup/models", { provider: "anthropic", apiKey: "sk-typo" })).json()).toMatchObject({ kept: false });
     expect(await credentialsFile()).toContain("sk-works");
     expect(await credentialsFile()).not.toContain("sk-typo");
-    // Another address for the primary model's provider: listed, not saved, nothing cancelled.
+    // Another address for the primary model's provider: listed, not saved, nothing canceled.
     expect(await (await post("/api/setup/models", { provider: "omlx", baseUrl: "http://127.0.0.1:8123/v1" })).json()).toMatchObject({ kept: false });
     const { providers } = await (await fetch(`${base}/api/setup/state`)).json();
     expect(providers.find((p: { id: string }) => p.id === "omlx").baseUrl).toBe("http://127.0.0.1:8000/v1");
@@ -349,7 +349,7 @@ describe("setup API", () => {
     expect(await readFile(join(home, "credentials.json"), "utf8")).toContain("sk-secret");
   });
 
-  it("says when the models changed, so what was being created with the old ones is cancelled (D107)", async () => {
+  it("says when the models changed, so what was being created with the old ones is canceled (D107)", async () => {
     let changed = 0;
     await new Promise((r) => server.close(r));
     server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });

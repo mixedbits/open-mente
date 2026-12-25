@@ -62,7 +62,7 @@ function recordMarks({ store }: PracticeContext, w: WorksheetRow, marks: PaperMa
 /**
  * `POST /api/worksheets/:id/marks`. Results from paper (WS3): the worksheet was done on paper and marked by hand;
  * each mark is recorded as that problem's answer (right 100%, partly 50%, wrong 0%) and counts as an answer checked
- * by code does, labelled "marked by hand". Only a problem not answered yet takes a mark: the first answer is the
+ * by code does, labeled "marked by hand". Only a problem not answered yet takes a mark: the first answer is the
  * one that counts. No model is called.
  */
 async function enterPaperMarks(ctx: PracticeContext, worksheetId: string): Promise<void> {

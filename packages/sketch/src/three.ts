@@ -5,7 +5,7 @@ import { type Colour, COLOURS, type Scene } from "./types.ts";
  * The 3D part of a sketch, read into plain data: solids as vertices and faces (curved ones cut into a modest number of
  * flat faces), labels at 3D points, and how the picture is looked at. `views.ts` projects and draws it.
  *
- * x goes right, y goes back and z goes up. A solid is placed by its centre.
+ * x goes right, y goes back and z goes up. A solid is placed by its center.
  */
 
 export type Vec3 = [number, number, number];

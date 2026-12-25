@@ -44,7 +44,7 @@ function autoRow(scene: Scene, byName: Names, links: Links): Box | undefined {
   return union(boxes(names, byName).map(({ box }) => box));
 }
 
-/** A row or column: centred on `at` if given, else starting where its first item is. */
+/** A row or column: centered on `at` if given, else starting where its first item is. */
 function arrangeLine(names: string[], byName: Names, links: Links, kind: "row" | "column", gap: number, at?: Pt): void {
   const list = boxes(names, byName);
   const first = list[0];
@@ -65,7 +65,7 @@ function arrangeLine(names: string[], byName: Names, links: Links, kind: "row" |
   });
 }
 
-/** The most room any two neighbours in a grid need, across (a row's) or down (a column's). */
+/** The most room any two neighbors in a grid need, across (a row's) or down (a column's). */
 function gridRoom(names: string[], columns: number, axis: 0 | 1, links: Links): number {
   let room = 0;
   const step = axis === 0 ? 1 : columns;
@@ -98,7 +98,7 @@ function grid(p: Extract<Placement, { kind: "grid" }>, byName: Names, links: Lin
   });
 }
 
-/** The radius at which a ring's neighbours are `apart` from edge to edge (the chord between their centres). */
+/** The radius at which a ring's neighbors are `apart` from edge to edge (the chord between their centers). */
 function radiusFor(count: number, apart: number): number {
   if (count < 2) return 0;
   return apart / (2 * Math.sin(Math.PI / count));
@@ -108,7 +108,7 @@ function ring(p: Extract<Placement, { kind: "ring" }>, byName: Names, scene: Sce
   const list = boxes(p.names, byName);
   if (!list.length) return;
   const biggest = Math.max(...list.map(({ box }) => Math.max(...size(box))));
-  // Neighbours linked round the ring are spread for their labels; a radius given is the least.
+  // Neighbors linked round the ring are spread for their labels; a radius given is the least.
   const names = list.map(({ item }) => item.name);
   const room = Math.max(0, ...names.map((name, k) => roomAnyWay(name, names[(k + 1) % names.length]!, links)));
   const forLabels = room ? radiusFor(list.length, biggest + room) : 0;

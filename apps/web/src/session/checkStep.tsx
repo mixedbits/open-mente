@@ -16,7 +16,7 @@ function moreLabel(busy: boolean, lesson: Lesson): string {
   return "More check questions";
 }
 
-/** More to practise on, while checking: written now (math problems are proved first), added below. */
+/** More to practice on, while checking: written now (math problems are proved first), added below. */
 function moreChecks({ lesson, busy, error, cost, onMore }: { lesson: Lesson; busy: boolean; error: string | null; cost: Estimate | undefined; onMore: () => void }) {
   return (
     <div className="actions more-checks">
@@ -59,7 +59,7 @@ export function checkStep({ session, lesson, phoneButton, moreBusy, moreError, m
       ))}
       {/* Which objectives the answers so far have shown (GI3). */}
       <ObjectiveResults results={objectiveResults(lesson.objectives, lesson.checkQuestions, session.progress.checks)} />
-      {/* More to practise on, while checking: written now (math problems are proved first), added below. */}
+      {/* More to practice on, while checking: written now (math problems are proved first), added below. */}
       {lesson.checkQuestions.length < 12 && moreChecks({ lesson, busy: moreBusy, error: moreError, cost: moreCost, onMore })}
       {session.teach && <TeachBack sessionId={session.id} concept={session.blueprint.focus?.title ?? lesson.title} initial={session.teach} />}
       <div className="actions">

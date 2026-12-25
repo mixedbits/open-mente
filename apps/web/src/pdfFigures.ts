@@ -43,7 +43,7 @@ export interface Ops {
   transform: number;
   paintImageXObject: number;
   paintInlineImageXObject?: number;
-  /** A one-colour image (a scanned diagram is often one). */
+  /** A one-color image (a scanned diagram is often one). */
   paintImageMaskXObject?: number;
   paintFormXObjectBegin: number;
   paintFormXObjectEnd: number;

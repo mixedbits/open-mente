@@ -57,7 +57,7 @@ export async function answerCheck(ctx: LessonContext): Promise<void> {
   const answer = photo ? ((grade as { transcript?: string }).transcript ?? "") : (body.answer ?? "");
   const before = checksOf(ctx.session).find((c) => c.index === body.index);
   noteWhatCheckShowed(ctx, { conceptId: bp.focus.conceptId, q, index: body.index, choice, grade, before });
-  // In a research space the notebook is the centre: what the learner wrote is kept there as their explanation.
+  // In a research space the notebook is the center: what the learner wrote is kept there as their explanation.
   if (goal.space && !choice && !q.item) keepWrittenAnswer(store, goal.id, { sessionId: ctx.session.id, conceptId: bp.focus.conceptId, label: bp.focus.title, check: body.index }, q.question, answer, grade.score);
   const result: CheckResult = { index: body.index, answer, score: grade.score, feedback: grade.feedback, misconception: grade.misconception ?? null, model: grade.model, resubmitted: !!before };
   // Re-read: another request (a second opinion, another check, a step) may have written meanwhile.

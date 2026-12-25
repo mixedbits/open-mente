@@ -88,7 +88,7 @@ describe("the tutor beside an open check (CT1)", () => {
     const res = await ask(goal.slug, {});
     expect(res.status).toBe(200);
     const system = asked[0]!.systemPrompt ?? "";
-    expect(system).toContain("The learner is practising problems");
+    expect(system).toContain("The learner is practicing problems");
     expect(system).toContain("A check of this goal is waiting");
     expect(system).toContain("- Why did the Estates-General meet in 1789?");
     expect(system).toContain("plainly one of them reworded or split into parts");

@@ -72,7 +72,7 @@ describe("a course PDF's figures (D97)", () => {
     expect(found!.caption).toBe("Figure 5: Marginal cost and average cost curves.");
   });
 
-  it("counts a one-colour image (a scanned diagram) as an image, and leaves tiled patterns out", () => {
+  it("counts a one-color image (a scanned diagram) as an image, and leaves tiled patterns out", () => {
     const ops = { ...OPS, paintImageMaskXObject: 7 };
     expect(imageBoxes([ops.transform, ops.paintImageMaskXObject, 99], [[120, 0, 0, 90, 10, 10], [{}], ["tile", 1, 1, [0, 0, 5, 5]]], ops)).toEqual([{ x: 10, y: 10, w: 120, h: 90 }]);
   });

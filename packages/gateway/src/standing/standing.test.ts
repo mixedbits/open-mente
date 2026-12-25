@@ -69,13 +69,13 @@ function mathModel() {
 }
 
 describe("ladders", () => {
-  it("picks the recognised scale for the field", () => {
+  it("picks the recognized scale for the field", () => {
     expect(ladderFor("Languages", ["knowledge"])).toBe("cefr");
     expect(ladderFor("Music", ["skill"])).toBe("music");
     expect(ladderFor("Programming", ["knowledge"])).toBe("engineering");
     expect(ladderFor("General", ["skill", "skill"])).toBe("practical");
     expect(ladderFor("Mathematics", ["skill", "knowledge"])).toBe("academic");
-    expect(ladderFor("Mathematics", ["skill", "skill"])).toBe("academic"); // skill-tagged maths stays academic
+    expect(ladderFor("Mathematics", ["skill", "skill"])).toBe("academic"); // skill-tagged math stays academic
     expect(ladderFor("Art", ["skill"], true)).toBe("practical"); // a skill goal
     expect(LADDERS.academic.rungs.at(-1)!.name).toBe("Researcher");
     expect(LADDERS.music.rungs).toHaveLength(9);
@@ -108,7 +108,7 @@ describe("fields and syllabi (K1)", () => {
 
     const view = standingView(store);
     expect(view).toHaveLength(1);
-    expect(view[0]!.field).toBe("Mathematics"); // the model's spelling is normalised to the fixed list
+    expect(view[0]!.field).toBe("Mathematics"); // the model's spelling is normalized to the fixed list
     const topo = view[0]!.subfields[0]!;
     expect(topo).toMatchObject({ name: "Topology", ladder: { id: "academic" }, conceptCount: 2 });
     expect(topo.rungs).toHaveLength(6);

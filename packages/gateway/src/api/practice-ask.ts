@@ -24,7 +24,7 @@ const PracticeAskSchema = z.strictObject({
   /** A problem put to the tutor from its card, or a passage highlighted on the page. */
   quote: z.string().trim().max(6000).optional().nullable(),
   about: z.enum(["problem"]).optional(),
-  /** The concept being practised, when the page is about one. */
+  /** The concept being practiced, when the page is about one. */
   conceptId: z.string().max(64).optional().nullable(),
   history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(8000) })).max(10).default([]),
   /** Asked beside a checkpoint or starting-point check that is open (CT1): the tutor explains, and answers none of its questions. */
@@ -36,7 +36,7 @@ type PracticeAsk = z.infer<typeof PracticeAskSchema>;
 
 type Concept = ReturnType<Store["conceptWithGoal"]>["concept"];
 
-/** The goal the question is asked in, and the concept being practised when the page is about one (it must be the goal's). */
+/** The goal the question is asked in, and the concept being practiced when the page is about one (it must be the goal's). */
 function goalAndConcept(store: Store, slug: string, conceptId: string | null | undefined): { goal: Goal; concept: Concept | null } {
   try {
     const goal = store.getGoal(slug);
@@ -55,7 +55,7 @@ function tutorInstructions(store: Store, goal: Goal, concept: Concept | null): s
   const aboutLearner = [tutorBrief(store, goal, conceptId), notesPrompt(store, goal, conceptId)].filter(Boolean).join("\n\n");
   return [
     tutorSystemPrompt(goal, concept?.title ?? null, null, aboutLearner || null, { geometry: drawsGeometry(goal, concept) }),
-    "The learner is practising problems, outside a lesson. For a problem they are working on, give a hint or a guiding question; don't work it out for them or give its answer.",
+    "The learner is practicing problems, outside a lesson. For a problem they are working on, give a hint or a guiding question; don't work it out for them or give its answer.",
   ].join("\n");
 }
 

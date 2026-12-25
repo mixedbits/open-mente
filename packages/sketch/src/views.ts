@@ -91,7 +91,7 @@ function extent(three: Three): { centre: Vec3; radius: number } {
   return { centre, radius: radius || 1 };
 }
 
-// Colours ---------------------------------------------------------------------------------------------------------
+// Colors ---------------------------------------------------------------------------------------------------------
 
 function rgbOf(colour: string): Vec3 | undefined {
   const m = /^#([0-9a-f]{6})$/i.exec(colour);
@@ -114,8 +114,8 @@ function hex(rgb: Vec3): string {
 }
 
 /**
- * A face's colour: the solid's colour lightened toward the paper, darker the more it is turned from the light. Worked
- * out from the light palette in both themes: the app's dark mode swaps only the palette's own colours (styles.css), so a solid
+ * A face's color: the solid's color lightened toward the paper, darker the more it is turned from the light. Worked
+ * out from the light palette in both themes: the app's dark mode swaps only the palette's own colors (styles.css), so a solid
  * keeps its light shades on the dark surface, while its labels and a technical drawing's lines are swapped.
  */
 function shade(base: string, paper: string, light: number): string {

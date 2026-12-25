@@ -63,7 +63,7 @@ describe("drawing vectors (X2)", () => {
     expect(pieces(draw(BLOCKS.field3), "field")).toBeGreaterThan(20);
   });
 
-  it("looks like a textbook figure: heads end at the tip, names over the lines with a halo, the theme's colours", () => {
+  it("looks like a textbook figure: heads end at the tip, names over the lines with a halo, the theme's colors", () => {
     // The head's tip is exactly the arrow's end, and the shaft stops inside the head (its round cap included).
     const a = arrow(10, 20, 110, 20, 11)!;
     expect(a.head.startsWith("M110 20L")).toBe(true);
@@ -75,7 +75,7 @@ describe("drawing vectors (X2)", () => {
 
     const html = draw(BLOCKS.sum);
     const svg = /<svg[\s\S]*?<\/svg>/.exec(html)![0];
-    // Every colour comes from the styles (light and dark), none is written into the picture.
+    // Every color comes from the styles (light and dark), none is written into the picture.
     expect(svg).not.toMatch(/#[0-9a-f]{3,6}\b/i);
     expect(html).toContain('class="v0"');
     // The names come last, so each is drawn over every line.
@@ -107,7 +107,7 @@ describe("drawing vectors (X2)", () => {
     const ticks = (n: string) => count(cross, new RegExp(`class="tick"[^>]*>${n}<`, "g"));
     expect(ticks("2")).toBe(3);
     expect(ticks("4")).toBe(1);
-    // A field beside arrows is drawn in the quieter colour, not the first arrow's.
+    // A field beside arrows is drawn in the quieter color, not the first arrow's.
     expect(draw("a = (1, 2)\nfield: (-y, x)")).toContain('<g class="muted"><path class="field');
     expect(draw(BLOCKS.field)).toContain('<g class="v0"><path class="field');
     // A point's name near the right edge is moved in, whole on the picture.

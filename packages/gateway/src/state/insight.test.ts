@@ -63,7 +63,7 @@ describe("what is left to the next level (GI2, D126)", () => {
     expect(step!.to === "proficient" && step!.estimate).toBeLessThan(0.8);
   });
 
-  it("to Mastered: practise it, then two good answers from the second calendar day after it became proficient", () => {
+  it("to Mastered: practice it, then two good answers from the second calendar day after it became proficient", () => {
     const passed = check("s1", [0.9, 0.9, 0.9]);
     const proficientAt = new Date(DAY0 + 2 * MINUTE).toISOString();
     expect(stepOf(passed, DAY0 + DAY)).toEqual({ to: "mastered", since: proficientAt, practised: false, recallFrom: recallFrom(proficientAt).toISOString(), laterAnswers: 0, laterAverage: null, estimate: expect.closeTo(0.9, 10) });

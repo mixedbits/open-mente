@@ -23,7 +23,7 @@ export async function buildDraft(ctx: PlanContext): Promise<void> {
   const { store, goal, builds, res } = ctx;
   const body = GenerateSchema.parse(await readJsonBody(ctx.req));
   const config = await loadConfig(ctx.home);
-  // A build that was just cancelled is let finish first, so this request never joins a dying one.
+  // A build that was just canceled is let finish first, so this request never joins a dying one.
   if (builds.isStopping(goal.id)) await builds.settled(goal.id);
   // Read after the last await: whether to join, answer or start is decided on what is true now.
   const joining = builds.isBuilding(goal.id);

@@ -19,7 +19,7 @@ function beingPrepared({ cancelling, prep, onCancel }: Preparing) {
   return (
     <>
       <div>
-        <h2>{cancelling ? "Cancelling…" : "Preparing your lesson"}</h2>
+        <h2>{cancelling ? "Canceling…" : "Preparing your lesson"}</h2>
         <p className="muted thinking">{cancelling ? "Stopping the model" : prepText(prep)}</p>
         <p className="hint">Lessons are usually prepared ahead of your study times. This one is being made now.</p>
       </div>
@@ -32,7 +32,7 @@ function preparationCancelled({ cost, onPrepare }: Preparing) {
   return (
     <>
       <div>
-        <h2>Lesson preparation cancelled</h2>
+        <h2>Lesson preparation canceled</h2>
         <p className="muted">Nothing was saved. Generate a lesson whenever you're ready.</p>
       </div>
       <div className="cta">
@@ -64,7 +64,7 @@ function preparationState(p: Preparing) {
   return preparationFailed(p);
 }
 
-/** There is no lesson to show yet: one is being prepared, its preparation was cancelled, or it failed. */
+/** There is no lesson to show yet: one is being prepared, its preparation was canceled, or it failed. */
 export function preparingPanel(p: Preparing) {
   return (
     <div className="panel next working" aria-live="polite">

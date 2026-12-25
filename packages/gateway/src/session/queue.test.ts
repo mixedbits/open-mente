@@ -211,7 +211,7 @@ describe("the lesson queue", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect((await list()).items.map((i) => i.state)).toEqual(["building"]);
     await add("Photosynthesis");
-    // The models change: the lesson being built is cancelled, and waits; when the change is done, it is built with them.
+    // The models change: the lesson being built is canceled, and waits; when the change is done, it is built with them.
     // (The model answers from now on: only the lesson stopped and built again can finish.)
     mode = "answer";
     queue.modelsChanged();
@@ -430,7 +430,7 @@ describe("the lesson queue", () => {
     expect((await list()).items).toHaveLength(5);
   });
 
-  it("stopped, starts nothing more: not after its rest, nor when asked; what it was building is cancelled and left to the next start", async () => {
+  it("stopped, starts nothing more: not after its rest, nor when asked; what it was building is canceled and left to the next start", async () => {
     queue.hold(true);
     mode = "hang";
     const first = store.enqueueLesson(goalId, concept["Photosynthesis"]!, null);
@@ -482,7 +482,7 @@ describe("the lesson queue", () => {
     expect(times(item.id)).toEqual(["ready", iso(30), iso(72)]);
   });
 
-  it("times each attempt from its own start: a failure is timed; tried again, or cancelled by a change of models, it starts anew (QD1)", async () => {
+  it("times each attempt from its own start: a failure is timed; tried again, or canceled by a change of models, it starts anew (QD1)", async () => {
     queue.hold(true);
     const { timed, at, iso } = timedQueue();
     mode = "fail";
@@ -933,7 +933,7 @@ describe("a goal's roadmap in the queue (QP1)", () => {
     expect((await list()).items).toEqual([]);
   });
 
-  it("leaves the queue when its build is cancelled (POST /plan/cancel)", async () => {
+  it("leaves the queue when its build is canceled (POST /plan/cancel)", async () => {
     const goal = newGoal();
     planMode = "hang";
     await plan(goal.slug);
@@ -1377,7 +1377,7 @@ describe("the lesson page takes a lesson and writes none (takeOnly, QL1)", () =>
     expect(written).toEqual(["Osmosis"]);
   });
 
-  it("refuses, as not ready, where a lesson would have to be written: nothing is written, cancelled or set aside", async () => {
+  it("refuses, as not ready, where a lesson would have to be written: nothing is written, canceled or set aside", async () => {
     await expect(take(concept.Osmosis!)).rejects.toThrow("isn't ready");
     await expect(take(null)).rejects.toThrow("isn't ready");
     await expect(take(null, "with a focus")).rejects.toThrow("isn't ready");

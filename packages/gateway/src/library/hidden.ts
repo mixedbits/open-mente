@@ -5,7 +5,7 @@ import { backgroundOf, contrast, declarations, MAX_DECLARATIONS, over, PageRules
  * not for the learner, so the common ways of hiding it in a page's own markup and `<style>` are left out of the saved
  * copy, and what was left out is kept apart for the learner to read, never for the tutor. The page isn't drawn: what
  * can be seen is worked out as a browser would, from the styles that can be read. A part's box (not drawn, clipped,
- * off the page) hides all in it; what text inherits (its size, colour, opacity, visibility) is judged for each piece of
+ * off the page) hides all in it; what text inherits (its size, color, opacity, visibility) is judged for each piece of
  * text, from the nearest element that set it, so a part inside that sets a readable value of its own is seen. It is a
  * filter, not a wall: a linked style sheet can hide text too, and then the reader shows it, as it shows all the tutor
  * is given.
@@ -141,7 +141,7 @@ function isLabel(text: string): boolean {
  * - "fade": faded out or made invisible, as a page does before its scripts show it;
  * - "aria": hidden from screen readers, or inert;
  * - "label": set apart for screen readers only (off the page, clipped away, a screen-reader class);
- * - "faint": the same colour as its background.
+ * - "faint": the same color as its background.
  */
 type Hiding = "gone" | "fade" | "aria" | "label" | "faint";
 
@@ -241,7 +241,7 @@ function opacityOf(style: Style): number {
   return opacity;
 }
 
-/** The ink a style gives: its own colour, the one around it when it says so, null when it names one this can't read. */
+/** The ink a style gives: its own color, the one around it when it says so, null when it names one this can't read. */
 function inkOf(style: Style, around: Rgba | null): Rgba | null {
   const value = style.get("-webkit-text-fill-color") ?? style.get("color");
   if (value === undefined || /^(inherit|currentcolor|unset|revert)$/.test(value)) return around;
@@ -418,7 +418,7 @@ function pageSheets(page: Page): { sheets: string[]; unread: boolean } {
 
 /**
  * The looks text starts with: black on white, 16 pixels, when the page's own markup holds all its styles and its
- * `<style>` sets no colour in a rule not read here; its colours unknown when a style sheet it links to can set them.
+ * `<style>` sets no color in a rule not read here; its colors unknown when a style sheet it links to can set them.
  * Then as its `html` element's style says.
  */
 function startingLooks(page: Page, rules: PageRules): TextLooks {
@@ -603,7 +603,7 @@ const JOINED = new RegExp(
   `^[${["Arabic", "Syriac", "Nko", "Mongolian", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Khmer", "Myanmar", "Tibetan"].map((s) => `\\p{Script=${s}}`).join("")}\\p{M}]$`,
   "u",
 );
-/** The end of an emoji a joiner joins to the next (its colour or skin tone too). */
+/** The end of an emoji a joiner joins to the next (its color or skin tone too). */
 const EMOJI_END = /^[\p{Extended_Pictographic}\uFE0F\u{1F3FB}-\u{1F3FF}]$/u;
 const EMOJI = /^\p{Extended_Pictographic}$/u;
 const DIGIT = /^\p{Nd}$/u;

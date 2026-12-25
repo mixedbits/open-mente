@@ -84,7 +84,7 @@ const MapSchema = z.object({
 const CLASSIFY_SYSTEM = `You sort a learner's study concepts into fields and subfields for OpenMente, a personal tutor.
 
 Fields (use exactly one of these names): ${FIELDS.join(", ")}.
-A subfield is a recognised area of study within the field, as a university department or a standard curriculum would name it ("Topology", "Linear algebra", "Organic chemistry", "Spanish", "Piano", "Web development", "Public speaking"). Not a single topic ("Compactness"), not the whole field.
+A subfield is a recognized area of study within the field, as a university department or a standard curriculum would name it ("Topology", "Linear algebra", "Organic chemistry", "Spanish", "Piano", "Web development", "Public speaking"). Not a single topic ("Compactness"), not the whole field.
 
 Rules:
 - Reuse an existing subfield when it fits, spelled exactly as given. Create a new one only when none fits.
@@ -93,7 +93,7 @@ Rules:
 
 Return ONLY a JSON object in a \`\`\`json code block: { "concepts": [ { "i": 1, "field": "Mathematics", "subfield": "Topology" }, ... ] }, one entry per concept.`;
 
-export const SYLLABUS_SYSTEM = `You write rung syllabi for OpenMente, a personal tutor that describes a learner's standing in a subfield on a ladder people recognise.
+export const SYLLABUS_SYSTEM = `You write rung syllabi for OpenMente, a personal tutor that describes a learner's standing in a subfield on a ladder people recognize.
 
 For each rung, write:
 - "capability": one sentence on what someone at this rung can do in the subfield, concrete enough to check ("could follow a first graduate course in topology").
@@ -111,7 +111,7 @@ const MAP_SYSTEM = `You match a learner's study concepts to the entries of a sub
 
 For each concept, list the entries it teaches:
 - "full": mastering the concept (as its mastery criteria describe) means having the whole entry.
-- "part": the concept is a substantial part of the entry but not all of it ("Implicit differentiation" is part of "Implicit differentiation and related rates"; "Critical points and finding maxima and minima" is part of "Curve sketching and optimisation").
+- "part": the concept is a substantial part of the entry but not all of it ("Implicit differentiation" is part of "Implicit differentiation and related rates"; "Critical points and finding maxima and minima" is part of "Curve sketching and optimization").
 
 Match on what the concept teaches, at any rung; most concepts teach at least one entry. Be honest about full vs part: standing is computed from it. A concept that only uses an entry as a tool doesn't teach it.
 

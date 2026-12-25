@@ -13,8 +13,8 @@ import { drawThree } from "./views.ts";
 export type Palette = Record<Colour, string> & { paper: string };
 
 /**
- * A small, calm palette (D143), from the app's own colours where it has them: ink is its text, red and green its error
- * and success, gray its muted text. Strong enough for a thin line on paper; a fill is the same colour, faint.
+ * A small, calm palette (D143), from the app's own colors where it has them: ink is its text, red and green its error
+ * and success, gray its muted text. Strong enough for a thin line on paper; a fill is the same color, faint.
  */
 export const LIGHT: Palette = {
   ink: "#2b2620",
@@ -30,8 +30,8 @@ export const LIGHT: Palette = {
 };
 
 /**
- * The same palette on the app's dark surface: each colour lighter, so a thin line and a faint fill still read. The
- * app's styles swap a sketch's light colours for these in dark mode (`apps/web/src/styles.css`), so a still drawn once
+ * The same palette on the app's dark surface: each color lighter, so a thin line and a faint fill still read. The
+ * app's styles swap a sketch's light colors for these in dark mode (`apps/web/src/styles.css`), so a still drawn once
  * suits either theme; a still on paper or the phone stays light.
  */
 export const DARK: Palette = {
@@ -205,14 +205,14 @@ const MOVES = new Set(["move", "along", "rotate", "scale"]);
 /** How much a pulse grows a shape at its largest (`timeline.ts`), and a little more for its outline. */
 const PULSE = 1.2;
 
-/** A box grown about its centre. */
+/** A box grown about its center. */
 function scaledBox(b: Box, by: number): Box {
   const [cx, cy] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
   const [hw, hh] = [((b.x1 - b.x0) / 2) * by, ((b.y1 - b.y0) / 2) * by];
   return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
 }
 
-/** A box of a size centred at a point. */
+/** A box of a size centered at a point. */
 function centredBox(at: Pt, [w, h]: Pt): Box {
   return { x0: at[0] - w / 2, y0: at[1] - h / 2, x1: at[0] + w / 2, y1: at[1] + h / 2 };
 }
@@ -262,14 +262,14 @@ class Painter {
   }
 
   /**
-   * A halo of the paper's colour round a line's label, so a line passing near never runs into its letters. Labels sit
+   * A halo of the paper's color round a line's label, so a line passing near never runs into its letters. Labels sit
    * beside their lines, so it is a margin, not a backing: where `paint-order` is ignored (a PDF), it is left out.
    */
   halo(): string {
     return ` stroke="${this.palette.paper}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"`;
   }
 
-  /** A shape's outline colour: its own, or for an ink outline round a coloured fill, the fill's colour (darker than its tint). */
+  /** A shape's outline color: its own, or for an ink outline round a colored fill, the fill's color (darker than its tint). */
   outlineColour(item: Item): string {
     const { stroke, fill } = item.style;
     const coloured = fill && fill !== "tint" && fill !== "solid" && fill !== "ink";
@@ -288,7 +288,7 @@ class Painter {
     return `class="sk-d" stroke="${colour}" stroke-width="${n(st.width)}" stroke-linecap="${capOf(st.dash)}" stroke-linejoin="round" ${fill}${dashAttrs(st.dash)}${length}`;
   }
 
-  /** An item's label centred at `at`, a long one on several lines; beside a line, with a halo. */
+  /** An item's label centered at `at`, a long one on several lines; beside a line, with a halo. */
   text(item: Item, at: Pt, onLine: boolean): string {
     const st = item.style;
     const colour = item.shape.kind === "text" ? this.palette[st.stroke] : this.palette.ink;
@@ -521,7 +521,7 @@ export function describe(scene: Scene): string {
       if (a && b) links.push(`${a} to ${b}${it.label ? ` (${it.label})` : ""}`);
     } else if (it.label && !labels.includes(it.label)) labels.push(it.label);
   }
-  if (labels.length) parts.push(`Labelled: ${labels.join(", ")}.`);
+  if (labels.length) parts.push(`Labeled: ${labels.join(", ")}.`);
   if (links.length) parts.push(`Connections: ${links.join("; ")}.`);
   const captions = scene.steps.filter(Boolean);
   if (scene.steps.length > 1) parts.push(`In ${scene.steps.length} steps${captions.length ? `: ${captions.join("; ")}` : ""}.`);

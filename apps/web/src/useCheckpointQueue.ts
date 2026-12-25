@@ -10,7 +10,7 @@ export type CheckpointStatus =
   | { kind: "making"; progress: ItemProgress }
   /** Made: the page is taking it, and shows it without a click. */
   | { kind: "ready"; progress: ItemProgress }
-  /** Taken out of the queue before it was made (cancelled from the toast or the Queue page). */
+  /** Taken out of the queue before it was made (canceled from the toast or the Queue page). */
   | { kind: "stopped" }
   /** `progress`: the failed item, for the queue's line about it; null when the queue couldn't be asked. */
   | { kind: "failed"; message: string; progress: ItemProgress | null };
@@ -42,7 +42,7 @@ function statusOf(view: LessonQueueView, item: QueueItem): CheckpointStatus {
  * queue, once, and every couple of seconds the queue's item for it is looked at:
  * - ready: the page takes the check (`onReady`), and the item is taken out of the queue;
  * - waiting, being made or failed: the status says so;
- * - gone before it was ready (the learner cancelled it): the status is "stopped", and `retry` puts it in again.
+ * - gone before it was ready (the learner canceled it): the status is "stopped", and `retry` puts it in again.
  */
 export function useCheckpointQueue(opts: {
   slug: string;
@@ -123,7 +123,7 @@ export function useCheckpointQueue(opts: {
     };
   }, [slug, milestoneId, go, attempt]);
 
-  /** Put the check in the queue again (after a failure, or after it was cancelled), and follow it anew. */
+  /** Put the check in the queue again (after a failure, or after it was canceled), and follow it anew. */
   function retry() {
     setRetryError(null);
     askAgain(status, slug, milestoneId, latest.current.pledge).then(

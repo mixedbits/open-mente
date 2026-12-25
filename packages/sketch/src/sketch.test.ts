@@ -177,11 +177,11 @@ describe("the still and the words", () => {
     expect(svg).toMatch(/^<svg[^>]+viewBox="0 0 /);
     expect(svg).toContain("<title>A request</title>");
     expect(words).toBe(
-      "A request. A user calls the API, which reads the database. Labelled: User, Orders API, Database. Connections: User to Orders API (HTTPS); Orders API to Database. In 2 steps: The request travels.",
+      "A request. A user calls the API, which reads the database. Labeled: User, Orders API, Database. Connections: User to Orders API (HTTPS); Orders API to Database. In 2 steps: The request travels.",
     );
   });
 
-  it("sets a line's label beside it with a paper-coloured halo, no pill (a PDF, which ignores paint-order, drops the halo)", () => {
+  it("sets a line's label beside it with a paper-colored halo, no pill (a PDF, which ignores paint-order, drops the halo)", () => {
     const svg = still(read('a = rect "A"\nb = rect "B"\nrow a b gap 60\na -> b "HTTPS"')).svg;
     expect(svg).toMatch(/<text [^>]*stroke="#ffffff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">HTTPS<\/text>/);
     expect(svg).not.toMatch(/<rect [^>]*fill="#ffffff"/);

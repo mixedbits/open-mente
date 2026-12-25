@@ -159,7 +159,7 @@ describe("the form a problem asks its answer in (MU2)", { timeout: 180_000 }, ()
 describe("programming in a math concept (CK9)", () => {
   const concept = { title: "Dividing fractions", masteryCriteria: "Divides two fractions and simplifies." };
   it("is only where the concept itself is about it", () => {
-    for (const no of ["Grade 6 honors program: fractions", "Linear programming", "Dynamic programming and optimisation", "Coding theory", "Morse code and modular arithmetic", "QR code geometry", "Numerical methods", "Decoding matrices"])
+    for (const no of ["Grade 6 honors program: fractions", "Linear programming", "Dynamic programming and optimization", "Coding theory", "Morse code and modular arithmetic", "QR code geometry", "Numerical methods", "Decoding matrices"])
       expect(hasProgramming({ title: no, masteryCriteria: "Solves problems." }), no).toBe(false);
     for (const yes of ["Numerical methods in Python", "Discrete math for programmers", "Linear algebra with coding exercises", "Statistics (coding in R)", "Scientific computing"])
       expect(hasProgramming({ title: yes, masteryCriteria: "Solves problems." }), yes).toBe(true);

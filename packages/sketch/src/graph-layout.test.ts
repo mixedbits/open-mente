@@ -184,7 +184,7 @@ cto -> infra
 cfo -> books
 layout tree`;
 
-  it("draws an org chart tidily, each parent centred over its children", () => {
+  it("draws an org chart tidily, each parent centered over its children", () => {
     const scene = read(ORG);
     expect(scene.problems).toEqual([]);
     const [ceo, cto, cfo, web, data, infra, books] = ["ceo", "cto", "cfo", "web", "data", "infra", "books"].map((n) => at(scene, n));

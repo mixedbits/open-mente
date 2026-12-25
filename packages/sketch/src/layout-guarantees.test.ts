@@ -11,7 +11,7 @@ import type { Item, Pt, Scene } from "./types.ts";
 /** Crossings in each laid-out gallery sketch before the rewrite: the rewrite may only lower them. */
 const CROSSINGS_BEFORE: Record<string, number> = { "placing-an-order": 2, "web-app": 1, queue: 0, "food-web": 0, "a-request": 0 };
 
-/** Shapes with labelled links in rows, a grid, a tree and a graph, both ways. */
+/** Shapes with labeled links in rows, a grid, a tree and a graph, both ways. */
 const MORE = [
   'a = rect "Sensor"\nb = rect "Filter"\nc = rect "Store"\nd = rect "Alarm"\ngrid 2 a b c d\na -> b "raw readings"\nc -> d "over the limit"\na -> c "every second"',
   'ceo = rect "CEO"\ncto = rect "CTO"\ncfo = rect "CFO"\neng = rect "Engineering"\nceo -> cto "reports"\nceo -> cfo "reports"\ncto -> eng\nlayout tree',
@@ -117,7 +117,7 @@ describe("the layout's guarantees", () => {
   });
 
   it("caps the work of placing labels, however many there are", () => {
-    // 24 shapes, each linked to every other, every link labelled: 276 labels among 276 lines.
+    // 24 shapes, each linked to every other, every link labeled: 276 labels among 276 lines.
     const lines = Array.from({ length: 24 }, (_, i) => `n${i} = rect "N${i}"`);
     for (let a = 0; a < 24; a++) for (let b = a + 1; b < 24; b++) lines.push(`n${a} -> n${b} "l${a}-${b}"`);
     const scene = read([...lines, "layout graph down"].join("\n"));

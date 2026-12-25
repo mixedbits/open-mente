@@ -69,7 +69,7 @@ describe("drawings made by code (LR4, D101)", () => {
       expect(d.svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ')).toBe(true);
       // Only the elements and attributes the drawings are built from; no script, link, style, image or handler.
       expect([...new Set([...d.svg.matchAll(/<([a-z]+)/g)].map((m) => m[1]))].every((t) => ["svg", "style", "g", "rect", "circle", "path", "text"].includes(t!)), line).toBe(true);
-      // The one style block is the app's own: dark-mode colours for colours, nothing else.
+      // The one style block is the app's own: dark-mode colors for colors, nothing else.
       expect(d.svg.match(/<style>[\s\S]*?<\/style>/g), line).toEqual([expect.stringMatching(/^<style>@media \(prefers-color-scheme:dark\)\{(\[(fill|stroke)="#[0-9a-f]{6}"\]\{(fill|stroke):#[0-9a-f]{6}\})+\}(@media \(max-width:\d+px\)\{(\[font-size="[\d.]+"\]\{font-size:[\d.]+px\})+(\.k\{display:none\})?\})?<\/style>$/)]);
       expect(/\son[a-z]+=|href|style=|url\(|<!|&/i.test(d.svg), line).toBe(false);
       expect(d.svg).not.toMatch(/NaN|undefined|Infinity/);
@@ -132,7 +132,7 @@ describe("drawings made by code (LR4, D101)", () => {
     expect(kinds("```python\nprint(1)\n```")).toEqual(["code"]);
   });
 
-  it("has the textbook look: dark-mode colours for the screen, never pure black, real minus signs, arrow tips at the line's ends (LR4b)", () => {
+  it("has the textbook look: dark-mode colors for the screen, never pure black, real minus signs, arrow tips at the line's ends (LR4b)", () => {
     for (const line of ["ten-frame 14", "number-line -20 20 -5 5", "fraction-bars 3/4", "hundred-chart 5", "algebra-tiles -1 2 -3"]) {
       const { svg } = drawingSvg(parseDrawing(line)!);
       expect(svg, line).toContain("@media (prefers-color-scheme:dark)");
@@ -207,7 +207,7 @@ describe("drawings made by code (LR4, D101)", () => {
     }
   });
 
-  it("for paper: the light colours as attributes, no style sheet; the same picture otherwise (LR4b)", () => {
+  it("for paper: the light colors as attributes, no style sheet; the same picture otherwise (LR4b)", () => {
     for (const line of ["ten-frame 14", "number-line -20 20 -5 5", "number-line 0 20", "fraction-bars 3/4 2/3", "hundred-chart 5", "algebra-tiles -1 2 -3"]) {
       const screen = drawingSvg(parseDrawing(line)!);
       const paper = drawingSvg(parseDrawing(line)!, true);
@@ -215,7 +215,7 @@ describe("drawings made by code (LR4, D101)", () => {
       expect(paper.alt).toBe(screen.alt);
       if (!line.startsWith("fraction-bars")) expect(paper.svg, line).toBe(screen.svg.replace(/<style>[\s\S]*?<\/style>/, ""));
     }
-    // Fraction bars on paper: one colour, and ink lines between every part, so shaded and plain parts differ in grey too.
+    // Fraction bars on paper: one color, and ink lines between every part, so shaded and plain parts differ in gray too.
     const bars = drawingSvg(parseDrawing("fraction-bars 3/4 2/3 5/6")!, true).svg;
     expect(new Set([...bars.matchAll(/<path d="[^"]*" fill="(#[0-9a-f]{6})"\/>/g)].map((m) => m[1]))).toEqual(new Set(["#ec7c34"]));
     expect(bars).not.toMatch(/stroke="#ffffff"/);

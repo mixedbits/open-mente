@@ -33,7 +33,7 @@ describe("figures to move (GM4)", () => {
   it("has nothing to move in solids, nets, or a figure with only constructed points", () => {
     expect(geometryToMove("box 5 by 3 by 2 cm").movable).toBeNull();
     expect(geometryToMove("net cube 2 cm").movable).toBeNull();
-    expect(geometryToMove("O = (0, 0) hidden\nregular 6 centre O radius 3").movable).toBeNull();
+    expect(geometryToMove("O = (0, 0) hidden\nregular 6 center O radius 3").movable).toBeNull();
     expect(geometryToMove("<script>").drawing).toBeNull();
   });
 
@@ -93,7 +93,7 @@ describe("figures to move (GM4)", () => {
     const apart = geometryToMove(block, readMoves("D:6,2")).drawing!;
     expect(apart.alt).toContain("AB = 8 cm");
     expect(apart.alt).toContain("angle BAC = 72°");
-    // The side drawn 4 long but labelled 8 cm, made 2 long: 4 cm. The angle at A (71.57° as drawn) opened to 90°: 90.4°.
+    // The side drawn 4 long but labeled 8 cm, made 2 long: 4 cm. The angle at A (71.57° as drawn) opened to 90°: 90.4°.
     const changed = geometryToMove(block, readMoves("B:2,0;C:0,3")).drawing!;
     expect(changed.alt).toContain("AB = 4 cm");
     expect(changed.alt).toContain("angle BAC = 90.4°");

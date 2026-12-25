@@ -121,7 +121,7 @@ function queueGap(): { gapMs?: number } {
   if (!process.env.OPENMENTE_QUEUE_GAP_MS || !Number.isFinite(gap) || gap < 0) return {};
   return { gapMs: gap };
 }
-/** The models were changed: what was being created with the old ones is cancelled (D107); queued lessons are built again. */
+/** The models were changed: what was being created with the old ones is canceled (D107); queued lessons are built again. */
 const onModelsChanged = () => {
   planBuildsFor(store).cancelAll();
   preparer.cancelAll();

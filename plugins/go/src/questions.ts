@@ -33,7 +33,7 @@ export function lesson(text: string): { game: Game; question?: Question } {
   const { liberties, chain } = group(game.size, stones, target);
   if (liberties.size !== 1) throw Error("The target group must be in atari.");
   const question = { kind, target } as const;
-  // Extending or capturing a neighbouring chain are the only ways to gain liberties in one move.
+  // Extending or capturing a neighboring chain are the only ways to gain liberties in one move.
   const choices = new Set(liberties),
     checked = new Set<string>();
   if (kind === "escape")

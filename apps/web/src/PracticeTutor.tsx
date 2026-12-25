@@ -21,7 +21,7 @@ export function usePracticeTutor({
   formulas = false,
   onOpenGoal,
 }: {
-  /** The goal being practised. */
+  /** The goal being practiced. */
   slug: string;
   /** The concept the page is about, when it is about one. */
   conceptId?: string | null;

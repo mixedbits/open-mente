@@ -1,2969 +1,2969 @@
-Third-party licences
+Third-party licenses
 
-The software from other projects in the OpenMente desktop app (aarch64-apple-darwin), and its licences.
+The software from other projects in the OpenMente desktop app (aarch64-apple-darwin), and its licenses.
 Written by scripts/licenses/third-party.mjs: don't edit it by hand. See also THIRD_PARTY_NOTICES.md.
 
 @anthropic-ai/sdk 0.137.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/anthropics/anthropic-sdk-typescript#readme
   Text: [1]
   By: Anthropic
 
 @babel/runtime 7.29.16
-  Licence: MIT
+  License: MIT
   Source: https://babel.dev/docs/en/next/babel-runtime
   Text: [2]
   By: The Babel Team
 
 @floating-ui/core 1.8.0
-  Licence: MIT
+  License: MIT
   Source: https://floating-ui.com
   Text: [3]
   By: atomiks
 
 @floating-ui/dom 1.8.0
-  Licence: MIT
+  License: MIT
   Source: https://floating-ui.com
   Text: [3]
   By: atomiks
 
 @floating-ui/utils 0.2.12
-  Licence: MIT
+  License: MIT
   Source: https://floating-ui.com
   Text: [3]
   By: atomiks
 
 @google/genai 2.32.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/googleapis/js-genai#readme
   Text: [4]
 
 @mozilla/readability 0.6.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/mozilla/readability
   Text: [5]
 
 @napi-rs/canvas 1.2.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/Brooooooklyn/canvas#readme
   Text: [6]
 
 @napi-rs/canvas-darwin-arm64 1.2.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/Brooooooklyn/canvas#readme
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 @noble/ciphers 2.5.0
-  Licence: MIT
+  License: MIT
   Source: https://paulmillr.com/noble/
   Text: [8]
   By: Paul Miller
 
 @noble/hashes 2.5.0
-  Licence: MIT
+  License: MIT
   Source: https://paulmillr.com/noble/
   Text: [9]
   By: Paul Miller
 
 @open-spaced-repetition/srs-kit 1.0.1
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/open-spaced-repetition/ts-fsrs#readme
   Text: [10]
   By: ishiko
 
 @openclaw/ai 2026.11.12
-  Licence: MIT
+  License: MIT
   Source: https://github.com/openclaw/openclaw#readme
   Text: [11]
   By: OpenClaw Foundation
 
 @opentelemetry/api 1.10.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/open-telemetry/opentelemetry-js/tree/main/api
   Text: [4]
   By: OpenTelemetry Authors
 
 @opentelemetry/semantic-conventions 1.44.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions
   Text: [4]
   By: OpenTelemetry Authors
 
 @protobufjs/aspromise 1.1.2
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/base64 1.1.2
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/codegen 2.0.5
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/eventemitter 1.1.1
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/fetch 1.1.1
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/float 1.0.2
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/path 1.1.2
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/pool 1.1.0
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/dcodeIO/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @protobufjs/utf8 1.1.2
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/protobufjs/protobuf.js#readme
   Text: [12]
   By: Daniel Wirtz
 
 @resvg/resvg-wasm 2.6.2
-  Licence: MPL-2.0
+  License: MPL-2.0
   Source: https://github.com/yisibl/resvg-js#readme
-  Text: [13] (the standard text: the package has no licence file)
+  Text: [13] (the standard text: the package has no license file)
 
 @stablelib/base64 1.0.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/StableLib/stablelib/tree/master/packages/base64
   Text: [14]
   By: Dmitry Chestnykh
 
 @tiptap/core 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-blockquote 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-bold 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-bubble-menu 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-bullet-list 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-code 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-code-block 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-document 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-dropcursor 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-floating-menu 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-gapcursor 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-hard-break 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-heading 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-horizontal-rule 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-image 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-italic 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-link 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-list 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-list-item 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-list-keymap 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-mention 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-ordered-list 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-paragraph 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-strike 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-text 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extension-underline 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/extensions 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/pm 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/react 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/starter-kit 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @tiptap/suggestion 3.35.1
-  Licence: MIT
+  License: MIT
   Source: https://tiptap.dev
   Text: [15]
 
 @types/node 24.19.4
-  Licence: MIT
+  License: MIT
   Source: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node
   Text: [16]
 
 @types/react 19.3.3
-  Licence: MIT
+  License: MIT
   Source: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react
   Text: [16]
 
 @types/react-dom 19.3.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom
   Text: [16]
 
 @types/retry 0.12.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/DefinitelyTyped/DefinitelyTyped#readme
   Text: [17]
 
 @types/use-sync-external-store 0.0.6
-  Licence: MIT
+  License: MIT
   Source: https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/use-sync-external-store
   Text: [16]
 
 @xmldom/xmldom 0.9.12
-  Licence: MIT
+  License: MIT
   Source: https://github.com/xmldom/xmldom
   Text: [18]
 
 Bun 1.4.5
-  Licence: MIT, with parts under LGPL-2.0, LGPL-2.1 and others (listed in its notices)
+  License: MIT, with parts under LGPL-2.0, LGPL-2.1 and others (listed in its notices)
   Source: https://github.com/oven-sh/bun/tree/bun-v1.4.5
   Text: [19] [7] [20] [21] [22] [23] [24] [25] [26] [27] [28] [29] [30] [31] [4] [32] [33] [34] [35] [36] [37] [38] [39] [40] [41] [42]
 
 CPython, its standard library and the libraries in it (expat, HACL*, libmpdec, mimalloc, zlib and others) 3.15.2
-  Licence: PSF-2.0, and those of the libraries
+  License: PSF-2.0, and those of the libraries
   Source: https://github.com/python/cpython/tree/v3.15.2
   Text: [43] [44] [45] [46]
 
 Rust standard library 1.100.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://github.com/rust-lang/rust
   Text: [7]
   By: The Rust Project Developers
 
 adler2 2.0.1
-  Licence: 0BSD OR MIT OR Apache-2.0
+  License: 0BSD OR MIT OR Apache-2.0
   Source: https://crates.io/crates/adler2/2.0.1
   Text: [47] [48] [49]
   By: Jonas Schievink <jonasschievink@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>
 
 agent-base 7.1.4
-  Licence: MIT
+  License: MIT
   Source: https://github.com/TooTallNate/proxy-agents#readme
   Text: [50]
   By: Nathan Rajlich
 
 aho-corasick 1.1.5
-  Licence: Unlicense OR MIT
+  License: Unlicense OR MIT
   Source: https://crates.io/crates/aho-corasick/1.1.5
   Text: [51] [52] [53]
   By: Andrew Gallant <jamslam@gmail.com>
 
 alloc-no-stdlib 3.0.0
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://crates.io/crates/alloc-no-stdlib/3.0.0
   Text: [54]
   By: Daniel Reiter Horn <danielrh@dropbox.com>
 
 alloc-stdlib 0.3.0
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://crates.io/crates/alloc-stdlib/0.3.0
-  Text: [55] (the standard text: the package has no licence file)
+  Text: [55] (the standard text: the package has no license file)
   By: Daniel Reiter Horn <danielrh@dropbox.com>
 
 anyhow 1.0.104
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/anyhow/1.0.104
   Text: [56] [49]
 
 anyhow 1.0.105
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/anyhow/1.0.105
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 async-trait 0.1.92
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/async-trait/0.1.92
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 atomic-waker 1.1.2
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/atomic-waker/1.1.2
   Text: [4] [49] [57]
   By: Stjepan Glavina <stjepang@gmail.com>, Contributors to futures-rs
 
 auto-launch 0.6.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/auto-launch/0.6.0
   Text: [58]
   By: zzzgydi
 
 base64 0.21.7
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/base64/0.21.7
   Text: [4] [59]
   By: Alice Maz <alice@alicemaz.com>, Marshall Pierce <marshall@mpierce.org>
 
 base64 0.23.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/base64/0.23.1
   Text: [4] [60]
   By: Marshall Pierce <marshall@mpierce.org>
 
 base64-js 1.5.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/beatgammit/base64-js
   Text: [61]
   By: T. Jameson Little
 
 bidi-js 1.1.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/lojjic/bidi-js#readme
   Text: [62]
   By: Jason Johnston
 
 bignumber.js 9.3.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/MikeMcl/bignumber.js#readme
   Text: [63]
   By: Michael Mclaughlin
 
 bit-set 0.11.1
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/bit-set/0.11.1
   Text: [4] [64]
   By: Alexis Beingessner <a.beingessner@gmail.com>
 
 bit-vec 0.10.2
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/bit-vec/0.10.2
   Text: [4] [64]
   By: Alexis Beingessner <a.beingessner@gmail.com>
 
 bitflags 2.13.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/bitflags/2.13.2
   Text: [4] [65]
 
 block-buffer 0.12.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/block-buffer/0.12.1
   Text: [4] [66]
   By: RustCrypto Developers
 
 block2 0.6.2
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/block2/0.6.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Mads Marquart <mads@marquart.dk>
 
 boolbase 2.0.0
-  Licence: ISC
+  License: ISC
   Source: https://github.com/fb55/boolbase
   Text: [67]
   By: Felix Boehm
 
 brotli 2.2.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/devongovett/brotli.js
   Text: [68] [7] [4]
   By: Devon Govett
 
 brotli 9.1.3
-  Licence: BSD-3-Clause AND MIT
+  License: BSD-3-Clause AND MIT
   Source: https://crates.io/crates/brotli/9.1.3
   Text: [54] [23]
   By: Daniel Reiter Horn <danielrh@dropbox.com>, The Brotli Authors
 
 brotli-decompressor 6.4.1
-  Licence: BSD-3-Clause/MIT
+  License: BSD-3-Clause/MIT
   Source: https://crates.io/crates/brotli-decompressor/6.4.1
   Text: [54]
   By: Daniel Reiter Horn <danielrh@dropbox.com>, The Brotli Authors
 
 buffer-equal-constant-time 1.0.1
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://github.com/goinstant/buffer-equal-constant-time#readme
   Text: [69]
   By: GoInstant Inc., a salesforce.com company
 
 bumpalo 3.20.4
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/bumpalo/3.20.4
   Text: [4] [70]
   By: Nick Fitzgerald <fitzgen@gmail.com>
 
 byteorder 1.5.0
-  Licence: Unlicense OR MIT
+  License: Unlicense OR MIT
   Source: https://crates.io/crates/byteorder/1.5.0
   Text: [51] [52] [53]
   By: Andrew Gallant <jamslam@gmail.com>
 
 bytes 1.12.2
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/bytes/1.12.2
   Text: [71]
   By: Carl Lerche <me@carllerche.com>, Sean McArthur <sean@seanmonstar.com>
 
 camino 1.2.6
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/camino/1.2.6
   Text: [4] [49]
   By: Without Boats <saoirse@without.boats>, Ashley Williams <ashley666ashley@gmail.com>, Steve Klabnik <steve@steveklabnik.com>, Rain <rain@sunshowers.io>
 
 cargo-platform 0.3.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/cargo-platform/0.3.3
   Text: [48] [49]
 
 cargo_metadata 0.23.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/cargo_metadata/0.23.1
   Text: [49]
   By: Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>
 
 cfb 0.14.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/cfb/0.14.0
   Text: [72]
   By: Matthew D. Steele <mdsteele@alum.mit.edu>
 
 cfg-if 1.0.5
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/cfg-if/1.0.5
   Text: [4] [73]
   By: Alex Crichton <alex@alexcrichton.com>
 
 chacha20 0.10.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/chacha20/0.10.2
   Text: [4] [74]
   By: RustCrypto Developers
 
 cobs 0.3.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/cobs/0.3.0
   Text: [75] [76]
   By: Allen Welkie <>, James Munns <james@onevariable.com>
 
 commander 13.1.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/tj/commander.js#readme
   Text: [77]
   By: TJ Holowaychuk
 
 commander 15.1.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/tj/commander.js#readme
   Text: [77]
   By: TJ Holowaychuk
 
 complex.js 2.4.3
-  Licence: MIT
+  License: MIT
   Source: https://raw.org/article/complex-numbers-in-javascript/
   Text: [78]
   By: Robert Eisele
 
 componentize-py (its runtime, with wit-dylib-ffi, wasip2 and wit-bindgen) 0.26.0
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://github.com/bytecodealliance/componentize-py
   Text: [79]
 
 const-oid 0.10.3
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/const-oid/0.10.3
   Text: [4] [80]
   By: RustCrypto Developers
 
 cookie 0.18.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/cookie/0.18.3
   Text: [81] [82]
   By: Sergio Benitez <sb@sergio.bz>, Alex Crichton <alex@alexcrichton.com>
 
 core-foundation 0.10.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/core-foundation/0.10.1
   Text: [4] [83]
   By: The Servo Project Developers
 
 core-foundation-sys 0.8.7
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/core-foundation-sys/0.8.7
   Text: [4] [83]
   By: The Servo Project Developers
 
 core-graphics 0.25.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/core-graphics/0.25.0
   Text: [84] [4] [83]
   By: The Servo Project Developers
 
 core-graphics-types 0.2.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/core-graphics-types/0.2.0
   Text: [4] [83]
   By: The Servo Project Developers
 
 cpufeatures 0.3.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/cpufeatures/0.3.1
   Text: [4] [80]
   By: RustCrypto Developers
 
 cranelift-bforest 0.138.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/cranelift-bforest/0.138.2
   Text: [85]
   By: The Cranelift Project Developers
 
 cranelift-bitset 0.138.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/cranelift-bitset/0.138.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Cranelift Project Developers
 
 cranelift-entity 0.138.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/cranelift-entity/0.138.2
   Text: [85]
   By: The Cranelift Project Developers
 
 crc32fast 1.5.6
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/crc32fast/1.5.6
   Text: [75] [87]
   By: Sam Rijs <srijs@airpost.net>, Alex Crichton <alex@alexcrichton.com>
 
 croner 11.0.1
-  Licence: MIT
+  License: MIT
   Source: https://croner.56k.guru
   Text: [88]
   By: Hexagon
 
 crossbeam-channel 0.5.17
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/crossbeam-channel/0.5.17
   Text: [4] [89] [90]
 
 crossbeam-utils 0.8.23
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/crossbeam-utils/0.8.23
   Text: [4] [89]
 
 crypto-common 0.2.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/crypto-common/0.2.2
   Text: [4] [91]
   By: RustCrypto Developers
 
 css-select 7.0.0
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/css-select#readme
   Text: [92]
   By: Felix Boehm
 
 css-what 8.0.0
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/css-what#readme
   Text: [92]
   By: Felix Böhm
 
 cssomnom 0.1.12
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/GoogleChromeLabs/cssomnom#readme
   Text: [4]
 
 cssparser 0.38.0
-  Licence: MPL-2.0
+  License: MPL-2.0
   Source: https://crates.io/crates/cssparser/0.38.0
   Text: [93]
   By: Simon Sapin <simon.sapin@exyr.org>
 
 cssparser-macros 0.7.1
-  Licence: MPL-2.0
+  License: MPL-2.0
   Source: https://crates.io/crates/cssparser-macros/0.7.1
   Text: [93]
   By: Simon Sapin <simon.sapin@exyr.org>
 
 csstype 3.2.4
-  Licence: MIT
+  License: MIT
   Source: https://github.com/frenic/csstype#readme
   Text: [94]
   By: Fredrik Nicol
 
 ctor 1.0.14
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/ctor/1.0.14
   Text: [75] [49]
   By: Matt Mastracci <matthew@mastracci.com>
 
 darling 0.24.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/darling/0.24.1
   Text: [95]
   By: Ted Driggs <ted.driggs@outlook.com>
 
 darling_core 0.24.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/darling_core/0.24.1
   Text: [95]
   By: Ted Driggs <ted.driggs@outlook.com>
 
 darling_macro 0.24.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/darling_macro/0.24.1
   Text: [95]
   By: Ted Driggs <ted.driggs@outlook.com>
 
 data-uri-to-buffer 4.0.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/TooTallNate/node-data-uri-to-buffer
   Text: [96]
   By: Nathan Rajlich
 
 debug 4.4.3
-  Licence: MIT
+  License: MIT
   Source: https://github.com/debug-js/debug#readme
   Text: [97]
   By: Josh Junon
 
 decimal.js 10.6.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/MikeMcl/decimal.js#readme
   Text: [98]
   By: Michael Mclaughlin
 
 deranged 0.5.9
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/deranged/0.5.9
   Text: [99] [100]
   By: Jacob Pratt <jacob@jhpratt.dev>
 
 derive_more 2.1.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/derive_more/2.1.1
   Text: [101]
   By: Jelte Fennema <github-tech@jeltef.nl>
 
 derive_more-impl 2.1.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/derive_more-impl/2.1.1
   Text: [101]
   By: Jelte Fennema <github-tech@jeltef.nl>
 
 dfa 2.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/devongovett/dfa#readme
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Devon Govett
 
 digest 0.11.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/digest/0.11.3
   Text: [4] [102]
   By: RustCrypto Developers
 
 dirs 6.0.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/dirs/6.0.0
   Text: [103] [104]
   By: Simon Ochsenreither <simon@ochsenreither.de>
 
 dirs 7.0.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/dirs/7.0.0
   Text: [103] [104]
   By: Simon Ochsenreither <simon@ochsenreither.de>
 
 dirs-sys 0.5.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/dirs-sys/0.5.0
   Text: [103] [104]
   By: Simon Ochsenreither <simon@ochsenreither.de>
 
 dispatch2 0.3.1
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/dispatch2/0.3.1
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Mads Marquart <mads@marquart.dk>, Mary <mary@mary.zone>
 
 displaydoc 0.2.7
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/displaydoc/0.2.7
   Text: [4] [49]
   By: Jane Lusby <jlusby@yaah.dev>
 
 dom-serializer 2.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/cheeriojs/dom-serializer#readme
   Text: [105]
   By: Felix Boehm
 
 dom-serializer 3.1.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/cheeriojs/dom-serializer#readme
   Text: [106]
   By: Felix Boehm
 
 dom_query 0.30.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/dom_query/0.30.0
   Text: [107]
   By: niklak <morgenpurple@gmail.com>, importcjj <importcjj@gmail.com>
 
 domelementtype 2.3.0
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/domelementtype#readme
   Text: [92]
   By: Felix Boehm
 
 domelementtype 3.0.0
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/domelementtype#readme
   Text: [92]
   By: Felix Boehm
 
 domhandler 5.0.3
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/domhandler#readme
   Text: [92]
   By: Felix Boehm
 
 domhandler 6.0.1
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/domhandler#readme
   Text: [92]
   By: Felix Boehm
 
 domutils 3.2.2
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/domutils#readme
   Text: [92]
   By: Felix Boehm
 
 domutils 4.0.2
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/domutils#readme
   Text: [92]
   By: Felix Boehm
 
 dpi 0.1.2
-  Licence: Apache-2.0 AND MIT
+  License: Apache-2.0 AND MIT
   Source: https://crates.io/crates/dpi/0.1.2
   Text: [75] [108]
 
 dtoa 1.0.11
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/dtoa/1.0.11
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 dtoa-short 0.3.5
-  Licence: MPL-2.0
+  License: MPL-2.0
   Source: https://crates.io/crates/dtoa-short/0.3.5
   Text: [93]
   By: Xidorn Quan <me@upsuper.org>
 
 dunce 1.0.5
-  Licence: CC0-1.0 OR MIT-0 OR Apache-2.0
+  License: CC0-1.0 OR MIT-0 OR Apache-2.0
   Source: https://crates.io/crates/dunce/1.0.5
   Text: [109]
   By: Kornel <kornel@geekhood.net>
 
 dyn-clone 1.0.20
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/dyn-clone/1.0.20
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 ecdsa-sig-formatter 1.0.11
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/Brightspace/node-ecdsa-sig-formatter#readme
   Text: [110]
   By: D2L Corporation
 
 embed_plist 1.2.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/embed_plist/1.2.2
   Text: [4] [111]
   By: Nikolai Vazquez <hello@nikolaivazquez.com>
 
 encoding_rs 0.8.44
-  Licence: (Apache-2.0 OR MIT) AND BSD-3-Clause
+  License: (Apache-2.0 OR MIT) AND BSD-3-Clause
   Source: https://crates.io/crates/encoding_rs/0.8.44
   Text: [112] [4] [113] [114]
   By: Henri Sivonen <hsivonen@hsivonen.fi>
 
 entities 4.5.0
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/entities#readme
   Text: [92]
   By: Felix Boehm
 
 entities 7.0.1
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/entities#readme
   Text: [92]
   By: Felix Boehm
 
 entities 8.1.0
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/entities#readme
   Text: [92]
   By: Felix Boehm
 
 equivalent 1.0.3
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/equivalent/1.0.3
   Text: [4] [115]
 
 erased-serde 0.4.11
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/erased-serde/0.4.11
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 errno 0.3.15
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/errno/0.3.15
   Text: [4] [116]
   By: Chris Wong <lambda.fairy@gmail.com>, Dan Gohman <dev@sunfishcode.online>
 
 escape-latex 1.2.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/dangmai/escape-latex#readme
   Text: [117]
   By: Dang Mai
 
 esm 3.2.25
-  Licence: MIT
+  License: MIT
   Source: https://github.com/standard-things/esm#readme
   Text: [118]
   By: John-David Dalton
 
 extend 3.0.2
-  Licence: MIT
+  License: MIT
   Source: https://github.com/justmoon/node-extend#readme
   Text: [119]
   By: Stefan Thomas
 
 fast-equals 5.4.6
-  Licence: MIT
+  License: MIT
   Source: https://github.com/planttheidea/fast-equals#readme
   Text: [120]
   By: Tony Quetano
 
 fast-sha256 1.3.0
-  Licence: Unlicense
+  License: Unlicense
   Source: https://github.com/dchest/fast-sha256-js#readme
   Text: [121]
   By: Dmitry Chestnykh
 
 fastrand 2.5.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/fastrand/2.5.0
   Text: [4] [49]
   By: Stjepan Glavina <stjepang@gmail.com>
 
 fdeflate 0.3.7
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/fdeflate/0.3.7
   Text: [56] [7]
   By: The image-rs Developers
 
 fetch-blob 3.2.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/node-fetch/fetch-blob#readme
   Text: [122]
   By: Jimmy Wärting
 
 fflate 0.8.4
-  Licence: MIT
+  License: MIT
   Source: https://101arrowz.github.io/fflate
   Text: [123]
   By: Arjun Barrett
 
 figurefactory 0.2.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/mixedbits/figure-factory#readme
   Text: [4] [124]
 
 flate2 1.1.11
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/flate2/1.1.11
   Text: [4] [125]
   By: Alex Crichton <alex@alexcrichton.com>, Josh Triplett <josh@joshtriplett.org>
 
 fnv 1.0.7
-  Licence: Apache-2.0 / MIT
+  License: Apache-2.0 / MIT
   Source: https://crates.io/crates/fnv/1.0.7
   Text: [4] [126]
   By: Alex Crichton <alex@alexcrichton.com>
 
 foldhash 0.2.0
-  Licence: Zlib
+  License: Zlib
   Source: https://crates.io/crates/foldhash/0.2.0
   Text: [127]
   By: Orson Peters <orsonpeters@gmail.com>
 
 fontkit 3.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/foliojs/fontkit#readme
   Text: [128]
   By: Devon Govett
 
 foreign-types 0.5.0
-  Licence: MIT/Apache-2.0
+  License: MIT/Apache-2.0
   Source: https://crates.io/crates/foreign-types/0.5.0
   Text: [75] [129]
   By: Steven Fackler <sfackler@gmail.com>
 
 foreign-types-macros 0.2.4
-  Licence: MIT/Apache-2.0
+  License: MIT/Apache-2.0
   Source: https://crates.io/crates/foreign-types-macros/0.2.4
   Text: [75] [129]
   By: Steven Fackler <sfackler@gmail.com>
 
 foreign-types-shared 0.3.1
-  Licence: MIT/Apache-2.0
+  License: MIT/Apache-2.0
   Source: https://crates.io/crates/foreign-types-shared/0.3.1
   Text: [75] [129]
   By: Steven Fackler <sfackler@gmail.com>
 
 form_urlencoded 1.2.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/form_urlencoded/1.2.3
   Text: [4] [130]
   By: The rust-url developers
 
 formdata-polyfill 4.0.10
-  Licence: MIT
+  License: MIT
   Source: https://github.com/jimmywarting/FormData#readme
   Text: [131]
   By: Jimmy Wärting
 
 fraction.js 5.3.4
-  Licence: MIT
+  License: MIT
   Source: https://raw.org/article/rational-numbers-in-javascript/
   Text: [78]
   By: Robert Eisele
 
 futures 0.3.34
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/futures/0.3.34
   Text: [132] [133]
 
 futures-channel 0.3.34
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/futures-channel/0.3.34
   Text: [132] [133]
 
 futures-core 0.3.34
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/futures-core/0.3.34
   Text: [132] [133]
 
 futures-io 0.3.34
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/futures-io/0.3.34
   Text: [132] [133]
 
 futures-sink 0.3.34
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/futures-sink/0.3.34
   Text: [132] [133]
 
 futures-task 0.3.34
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/futures-task/0.3.34
   Text: [132] [133]
 
 futures-util 0.3.34
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/futures-util/0.3.34
   Text: [132] [133]
 
 gaxios 7.3.1
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/googleapis/google-cloud-node/tree/main/core/packages/gaxios
   Text: [4]
   By: Google, LLC
 
 gcp-metadata 8.1.2
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/googleapis/google-cloud-node-core/tree/main/packages/gcp-metadata
   Text: [4]
   By: Google LLC
 
 getrandom 0.3.4
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/getrandom/0.3.4
   Text: [134] [135]
   By: The Rand Project Developers
 
 getrandom 0.4.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/getrandom/0.4.3
   Text: [134] [136]
   By: The Rand Project Developers
 
 getrandom 0.4.4
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/getrandom/0.4.4
   Text: [134] [136]
   By: The Rand Project Developers
 
 gimli 0.33.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/gimli/0.33.0
   Text: [4] [137]
 
 glob 0.3.4
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/glob/0.3.4
   Text: [4] [65]
   By: The Rust Project Developers
 
 google-auth-library 10.9.1
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/googleapis/google-cloud-node/tree/main/core/packages/google-auth-library-nodejs
   Text: [4]
   By: Google Inc.
 
 google-logging-utils 1.1.3
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/googleapis/google-cloud-node-core/tree/main/dev-packages/logging-utils
   Text: [4]
   By: Google API Authors
 
 hashbrown 0.12.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/hashbrown/0.12.3
   Text: [4] [138]
   By: Amanieu d'Antras <amanieu@gmail.com>
 
 hashbrown 0.15.5
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/hashbrown/0.15.5
   Text: [4] [138]
 
 hashbrown 0.16.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/hashbrown/0.16.1
   Text: [4] [138]
 
 hashbrown 0.17.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/hashbrown/0.17.1
   Text: [4] [138]
 
 hashbrown 0.17.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/hashbrown/0.17.2
   Text: [4] [138]
 
 heck 0.5.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/heck/0.5.0
   Text: [4] [137]
 
 html-escaper 3.0.3
-  Licence: MIT
+  License: MIT
   Source: https://github.com/WebReflection/html-escaper
   Text: [139]
   By: Andrea Giammarchi
 
 html5ever 0.40.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/html5ever/0.40.1
   Text: [4] [140]
   By: The html5ever Project Developers
 
 htmlparser2 10.1.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/fb55/htmlparser2#readme
   Text: [141]
   By: Felix Boehm
 
 http 1.5.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/http/1.5.0
   Text: [142] [143]
   By: Alex Crichton <alex@alexcrichton.com>, Carl Lerche <me@carllerche.com>, Sean McArthur <sean@seanmonstar.com>
 
 http-body 1.1.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/http-body/1.1.0
   Text: [144]
   By: Carl Lerche <me@carllerche.com>, Lucio Franco <luciofranco14@gmail.com>, Sean McArthur <sean@seanmonstar.com>
 
 http-body-util 0.1.5
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/http-body-util/0.1.5
   Text: [144]
   By: Carl Lerche <me@carllerche.com>, Lucio Franco <luciofranco14@gmail.com>, Sean McArthur <sean@seanmonstar.com>
 
 httparse 1.10.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/httparse/1.10.1
   Text: [4] [145]
   By: Sean McArthur <sean@seanmonstar.com>
 
 https-proxy-agent 7.0.6
-  Licence: MIT
+  License: MIT
   Source: https://github.com/TooTallNate/proxy-agents#readme
   Text: [50]
   By: Nathan Rajlich
 
 hybrid-array 0.4.15
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/hybrid-array/0.4.15
   Text: [4] [146]
   By: RustCrypto Developers
 
 hyper 1.13.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/hyper/1.13.0
   Text: [147]
   By: Sean McArthur <sean@seanmonstar.com>
 
 hyper-util 0.1.21
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/hyper-util/0.1.21
   Text: [148]
   By: Sean McArthur <sean@seanmonstar.com>
 
 ico 0.6.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/ico/0.6.0
   Text: [149]
   By: Matthew D. Steele <mdsteele@alum.mit.edu>
 
 icu_collections 2.4.0
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/icu_collections/2.4.0
   Text: [150]
   By: The ICU4X Project Developers
 
 icu_locale_core 2.4.0
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/icu_locale_core/2.4.0
   Text: [150]
   By: The ICU4X Project Developers
 
 icu_normalizer 2.4.0
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/icu_normalizer/2.4.0
   Text: [150]
   By: The ICU4X Project Developers
 
 icu_normalizer_data 2.4.0
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/icu_normalizer_data/2.4.0
   Text: [150]
   By: The ICU4X Project Developers
 
 icu_properties 2.4.0
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/icu_properties/2.4.0
   Text: [150]
   By: The ICU4X Project Developers
 
 icu_properties_data 2.4.0
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/icu_properties_data/2.4.0
   Text: [150]
   By: The ICU4X Project Developers
 
 icu_provider 2.4.0
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/icu_provider/2.4.0
   Text: [150]
   By: The ICU4X Project Developers
 
 id-arena 2.3.0
-  Licence: MIT/Apache-2.0
+  License: MIT/Apache-2.0
   Source: https://crates.io/crates/id-arena/2.3.0
   Text: [4] [73]
   By: Nick Fitzgerald <fitzgen@gmail.com>, Aleksey Kladov <aleksey.kladov@gmail.com>
 
 ident_case 1.0.1
-  Licence: MIT/Apache-2.0
+  License: MIT/Apache-2.0
   Source: https://crates.io/crates/ident_case/1.0.1
   Text: [7]
   By: Ted Driggs <ted.driggs@outlook.com>
 
 idna 1.1.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/idna/1.1.0
   Text: [4] [151]
   By: The rust-url developers
 
 idna_adapter 1.2.2
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/idna_adapter/1.2.2
   Text: [4] [152]
   By: The rust-url developers
 
 indexmap 1.9.3
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/indexmap/1.9.3
   Text: [4] [153]
 
 indexmap 2.14.2
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/indexmap/2.14.2
   Text: [4] [153]
 
 indexmap 2.15.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/indexmap/2.15.0
   Text: [4] [153]
 
 infer 0.22.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/infer/0.22.0
   Text: [154]
   By: Bojan <dbojan@gmail.com>
 
 ipnet 2.12.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/ipnet/2.12.3
   Text: [155] [156]
   By: Kris Price <kris@krisprice.nz>
 
 itoa 1.0.19
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/itoa/1.0.19
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 javascript-natural-sort 0.7.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/Bill4Time/javascript-natural-sort
   Text: [157] [7]
   By: Jim Palmer
 
 json-bigint 1.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/sidorares/json-bigint#readme
   Text: [158]
   By: Andrey Sidorov
 
 json-patch 5.0.0
-  Licence: MIT/Apache-2.0
+  License: MIT/Apache-2.0
   Source: https://crates.io/crates/json-patch/5.0.0
   Text: [75] [159]
   By: Ivan Dubrov <dubrov.ivan@gmail.com>
 
 json-schema-to-ts 3.1.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/ThomasAribart/json-schema-to-ts#readme
   Text: [160]
   By: Thomas Aribart
 
 json5 2.2.3
-  Licence: MIT
+  License: MIT
   Source: http://json5.org/
   Text: [161]
   By: Aseem Kishore
 
 jsonptr 0.8.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/jsonptr/0.8.2
   Text: [162] [163]
   By: chance dinkins, André Sá de Mello <codasm@pm.me>, Oliver Wangler <oliver@wngr.de>
 
 jwa 2.0.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/brianloveswords/node-jwa#readme
   Text: [164]
   By: Brian J. Brennan
 
 jws 4.0.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/brianloveswords/node-jws#readme
   Text: [164]
   By: Brian J Brennan
 
 katex 0.19.1
-  Licence: MIT
+  License: MIT
   Source: https://katex.org
   Text: [165]
 
 keyboard-types 0.8.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/keyboard-types/0.8.3
   Text: [4] [166]
   By: Pyfisch <pyfisch@posteo.org>
 
 leb128fmt 0.1.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/leb128fmt/0.1.0
   Text: [4] [49]
   By: Bryant Luk <code@bryantluk.com>
 
 libc 0.2.191
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/libc/0.2.191
   Text: [56] [167]
 
 libm 0.2.16
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/libm/0.2.16
   Text: [168]
   By: Alex Crichton <alex@alexcrichton.com>, Amanieu d'Antras <amanieu@gmail.com>, Jorge Aparicio <japaricious@gmail.com>, Trevor Gross <tg@trevorgross.com>
 
 linebreak 2.2.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/devongovett/linebreaker
   Text: [128]
   By: Devon Govett
 
 linkedom 0.18.15
-  Licence: ISC
+  License: ISC
   Source: https://github.com/WebReflection/linkedom#readme
   Text: [169]
   By: Andrea Giammarchi
 
 linkifyjs 4.4.0
-  Licence: MIT
+  License: MIT
   Source: https://linkify.js.org
   Text: [170]
   By: Nick Frasser
 
 litemap 0.8.3
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/litemap/0.8.3
   Text: [150]
   By: The ICU4X Project Developers
 
 lock_api 0.4.14
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/lock_api/0.4.14
   Text: [4] [171]
   By: Amanieu d'Antras <amanieu@gmail.com>
 
 log 0.4.35
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/log/0.4.35
   Text: [4] [65]
   By: The Rust Project Developers
 
 long 5.3.2
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/dcodeIO/long.js#readme
   Text: [4]
   By: Daniel Wirtz
 
 mac-notification-sys 0.6.15
-  Licence: MIT/Apache-2.0
+  License: MIT/Apache-2.0
   Source: https://crates.io/crates/mac-notification-sys/0.6.15
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Felix Döring <development@felixdoering.com>, Hendrik Sollich <hendrik@hoodie.de>
 
 mach2 0.6.0
-  Licence: BSD-2-Clause OR MIT OR Apache-2.0
+  License: BSD-2-Clause OR MIT OR Apache-2.0
   Source: https://crates.io/crates/mach2/0.6.0
   Text: [56] [172] [173]
 
 markup5ever 0.40.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/markup5ever/0.40.0
   Text: [4] [140]
   By: The html5ever Project Developers
 
 mathjax-full 3.2.2
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://www.npmjs.com/package/mathjax-full
   Text: [4]
 
 mathjs 15.2.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://mathjs.org
   Text: [174] [175]
   By: Jos de Jong
 
 mathlive 0.111.4
-  Licence: MIT
+  License: MIT
   Source: https://github.com/arnog/mathlive#readme
   Text: [176]
   By: Arno Gourdol
 
 memchr 2.8.3
-  Licence: Unlicense OR MIT
+  License: Unlicense OR MIT
   Source: https://crates.io/crates/memchr/2.8.3
   Text: [51] [52] [53]
 
 memchr 2.8.4
-  Licence: Unlicense OR MIT
+  License: Unlicense OR MIT
   Source: https://crates.io/crates/memchr/2.8.4
   Text: [51] [52] [53]
   By: Andrew Gallant <jamslam@gmail.com>, bluss
 
 mhchemparser 4.2.1
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/mhchem/mhchemParser
   Text: [75]
   By: Martin Hensel
 
 mime 0.3.18
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/mime/0.3.18
   Text: [4] [177]
   By: Sean McArthur <sean@seanmonstar.com>
 
 miniz_oxide 0.8.9
-  Licence: MIT OR Zlib OR Apache-2.0
+  License: MIT OR Zlib OR Apache-2.0
   Source: https://crates.io/crates/miniz_oxide/0.8.9
   Text: [178] [56] [179]
   By: Frommi <daniil.liferenko@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>, Rich Geldreich richgel99@gmail.com
 
 miniz_oxide 0.9.1
-  Licence: MIT OR Zlib OR Apache-2.0
+  License: MIT OR Zlib OR Apache-2.0
   Source: https://crates.io/crates/miniz_oxide/0.9.1
   Text: [178] [56] [179]
   By: Frommi <daniil.liferenko@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>, Rich Geldreich richgel99@gmail.com
 
 mio 1.2.5
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/mio/1.2.5
   Text: [180]
   By: Carl Lerche <me@carllerche.com>, Thomas de Zeeuw <thomasdezeeuw@gmail.com>, Tokio Contributors <team@tokio.rs>
 
 mio 1.2.6
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/mio/1.2.6
   Text: [180]
   By: Carl Lerche <me@carllerche.com>, Thomas de Zeeuw <thomasdezeeuw@gmail.com>, Tokio Contributors <team@tokio.rs>
 
 mj-context-menu 0.6.1
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/zorkow/context-menu
-  Text: [4] (the standard text: the package has no licence file)
+  Text: [4] (the standard text: the package has no license file)
 
 mpmath 1.4.1
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://pypi.org/project/mpmath/1.4.1/
   Text: [181]
 
 ms 2.1.3
-  Licence: MIT
+  License: MIT
   Source: https://github.com/vercel/ms#readme
   Text: [182]
 
 muda 0.22.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/muda/0.22.0
   Text: [4] [183] [184]
 
 multiversion_no_op 1.0.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/multiversion_no_op/1.0.0
   Text: [185] [4] [113]
   By: Henri Sivonen <hsivonen@hsivonen.fi>
 
 new_debug_unreachable 1.0.6
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/new_debug_unreachable/1.0.6
   Text: [186]
   By: Matt Brubeck <mbrubeck@limpet.net>, Jonathan Reem <jonathan.reem@gmail.com>
 
 nix 0.31.4
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/nix/0.31.4
   Text: [187]
 
 node-domexception 1.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/jimmywarting/node-domexception#readme
   Text: [188]
   By: Jimmy Wärting
 
 node-fetch 3.3.2
-  Licence: MIT
+  License: MIT
   Source: https://github.com/node-fetch/node-fetch
   Text: [189]
   By: David Frank
 
 notify-rust 4.19.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/notify-rust/4.19.0
   Text: [75] [190]
   By: Hendrik Sollich <hendrik@hoodie.de>
 
 nth-check 3.0.1
-  Licence: BSD-2-Clause
+  License: BSD-2-Clause
   Source: https://github.com/fb55/nth-check
   Text: [92]
   By: Felix Boehm
 
 num-bigint 0.4.8
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/num-bigint/0.4.8
   Text: [4] [65]
 
 num-conv 0.2.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/num-conv/0.2.2
   Text: [56] [191]
   By: Jacob Pratt <jacob@jhpratt.dev>
 
 num-integer 0.1.47
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/num-integer/0.1.47
   Text: [4] [65]
 
 num-traits 0.2.19
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/num-traits/0.2.19
   Text: [4] [65]
 
 objc2 0.6.5
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/objc2/0.6.5
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Mads Marquart <mads@marquart.dk>
 
 objc2-app-kit 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-app-kit/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-cloud-kit 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-cloud-kit/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-core-data 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-core-data/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-core-foundation 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-core-foundation/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-core-graphics 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-core-graphics/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-core-image 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-core-image/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-core-text 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-core-text/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-core-video 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-core-video/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-encode 4.1.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/objc2-encode/4.1.0
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Mads Marquart <mads@marquart.dk>
 
 objc2-exception-helper 0.1.1
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-exception-helper/0.1.1
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Mads Marquart <mads@marquart.dk>
 
 objc2-foundation 0.3.2
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/objc2-foundation/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-javascript-core 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-javascript-core/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-quartz-core 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-quartz-core/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-security 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-security/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-service-management 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-service-management/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 objc2-web-kit 0.3.2
-  Licence: Zlib OR Apache-2.0 OR MIT
+  License: Zlib OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/objc2-web-kit/0.3.2
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
 
 object 0.40.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/object/0.40.0
   Text: [4] [192]
 
 once_cell 1.21.4
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/once_cell/1.21.4
   Text: [4] [49]
 
 open 5.4.5
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/open/5.4.5
   Text: [193]
   By: Sebastian Thiel <byronimo@gmail.com>
 
 openai 7.47.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/openai/openai-node#readme
   Text: [194]
   By: OpenAI
 
 option-ext 0.2.0
-  Licence: MPL-2.0
+  License: MPL-2.0
   Source: https://crates.io/crates/option-ext/0.2.0
   Text: [13]
   By: Simon Ochsenreither <simon@ochsenreither.de>
 
 orderedmap 2.1.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/marijnh/orderedmap#readme
   Text: [195]
   By: Marijn Haverbeke
 
 os_info 3.15.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/os_info/3.15.0
   Text: [196]
   By: Jan Schulte <hello@unexpected-co.de>, Stanislav Tkach <stanislav.tkach@gmail.com>
 
 os_pipe 1.2.3
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/os_pipe/1.2.3
   Text: [197]
   By: Jack O'Connor
 
 p-retry 4.6.2
-  Licence: MIT
+  License: MIT
   Source: https://github.com/sindresorhus/p-retry#readme
   Text: [198]
   By: Sindre Sorhus
 
 parking_lot 0.12.5
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/parking_lot/0.12.5
   Text: [4] [171]
   By: Amanieu d'Antras <amanieu@gmail.com>
 
 parking_lot_core 0.9.12
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/parking_lot_core/0.9.12
   Text: [4] [171]
   By: Amanieu d'Antras <amanieu@gmail.com>
 
 partial-json 0.1.7
-  Licence: MIT
+  License: MIT
   Source: https://promplate.dev/partial-json-parser
   Text: [199]
   By: Muspi Merol
 
 pdfjs-dist 6.5.438
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://mozilla.github.io/pdf.js/
   Text: [56]
 
 pdfkit 0.21.0
-  Licence: MIT
+  License: MIT
   Source: http://pdfkit.org/
   Text: [200]
   By: Devon Govett
 
 percent-encoding 2.3.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/percent-encoding/2.3.2
   Text: [4] [151]
   By: The rust-url developers
 
 phf 0.14.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/phf/0.14.0
   Text: [201]
   By: Steven Fackler <sfackler@gmail.com>
 
 phf_generator 0.14.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/phf_generator/0.14.0
   Text: [201]
   By: Steven Fackler <sfackler@gmail.com>
 
 phf_macros 0.14.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/phf_macros/0.14.0
   Text: [201]
   By: Steven Fackler <sfackler@gmail.com>
 
 phf_shared 0.14.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/phf_shared/0.14.0
   Text: [201]
   By: Steven Fackler <sfackler@gmail.com>
 
 pin-project-lite 0.2.18
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/pin-project-lite/0.2.18
   Text: [56] [49]
 
 pin-project-lite 0.2.19
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/pin-project-lite/0.2.19
   Text: [56] [49]
 
 plist 1.10.5
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/plist/1.10.5
   Text: [202]
   By: Ed Barnard <eabarnard@gmail.com>
 
 plotly.js-dist-min 4.3.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/plotly/plotly.js#readme
   Text: [203]
   By: Plotly, Inc.
 
 png 0.18.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/png/0.18.1
   Text: [4] [204]
   By: The image-rs Developers
 
 png-js 3.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/devongovett/png.js#readme
   Text: [205]
   By: Devon Govett
 
 postcard 1.2.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/postcard/1.2.0
   Text: [4] [206]
   By: James Munns <james@onevariable.com>
 
 potential_utf 0.1.6
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/potential_utf/0.1.6
   Text: [150]
   By: The ICU4X Project Developers
 
 powerfmt 0.2.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/powerfmt/0.2.1
   Text: [207] [208]
   By: Jacob Pratt <jacob@jhpratt.dev>
 
 precomputed-hash 0.1.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/precomputed-hash/0.1.1
   Text: [209]
   By: Emilio Cobos Álvarez <emilio@crisal.io>
 
 proc-macro2 1.0.107
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/proc-macro2/1.0.107
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>, Alex Crichton <alex@alexcrichton.com>
 
 prosemirror-changeset 2.4.6
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-changeset
   Text: [210]
 
 prosemirror-commands 1.7.2
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-commands
   Text: [211]
 
 prosemirror-dropcursor 1.8.4
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-dropcursor
   Text: [211]
 
 prosemirror-gapcursor 1.4.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/prosemirror/prosemirror-gapcursor#readme
   Text: [211]
 
 prosemirror-history 1.5.2
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-history
   Text: [211]
 
 prosemirror-inputrules 1.7.0
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-inputrules
   Text: [211]
 
 prosemirror-keymap 1.2.3
-  Licence: MIT
+  License: MIT
   Source: https://github.com/prosemirror/prosemirror-keymap#readme
   Text: [211]
 
 prosemirror-model 1.25.13
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-model
   Text: [211]
 
 prosemirror-schema-list 1.6.1
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-schema-list
   Text: [211]
 
 prosemirror-state 1.4.4
-  Licence: MIT
+  License: MIT
   Source: https://github.com/prosemirror/prosemirror-state#readme
   Text: [211]
 
 prosemirror-tables 1.8.5
-  Licence: MIT
+  License: MIT
   Source: https://github.com/ProseMirror/prosemirror-tables#readme
   Text: [212]
 
 prosemirror-transform 1.12.7
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-transform
   Text: [211]
 
 prosemirror-view 1.44.0
-  Licence: MIT
+  License: MIT
   Source: https://www.npmjs.com/package/prosemirror-view
   Text: [211]
 
 protobufjs 7.6.6
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://protobufjs.github.io/protobuf.js/
   Text: [213]
   By: Daniel Wirtz
 
 proxy-from-env 2.1.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/Rob--W/proxy-from-env#readme
   Text: [214]
   By: Rob Wu
 
 pulley-interpreter 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/pulley-interpreter/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Pulley Project Developers
 
 pulley-macros 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/pulley-macros/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
 
 pyo3 0.30.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/pyo3/0.30.1
   Text: [215] [216]
 
 pyo3-ffi 0.30.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/pyo3-ffi/0.30.1
   Text: [215] [216]
 
 qrcode-generator 1.4.4
-  Licence: MIT
+  License: MIT
   Source: https://github.com/kazuhikoarase/qrcode-generator#readme
   Text: [217] [7]
   By: Kazuhiko Arase
 
 quick-xml 0.42.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/quick-xml/0.42.0
   Text: [218]
 
 quote 1.0.47
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/quote/1.0.47
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 rand 0.10.4
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/rand/0.10.4
   Text: [219] [174] [220]
   By: The Rand Project Developers, The Rust Project Developers
 
 rand 0.10.5
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/rand/0.10.5
   Text: [221] [174] [220]
   By: The Rand Project Developers, The Rust Project Developers
 
 rand_core 0.10.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/rand_core/0.10.1
   Text: [222] [223] [224]
   By: The Rand Project Developers
 
 raw-window-handle 0.6.2
-  Licence: MIT OR Apache-2.0 OR Zlib
+  License: MIT OR Apache-2.0 OR Zlib
   Source: https://crates.io/crates/raw-window-handle/0.6.2
   Text: [56] [225] [226]
   By: Osspial <osspial@gmail.com>
 
 react 19.3.1
-  Licence: MIT
+  License: MIT
   Source: https://react.dev/
   Text: [227]
 
 react-dom 19.3.1
-  Licence: MIT
+  License: MIT
   Source: https://react.dev/
   Text: [227]
 
 react-icons 5.7.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/react-icons/react-icons#readme
   Text: [228]
   By: Goran Gajic
 
 regex 1.13.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/regex/1.13.2
   Text: [4] [65]
   By: The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>
 
 regex-automata 0.4.19
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/regex-automata/0.4.19
   Text: [4] [65]
   By: The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>
 
 regex-syntax 0.8.12
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/regex-syntax/0.8.12
   Text: [4] [65]
   By: The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>
 
 require-from-string 2.0.2
-  Licence: MIT
+  License: MIT
   Source: https://github.com/floatdrop/require-from-string#readme
   Text: [229]
   By: Vsevolod Strukchinsky
 
 reqwest 0.13.5
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/reqwest/0.13.5
   Text: [230] [231]
   By: Sean McArthur <sean@seanmonstar.com>
 
 restructure 3.0.2
-  Licence: MIT
+  License: MIT
   Source: https://github.com/devongovett/restructure
   Text: [232]
   By: Devon Govett
 
 retry 0.13.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/tim-kos/node-retry
   Text: [233]
   By: Tim Koschützki
 
 rope-sequence 1.3.4
-  Licence: MIT
+  License: MIT
   Source: https://github.com/marijnh/rope-sequence#readme
   Text: [234]
   By: Marijn Haverbeke
 
 rustc-demangle 0.1.28
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/rustc-demangle/0.1.28
   Text: [4] [73]
 
 rustc-hash 2.1.3
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/rustc-hash/2.1.3
   Text: [56] [49]
   By: The Rust Project Developers
 
 rustix 1.1.6
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/rustix/1.1.6
   Text: [235] [4] [85] [49]
   By: Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
 
 rustix-linux-procfs 0.1.1
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/rustix-linux-procfs/0.1.1
   Text: [236] [4] [85] [49]
   By: Dan Gohman <dev@sunfishcode.online>
 
 safe-buffer 5.2.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/feross/safe-buffer
   Text: [237]
   By: Feross Aboukhadijeh
 
 same-file 1.0.6
-  Licence: Unlicense/MIT
+  License: Unlicense/MIT
   Source: https://crates.io/crates/same-file/1.0.6
   Text: [51] [238] [53]
   By: Andrew Gallant <jamslam@gmail.com>
 
 scheduler 0.28.0
-  Licence: MIT
+  License: MIT
   Source: https://react.dev/
   Text: [227]
 
 schemars 0.8.22
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/schemars/0.8.22
   Text: [239]
   By: Graham Esau <gesau@hotmail.co.uk>
 
 schemars_derive 0.8.22
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/schemars_derive/0.8.22
   Text: [239]
   By: Graham Esau <gesau@hotmail.co.uk>
 
 scopeguard 1.2.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/scopeguard/1.2.0
   Text: [4] [240]
   By: bluss
 
 seedrandom 3.0.5
-  Licence: MIT
+  License: MIT
   Source: http://davidbau.com/archives/2010/01/30/random_seeds_coded_hints_and_quintillions.html
   Text: [241] [242]
   By: David Bau
 
 selectors 0.41.0
-  Licence: MPL-2.0
+  License: MPL-2.0
   Source: https://crates.io/crates/selectors/0.41.0
-  Text: [13] (the standard text: the package has no licence file)
+  Text: [13] (the standard text: the package has no license file)
   By: The Servo Project Developers
 
 semver 1.0.28
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/semver/1.0.28
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 serde 1.0.229
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde/1.0.229
   Text: [56] [49]
   By: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 
 serde 1.0.230
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde/1.0.230
   Text: [56] [49]
   By: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 
 serde-untagged 0.1.9
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde-untagged/0.1.9
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 serde_core 1.0.229
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_core/1.0.229
   Text: [56] [49]
   By: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 
 serde_core 1.0.230
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_core/1.0.230
   Text: [56] [49]
   By: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 
 serde_derive 1.0.229
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_derive/1.0.229
   Text: [56] [49]
   By: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 
 serde_derive 1.0.230
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_derive/1.0.230
   Text: [56] [49]
   By: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 
 serde_derive_internals 0.29.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_derive_internals/0.29.1
   Text: [56] [49]
   By: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 
 serde_json 1.0.154
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_json/1.0.154
   Text: [56] [49]
 
 serde_json 1.0.157
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_json/1.0.157
   Text: [56] [49]
 
 serde_repr 0.1.21
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_repr/0.1.21
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 serde_spanned 1.1.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_spanned/1.1.3
   Text: [243] [244]
 
 serde_with 3.25.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_with/3.25.0
   Text: [4] [245]
   By: Jonas Bushart, Marcin Kaźmierczak
 
 serde_with_macros 3.25.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serde_with_macros/3.25.0
   Text: [4] [245]
   By: Jonas Bushart
 
 serialize-to-javascript 0.1.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serialize-to-javascript/0.1.2
   Text: [4] [246]
   By: Chip Reed <chip@chip.sh>
 
 serialize-to-javascript-impl 0.1.2
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/serialize-to-javascript-impl/0.1.2
   Text: [4] [246]
   By: Chip Reed <chip@chip.sh>
 
 servo_arc 0.5.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/servo_arc/0.5.0
   Text: [4] [49]
   By: The Servo Project Developers
 
 sha2 0.11.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/sha2/0.11.3
   Text: [4] [247]
   By: RustCrypto Developers
 
 shared_child 1.1.2
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/shared_child/1.1.2
   Text: [197]
 
 simd-adler32 0.3.10
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/simd-adler32/0.3.10
   Text: [248]
   By: Marvin Countryman <me@maar.vin>
 
 simdutf8 0.1.5
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/simdutf8/0.1.5
   Text: [56] [7]
   By: Hans Kratz <hans@appfour.com>
 
 siphasher 1.0.4
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/siphasher/1.0.4
   Text: [249] [4] [49]
   By: Frank Denis <github@pureftpd.org>
 
 slab 0.4.12
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/slab/0.4.12
   Text: [250]
   By: Carl Lerche <me@carllerche.com>
 
 smallvec 1.16.6
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/smallvec/1.16.6
   Text: [4] [251]
   By: The Servo Project Developers
 
 smappservice-rs 0.1.3
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/smappservice-rs/0.1.3
   Text: [252]
   By: iparaskev
 
 socket2 0.6.5
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/socket2/0.6.5
   Text: [4] [73]
   By: Alex Crichton <alex@alexcrichton.com>, Thomas de Zeeuw <thomasdezeeuw@gmail.com>
 
 socket2 0.6.7
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/socket2/0.6.7
   Text: [4] [73]
   By: Alex Crichton <alex@alexcrichton.com>, Thomas de Zeeuw <thomasdezeeuw@gmail.com>
 
 speech-rule-engine 4.1.5
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://github.com/zorkow/speech-rule-engine
   Text: [56]
 
 stable_deref_trait 1.2.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/stable_deref_trait/1.2.1
   Text: [4] [253]
   By: Robert Grosse <n210241048576@gmail.com>
 
 standardwebhooks 1.3.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries/javascript
-  Text: [7] (the standard text: the package has no licence file)
+  Text: [7] (the standard text: the package has no license file)
   By: Standard Webhooks
 
 string_cache 0.11.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/string_cache/0.11.0
   Text: [4] [83]
   By: The Servo Project Developers
 
 strsim 0.11.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/strsim/0.11.1
   Text: [254]
   By: Danny Guo <danny@dannyguo.com>, maxbachmann <oss@maxbachmann.de>
 
 svg-to-pdfkit 0.1.8
-  Licence: MIT
+  License: MIT
   Source: https://github.com/alafr/SVG-to-PDFKit#readme
   Text: [255]
   By: alafr
 
 swift-rs 1.0.9
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/swift-rs/1.0.9
   Text: [256] [257]
   By: The swift-rs contributors
 
 sympy 1.14.0
-  Licence: BSD-3-Clause
+  License: BSD-3-Clause
   Source: https://pypi.org/project/sympy/1.14.0/
   Text: [258] [259]
 
 syn 2.0.119
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/syn/2.0.119
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 syn 3.0.10
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/syn/3.0.10
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 sync_wrapper 1.0.2
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://crates.io/crates/sync_wrapper/1.0.2
   Text: [56]
   By: Actyx AG <developer@actyx.io>
 
 synstructure 0.14.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/synstructure/0.14.0
   Text: [260]
   By: Nika Layzell <nika@thelayzells.com>
 
 tao 0.38.0
-  Licence: Apache-2.0
+  License: Apache-2.0
   Source: https://crates.io/crates/tao/0.38.0
   Text: [75] [261]
   By: Tauri Programme within The Commons Conservancy, The winit contributors
 
 target-lexicon 0.13.6
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/target-lexicon/0.13.6
   Text: [85]
   By: Dan Gohman <sunfish@mozilla.com>
 
 tauri 2.13.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri/2.13.0
   Text: [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-codegen 2.8.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-codegen/2.8.0
   Text: [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-macros 2.8.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-macros/2.8.0
   Text: [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-plugin-autostart 2.7.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-plugin-autostart/2.7.0
   Text: [263] [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-plugin-notification 2.8.1
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-plugin-notification/2.8.1
   Text: [263] [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-plugin-shell 2.6.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-plugin-shell/2.6.0
   Text: [263] [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-plugin-single-instance 2.5.5
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-plugin-single-instance/2.5.5
   Text: [263] [56] [264]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-runtime 2.13.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-runtime/2.13.0
   Text: [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-runtime-wry 2.13.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-runtime-wry/2.13.0
   Text: [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tauri-utils 2.11.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/tauri-utils/2.11.0
   Text: [56] [262]
   By: Tauri Programme within The Commons Conservancy
 
 tendril 0.5.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/tendril/0.5.1
   Text: [4] [265]
   By: Keegan McAllister <mcallister.keegan@gmail.com>, Simon Sapin <simon.sapin@exyr.org>, Chris Morgan <me@chrismorgan.info>
 
 thiserror 2.0.21
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/thiserror/2.0.21
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 thiserror-impl 2.0.21
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/thiserror-impl/2.0.21
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 time 0.3.55
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/time/0.3.55
   Text: [56] [266]
   By: Jacob Pratt <open-source@jhpratt.dev>, Time contributors
 
 time-core 0.1.9
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/time-core/0.1.9
   Text: [56] [266]
   By: Jacob Pratt <open-source@jhpratt.dev>, Time contributors
 
 time-macros 0.2.32
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/time-macros/0.2.32
   Text: [56] [266]
   By: Jacob Pratt <open-source@jhpratt.dev>, Time contributors
 
 tiny-emitter 2.1.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/scottcorgan/tiny-emitter#readme
   Text: [267]
   By: Scott Corgan
 
 tinystr 0.8.5
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/tinystr/0.8.5
   Text: [150]
   By: The ICU4X Project Developers
 
 tokio 1.54.1
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tokio/1.54.1
   Text: [268]
   By: Tokio Contributors <team@tokio.rs>
 
 tokio 1.54.2
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tokio/1.54.2
   Text: [268]
   By: Tokio Contributors <team@tokio.rs>
 
 toml 1.2.3+spec-1.1.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/toml/1.2.3+spec-1.1.0
   Text: [243] [244]
 
 toml_datetime 1.1.3+spec-1.1.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0
   Text: [243] [244]
 
 toml_parser 1.1.7+spec-1.1.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0
   Text: [243] [244]
 
 toml_writer 1.2.0+spec-1.1.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0
   Text: [243] [244]
 
 tower 0.5.3
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tower/0.5.3
   Text: [269]
   By: Tower Maintainers <team@tower-rs.com>
 
 tower-http 0.6.11
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tower-http/0.6.11
   Text: [270]
   By: Tower Maintainers <team@tower-rs.com>
 
 tower-layer 0.3.3
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tower-layer/0.3.3
   Text: [269]
   By: Tower Maintainers <team@tower-rs.com>
 
 tower-service 0.3.3
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tower-service/0.3.3
   Text: [269]
   By: Tower Maintainers <team@tower-rs.com>
 
 tracing 0.1.44
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tracing/0.1.44
   Text: [271]
   By: Eliza Weisman <eliza@buoyant.io>, Tokio Contributors <team@tokio.rs>
 
 tracing 0.1.45
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tracing/0.1.45
   Text: [271]
   By: Eliza Weisman <eliza@buoyant.io>, Tokio Contributors <team@tokio.rs>
 
 tracing-attributes 0.1.31
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tracing-attributes/0.1.31
   Text: [271]
   By: Tokio Contributors <team@tokio.rs>, Eliza Weisman <eliza@buoyant.io>, David Barsky <dbarsky@amazon.com>
 
 tracing-attributes 0.1.32
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tracing-attributes/0.1.32
   Text: [271]
   By: Tokio Contributors <team@tokio.rs>, Eliza Weisman <eliza@buoyant.io>, David Barsky <dbarsky@amazon.com>
 
 tracing-core 0.1.36
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tracing-core/0.1.36
   Text: [271]
   By: Tokio Contributors <team@tokio.rs>
 
 tracing-core 0.1.37
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/tracing-core/0.1.37
   Text: [271]
   By: Tokio Contributors <team@tokio.rs>
 
 tray-icon 0.27.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/tray-icon/0.27.0
   Text: [4] [183] [272]
 
 try-lock 0.2.5
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/try-lock/0.2.5
   Text: [273]
   By: Sean McArthur <sean@seanmonstar.com>
 
 ts-algebra 2.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/ThomasAribart/ts-algebra#readme
   Text: [160]
   By: Thomas Aribart
 
 ts-fsrs 6.0.1
-  Licence: MIT
+  License: MIT
   Source: https://github.com/open-spaced-repetition/ts-fsrs#readme
   Text: [274]
   By: ishiko
 
 tweetnacl 1.0.3
-  Licence: Unlicense
+  License: Unlicense
   Source: https://tweetnacl.js.org
   Text: [121]
   By: TweetNaCl-js contributors
 
 typebox 1.4.3
-  Licence: MIT
+  License: MIT
   Source: https://github.com/sinclairzx81/typebox#readme
   Text: [275]
   By: sinclairzx81
 
 typed-function 4.2.2
-  Licence: MIT
+  License: MIT
   Source: https://github.com/josdejong/typed-function
   Text: [276]
   By: Jos de Jong
 
 typeid 1.0.3
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/typeid/1.0.3
   Text: [56] [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 typenum 1.20.1
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/typenum/1.20.1
   Text: [277] [278] [279]
 
 uhyphen 0.2.0
-  Licence: ISC
+  License: ISC
   Source: https://github.com/WebReflection/uhyphen#readme
   Text: [280]
   By: Andrea Giammarchi
 
 undici-types 7.24.6
-  Licence: MIT
+  License: MIT
   Source: https://undici.nodejs.org
   Text: [281]
 
 unicode-ident 1.0.27
-  Licence: (MIT OR Apache-2.0) AND Unicode-3.0
+  License: (MIT OR Apache-2.0) AND Unicode-3.0
   Source: https://crates.io/crates/unicode-ident/1.0.27
   Text: [56] [49] [282]
   By: David Tolnay <dtolnay@gmail.com>
 
 unicode-properties 2.0.2
-  Licence: MIT
+  License: MIT
   Source: https://github.com/devongovett/unicode-properties
   Text: [283]
   By: Devon Govett
 
 unicode-trie 3.0.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/devongovett/unicode-trie
   Text: [283]
   By: Devon Govett
 
 url 2.5.9
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/url/2.5.9
   Text: [4] [151]
   By: The rust-url developers
 
 urlpattern 0.6.0
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/urlpattern/0.6.0
   Text: [284]
   By: the Deno authors, crowlKats <crowlkats@toaxl.com>
 
 use-sync-external-store 1.7.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/react/react#readme
   Text: [227]
 
 utf8_iter 1.1.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/utf8_iter/1.1.0
   Text: [285] [4] [113]
   By: Henri Sivonen <hsivonen@hsivonen.fi>
 
 utf_types 1.0.0
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/utf_types/1.0.0
   Text: [286] [4] [113]
   By: Henri Sivonen <hsivonen@hsivonen.fi>
 
 uuid 1.29.3
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/uuid/1.29.3
   Text: [4] [287]
 
 w3c-keyname 2.2.8
-  Licence: MIT
+  License: MIT
   Source: https://github.com/marijnh/w3c-keyname#readme
   Text: [195]
   By: Marijn Haverbeke
 
 walkdir 2.5.1
-  Licence: Unlicense/MIT
+  License: Unlicense/MIT
   Source: https://crates.io/crates/walkdir/2.5.1
   Text: [51] [52] [53]
   By: Andrew Gallant <jamslam@gmail.com>
 
 want 0.3.2
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/want/0.3.2
   Text: [288]
   By: Sean McArthur <sean@seanmonstar.com>
 
 wasi-libc (with musl and cloudlibc)
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, and those of its parts
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, and those of its parts
   Source: https://github.com/WebAssembly/wasi-libc
   Text: [289] [49] [85] [290] [291]
 
 wasm-encoder 0.263.0
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/wasm-encoder/0.263.0
   Text: [4] [85] [49]
   By: Nick Fitzgerald <fitzgen@gmail.com>
 
 wasm-metadata 0.263.0
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/wasm-metadata/0.263.0
   Text: [4] [85] [49]
 
 wasmparser 0.263.0
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/wasmparser/0.263.0
   Text: [4] [85] [49]
   By: Yury Delendik <ydelendik@mozilla.com>
 
 wasmtime 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime/51.0.2
   Text: [85]
   By: The Wasmtime Project Developers
 
 wasmtime-environ 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-environ/51.0.2
   Text: [85]
   By: The Wasmtime Project Developers
 
 wasmtime-internal-component-macro 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-component-macro/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Wasmtime Project Developers
 
 wasmtime-internal-component-util 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-component-util/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Wasmtime Project Developers
 
 wasmtime-internal-core 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-core/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Wasmtime Project Developers
 
 wasmtime-internal-fiber 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-fiber/51.0.2
   Text: [85]
   By: The Wasmtime Project Developers
 
 wasmtime-internal-jit-icache-coherence 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-jit-icache-coherence/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Wasmtime Project Developers
 
 wasmtime-internal-unwinder 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-unwinder/51.0.2
   Text: [85]
   By: The Wasmtime Project Developers
 
 wasmtime-internal-versioned-export-macros 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-versioned-export-macros/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Wasmtime Project Developers
 
 wasmtime-internal-wit-bindgen 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-internal-wit-bindgen/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Wasmtime Project Developers
 
 wasmtime-wasi 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-wasi/51.0.2
   Text: [85]
   By: The Wasmtime Project Developers
 
 wasmtime-wasi-io 51.0.2
-  Licence: Apache-2.0 WITH LLVM-exception
+  License: Apache-2.0 WITH LLVM-exception
   Source: https://crates.io/crates/wasmtime-wasi-io/51.0.2
-  Text: [4] [86] (the standard text: the package has no licence file)
+  Text: [4] [86] (the standard text: the package has no license file)
   By: The Wasmtime Project Developers
 
 web-streams-polyfill 3.3.3
-  Licence: MIT
+  License: MIT
   Source: https://github.com/MattiasBuelens/web-streams-polyfill#readme
   Text: [292]
   By: Mattias Buelens
 
 web-time 1.1.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/web-time/1.1.0
   Text: [293] [294]
 
 web_atoms 0.3.0
-  Licence: MIT OR Apache-2.0
+  License: MIT OR Apache-2.0
   Source: https://crates.io/crates/web_atoms/0.3.0
   Text: [4] [140]
   By: The html5ever Project Developers
 
 wicked-good-xpath 1.3.0
-  Licence: MIT
+  License: MIT
   Source: https://github.com/google/wicked-good-xpath
   Text: [295]
   By: Google Inc.
 
 window-vibrancy 0.8.1
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/window-vibrancy/0.8.1
   Text: [4] [296] [297]
   By: Tauri Programme within The Commons Conservancy
 
 winnow 1.0.5
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/winnow/1.0.5
   Text: [49]
 
 wit-component 0.263.0
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/wit-component/0.263.0
   Text: [4] [85] [49]
   By: Peter Huene <peter@huene.dev>
 
 wit-dylib 0.258.3
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/wit-dylib/0.258.3
   Text: [4] [85] [49]
 
 wit-parser 0.263.0
-  Licence: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   Source: https://crates.io/crates/wit-parser/0.263.0
   Text: [4] [85] [49]
   By: Alex Crichton <alex@alexcrichton.com>
 
 writeable 0.6.4
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/writeable/0.6.4
   Text: [150]
   By: The ICU4X Project Developers
 
 wry 0.58.2
-  Licence: Apache-2.0 OR MIT
+  License: Apache-2.0 OR MIT
   Source: https://crates.io/crates/wry/0.58.2
   Text: [4] [298] [299]
   By: Tauri Programme within The Commons Conservancy
 
 yoke 0.8.4
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/yoke/0.8.4
   Text: [150]
   By: Manish Goregaokar <manishsmail@gmail.com>
 
 yoke-derive 0.8.4
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/yoke-derive/0.8.4
   Text: [150]
   By: Manish Goregaokar <manishsmail@gmail.com>
 
 zerofrom 0.1.8
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/zerofrom/0.1.8
   Text: [150]
   By: The ICU4X Project Developers
 
 zerofrom-derive 0.1.8
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/zerofrom-derive/0.1.8
   Text: [150]
   By: Manish Goregaokar <manishsmail@gmail.com>
 
 zerotrie 0.2.5
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/zerotrie/0.2.5
   Text: [150]
   By: The ICU4X Project Developers
 
 zerovec 0.11.9
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/zerovec/0.11.9
   Text: [150]
   By: The ICU4X Project Developers
 
 zerovec-derive 0.11.7
-  Licence: Unicode-3.0
+  License: Unicode-3.0
   Source: https://crates.io/crates/zerovec-derive/0.11.7
   Text: [150]
   By: Manish Goregaokar <manishsmail@gmail.com>
 
 zmij 1.0.23
-  Licence: MIT
+  License: MIT
   Source: https://crates.io/crates/zmij/1.0.23
   Text: [49]
   By: David Tolnay <dtolnay@gmail.com>
 
 zod 4.6.7
-  Licence: MIT
+  License: MIT
   Source: https://zod.dev
   Text: [300]
   By: Colin McDonnell
 
 zod-to-json-schema 3.25.2
-  Licence: ISC
+  License: ISC
   Source: https://github.com/StefanTerdell/zod-to-json-schema#readme
   Text: [301]
   By: Stefan Terdell

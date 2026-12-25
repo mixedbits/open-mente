@@ -143,9 +143,9 @@ describe("a problem's figure (GM2)", () => {
 describe("a problem's figure agrees with what it states (GM3)", () => {
   const RECTANGLE = "A = (0, 0)\nB = (8, 0)\nC = (8, 4)\nD = (0, 4)\npolygon A B C D\nside A B: 8 cm";
 
-  it("drops a problem whose figure isn't drawn as it is labelled, and keeps one that is", () => {
+  it("drops a problem whose figure isn't drawn as it is labeled, and keeps one that is", () => {
     const wrong = numeric(`Find the area of the rectangle.\n\n${fence(`${RECTANGLE}\nside B C: 2 cm`)}`, "16");
-    expect(figureProblem(wrong)).toBe("the figure isn't drawn as it is labelled: side AB is labelled 8 cm and drawn 2× as long as side BC, labelled 2 cm (it should be 4×)");
+    expect(figureProblem(wrong)).toBe("the figure isn't drawn as it is labeled: side AB is labeled 8 cm and drawn 2× as long as side BC, labeled 2 cm (it should be 4×)");
     const right = numeric(`Find the area of the rectangle.\n\n${fence(`${RECTANGLE}\nside B C: 4 cm`)}`, "32");
     expect(figureProblem(right)).toBeNull();
   });
@@ -163,7 +163,7 @@ describe("a problem's figure agrees with what it states (GM3)", () => {
     };
     const ctx = { verifier: { call } } as unknown as PackContext;
     const wrong = numeric(`Find the area of the rectangle.\n\n${fence(`${RECTANGLE}\nside B C: 2 cm`)}`, "16");
-    expect(await mathPack.verify(wrong, ctx)).toEqual({ reason: expect.stringContaining("the figure isn't drawn as it is labelled") });
+    expect(await mathPack.verify(wrong, ctx)).toEqual({ reason: expect.stringContaining("the figure isn't drawn as it is labeled") });
     expect(asked).toEqual([]);
   });
 });

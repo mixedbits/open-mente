@@ -122,7 +122,7 @@ describe("the Sketchbook (SK8, SK10)", () => {
   it("lists each sketch as a card with a still, its name, date and where it was drawn, a link inside it while that is still there, and Remove", () => {
     const sketches = [
       entry(STILL, { kind: "space", messageId: 4 }, { name: "The sun and the earth" }),
-      entry('a = circle "Alpha"', { kind: "lesson", sessionId: "s1", title: "Orbits", messageId: 4 }, { at: "2026-12-09T10:00:00Z", name: "Labelled: Alpha." }),
+      entry('a = circle "Alpha"', { kind: "lesson", sessionId: "s1", title: "Orbits", messageId: 4 }, { at: "2026-12-09T10:00:00Z", name: "Labeled: Alpha." }),
       entry(STILL, { kind: "space", messageId: 2 }, { linked: false, name: "Started over" }),
     ];
     const linkTo = (s: DrawnEntry) => (s.from.kind === "space" ? { label: "Go to the conversation", go: () => {} } : null);
@@ -130,7 +130,7 @@ describe("the Sketchbook (SK8, SK10)", () => {
     expect(html.match(/<li class="sketchbook-card">/g)).toHaveLength(3);
     expect(html.match(/class="sketchbook-thumb" aria-hidden="true"><svg /g)).toHaveLength(3);
     expect(html).toContain('<span class="note-name">The sun and the earth</span>');
-    expect(html).toContain('<span class="note-name">Labelled: Alpha.</span>');
+    expect(html).toContain('<span class="note-name">Labeled: Alpha.</span>');
     expect(html).toContain("This space&#x27;s tutor");
     expect(html).toContain("Lesson: Orbits");
     expect(html).toContain("2026");
@@ -204,7 +204,7 @@ describe("the Sketchbook (SK8, SK10)", () => {
 });
 
 /**
- * The background a selector ends up with in a colour scheme: the last rule naming it exactly (in its selector list) at
+ * The background a selector ends up with in a color scheme: the last rule naming it exactly (in its selector list) at
  * the top level or in a `prefers-color-scheme` block for that scheme, as the cascade picks between rules of the same
  * specificity. Other media blocks are left out.
  */
@@ -247,7 +247,7 @@ function backgroundOf(css: string, selector: string, scheme: "light" | "dark"): 
 }
 
 describe("a sketch in dark mode", () => {
-  it("has each colour the sketchbook draws with swapped for its dark one, on the surface", async () => {
+  it("has each color the sketchbook draws with swapped for its dark one, on the surface", async () => {
     const { readFileSync } = await import("node:fs");
     const { DARK, LIGHT } = await import("@openmente/sketch");
     const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");

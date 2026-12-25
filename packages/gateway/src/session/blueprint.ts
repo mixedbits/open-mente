@@ -162,7 +162,7 @@ export function inputsHash(store: Store, bp: Blueprint, nudge: number | "none" =
   const own = bp.focus ? sourcesFor(store, bp.focus.conceptId) : { sources: [], reading: null };
   const key = {
     focus: bp.focus?.conceptId ?? null,
-    // In fifths. `nudge` asks for the hash a neighbouring estimate would give (so many fifths away), or no estimate at all ("none"): see `isFresh`.
+    // In fifths. `nudge` asks for the hash a neighboring estimate would give (so many fifths away), or no estimate at all ("none"): see `isFresh`.
     estimate: nudge === "none" || focus?.mastery.estimate === null || focus?.mastery.estimate === undefined ? null : (Math.round(focus.mastery.estimate * 5) + nudge) / 5,
     remediation: bp.remediation,
     refresh: bp.refresh ?? false,

@@ -9,7 +9,7 @@ import { readWidget } from "@openmente/plugin-sdk";
 
 /**
  * The board on the page. It plays the moves a text is about, and from any point of them the learner can go on with stones of
- * their own, both colours, then come back: by hand, by touch or by keyboard, and only where the rules allow. A stone pressed
+ * their own, both colors, then come back: by hand, by touch or by keyboard, and only where the rules allow. A stone pressed
  * shows its group's liberties.
  *
  * From any point they can also play it out against KataGo, at a rank chosen before the game begins and the game's from then on.

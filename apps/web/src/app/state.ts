@@ -24,7 +24,7 @@ export function useLoadedState() {
   return { setup, setSetup, profile, setProfile, learners, setLearners, goals, setGoals, progress, setProgress, goal, setGoal, view, setView, goalRef, viewRef, loadError, setLoadError };
 }
 
-/** What the page shown is about: the concept practised, the worksheet, the document read, the lesson studied. */
+/** What the page shown is about: the concept practiced, the worksheet, the document read, the lesson studied. */
 export function useOpenPageState() {
   const [practiceConcept, setPracticeConcept] = useState<string | null>(null);
   const [worksheetId, setWorksheetId] = useState<string | null>(null);

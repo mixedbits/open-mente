@@ -94,7 +94,7 @@ export type LessonBuildStatus =
   /** Built: the page takes it off the shelf and shows it. */
   | { kind: "ready"; item: QueueItem }
   | { kind: "failed"; message: string }
-  /** Taken out of the queue before it was ready (cancelled from the toast or the Queue page). */
+  /** Taken out of the queue before it was ready (canceled from the toast or the Queue page). */
   | { kind: "stopped" };
 
 /** What the page says about the queue item it follows; null when it follows none, or the queue isn't read yet. */

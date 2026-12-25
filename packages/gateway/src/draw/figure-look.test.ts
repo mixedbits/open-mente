@@ -59,7 +59,7 @@ describe("a look at a figure", () => {
   });
 
   it("a fix that is worse (flagged, or not a spec) keeps the version before it, and ends the looks", async () => {
-    for (const worse of [fenced(CUT), fenced(BROKEN), "I'd change the colours."]) {
+    for (const worse of [fenced(CUT), fenced(BROKEN), "I'd change the colors."]) {
       const { look, sent } = stubLook(true, worse, fenced(BETTER));
       expect(await lookAtFigure(GOOD, look)).toEqual({ spec: GOOD, looks: 1 });
       expect(sent).toHaveLength(1);

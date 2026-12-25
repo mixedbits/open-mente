@@ -160,7 +160,7 @@ function item(scene: Scene, name: string): Item {
   return found;
 }
 
-/** The direction of each bond of a molecule, from its centre to the bond's far end. */
+/** The direction of each bond of a molecule, from its center to the bond's far end. */
 function bondDirections(scene: Scene, molecule: string): { kind: string; angle: number }[] {
   const out: { kind: string; angle: number }[] = [];
   for (const it of scene.items) {
