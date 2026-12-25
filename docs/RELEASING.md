@@ -45,7 +45,7 @@ When there is something worth having, not by the calendar. A fix for lost work, 
 3. **Build** it on or for each system, any program in it signed and checked by Apple first.
 4. **Sign, pack and list**: `packages/plugin-sdk/scripts/publish.ts`, starting from the published `catalogue`. Where the key is and what it is called: the private signing repository's README.
 5. **Publish its release** with notes from [the template](../.github/release-templates/plugin.md), not marked Latest. The app doesn't offer it yet.
-   Then look: `gh release list` must still say **Latest** beside the app. GitHub marked chess 0.4.1 in spite of `--latest=false`; `gh release edit v0.4.0 --latest`, with the app's newest tag, puts it back.
+   Then look: `gh release list` must still say **Latest** beside the app. GitHub marks a new plugin release in spite of `--latest=false` (chess 0.4.1, blackjack 0.1.0); `gh release edit v0.5.0 --latest`, with the app's newest tag, puts it back.
 6. **Replace `catalogue`** in the `plugins` release. From then on the app offers it. Add it in the app to see that it does.
    GitHub has no way to replace a file: upload the new one as `catalogue-2`, delete the old, then rename the new, so that there is none only for a moment (the app then says that
    the list couldn't be fetched, and goes by the one it has). The address may give the old file for some minutes more. Keep a copy of the old file on your computer until the new one answers there.
