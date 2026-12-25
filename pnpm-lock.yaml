@@ -372,6 +372,9 @@ importers:
       '@openmente/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@openmente/simulation-sdk':
+        specifier: workspace:*
+        version: link:../../packages/simulation-sdk
       figurefactory:
         specifier: github:mixedbits/figure-factory#d36b0cb74b5cd77c12873ee68f3ec5c07ecfcc38
         version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/d36b0cb74b5cd77c12873ee68f3ec5c07ecfcc38

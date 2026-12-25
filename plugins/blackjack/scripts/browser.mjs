@@ -64,6 +64,18 @@ try {
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
   for (let n = 0; n < 3; n++) await frame.getByRole("button", { name: "Back" }).click();
   await frame.locator(".bj-said").filter({ hasText: "Initial deal" }).waitFor();
+  // The slider goes by the keyboard, Play goes on by itself and stops at the end, and the step comes back.
+  const slider = frame.getByRole("slider", { name: "Step of the hand" });
+  await slider.press("ArrowRight");
+  await frame.locator(".bj-said").filter({ hasText: "Double" }).waitFor();
+  await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1).state.index === 1);
+  const step = await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state);
+  await frame.getByRole("button", { name: "Play", exact: true }).click();
+  await frame.locator(".bj-said").filter({ hasText: /Net \+20 chips/ }).waitFor();
+  await frame.getByRole("button", { name: "Play", exact: true }).waitFor();
+  await show({ kept: { state: step } });
+  await frame.locator(".bj-said").filter({ hasText: "Double" }).waitFor();
+  assert.equal(await slider.inputValue(), "2");
   await show({ block: block.split("\nmoves:")[0], graded: true, dark: false });
   await next.waitFor({ state: "hidden" });
   assert(!(await frame.locator(".bj").innerText()).includes("Net"));

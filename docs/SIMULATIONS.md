@@ -18,3 +18,12 @@ The [Plugin SDK](PLUGINS.md) already handles the sealed frame, worker requests, 
 3. An action history for new experiments. Record validated public actions, seed, simulation version and cursor. Recompute state on restore, reject incompatible saves, and discard redo after a new action. Test resuming against uninterrupted play.
 
 Keep the first implementation free of UI and engine dependencies. Exercise it with Poker and a small sampling experiment before extracting controls. Check each migration against its old saves and worker replies. Chess and Go keep their rule engines, and Blackjack keeps its own practice and shoe handling. No host contract change is needed.
+
+## Migrations
+
+**Blackjack (SIM9).** The walk through a recorded hand uses `replay` and `timeline`. What stays its own, and why:
+
+- The shoe: it must not be predictable, and `randomStream` is.
+- Grading: one listed answer or another is a single line already.
+- The worth bars: they go below zero, which `dataTable` refuses.
+- The save `{ index }`: it is read into the cursor, so older saves open at their step.

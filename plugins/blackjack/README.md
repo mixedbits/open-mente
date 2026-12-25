@@ -16,7 +16,7 @@ moves: dTh / Ts 9c
 ```
 
 The player doubles, receives a ten and finishes on 21. The dealer reveals a ten and draws a nine to bust.
-The net profit is 20 practice chips. Use **Back** and **Next** to walk the table through the hand.
+The net profit is 20 practice chips. Use the slider, **Back**, **Next** and **Play** to walk the table through the hand.
 The saved picture shows the last supplied step. Stop at the decision for a question. Do not supply unseen draws.
 
 Use T for ten and c, d, h or s for suit. Examples of moves are `h4h` (hit), `s` (stand), `dTh` (double),
