@@ -96,7 +96,7 @@ export function say(v: Verdict, bet: number): string {
 }
 
 /** Whether a hand of this kind can be dealt for practice and asks the same: one that came from a split may not. */
-function canPractise(v: Verdict): boolean {
+function canPractice(v: Verdict): boolean {
   const cards = cardsFor(v.spot, () => 0);
   if (!cards) return false;
   const [player, dealer] = [cards.player.map((rank, i) => rank + "dhs"[i]), cards.dealer + "c"];
@@ -115,7 +115,7 @@ export const NOTHING: Learnt = { right: 0, decided: 0, owed: {} };
 
 export function learn(record: Learnt, v: Verdict, wasHelped: boolean): Learnt {
   const owed = { ...record.owed };
-  if (!v.isRight && canPractise(v)) {
+  if (!v.isRight && canPractice(v)) {
     delete owed[v.spot];
     owed[v.spot] = 2;
   } else if (v.isRight && owed[v.spot] && !wasHelped) {
@@ -134,7 +134,7 @@ const WORTH = [
 const UPS = Array.from("23456789TA");
 export const SPOTS = WORTH.flatMap((hand) => UPS.map((up) => hand + " v " + up));
 
-/** The next hand to practise: mostly one that is owed, the longest first, else any worth asking about. `random` is from 0 up to 1. */
+/** The next hand to practice: mostly one that is owed, the longest first, else any worth asking about. `random` is from 0 up to 1. */
 export function nextSpot(record: Learnt, random: () => number): string {
   const owed = Object.keys(record.owed).filter((spot) => cardsFor(spot, () => 0));
   if (owed.length && random() < 0.7) return owed[Math.floor(random() * Math.min(3, owed.length))]!;

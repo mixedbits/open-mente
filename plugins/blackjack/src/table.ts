@@ -75,25 +75,26 @@ export function visibleBlock(t: Table, index: number) {
   if (moves.length) rows.push("moves: " + moves.join(" "));
   return rows.join("\n");
 }
-export function draw(t: Table, index: number, dark = false) {
+/** `width`: the room there is. FigureFactory draws a table from 300 wide; it is never drawn wider than 480 here. */
+export function draw(t: Table, index: number, dark = false, width = 480) {
   // Only render the visible prefix. The add-on's timeline otherwise contains future cards.
   const words = visibleMoves(t, index);
   const picture = figures.renderFigure(
     { ...t.deal, ...(words.length ? { moves: words.join(" ") } : {}) },
-    { maxWidth: 480, theme: dark ? "dark" : "light", ...(index ? { step: index } : {}) },
+    { maxWidth: Math.min(480, width), theme: dark ? "dark" : "light", ...(index ? { step: index } : {}) },
   );
   if (!picture.ok) throw Error("Cannot draw this deal.");
   return picture.svg;
 }
 
 // A still has no graded flag. Always omit calculated scores from its visible and accessible labels.
-export function cardsOnly(t: Table, index: number, dark = false) {
+export function cardsOnly(t: Table, index: number, dark = false, width = 480) {
   const f = t.frames[index]!;
   const words = [
     "Dealer " + f.dealer.join(" ") + (f.dealer.length === 1 ? " and one face-down card" : ""),
     ...f.hands.map((h, i) => "Hand " + (i + 1) + " " + h.cards.join(" ") + ", bet " + h.bet),
   ].join(". ");
-  const svg = draw(t, index, dark)
+  const svg = draw(t, index, dark, width)
     .replace(/aria-label="[^"]*"/, 'aria-label="' + words + '"')
     .replace(/>(Dealer|Player|Hand [12]) · [^<]*<\/text>/g, ">$1</text>");
   return { svg, words };

@@ -1,6 +1,5 @@
 import { BETS, told } from "./coach.ts";
 import type { practice, Session } from "./practice.ts";
-import { felt, signed } from "./felt.ts";
 import { actions, describe, isNatural, net, total, type Frame } from "./rules.ts";
 import { STYLE } from "./style.ts";
 import { cardsOnly, draw, table, visibleBlock, type Table } from "./table.ts";
@@ -31,6 +30,7 @@ declare const openmente: {
 };
 
 const MOVES = ["hit", "stand", "double", "split", "surrender"];
+const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
 const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 const against = (card: string) => (card[0] === "A" ? "an ace" : card[0] === "8" ? "an 8" : "TJQK".includes(card[0]!) ? "a ten" : "a " + card[0]);
 
@@ -53,9 +53,29 @@ function toggle(text: string, isOn: boolean, says: string, act: () => void): HTM
   return element;
 }
 
+/** The parts of a drawn table that show: what a step hides stays in the drawing. */
+const parts = (board: HTMLElement) => [...board.querySelectorAll<SVGGElement>("g[data-k]:not([display])")];
+/** Deals in the cards that weren't on the table before, one after another, and says what comes of them once they lie. Gives how long that takes. */
+function deal(board: HTMLElement, before: Set<string>): string {
+  // A bet is there with the hand: only what the cards bring about waits for them.
+  const added = parts(board).filter((part) => !before.has(part.dataset["k"]!) && !part.dataset["k"]!.includes("bet"));
+  // Not the card that lies face down.
+  const isCard = (part: SVGGElement) => /^(d\d|\w+card\d+)x./.test(part.dataset["k"]!);
+  const cards = added.filter(isCard);
+  cards.forEach((card, i) => card.style.setProperty("--wait", `${i * 160}ms`));
+  const wait = `${cards.length * 160}ms`;
+  for (const part of added) {
+    part.classList.add(isCard(part) ? "dealt" : "told");
+    if (!isCard(part)) part.style.setProperty("--wait", wait);
+  }
+  return cards.length ? wait : "";
+}
+
 /** What stands under a table: what is said, what can be done, and what is set. */
 class Below {
   readonly said = made("div", "bj-said");
+  /** Whose move it is, or how the hand ended, in play. */
+  readonly state = made("div", "bj-state");
   readonly bar = made("div", "bj-bar");
   readonly settings = made("div", "bj-bar quiet");
   readonly #root = made("div", "bj-below");
@@ -66,8 +86,9 @@ class Below {
   constructor(whole: HTMLElement, takesFocus = false, isPlay = false) {
     this.#takesFocus = takesFocus;
     this.said.setAttribute("aria-live", "polite");
+    this.state.setAttribute("aria-live", "polite");
     this.#root.classList.toggle("play", isPlay);
-    this.#root.append(...(isPlay ? [this.bar, this.said] : [this.said, this.bar]), this.settings);
+    this.#root.append(...(isPlay ? [this.state, this.bar, this.said] : [this.said, this.bar]), this.settings);
     whole.append(this.#root);
   }
   /** Buttons are made anew at each step: the keyboard stays on the one it was on, or goes to the first. */
@@ -154,7 +175,6 @@ class Practice {
   #isBusy = false;
   #isAsked = false;
   #isLeft = false;
-  #frame: Frame | undefined;
 
   constructor(board: HTMLElement, below: Below, shown: Shown, quiz: boolean, keep: KeepHand, leave?: () => void) {
     this.#board = board;
@@ -200,9 +220,11 @@ class Practice {
         ...(this.#reply || action === "resume" ? [button("New shoe", () => {
           const from = this.#reply?.game ?? more.from ?? more.state;
           this.#reply = undefined;
+          this.#below.settings.replaceChildren();
           void this.send("deal", { from });
         })] : []),
-        ...(this.#leave ? [button("Return to lesson", this.#leave)] : []),
+        // With a hand on the table it stands among the settings.
+        ...(this.#leave && !this.#reply ? [button("Return to lesson", this.#leave)] : []),
       );
     } finally {
       this.#isBusy = false;
@@ -220,20 +242,21 @@ class Practice {
     const allowed = actions(frame);
     const isOver = allowed.length === 0;
     const { right, decided } = game.record;
-    this.#board.replaceChildren(felt(frame, this.#frame, {
-      left: decided ? `${right} of ${decided} right` : "",
-      right: game.won ? `${signed(game.won)} chips` : "",
-      middle: isOver ? this.#result(frame) : "Dealer stands on 17 · Blackjack 3:2",
-      isOver,
-    }));
-    this.#frame = frame;
+    const before = new Set(parts(this.#board).map((part) => part.dataset["k"]!));
+    this.#board.innerHTML = draw(t, t.frames.length - 1, this.#shown.dark, this.#board.clientWidth);
+    const state = made("p", isOver ? "result" : "", isOver ? this.#result(frame) : this.#turn(frame));
+    const wait = deal(this.#board, before);
+    if (wait) {
+      state.classList.add("told");
+      state.style.setProperty("--wait", wait);
+    }
+    const tally = [decided ? `${right} of ${decided} right` : "", game.won ? `${signed(game.won)} chips` : ""].filter(Boolean).join(" · ");
+    this.#below.state.replaceChildren(state, made("span", "tally", tally));
     this.#board.setAttribute("aria-label", describe(frame));
 
     const said: HTMLElement[] = [];
     if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
     if (hint) said.push(made("p", "", "Hint: " + hint));
-    // How it ended is on the table: here it is only read out.
-    said.push(isOver ? made("p", "unseen", this.#result(frame)) : made("p", "state", this.#turn(frame)));
     if (this.#quiz && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
     this.#below.said.replaceChildren(...said);
@@ -269,7 +292,12 @@ class Practice {
       this.#counted = given === running ? `Right: the running count is ${signed(running)}.` : `The running count is ${signed(running)}, not ${signed(given)}. Low cards 2 to 6 add one; tens and aces take one away.`;
       this.#show();
     };
-    input.addEventListener("keydown", (e) => e.key === "Enter" && answer());
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      // The same press would otherwise go on to the button that comes next.
+      e.preventDefault();
+      answer();
+    });
     return [made("span", "", "Running count?"), input, button("Check", answer, "main"), button("Skip", () => { this.#isCounted = true; this.#show(); })];
   }
 
@@ -281,7 +309,7 @@ class Practice {
     const missed = Object.keys(game.record.owed).length;
     this.#below.settings.replaceChildren(
       toggle("Hints", game.hints, "Say the best move before you make yours. Moves made with it aren't counted", () => void this.send("hints")),
-      toggle(missed ? `Practise misses (${missed})` : "Practise hard hands", game.drill, "Deal the hands you got wrong until you have each right twice, and others worth practising", () => void this.send("drill")),
+      toggle(missed ? `Practice misses (${missed})` : "Practice hard hands", game.drill, "Deal the hands you got wrong until you have each right twice, and others worth practicing", () => void this.send("drill")),
       toggle("Ask me the count", this.#quiz, "After each hand, ask for the Hi-Lo running count of the shoe", () => {
         this.#quiz = !this.#quiz;
         this.#show();
@@ -296,11 +324,13 @@ class Practice {
 function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: number, keep: (index: number, words: string) => void, play: (index: number) => void): void {
   below.said.classList.toggle("short", true);
   below.settings.hidden = true;
-  if (t.frames.at(-1)!.hands.length > 1) board.style.aspectRatio = "480 / 606";
+  const width = board.clientWidth;
+  // Room for the tallest step, so that the buttons stay where they are.
+  board.style.minHeight = Math.max(...t.frames.map((_, i) => Number(/height="([\d.]+)"/.exec(draw(t, i, shown.dark, width))![1]))) + "px";
   const go = (to: number, isKept = true) => {
     index = to;
     const frame = t.frames[index]!;
-    board.innerHTML = draw(t, index, shown.dark);
+    board.innerHTML = draw(t, index, shown.dark, width);
     board.setAttribute("aria-label", describe(frame));
     const results = frame.hands.map((hand) => net(frame, hand));
     const net_ = results.every((n) => n !== null) ? ` · Net ${signed(results.reduce((a, b) => a! + b!, 0)!)} chips` : "";
@@ -333,7 +363,7 @@ openmente.onShow((root, shown) => {
   root.replaceChildren(whole);
   let below = new Below(whole);
   if (shown.graded || shown.answer || t.question) {
-    const { svg, words } = cardsOnly(t, t.frames.length - 1, shown.dark);
+    const { svg, words } = cardsOnly(t, t.frames.length - 1, shown.dark, board.clientWidth);
     board.innerHTML = svg;
     board.setAttribute("aria-label", words);
     asks(below, t, shown);
@@ -349,7 +379,7 @@ openmente.onShow((root, shown) => {
     const old = whole.lastElementChild!;
     const hadFocus = old.contains(document.activeElement);
     old.remove();
-    board.style.aspectRatio = "";
+    board.style.minHeight = "";
     below = new Below(whole, hadFocus, isPlay);
   };
   const play = (action: string, more: { block?: string; state?: Session; from?: Session }) => {

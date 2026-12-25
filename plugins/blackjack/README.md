@@ -40,14 +40,14 @@ Run `pnpm --filter @openmente/plugin-blackjack test`. After building, run
 
 ## Who works what out
 
-A model is asked only for words. Which move is right, why, what another costs and which hand to practise next are worked out
+A model is asked only for words. Which move is right, why, what another costs and which hand to practice next are worked out
 by the plugin's own code, at once and for no tokens.
 
 | File | |
 | --- | --- |
 | `src/rules.ts`, `src/table.ts` | What may be done at the table, a hand as it is written, and drawing it |
 | `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. `chart.test.ts` holds it to the published chart |
-| `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practise; what the tutor is told |
+| `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practice; what the tutor is told |
 | `src/practice.ts` | The shoe and the hand being played |
 | `src/exercises.ts` | Questions that count |
 | `src/frame.ts`, `src/style.ts` | The table on the page |
@@ -58,7 +58,7 @@ by the plugin's own code, at once and for no tokens.
 without the cards that are out; what the lesson has later doesn't carry over. After each move the table says whether it was basic
 strategy, why, and what it gave away. The dealer's hole card is set aside at the deal and shown when the hands are finished.
 
-- **Practise misses** deals the kinds of hand the learner got wrong until each is right twice, and among them others worth practising.
+- **Practice misses** deals the kinds of hand the learner got wrong until each is right twice, and among them others worth practicing.
 - **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
 - **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left.
 - The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.
