@@ -50,7 +50,7 @@ When there is something worth having, not by the calendar. A fix for lost work, 
    GitHub has no way to replace a file: upload the new one as `catalogue-2`, delete the old, then rename the new, so that there is none only for a moment (the app then says that
    the list couldn't be fetched, and goes by the one it has). The address may give the old file for some minutes more. Keep a copy of the old file on your computer until the new one answers there.
 
-The commands, for chess 0.4.1 from a clean checkout of the merged commit. `$W` is a new folder outside the repository, and `$KEY` the key file:
+The commands, for chess 0.4.1 from a clean checkout of the merged commit. `$W` is a new folder outside the repository, `$W/notes.md` in it the notes written from the template, and `$KEY` the key file:
 
 ```sh
 pnpm install --frozen-lockfile && pnpm --filter @openmente/plugin-chess build
@@ -63,6 +63,7 @@ gh release create chess-v0.4.1 $W/list/chess-0.4.1-darwin-arm64.tar.gz --target 
   --title "Chess plugin 0.4.1" --notes-file $W/notes.md --latest=false
 gh release list                                                     # Latest is the app
 
+gh release download plugins -p catalogue -O - | cmp - $W/catalogue-before    # says nothing, or stop: see below
 cp $W/list/catalogue $W/catalogue-2 && gh release upload plugins $W/catalogue-2
 ID=$(gh api "repos/{owner}/{repo}/releases/tags/plugins" --jq .id)
 gh api "repos/{owner}/{repo}/releases/$ID/assets" --jq '.[] | "\(.id) \(.name)"'
@@ -71,7 +72,8 @@ gh api -X PATCH "repos/{owner}/{repo}/releases/assets/<id of catalogue-2>" -f na
 curl -sfL https://github.com/mixedbits/open-mente/releases/download/plugins/catalogue | cmp - $W/list/catalogue
 ```
 
-Before the list is replaced, download it once more and compare it with `catalogue-before`: another session may have released meanwhile. If it did, sign again from the new one.
+If the published list isn't `catalogue-before` any more, another session released meanwhile, and replacing the list would drop its release. Download the list again into `$W/list` with `--clobber`,
+copy it to `catalogue-before` and run `publish.ts` again. The archive comes out the same, so its release stays.
 
 The list is good for a year (`publish.ts` prints until when). Publish it again before then, even with nothing new, or nobody can add or update a plugin.
 
