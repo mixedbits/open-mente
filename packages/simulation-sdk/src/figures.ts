@@ -24,9 +24,11 @@ export function figureAt<Frame, View>(
 
 export const tableStyles = `
 .sim-data{width:100%;table-layout:fixed;border-collapse:collapse;font:inherit;font-variant-numeric:tabular-nums}
-.sim-data th,.sim-data td{padding:7px 3px;border-bottom:1px solid #77968e;overflow-wrap:anywhere;text-align:right}
+.sim-data th,.sim-data td{padding:10px 5px;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);overflow-wrap:anywhere;text-align:right}
 .sim-data th:first-child,.sim-data td:first-child{text-align:left}
-.sim-data td[data-bar]{background:linear-gradient(currentColor,currentColor) left bottom / var(--bar-width) 3px no-repeat}
+.sim-data th{font-size:12px;font-weight:600;opacity:.8;padding-block:6px}
+.sim-data td[data-bar]{position:relative;font-weight:600}
+.sim-data td[data-bar]::after{content:"";position:absolute;inset: auto 5px 4px;height:3px;border-radius:3px;background:linear-gradient(to right,var(--sim-accent,currentColor) var(--bar-width),color-mix(in srgb,currentColor 12%,transparent) 0)}
 `;
 
 type Column<Row> = {

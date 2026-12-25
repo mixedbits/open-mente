@@ -1,3 +1,4 @@
+import { theme } from "./theme.ts";
 import { controlStyles, quantity } from "@openmente/simulation-sdk/controls";
 import { replayTable } from "./lesson-table.ts";
 import { position } from "./position.ts";
@@ -82,8 +83,7 @@ openmente.onShow((root, shown) => {
     return;
   }
   root.innerHTML = `<style>
-  main{margin:auto;max-width:560px;padding:0 8px 8px;box-sizing:border-box;font:14px/1.5 system-ui;color:${shown.dark ? "#eaf4ed" : "#152d29"};color-scheme:${shown.dark ? "dark" : "light"}}
-  svg{width:100%;height:auto;display:block}
+  ${theme(shown.dark)}
   header,section{margin:.75rem 0}
   h2,p{margin:.3rem 0}
   .decision{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
@@ -91,14 +91,22 @@ openmente.onShow((root, shown) => {
   select,button,input{font:inherit;color:inherit}
   button,select,input:not([type=range]){border:1px solid #72988a;border-radius:7px;padding:6px;background:transparent;min-height:38px;box-sizing:border-box}
   input:not([type=range]){width:8em}
-  main{--sim-accent:#bb6556}
+  [data-check]{background:var(--sim-accent);color:var(--sim-on-accent);font-weight:600;padding-inline:12px;border-color:transparent}
+  header{color:var(--sim-accent)}
+  h2{font-size:18px}
+  [data-review]{border-top:1px solid var(--line);padding-top:12px}
+  [data-reset]{border-color:var(--line);background:var(--soft);color:var(--sim-accent);font-weight:600;padding-inline:12px}
   ${controlStyles}
   button{cursor:pointer}button:disabled{opacity:.55}
   [data-holdings]{display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:5px;margin:8px 0}
-  [data-holdings]>div{position:relative;isolation:isolate;display:grid;text-align:center;border:1px solid #72988a;border-radius:6px;padding:4px;overflow:hidden}
+  [data-holdings]>div{position:relative;isolation:isolate;display:grid;text-align:center;border:1px solid var(--line);border-radius:9px;padding:7px;overflow:hidden}
   [data-holdings]>div::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--weight);background:#35947355;z-index:-1}
   [data-holdings]>.bluff::before{background:#be5f4e55}
-  output{display:block;min-height:1.5em}
+  output{display:block;min-height:1.5em;margin-top:8px}
+  [data-compare]{color:var(--sim-accent);font-weight:600}
+  .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:14px}
+  .metrics div{border-top:1px solid var(--line);padding:9px 0;font-size:12px}
+  .metrics strong{display:block;font-size:14px;overflow-wrap:anywhere}
   [hidden]{display:none}
   </style><main><div data-table></div><header><strong>Pot ${position.pot} chips · Call ${position.call} chips</strong></header>
   <section data-question><p>Choose call or fold against the equilibrium range. What equity makes the call break even?</p>
@@ -109,7 +117,7 @@ openmente.onShow((root, shown) => {
   <section data-review hidden><h2>Opponent’s betting range</h2><p data-mix></p><p>Green shows value bets. Red shows bluffs. Each tile shows the bet frequency for one combo.</p>
   <div data-holdings></div>
   <button type="button" data-reset>Use solver frequencies</button>
-  <p>Equity <strong data-equity></strong> · Call EV <strong data-ev></strong> · Fold EV <strong>0 chips</strong></p>
+  <div class="metrics"><div>Equity<strong data-equity></strong></div><div>Call EV<strong data-ev></strong></div><div>Fold EV<strong>0 chips</strong></div></div>
   <p data-compare aria-live="polite"></p></section></main>`;
   root.querySelector("[data-table]")!.innerHTML = draw(shown.dark);
   const question = root.querySelector<HTMLElement>("[data-question]")!;

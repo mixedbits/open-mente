@@ -7,16 +7,34 @@ export const controlStyles = `
 .sim-controls>*{box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .sim-controls legend{padding:0;font-weight:600}
 .sim-controls input,.sim-controls button{font:inherit;color:inherit;accent-color:var(--sim-accent,auto);margin:0;min-height:36px}
-.sim-controls input[type=number],.sim-controls button{border:1px solid currentColor;border-radius:7px;background:transparent;padding:5px 9px}
+.sim-controls input[type=number],.sim-controls button{border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:9px;background:transparent;padding:6px 9px}
+.sim-controls input[type=number]{border-color:color-mix(in srgb,currentColor 58%,transparent)}
 .sim-controls button:enabled,.sim-controls input[type=range],.sim-controls input[type=checkbox]{cursor:pointer}
-.sim-controls button:disabled{opacity:.5}
-.sim-controls :focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.sim-controls input[type=range]{flex:1 1 90px;width:100%}
+.sim-controls button{font-weight:600}
+.sim-controls button:disabled{opacity:.45}
+.sim-controls button:enabled:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+.sim-controls .sim-play,.sim-controls .sim-play:enabled:hover{background:var(--sim-accent,ButtonText);color:var(--sim-on-accent,ButtonFace);border-color:transparent}
+.sim-controls .sim-play:enabled:hover{filter:brightness(1.1)}
+.sim-controls .sim-play::before{content:"";display:inline-block;width:9px;height:11px;background:currentColor;margin-right:6px;vertical-align:-1px;clip-path:polygon(0 0,100% 50%,0 100%)}
+.sim-controls .sim-play[data-playing]::before{clip-path:polygon(0 0,33% 0,33% 100%,67% 100%,67% 0,100% 0,100% 100%,0 100%)}
+.sim-controls[role=group]{display:grid;grid-template-columns:1fr 1.3fr 1fr 1.1fr;gap:6px}
+.sim-controls[role=group] button{font-size:13px;padding:6px 2px;min-height:38px}
+.sim-controls[role=group][hidden]{display:none}
+.sim-controls :focus-visible{outline:2px solid var(--sim-accent,CanvasText);outline-offset:2px}
+.sim-controls input[type=range]{flex:1 1 90px;width:100%;border-radius:12px}
+.sim-controls input[type=range]:focus-visible{outline-offset:-3px}
 .sim-controls input[type=number]{width:7em}
-.sim-controls input[type=checkbox]{width:18px}
+label.sim-controls{cursor:pointer;min-height:40px;font-weight:500}
+.sim-controls input[type=checkbox]{width:17px;min-height:17px;height:17px}
+@media (forced-colors:none){
+  .sim-controls input[type=checkbox]{appearance:none;width:32px;height:19px;border-radius:14px;border:1px solid color-mix(in srgb,currentColor 58%,transparent);display:grid;align-items:center;padding:2px}
+  .sim-controls input[type=checkbox]::before{content:"";border-radius:50%;background:currentColor;width:13px;height:13px}
+  .sim-controls input[type=checkbox]:checked{background:var(--sim-accent,ButtonText);border-color:transparent}
+  .sim-controls input[type=checkbox]:checked::before{justify-self:end;background:var(--sim-on-accent,ButtonFace)}
+}
 .sim-controls input:invalid{border-style:dashed}
-.sim-controls .sim-track{display:flex;align-items:center;gap:12px;width:100%;font-variant-numeric:tabular-nums}
-.sim-track span{white-space:nowrap}
+.sim-controls .sim-track{grid-column:1/-1;display:flex;align-items:center;gap:12px;width:100%;font-variant-numeric:tabular-nums}
+.sim-track span{white-space:nowrap;font-size:12px;font-weight:600;opacity:.8}
 fieldset.sim-controls{padding:0;border:0}
 `;
 
@@ -99,6 +117,7 @@ export function timeline(label: string, cursor: ReturnType<typeof replay>, chang
     window.clearInterval(timer);
     timer = undefined;
     play.textContent = "Play";
+    delete play.dataset.playing;
   }
   function refresh() {
     scrub.value = String(cursor.index + 1);
@@ -120,6 +139,7 @@ export function timeline(label: string, cursor: ReturnType<typeof replay>, chang
     if (timer !== undefined) return pause();
     if (!cursor.canRedo) seek(0);
     play.textContent = "Pause";
+    play.dataset.playing = "";
     timer = window.setInterval(() => {
       if (!element.isConnected || document.hidden) return pause();
       cursor.redo();
@@ -127,6 +147,7 @@ export function timeline(label: string, cursor: ReturnType<typeof replay>, chang
       changed();
     }, 1200);
   });
+  play.className = "sim-play";
   const next = button("Next", () => seek(cursor.index + 1));
   button("Replay", () => seek(0));
   refresh();

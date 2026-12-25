@@ -185,7 +185,19 @@ try {
         matchMedia("(prefers-reduced-motion: reduce)").matches,
     ),
   );
+  await page.locator("iframe").evaluate((el) => (el.width = "580"));
+  await details.click();
   await timeline.press("End");
+  assert(
+    await frame.evaluate(
+      () => document.documentElement.scrollWidth <= 580 && document.querySelector("main").clientWidth <= 560,
+    ),
+  );
+  assert.equal(await chips.isVisible(), true);
+  // Read out as one sentence, not run together.
+  const status = frame.locator(".status");
+  assert.equal(await status.getAttribute("aria-atomic"), "true");
+  assert.match(await status.textContent(), /^Flop B · Bets 4 Pot 8$/i);
   await play.click();
   await frame.getByText("1 / 8").waitFor();
   await show({ block: replay, graded: true });

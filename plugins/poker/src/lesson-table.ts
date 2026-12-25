@@ -1,3 +1,4 @@
+import { theme } from "./theme.ts";
 import { dataTable, tableStyles } from "@openmente/simulation-sdk/figures";
 import { controlStyles, timeline, toggle } from "@openmente/simulation-sdk/controls";
 import { replay } from "@openmente/simulation-sdk";
@@ -13,12 +14,16 @@ export function replayTable(
 ) {
   const cursor = replay(hand.frames.length, graded ? { step: hand.frames.length - 1 } : kept);
   root.innerHTML = `<style>
-    main{width:100%;max-width:560px;margin:auto;text-align:center;font:14px/1.5 system-ui;color:${dark ? "#edf8f3" : "#16322c"};color-scheme:${dark ? "dark" : "light"}}
-    svg{width:100%;height:auto;display:block}
+    ${theme(dark)}
     ${controlStyles}
     ${tableStyles}
-    [hidden]{display:none}
-  </style><main><div></div><p aria-live="polite"></p></main>`;
+    .status{display:flex;align-items:center;gap:8px;margin:14px 0 0;font-weight:600;flex-wrap:wrap}
+    .status small{color:var(--sim-accent);font-size:11px;letter-spacing:.07em;text-transform:uppercase}
+    .status strong{margin-left:auto;background:var(--soft);color:var(--sim-accent);border-radius:20px;padding:3px 10px;font-size:13px}
+    .sim-controls[role=group]{margin:0 0 14px}
+    label.sim-controls{flex-direction:row-reverse;justify-content:space-between;border-top:1px solid var(--line);padding-top:7px;margin:0;font-size:13px}
+    .sim-data tr:last-child td{border:0}
+  </style><main><div></div><p class="status" aria-live="polite" aria-atomic="true"><small></small> <span></span> <strong></strong></p></main>`;
   const board = root.querySelector("div")!,
     message = root.querySelector("p")!;
   type Seat = ReturnType<typeof presentation>["view"]["seats"][number];
@@ -43,7 +48,9 @@ export function replayTable(
   function update(keep: boolean) {
     const { view, still } = presentation(hand, cursor.index, dark);
     board.innerHTML = still.svg;
-    message.textContent = view.action + " · Pot " + view.pot;
+    message.querySelector("small")!.textContent = view.street;
+    message.querySelector("span")!.textContent = view.action === view.street ? "" : view.action;
+    message.querySelector("strong")!.textContent = "Pot " + view.pot;
     details?.update(view.seats);
     if (keep && !graded) save(cursor.snapshot(), still.words);
   }
