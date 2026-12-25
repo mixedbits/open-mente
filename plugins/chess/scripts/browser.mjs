@@ -63,27 +63,42 @@ try {
   assert.equal(await history.locator("summary").textContent(), "Your games (14)");
   assert.equal(await history.locator("li").first().isVisible(), false);
   await history.locator("summary").click();
-  assert.deepEqual(await against(), [1000, 1100, 1200, 1300, 1400, 1500]);
+  assert.deepEqual(await against(), [1000, 1100, 1200, 1300, 1400]);
+  // A removal that is asked about is let go of with its page, and the keyboard stays where it was.
+  await history.locator('[aria-label^="Remove:"]').first().click();
   await button("Older games").focus();
   await page.keyboard.press("Enter");
-  assert.deepEqual(await against(), [1600, 1700, 1800, 1900, 2000, 2100]);
+  assert.equal(await frame.evaluate(() => document.activeElement.getAttribute("aria-label")), "Older games");
+  assert.deepEqual(await against(), [1500, 1600, 1700, 1800, 1900]);
   await page.keyboard.press("Enter");
-  assert.deepEqual(await against(), [2200, 2300]);
+  assert.deepEqual(await against(), [2000, 2100, 2200, 2300]);
   await page.keyboard.press("Enter");
-  assert.deepEqual(await against(), [2200, 2300]);
-  await history.getByText("13–14 of 14").waitFor();
+  assert.deepEqual(await against(), [2000, 2100, 2200, 2300]);
+  await history.getByText("11–14 of 14").waitFor();
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
   // The last page goes with its last game.
-  for (const _ of [1, 2]) {
+  for (const _ of [1, 2, 3, 4]) {
     await history.locator('[aria-label^="Remove:"]').first().click();
     await button("Remove it").click();
   }
-  assert.deepEqual(await against(), [1600, 1700, 1800, 1900, 2000, 2100]);
+  assert.deepEqual(await against(), [1500, 1600, 1700, 1800, 1900]);
   await button("Newer games").click();
-  assert.deepEqual(await against(), [1000, 1100, 1200, 1300, 1400, 1500]);
+  assert.deepEqual(await against(), [1000, 1100, 1200, 1300, 1400]);
   await history.locator("summary").click();
   assert.equal(await history.locator("li").first().isVisible(), false);
-  console.log("Play chess: the games folded away, six a page, by keyboard too");
+  console.log("Play chess: the games folded away, five a page, by keyboard too");
+
+  await page.evaluate(() => {
+    window.answers = onmessage;
+    onmessage = ({ data, source }) => data.type === "records" && source.postMessage({ om: "widget", type: "answer", id: data.id, error: "not now" }, "*");
+  });
+  await show({ started: true });
+  await button("Try again").focus();
+  await page.evaluate(() => (onmessage = answers));
+  await page.keyboard.press("Enter");
+  await history.locator("summary").waitFor();
+  assert.equal(await frame.evaluate(() => document.activeElement.textContent), "Your games (10)");
+  console.log("games that couldn't be read, asked for again: the keyboard goes on from them");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

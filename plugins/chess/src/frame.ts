@@ -57,7 +57,7 @@ interface Kept extends Ended {
 type Saved = Kept & { at?: number };
 /** How long a move stands when a game is played back, in milliseconds, and how many games are listed on a page. */
 const PACE = 1500;
-const LISTED = 6;
+const LISTED = 5;
 /** Less sure than this, a rating is only a guess, and how unsure it is helps nobody. */
 const ROUGH = 160;
 
@@ -1168,6 +1168,7 @@ class ChessBoard {
       const one = icon(name, says, () => {
         if (isOff) return;
         this.#page = to;
+        this.#removing = "";
         this.#tellGames();
       });
       one.setAttribute("aria-disabled", String(isOff));
@@ -1179,8 +1180,9 @@ class ChessBoard {
     history.append(made("summary", "", `Your games (${this.#games.length})`), rows, ...pages);
     this.#list.replaceChildren(...this.#yourRating(isOpen("chess-how")), history);
     if (was === undefined || this.#list.contains(document.activeElement)) return;
-    const all = [...this.#list.querySelectorAll<HTMLElement>("button, summary")];
-    (all.find((each) => nameOf(each) === (this.#removing ? "Keep it" : was)) ?? rows.querySelector("button"))?.focus({ preventScroll: true });
+    // Folded away, a game's buttons can't be gone on from.
+    const all = [...this.#list.querySelectorAll<HTMLElement>(history.open ? "button, summary" : "summary")];
+    (all.find((each) => nameOf(each) === (this.#removing && history.open ? "Keep it" : was)) ?? (history.open ? rows.querySelector("button") : all.at(-1)))?.focus({ preventScroll: true });
   }
 
   /** The learner asks the tutor with this board open: about the move they are to make, in the game on it or looked back at. */
