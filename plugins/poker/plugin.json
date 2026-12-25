@@ -6,10 +6,17 @@
     "subjects": [
       "poker",
       "texas holdem",
-      "texas hold em"
+      "texas hold em",
+      "omaha",
+      "seven card stud",
+      "stud hi lo",
+      "triple draw",
+      "pot odds",
+      "holdem",
+      "hold em"
     ],
-    "about": "Study a river call in Texas Hold’em. Compare pot odds, weighted ranges and action EV at the same table.",
-    "guidance": "Explain expected value relative to folding at a river decision. The required equity is the amount to call divided by the pot after calling. In a practice question, let the learner decide before showing hand ranges or solver output.",
+    "about": "Replay poker hands across six variants. Explore hand rankings, drawing odds, split pots and the expected value of calling.",
+    "guidance": "Use practice chips. In questions stop at the decision, omit hidden cards and never include future actions. For Hold’em compare position, ranges, stack depth and how each street changes draws. Omaha uses exactly two hole and three board cards. In Stud account for exposed dead cards. Hi/Lo splits only with a qualifying five distinct ranks through eight, ace low. For 2–7 aces are high and straights and flushes count against a low. Compare discard choices by marking replacements ?? and discards dead. Use equity for showdown shares, label estimates, and state opponent assumptions. Equity alone cannot establish an optimal action. Recorded tables check chip accounting, not betting order, side pots or winner eligibility. Use call-ev only for a closing call with a single contestable pot.",
     "kinds": [
       {
         "name": "table",
@@ -17,7 +24,8 @@
           "river-decision"
         ],
         "asks": true,
-        "help": "Show the built-in heads-up Hold’em river practice spot. Use kind: poker.table and spot: river-call-v1 on separate lines. Add a title if needed. In ungraded lessons, this figure lets the learner choose call or fold, enter break-even equity, and then inspect the range. Do not put the answer in surrounding text."
+        "help": "Replay a hand. Example, one row per line:\nkind: poker.table\ngame holdem\nseat A 100 AsKd\nseat B 100\nstreet pre \"A:p1 B:p2 A:c B:k\"\nstreet flop \"B:b4\" cards=2c7dJh\nGames holdem, omaha, omaha8 (pre/flop/turn/river, add new cards only), stud, stud8 (third through seventh, deal=\"A:4s B:7h\" after third), 27 (deal/draw1/draw2/draw3, deal=\"A:24:3h7d B:0\" replaces slots 2,4 and B stands pat). 2–8 seats, stack then cards, T for ten, ?? for unknown or omit all. a ante, p post, b bet, r raise to, i all-in added, c call, k check, f fold, u return, w award, h high, l low. Give amounts except c/k/f. Optional street show A:w12 deal=\"B:AdAh\".",
+        "asking": "For optional river pot odds practice use kind: poker.table and spot: river-call-v1 alone on separate lines. The learner chooses call or fold and gives break-even equity before the range appears."
       }
     ],
     "exercises": {
@@ -29,7 +37,52 @@
         "river bluff catcher",
         "holdem river decisions"
       ]
-    }
+    },
+    "checks": true,
+    "facts": true,
+    "tools": [
+      {
+        "name": "inspect-table",
+        "description": "Read chip balances, visible cards and amount to match in a poker.table block at a zero-based step or -1 for the last. No legal action inference.",
+        "arguments": {
+          "block": "string",
+          "step": "number"
+        },
+        "givesAnswer": true
+      },
+      {
+        "name": "equity",
+        "description": "Showdown pot shares in seat order. Game holdem, omaha, omaha8, stud, stud8 or 27. Hands comma-separated e.g. AsKd,QhQs with 2/4/7/5 cards each respectively (6 for Stud with a shared seventh on board). Use ?? per unknown. Board prefix and dead cards as joined pairs, empty string if none. Exact through two unknowns, else seeded estimate. No further betting or discards.",
+        "arguments": {
+          "game": "string",
+          "hands": "string",
+          "board": "string",
+          "dead": "string"
+        },
+        "givesAnswer": true
+      },
+      {
+        "name": "call-ev",
+        "description": "Break-even share and chip EV relative to folding. Pot includes the opposing bet, cost is the closing call, equity is expected pot share from 0 to 1. No rake or side pots.",
+        "arguments": {
+          "pot": "number",
+          "cost": "number",
+          "equity": "number"
+        },
+        "givesAnswer": true
+      },
+      {
+        "name": "range-equity",
+        "description": "Heads-up Hold’em showdown share against 1–12 explicit weighted opponent combos. Hero e.g. AsKd, range QcQd@2,JhJs@1. Remove blocked cards first. Board prefix and dead cards as joined pairs or empty string. Uniform runout, sampled before flop.",
+        "arguments": {
+          "hero": "string",
+          "range": "string",
+          "board": "string",
+          "dead": "string"
+        },
+        "givesAnswer": true
+      }
+    ]
   },
   "version": "0.1.0",
   "worker": "worker.mjs",

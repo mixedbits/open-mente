@@ -57,6 +57,95 @@ test("a single exercise is supplied once and checked with the private key", () =
 test.each(["\nspot: other", "\nconstructor: a", "\nfigure: <img>", "\nboard: " + "X".repeat(4000)])(
   "malformed block %# is rejected",
   (tail) => {
-    expect(readTable(BLOCK + tail)).toBe(false);
+    expect(() => readTable(BLOCK + tail)).toThrow();
   },
 );
+
+const hand = 'kind: poker.table\nseat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:c B:k"\nstreet flop B:b4 cards=2c7dJh';
+function tool(name: string, args: Record<string, string | number>) {
+  return answer({ id: 1, method: "tool", name, args });
+}
+test("public views stop at the requested action and the saved picture matches the opening step", () => {
+  const later = hand + "\nstreet turn cards=Qs";
+  const view = (block: string, step: number) => tool("inspect-table", { block, step });
+  expect(view(hand, 2)).toEqual(view(later, 2));
+  expect(view(hand, 2)).toMatchObject({ pot: 1, board: [] });
+  expect(view(hand, -1)).toMatchObject({
+    pot: 8,
+    seats: [
+      { stack: 98, toMatch: 4 },
+      { stack: 94, toMatch: 0, cards: ["??", "??"] },
+    ],
+  });
+  expect(view(hand, 100)).toBeNull();
+  const description = answer({ id: 1, method: "read", kind: "table", text: hand });
+  expect(description).toEqual({ block: hand });
+  expect(answer({ id: 1, method: "still", kind: "table", description: { block: hand } })).toMatchObject({
+    words: expect.not.stringContaining("Board"),
+    svg: expect.stringContaining("Pot 0"),
+  });
+  const still = (block: string) => answer({ id: 1, method: "still", kind: "table", description: { block } });
+  expect(still(hand)).toEqual(still(hand.replace("2c7dJh", "4s8cQh")));
+  expect(answer({ id: 1, method: "facts", subject: "poker", place: "tutor", text: hand })).toEqual(view(hand, 0));
+});
+test("writer checks reject bad cards, inherited keys and invalid streets", () => {
+  for (const block of [
+    hand.replace("2c", "As"),
+    hand.replace("flop", "turn"),
+    hand + "\ngame constructor",
+    hand + "\n__proto__: bad",
+  ]) {
+    expect(answer({ id: 1, method: "check", place: "lesson", text: "```interactive\n" + block + "\n```" })).toMatchObject({
+      ok: false,
+    });
+  }
+});
+test.each([
+  ["holdem", "pre"],
+  ["omaha", "pre"],
+  ["omaha8", "pre"],
+  ["stud", "third"],
+  ["stud8", "third"],
+  ["27", "deal"],
+])("replay %s", (game, street) => {
+  const block = `kind: poker.table\ngame ${game}\nseat A 60\nseat B 60\nstreet ${street} "A:p1 B:p2"`;
+  expect(tool("inspect-table", { block, step: -1 })).toMatchObject({ game, pot: 3 });
+});
+test.each([
+  ["holdem", "2h3h,4c5c", "AsKsQsJsTs", [0.5, 0.5]],
+  ["omaha", "AsKs7h6h,5c5dJcTd", "2s5s9hTcQs", [1, 0]],
+  ["omaha8", "As2dQcJh,KhKs9d9h", "3c4sKd8cTd", [0.5, 0.5]],
+  ["omaha8", "As2dQcJh,KhKs9d9h", "3c4sKdKcTd", [0, 1]],
+  ["stud", "AsAc3h8s9dJc6s,KdKh5d2c3d4cQh", "", [1, 0]],
+  ["stud", "AsAc3h8s9dJc,KdKh5d2c3d4c", "6s", [0, 1]],
+  ["stud8", "As2c3h4s9dJc6s,KdKh5d2d3d4cKs", "", [0.5, 0.5]],
+  ["27", "As2c3h4d5s,2h3d4s5h6d", "", [1, 0]],
+] as const)("showdown %s %s", (game, hands, board, shares) => {
+  expect(tool("equity", { game, hands, board, dead: "" })).toMatchObject({ method: "exact", rounds: 1, shares });
+});
+test("uniform equity includes dead cards, estimates are repeatable", () => {
+  const run = (board: string) => tool("equity", { game: "holdem", hands: "AcAd,KcKd", board, dead: "2h" });
+  expect(run("2s3h4d9d")).toMatchObject({ method: "exact", rounds: 43, shares: [41 / 43, 2 / 43] });
+  expect(run("")).toMatchObject({ method: "seeded estimate", rounds: 3000 });
+  expect(run("")).toEqual(run(""));
+  expect(run("2h")).toBeNull();
+  expect(run("AsKsQsJsTs9s")).toBeNull();
+});
+test("conditional range, blockers, weights and call arithmetic", () => {
+  const run = (range: string) => tool("range-equity", { hero: "KcQc", board: "Ks9d7c4h2s", dead: "", range });
+  expect(run("AsJs@1,AcAd@3")).toMatchObject({ heroShare: 0.25 });
+  for (const range of ["AsJs@0", "AcAd@1,AdAc@1", "Ks8s@1", "AsJs@-1"]) expect(run(range)).toBeNull();
+  expect(tool("call-ev", { pot: 100, cost: 50, equity: 0.25 })).toMatchObject({
+    breakEven: 1 / 3,
+    callEv: -12.5,
+    foldEv: 0,
+  });
+  expect(tool("call-ev", { pot: 100, cost: 50, equity: 25 })).toBeNull();
+});
+test("a full Stud table stays inside the host's preview and reply budgets", () => {
+  const seats = Array.from("ABCDEFGH", (id) => "seat " + id + " 99999").join("\n");
+  const block = `kind: poker.table\ngame stud\n${seats}\nstreet third\nstreet fourth\nstreet fifth\nstreet sixth\nstreet seventh "A:b12345 B:c C:c D:c E:c F:c G:c H:c"`;
+  const result = answer({ id: 1, method: "still", kind: "table", description: { block } }) as { svg: string };
+  expect(result.svg.length).toBeLessThan(60000);
+  expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(64000);
+});

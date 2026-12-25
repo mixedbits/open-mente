@@ -1,3 +1,4 @@
+import { replayTable } from "./lesson-table.ts";
 import { position } from "./position.ts";
 import type { strategy } from "./strategy.ts";
 import { draw, readTable } from "./table.ts";
@@ -5,11 +6,13 @@ import { draw, readTable } from "./table.ts";
 interface Shown {
   block: string;
   dark: boolean;
+  kept: unknown;
   graded: boolean;
   answer?: { given: string | null; isOpen: boolean } | null;
 }
 declare const openmente: {
   onShow(draw: (root: HTMLElement, shown: Shown) => void): void;
+  keep(state: unknown, words: string): void;
   give(text: string): void;
   ask(data: unknown): Promise<unknown>;
 };
@@ -71,7 +74,11 @@ function renderReview(root: HTMLElement, analysis: typeof strategy) {
 }
 
 openmente.onShow((root, shown) => {
-  if (!readTable(shown.block)) throw Error("Unknown poker exercise.");
+  const table = readTable(shown.block);
+  if (!table.drill) {
+    replayTable(root, table.hand, shown.dark, shown.graded, shown.kept, openmente.keep);
+    return;
+  }
   root.innerHTML = `<style>
   main{margin:auto;max-width:560px;padding:0 8px 8px;box-sizing:border-box;font:14px/1.5 system-ui;color:${shown.dark ? "#eaf4ed" : "#152d29"};color-scheme:${shown.dark ? "dark" : "light"}}
   svg{width:100%;height:auto;display:block}

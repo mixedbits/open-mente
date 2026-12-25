@@ -1,7 +1,9 @@
+import { equity, rangeEquity } from "./equity.ts";
+import { tables, inspect, callEv } from "./model.ts";
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
 import { position } from "./position.ts";
 import { strategy } from "./strategy.ts";
-import { BLOCK, draw, readTable } from "./table.ts";
+import { BLOCK, describe, draw, drawStep, handView, readTable } from "./table.ts";
 
 const SOLUTION =
   "Calling costs 50 and makes the final pot 150. Break-even equity is 50 ÷ 150, or 33⅓%. Under the exercise’s equilibrium assumption, either call or fold earns full credit.";
@@ -28,29 +30,95 @@ export function grade(answer: unknown) {
 }
 
 export function answer(request: PluginRequest) {
-  switch (request.method) {
-    case "read":
-      return request.kind === "table" && readTable(request.text) ? { spot: KEY } : null;
-    case "still":
-      if (request.kind !== "table" || (request.description as { spot?: unknown } | null)?.spot !== KEY) return null;
-      return {
-        svg: draw(),
-        words:
-          "Your cards are K♣ Q♣. The river board is K♠ 9♦ 7♣ 4♥ 2♠. The pot is 100 chips and it costs 50 to call.",
-      };
-    case "exercises":
-      if (request.kind !== "table" || request.task !== "river-decision" || request.count < 1) return [];
-      return request.avoid.some(readTable) ? [] : [exercise];
-    case "grade":
-      return request.kind === "table" && request.task === "river-decision" && request.description === KEY
-        ? grade(request.answer)
-        : null;
-    case "ask": {
-      const data = request.data as { spot?: unknown; given?: unknown } | null;
-      if (request.kind !== "table" || data?.spot !== KEY) return null;
-      const result = grade(data.given);
-      return result ? { ...result, strategy } : null;
+  try {
+    switch (request.method) {
+      case "read":
+        if (request.kind !== "table") return null;
+        return readTable(request.text).drill ? { spot: KEY } : { block: request.text };
+      case "still": {
+        if (request.kind !== "table") return null;
+        const desc = request.description as { spot?: unknown; block?: unknown } | null;
+        if (typeof desc?.block === "string") {
+          const table = readTable(desc.block);
+          if (table.drill) return null;
+          // The host displays this picture before the replay loads.
+          const index = 0,
+            view = handView(table.hand, index);
+          return { svg: drawStep(table.hand, index), words: table.hand.title + ". " + describe(view) };
+        }
+        if (desc?.spot !== KEY) return null;
+        return {
+          svg: draw(),
+          words:
+            "Your cards are K♣ Q♣. The river board is K♠ 9♦ 7♣ 4♥ 2♠. The pot is 100 chips and it costs 50 to call.",
+        };
+      }
+      case "check": {
+        const notes = [];
+        for (const block of tables(request.text)) {
+          try {
+            readTable(block);
+          } catch (error) {
+            notes.push(("Poker table. " + (error as Error).message).slice(0, 300));
+          }
+          if (notes.length >= 5) break;
+        }
+        return notes.length ? { ok: false, notes } : { ok: true };
+      }
+      case "facts": {
+        const block = tables(request.text).at(-1);
+        return block ? inspect(block, request.place === "tutor" ? 0 : -1) : null;
+      }
+      case "tool": {
+        const a = request.args;
+        if (
+          request.name === "range-equity" &&
+          typeof a.hero === "string" &&
+          typeof a.range === "string" &&
+          typeof a.board === "string" &&
+          typeof a.dead === "string"
+        )
+          return rangeEquity(a.hero, a.range, a.board, a.dead);
+        if (
+          request.name === "equity" &&
+          typeof a.game === "string" &&
+          typeof a.hands === "string" &&
+          typeof a.board === "string" &&
+          typeof a.dead === "string"
+        )
+          return equity(a.game, a.hands, a.board, a.dead);
+        if (
+          request.name === "inspect-table" &&
+          typeof a.block === "string" &&
+          typeof a.step === "number" &&
+          Number.isInteger(a.step)
+        )
+          return inspect(a.block, a.step);
+        if (
+          request.name === "call-ev" &&
+          typeof a.pot === "number" &&
+          typeof a.cost === "number" &&
+          typeof a.equity === "number"
+        )
+          return callEv(a.pot, a.cost, a.equity);
+        return null;
+      }
+      case "exercises":
+        if (request.kind !== "table" || request.task !== "river-decision" || request.count < 1) return [];
+        return request.avoid.includes(BLOCK) ? [] : [exercise];
+      case "grade":
+        return request.kind === "table" && request.task === "river-decision" && request.description === KEY
+          ? grade(request.answer)
+          : null;
+      case "ask": {
+        const data = request.data as { spot?: unknown; given?: unknown } | null;
+        if (request.kind !== "table" || data?.spot !== KEY) return null;
+        const result = grade(data.given);
+        return result ? { ...result, strategy } : null;
+      }
     }
+  } catch {
+    return null;
   }
   return null;
 }

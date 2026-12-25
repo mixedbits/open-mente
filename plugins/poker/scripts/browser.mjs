@@ -2,11 +2,12 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PluginHost } from "../../../packages/gateway/src/plugins/host.ts";
+import { PluginHost, manifestSchema } from "../../../packages/gateway/src/plugins/host.ts";
 import { sendPluginFrame } from "../../../packages/gateway/src/plugins/frame.ts";
 
 const dist = resolve("plugins/poker/dist");
 const { manifest } = JSON.parse(readFileSync(dist + "/plugin.json", "utf8"));
+manifestSchema.parse(manifest);
 const host = new PluginHost([{ manifest, worker: dist + "/worker.mjs", frame: { file: dist + "/frame.js" } }]);
 const block = "kind: poker.table\nspot: river-call-v1";
 const description = await host.call("poker", { method: "read", kind: "table", text: block });
@@ -23,7 +24,7 @@ const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);
-  page.on("pageerror", error => console.error(error.message));
+  page.on("pageerror", (error) => console.error(error.message));
   await page.setContent('<iframe width="300" height="1100" sandbox="allow-scripts"></iframe>');
   await page.exposeFunction("askPoker", (data) => host.call("poker", { method: "ask", kind: "table", data }));
   await page.evaluate(() => {
@@ -82,6 +83,34 @@ try {
   assert.equal(grade.score, 1);
   await show({ graded: true, answer: { given: "fold / 33.3", isOpen: false } });
   await frame.locator("input:disabled").waitFor();
+  const replay =
+    'kind: poker.table\nseat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:c B:k"\nstreet flop B:b4 cards=2c7dJh';
+  const tool = (name, args) => host.call("poker", { method: "tool", name, args });
+  assert.equal((await tool("inspect-table", { block: replay, step: -1 })).pot, 8);
+  assert.deepEqual(
+    (await tool("equity", { game: "holdem", hands: "AcAd,KcKd", board: "2c3c4h5h6s", dead: "" })).shares,
+    [0.5, 0.5],
+  );
+  await show({ block: replay });
+  const next = frame.getByRole("button", { name: "Next" });
+  await next.waitFor();
+  const label = () => frame.locator("svg").getAttribute("aria-label");
+  assert.doesNotMatch(await label(), /Jh/);
+  await next.click();
+  await next.click();
+  await page.waitForFunction(() =>
+    events.some((e) => e.type === "keep" && e.state.step === 2 && e.words.includes("Pot 1") && !e.words.includes("Jh")),
+  );
+  await frame.getByRole("button", { name: "Replay" }).click();
+  assert.match(await label(), /Pot 0/);
+  await show({ block: replay, kept: { state: { step: 2 } } });
+  await frame.getByText("3 / 8").waitFor();
+  assert.match(await label(), /Pot 1/);
+  await show({ block: replay, graded: true });
+  await next.waitFor({ state: "hidden" });
+  assert.match(await label(), /Pot 8/);
+  assert.match(await label(), /Jh/);
+  console.log("Verified public replay, saved step, graded view and worker tools.");
   console.log("PokerKit fixture, saved FigureFactory still, sealed practice, range slider and private grading verified.");
 } finally {
   await browser.close();
