@@ -152,7 +152,7 @@ export class PluginShelf {
       const before = this.#host.versionOf(offer.id);
       await this.#put(offer, archive);
       await this.#load();
-      if (this.#host.versionOf(offer.id) !== offer.version && !this.#writing.has(offer.id)) throw new CatalogueError("The plugin was added, but couldn't be turned on.");
+      if (this.#host.versionOf(offer.id) !== offer.version && !this.#writing.has(offer.id)) throw new CatalogueError("The plugin was added, but can't be used.");
       await this.#forgetOld(offer, before);
     });
   }

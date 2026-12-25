@@ -8,7 +8,7 @@ const offer = { id: "chess", title: "Chess", about: "Boards to play on.", subjec
 describe("what the learner is told of", () => {
   it("a plugin that fits a goal: what it does, its size, and a way to say no", () => {
     const html = renderToStaticMarkup(<SuggestionPanel offer={offer} onAdd={async () => {}} onClose={() => {}} />);
-    for (const said of ["The Chess plugin fits this goal", "Boards to play on. It is 36 MB to download", "Not now", "Add Chess"]) expect(html).toContain(said);
+    for (const said of ["The Chess plugin fits this goal", "Boards to play on. It is 36 MB to download, and is off until you turn it on in Settings → Plugins.", "Not now", "Add Chess"]) expect(html).toContain(said);
   });
 
   it("a new version of a plugin, which is put in only when they say so", () => {

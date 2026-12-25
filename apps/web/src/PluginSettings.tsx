@@ -60,7 +60,7 @@ export function PluginSettings() {
     <section className="page">
       <div className="page-head">
         <h1>Plugins</h1>
-        <p className="lede">A plugin makes the app better at one kind of learning. Turn one off or remove it whenever you like, for everyone who learns with this app: your lessons stay, and its figures are shown as pictures.</p>
+        <p className="lede">A plugin makes the app better at one kind of learning. One you add is off until you turn it on here. Turn it off or remove it whenever you like, for everyone who learns with this app: your lessons stay, and its figures are shown as pictures.</p>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {note && <p className="hint warn-text" role="status">{note}</p>}

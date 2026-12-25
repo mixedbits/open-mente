@@ -40,9 +40,9 @@ export function SuggestionPanel({ offer, isAdding = false, onAdd, onClose }: { o
   return (
     <div className="panel next plugin-suggestion">
       <div>
-        <h2 role="status">{state === "added" ? `The ${offer.title} plugin is on` : `The ${offer.title} plugin fits this goal`}</h2>
+        <h2 role="status">{state === "added" ? `The ${offer.title} plugin is added` : `The ${offer.title} plugin fits this goal`}</h2>
         <p className="muted">
-          {state === "added" ? "Lessons written from now on can use it, and so can the tutor. A lesson you have already can be built again to use it." : `${offer.about} It is ${megabytes(offer.size)} to download, and you can remove it in Settings → Plugins.`}
+          {state === "added" ? "It is off until you turn it on in Settings → Plugins. Then new lessons and the tutor can use it, and a lesson you have already can be built again to use it." : `${offer.about} It is ${megabytes(offer.size)} to download, and is off until you turn it on in Settings → Plugins.`}
         </p>
         {error && <p className="error-text" role="alert">{error}</p>}
       </div>

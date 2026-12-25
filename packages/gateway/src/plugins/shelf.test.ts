@@ -10,7 +10,7 @@ import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { PluginHost } from "./host.ts";
 import { PluginShelf, type ShelfOptions } from "./shelf.ts";
-import { pluginIsOff, setPluginOff } from "./widgets.ts";
+import { pluginIsOff } from "./widgets.ts";
 
 const key = newKey();
 const keys = { k: key.publicKey };
@@ -155,9 +155,8 @@ describe("the plugins' page", () => {
       expect((await ask("DELETE", "/api/plugins/fake", {})).status).toBe(404);
       expect((await ask("DELETE", "/api/plugins/%2e%2e", {})).status).toBe(404);
       expect((await ask("DELETE", "/api/plugins/chess", {})).body).toEqual({ plugins: [], refused: [], offers: [] });
-      // Added again one day, it is on.
-      expect(pluginIsOff(store, "chess")).toBe(false);
-      setPluginOff(store, "chess", true);
+      // Added again one day, it is off.
+      expect(pluginIsOff(store, "chess")).toBe(true);
     } finally {
       await new Promise((done) => server.close(done));
       store.close();
