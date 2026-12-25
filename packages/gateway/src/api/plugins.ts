@@ -76,8 +76,8 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     const offer = catalogue?.offers().find((each) => each.id === added);
     if (!offer || !shelf) throw new HttpError(404, "not_found", "That plugin isn't in the list any more. Open this page again.");
     // A new one is off until the learner turns it on (D190), and before it is here, so that it never runs unasked. A newer
-    // version, also of one that was refused, is as they had it.
-    if (!host.versionOf(added) && !shelf.refused().some((plugin) => plugin.id === added)) setPluginOff(store, added, true);
+    // version, also of one that ran before it was refused, is as they had it.
+    if (!host.versionOf(added) && !shelf.refused().some((plugin) => plugin.id === added && plugin.reason !== "unofficial")) setPluginOff(store, added, true);
     await inWords(shelf.add(offer));
     sendJson(res, 200, list());
     return true;
@@ -131,7 +131,8 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
   }
   if (id && req.method === "DELETE") {
     if (!(await shelf?.remove(id))) throw new HttpError(404, "not_found", "That plugin isn't installed.");
-    setPluginOff(store, id, false);
+    // Added again one day, or still there since its files couldn't be deleted, it is off.
+    setPluginOff(store, id, true);
     sendJson(res, 200, list());
     return true;
   }

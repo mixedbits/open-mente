@@ -500,6 +500,17 @@ describe("the plugins' page", () => {
       await publish(web, keyFiles.ours, "k-1", [built("1.2.0")]);
       await ask("POST", "/api/plugin-offers");
       expect((await ask("POST", "/api/plugins/chess/add")).body).toMatchObject({ plugins: [{ version: "1.2.0", enabled: false }] });
+      // Removed when it was on, and added at the same time: off.
+      setPluginOff(store, "chess", false);
+      await Promise.all([ask("DELETE", "/api/plugins/chess"), ask("POST", "/api/plugins/chess/add")]);
+      expect((await ask("POST", "/api/plugins/chess/add")).body).toMatchObject({ plugins: [{ version: "1.2.0", enabled: false }] });
+      // A stranger's folder of its name was never on.
+      await ask("DELETE", "/api/plugins/chess");
+      setPluginOff(store, "chess", false);
+      mkdirSync(join(folder, "chess", "0.9.0"), { recursive: true });
+      await pluginShelf.load();
+      expect((await ask("GET", "/api/plugins")).body).toMatchObject({ plugins: [], refused: [{ id: "chess" }] });
+      expect((await ask("POST", "/api/plugins/chess/add")).body).toMatchObject({ plugins: [{ version: "1.2.0", enabled: false }] });
       await publish(web, keyFiles.ours, "k-1", [built("1.3.0")]);
       await ask("POST", "/api/plugin-offers");
       rmSync(web, { recursive: true });
