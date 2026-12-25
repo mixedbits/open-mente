@@ -1,7 +1,7 @@
 import { equity } from "./equity.ts";
 import { expect, test } from "vitest";
 import { answer, grade } from "./answer.ts";
-import { BLOCK, readTable } from "./table.ts";
+import { BLOCK, readTable, presentation } from "./table.ts";
 
 test("the still shows the learner's cards, pot and call only", () => {
   const result = answer({ id: 1, method: "still", kind: "table", description: { spot: "river-call-v1" } })! as {
@@ -211,4 +211,35 @@ test("browser builds cannot import the SDK grading entry point", async () => {
     });
   await expect(bundle("node")).resolves.toBeDefined();
   await expect(bundle("browser")).rejects.toThrow(/Could not resolve.*simulation-sdk\/grading/);
+});
+
+test("each poker picture matches its description and visible facts through the flop", () => {
+  const table = readTable(hand),
+    other = readTable(hand.replace("2c7dJh", "4s8cQh"));
+  if (table.drill || other.drill) throw Error("Expected a replay");
+  for (const [step, frame] of table.hand.frames.entries()) {
+    const { view, still } = presentation(table.hand, step);
+    expect(view).toEqual(tool("inspect-table", { block: hand, step }));
+    expect(still.words).toContain("Pot " + frame.pot);
+    expect(still.svg).toContain("Pot " + frame.pot);
+    if (!frame.board.length) {
+      expect(presentation(other.hand, step).still).toEqual(still);
+      expect(still.words).not.toContain("Jh");
+    } else {
+      expect(still.words).toContain("Board 2c 7d Jh");
+      expect(still.svg).toContain("Jh");
+    }
+  }
+});
+
+test("folded cards and bets from the previous street disappear with the artwork", () => {
+  const folded = readTable(hand.replace("B:b4", '"B:b4 A:f"'));
+  const showdown = readTable(hand.replace("B:b4", '"B:b4 A:c"') + "\nstreet show A:w12");
+  if (folded.drill || showdown.drill) throw Error("Expected a replay");
+  const last = presentation(folded.hand, folded.hand.frames.length - 1);
+  expect(last.view.seats[0]).toMatchObject({ cards: [], folded: true });
+  expect(last.still.words).not.toContain("As Kd");
+  expect(last.still.svg).not.toContain("As Kd");
+  const revealed = presentation(showdown.hand, showdown.hand.frames.length - 1);
+  expect(revealed.view.seats.map((s) => s.paidThisStreet)).toEqual([0, 0]);
 });

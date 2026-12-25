@@ -1,6 +1,7 @@
+import { dataTable, tableStyles } from "@openmente/simulation-sdk/figures";
 import { controlStyles, timeline, toggle } from "@openmente/simulation-sdk/controls";
 import { replay } from "@openmente/simulation-sdk";
-import { describe, drawStep, handView, type Hand } from "./table.ts";
+import { presentation, type Hand } from "./table.ts";
 
 export function replayTable(
   root: HTMLElement,
@@ -15,35 +16,36 @@ export function replayTable(
     main{width:100%;max-width:560px;margin:auto;text-align:center;font:14px/1.5 system-ui;color:${dark ? "#edf8f3" : "#16322c"};color-scheme:${dark ? "dark" : "light"}}
     svg{width:100%;height:auto;display:block}
     ${controlStyles}
-    table{width:100%;font:inherit;font-variant-numeric:tabular-nums;border-collapse:collapse}
-    th,td{padding:4px 2px;border-bottom:1px solid #77968e;overflow-wrap:anywhere}
+    ${tableStyles}
     [hidden]{display:none}
-  </style><main><div></div><p aria-live="polite"></p>
-  <table hidden><thead><tr><th>Seat</th><th>Stack</th><th>Paid</th><th>To match</th></tr></thead><tbody></tbody></table></main>`;
+  </style><main><div></div><p aria-live="polite"></p></main>`;
   const board = root.querySelector("div")!,
-    message = root.querySelector("p")!,
-    details = root.querySelector("table")!;
-  if (!graded) {
+    message = root.querySelector("p")!;
+  type Seat = ReturnType<typeof presentation>["view"]["seats"][number];
+  const details = graded
+    ? null
+    : dataTable<Seat>("Chip balances", [
+        { label: "Seat", value: (s) => s.id },
+        { label: "Stack", value: (s) => s.stack, bars: true },
+        { label: "Paid", value: (s) => s.paidThisStreet },
+        { label: "To match", value: (s) => (s.folded ? "Folded" : s.toMatch) },
+      ]);
+  if (details) {
     if (cursor.length > 1) message.after(timeline("Hand step", cursor, () => update(true)).element);
-    details.before(
+    details.element.hidden = true;
+    root.querySelector("main")!.append(
       toggle("Show chip details", false, (show) => {
-        details.hidden = !show;
+        details.element.hidden = !show;
       }),
+      details.element,
     );
   }
   function update(keep: boolean) {
-    const frame = handView(hand, cursor.index);
-    board.innerHTML = drawStep(hand, cursor.index, dark);
-    message.textContent = frame.action + " · Pot " + frame.pot;
-    if (graded) return;
-    const rows = details.tBodies[0]!;
-    rows.replaceChildren();
-    for (const seat of frame.seats) {
-      const row = rows.insertRow();
-      for (const item of [seat.id, seat.stack, seat.paidThisStreet, seat.folded ? "Folded" : seat.toMatch])
-        row.insertCell().textContent = String(item);
-    }
-    if (keep) save(cursor.snapshot(), describe(frame));
+    const { view, still } = presentation(hand, cursor.index, dark);
+    board.innerHTML = still.svg;
+    message.textContent = view.action + " · Pot " + view.pot;
+    details?.update(view.seats);
+    if (keep && !graded) save(cursor.snapshot(), still.words);
   }
   update(false);
 }

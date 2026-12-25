@@ -4,7 +4,7 @@ import { tables, inspect, callEv } from "./model.ts";
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
 import { position } from "./position.ts";
 import { strategy } from "./strategy.ts";
-import { BLOCK, describe, draw, drawStep, handView, readTable } from "./table.ts";
+import { BLOCK, draw, presentation, readTable } from "./table.ts";
 
 const SOLUTION =
   "Calling costs 50 and makes the final pot 150. Break-even equity is 50 ÷ 150, or 33⅓%. Under the exercise’s equilibrium assumption, either call or fold earns full credit.";
@@ -43,9 +43,7 @@ export function answer(request: PluginRequest) {
           const table = readTable(desc.block);
           if (table.drill) return null;
           // The host displays this picture before the replay loads.
-          const index = 0,
-            view = handView(table.hand, index);
-          return { svg: drawStep(table.hand, index), words: table.hand.title + ". " + describe(view) };
+          return presentation(table.hand, 0).still;
         }
         if (desc?.spot !== KEY) return null;
         return {

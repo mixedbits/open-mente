@@ -15,7 +15,8 @@ street pre "A:p1 B:p2 A:c B:k"
 street flop B:b4 cards=2c7dJh
 ```
 
-The learner can play, pause, seek, step through the hand or inspect chip balances. OpenMente remembers the selected step and
+The learner can play, pause, seek, step through the hand or inspect chip balances.
+Stack bars compare each seat with the largest stack at the current step. OpenMente remembers the selected step and
 passes its visible cards and chip counts to the tutor. The loading picture shows the opening deal.
 For a question, stop at the decision. The graded frame shows the final supplied position.
 Omit unknown holdings or use `??` per hidden card. Every supplied card is part of the lesson source.

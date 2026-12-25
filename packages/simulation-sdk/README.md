@@ -141,3 +141,41 @@ return score === null ? null : { score, feedback };
   256 outcomes or 64 paths of up to 256 actions each.
 - `weighted` combines up to 256 criteria with positive finite weights. If a part is ungraded,
   the whole response stays ungraded. Choose weights and partial-credit rules in the plugin.
+
+## Figures and tables
+
+Import `figureAt`, `dataTable` and `tableStyles` from `@openmente/simulation-sdk/figures`.
+The plugin supplies its own FigureFactory renderer. Both the worker and the live frame
+can use the same adapters to produce the picture, description and measurements.
+
+```ts
+const { view, still } = figureAt(publicFrames, cursor.index, {
+  draw: frame => figures.renderFigure(frame.script),
+  project: frame => frame.readings,
+  describe: readings => readings.map(r => r.name + " " + r.value).join(", "),
+});
+```
+
+Return `still` from the worker's still handler. Use `still.svg` for the drawing and
+`still.words` when saving the selected step. Each adapter receives only the selected frame.
+Supply public, immutable frames and trusted renderer output. A script that embeds a complete
+replay could include later steps in the SVG even when they are hidden. The
+[Poker adapter](../../plugins/poker/src/table.ts) gives the renderer one frame at a time.
+Its shared loading picture shows the opening deal. The learner's own saved cursor selects
+the live view when the plugin opens.
+
+In the browser, include `tableStyles` in the frame stylesheet. Create the table once,
+append its `element` and call `update` with the current measurements after each change.
+
+```ts
+const readings = dataTable<{ name: string; value: number }>("Measurements", [
+  { label: "Sensor", value: row => row.name },
+  { label: "Speed (m/s)", value: row => row.value, bars: true },
+]);
+root.append(readings.element);
+readings.update(view);
+```
+
+Labels and cells render as text. Numeric cells require finite values. Bars require
+nonnegative values and scale to the largest value in the current column. The table
+keeps exact values available as text even when colors or backgrounds are disabled.

@@ -147,10 +147,26 @@ try {
   assert.match(await label(), /Pot 8/);
   const details = frame.getByRole("checkbox", { name: "Show chip details" });
   await details.press("Space");
-  const chips = frame.getByRole("table");
+  const chips = frame.getByRole("table", { name: "Chip balances" });
+  const bars = () =>
+    chips
+      .locator("[data-bar]")
+      .evaluateAll((cells) => cells.map((cell) => parseFloat(cell.style.getPropertyValue("--bar-width"))));
+  const currentSave = () => page.evaluate(() => events.filter((e) => e.type === "keep").at(-1));
+  await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.step === 7);
+  assert.match((await currentSave()).words, /Pot 8.*Board 2c 7d Jh.*A As Kd, stack 98.*B .*stack 94/);
+  const [first, second] = await bars();
+  assert.equal(first, 100);
+  assert(Math.abs(second - (94 / 98) * 100) < 0.001);
   assert.deepEqual(await chips.locator("tbody tr").first().locator("td").allTextContents(), ["A", "98", "0", "4"]);
   await timeline.press("Home");
   assert.match(await label(), /Pot 0/);
+  assert.deepEqual(await bars(), [100, 100]);
+  assert.deepEqual(await chips.locator("tbody tr").first().locator("td").allTextContents(), ["A", "100", "0", "0"]);
+  await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.step === 0);
+  const opening = await host.call("poker", { method: "still", kind: "table", description: { block: replay } });
+  assert.equal((await currentSave()).words, opening.words);
+  assert.doesNotMatch(await label(), /Jh/);
   await timeline.press("ArrowRight");
   assert.equal(await timeline.inputValue(), "2");
   const play = frame.getByRole("button", { name: "Play", exact: true });
@@ -180,7 +196,7 @@ try {
   const before = await saves();
   await page.waitForTimeout(1300);
   assert.equal(await saves(), before);
-  assert.equal(await frame.locator("input,button").count(), 0);
+  assert.equal(await frame.locator("input,button,table").count(), 0);
   assert.deepEqual(errors, []);
   console.log("Verified keyboard controls, numeric edits, reduced motion, narrow layout and playback cleanup.");
   console.log("Verified public replay, saved step, graded view and worker tools.");
