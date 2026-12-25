@@ -216,7 +216,10 @@ class Practice {
       }
       // Changing a setting takes back nothing that was just said.
       const isSetting = action === "bet" || action === "hints" || action === "level";
-      this.#reply = isSetting && this.#reply?.verdict ? { ...reply, verdict: this.#reply.verdict, isRight: this.#reply.isRight!, worth: this.#reply.worth! } : reply;
+      const { verdict, isRight, worth, betSaid } = this.#reply ?? {};
+      this.#reply = isSetting ? { ...reply, ...(verdict ? { verdict, isRight: isRight!, worth: worth! } : {}), ...(betSaid ? { betSaid } : {}) } : reply;
+      // There is no asking for what was just said.
+      if (reply.isCountTold) this.#isCounted = true;
       this.#show();
     } catch (error) {
       if (this.#isLeft) return;
@@ -254,7 +257,7 @@ class Practice {
     const wait = deal(this.#board, before);
     const tally = [decided ? `${right} of ${decided} right` : "", game.won ? `${signed(game.won)} chips` : ""].filter(Boolean).join(" · ");
     // One who counts sees what is left of the shoe, as at a table. In practice the hands before aren't there to be counted.
-    if (game.level === "count" && !isOver) state.append(" " + (game.drill ? `Running count ${signed(running)}, ` : "") + decksIn(decks) + ".");
+    if (game.level === "count") state.append(" " + (game.drill ? `Running count ${signed(running)}, ` : "") + decksIn(decks) + ".");
     const score = made("span", "tally", tally);
     if (wait) for (const element of [state, score]) {
       element.classList.add("told");
@@ -268,7 +271,7 @@ class Practice {
     if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
     if (verdict && this.#last) said.push(worthBars(worth!, this.#last.frame.hands.find((hand) => !hand.done)!.bet, this.#last.action));
     if (hint) said.push(made("p", "", "Hint: " + hint));
-    if (this.#quiz && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
+    if ((this.#quiz || game.level === "count") && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
     this.#below.said.replaceChildren(...said);
     // Once it has had this much to say it keeps the room, so that what is under it stays where it is.

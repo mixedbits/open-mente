@@ -72,7 +72,7 @@ export function levelGuide(level: Level): HTMLElement {
   const plays = made("div", "plays");
   plays.append(...PLAYS.map((play) => made("span", "", inLine(play))));
   whole.append(
-    made("p", "", "Divide the running count by the decks left for the true count. It changes these moves; all others are the chart's. At 0 the chart goes. Drawn: on three cards or more, or after a split."),
+    made("p", "", "Divide the running count by the decks left for the true count. It changes these moves; all others are the chart's. Drawn: on three cards or more, or after a split."),
     plays,
     made("p", "", BET_RULE + " Where insurance is offered, take it from +3."),
   );

@@ -46,7 +46,7 @@ test("each published index is where the plugin's own sums change the move, withi
     const worth = (count: number, move: string) => returns(frameOf(spot), count).find((each) => each.action === move)!.value;
     expect(worth(from + 1, above), spot).toBeGreaterThan(worth(from + 1, below));
     expect(worth(from - 1, above), spot).toBeLessThan(worth(from - 1, below));
-    expect(said(frameOf(spot), counted(from || 0.1))!.move, spot).toBe(above);
+    expect(said(frameOf(spot), counted(from + 0.1))!.move, spot).toBe(above);
     expect(said(frameOf(spot), counted(from - 0.1))!.move, spot).toBe(below);
     // With nothing counted it is basic strategy.
     expect(advice(frameOf(spot), counted(0))[0]!.action, spot).toBe(returns(frameOf(spot))[0]!.action);
@@ -56,13 +56,18 @@ test("a move is judged by what the learner goes by", () => {
   const twelve = at(["T", "2"], "3");
   expect(judge(twelve, "stand").isRight).toBe(false);
   expect(judge(twelve, "stand", counted(2)).isRight).toBe(true);
-  expect(say(judge(twelve, "hit", { level: "count", running: 9, decks: 4 }), 10)).toMatch(/^By the count: stand\. The true count \+2\.3 \(running \+9, 4 decks left\): stand from \+2, hit under it\. Hitting costs /);
+  expect(say(judge(twelve, "hit", { level: "count", running: 9, decks: 4 }), 10)).toMatch(/^By the count: stand\. The true count \+2\.3 \(running \+9, 4 decks left\): stand from \+2, else hit\. Hitting costs /);
   expect(say(judge(twelve, "stand", simple), 10)).toMatch(/^Right\. With 12 to 16, stand against 2 to 6 .* Later, basic strategy says hit here\. From a 3 /);
   expect(judge(twelve, "hit", simple).isRight).toBe(true);
   // 16 is given up at any count, and played by it once a card was drawn.
   expect(said(at(["T", "6"], "T"), counted(5))).toBeUndefined();
   expect(said(at(["T", "4", "2"], "T"), counted(5))!.move).toBe("stand");
   expect(said(at(["5", "5"], "T"), counted(5))!.move).toBe("double");
+  expect(said(at(["7", "7"], "T"), counted(4))!.move).toBe("surrender");
+  expect(said(at(["7", "7"], "6"), counted(4))).toBeUndefined();
+  // At zero the words agree with the move.
+  expect(said(at(["T", "2"], "4"), counted(0))).toMatchObject({ move: "stand", why: expect.stringContaining("stand from 0") });
+  expect(said(at(["T", "4", "2"], "T"), counted(0))).toMatchObject({ move: "hit", why: expect.stringContaining("stand above 0") });
 });
 test("the bet goes up with the count, and is spoken of when it matters", () => {
   expect([-3, 0, 1.9, 2, 3.5, 4, 9].map(betAt)).toEqual([10, 10, 10, 25, 50, 100, 100]);
@@ -93,6 +98,22 @@ test("practice by the count deals hands it decides, with a count near where they
   expect(moves.size).toBeGreaterThan(2);
   expect(() => restore({ ...game, level: "psychic" })).toThrow();
   expect(practice({ action: "level", state: game }).game).not.toHaveProperty("level");
+});
+test("a play missed by the count is dealt again with a count near where it changes, and a count made up ends with the practice", () => {
+  const { game } = practice({ action: "deal" });
+  for (const [spot, from] of [["hard 12+ v 2", 3], ["5,5 v T", 4], ["7,7 v T", 3]] as const) {
+    let met = 0;
+    for (let n = 0; n < 60; n++) {
+      const drilled = practice({ action: "next", state: { ...game, block: "kind: blackjack.table\ndealer: 6d\nplayer: ThTs\nmoves: s / Tc 9c", drill: true, level: "count", shoe: [], prior: 0, record: { right: 0, decided: 1, owed: { [spot]: 2 } } } });
+      if (spotOf(table(drilled.game.block).frames.at(-1)!) !== spot) continue;
+      met++;
+      expect(Math.abs(drilled.running / drilled.decks - from)).toBeLessThan(2.5);
+      const after = practice({ action: "drill", state: restore(drilled.game) }).game;
+      expect(after).toMatchObject({ drill: false, prior: 0 });
+      expect(after).not.toHaveProperty("isMadeUp");
+    }
+    expect(met).toBeGreaterThan(10);
+  }
 });
 test("a model is told of a level only when the learner plays by it, in few words", async () => {
   const text = (level: string) => "Blackjack[kind: blackjack.table|dealer: 3d|player: Th2s]" + level;

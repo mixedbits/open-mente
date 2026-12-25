@@ -233,6 +233,8 @@ try {
   await click("Count");
   await frame.locator('[aria-pressed="true"]', { hasText: "Count" }).waitFor();
   await frame.getByText(/^Right\. With 12 to 16/).waitFor();
+  // The bet is chosen between hands: what is left of the shoe is there to see.
+  await frame.locator(".bj-state .result", { hasText: /decks left\.$/ }).waitFor();
   await click("Practice hard hands");
   await frame.getByText(/Running count .*, [\d.]+ decks? left\./).waitFor();
   assert.match(await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).words), / Level\[count -?\d+ [\d.]+\]$/);

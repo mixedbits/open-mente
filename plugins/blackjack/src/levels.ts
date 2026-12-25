@@ -39,9 +39,12 @@ export const PLAYS = ([
   spot: (hand === "T,T" ? hand : "hard " + hand + (above === "stand" && Number(hand) > 14 ? "+" : "")) + " v " + up,
 }));
 type Play = (typeof PLAYS)[number];
+/** A 16 against a ten is hit at zero itself: every other play begins at its number. */
+const isAboveZero = ({ hand, from }: Play) => hand === "16" && from === 0;
+const startOf = (play: Play) => (isAboveZero(play) ? "above 0" : "from " + signed(play.from));
 /** A play in a line, as a list has it: "drawn 15 v 10: stand from +4, else hit". */
-export const inLine = ({ hand, up, above, below, from, spot }: Play) =>
-  `${spot.includes("+") ? "drawn " : ""}${hand.replaceAll("T", "10")} v ${up.replace("T", "10")}: ${above} ${from === 0 ? "above 0" : "from " + signed(from)}, else ${below}`;
+export const inLine = (play: Play) =>
+  `${play.spot.includes("+") ? "drawn " : ""}${play.hand.replaceAll("T", "10")} v ${play.up.replace("T", "10")}: ${play.above} ${startOf(play)}, else ${play.below}`;
 
 const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
 export const trueCount = ({ running, decks }: How) => running / decks;
@@ -55,12 +58,13 @@ export const betAt = (count: number) => BETS[Math.min(3, Math.max(0, Math.floor(
 export const BET_RULE = `Bet ${BETS[0]} until the true count is +2, then ${BETS[1]}, ${BETS[2]} from +3 and ${BETS[3]} from +4.`;
 
 /** The play that the count decides at this hand, if there is one. */
-function playAt(f: Frame): Play | undefined {
+export function playAt(f: Frame): Play | undefined {
   const can = actions(f);
   const { cards } = f.hands.find((h) => !h.done)!;
   const { value, soft } = total(cards);
   const rank = (card: string) => (isIn("TJQK", card) ? "T" : card[0]!);
-  const isPair = can.includes("split") && rank(cards[0]!) !== "5";
+  // Two fives are played as a 10. Two sevens are a 14 where the count decides a 14: against a ten they aren't split.
+  const isPair = can.includes("split") && !isIn("57", cards[0]!);
   const hand = isPair ? rank(cards[0]!) + "," + rank(cards[1]!) : String(value);
   const play = soft ? undefined : PLAYS.find((p) => p.hand === hand && p.up === rank(f.dealer[0]!) && can.includes(p.above));
   // What is given up at any count isn't played.
@@ -83,10 +87,8 @@ export function said(f: Frame, how: How): { move: string; why: string } | undefi
   if (!play) return undefined;
   const { above, below, from } = play;
   const count = trueCount(how);
-  // At zero itself the count says nothing, and basic strategy goes.
-  const move = count === 0 ? returns(f)[0]!.action : count >= from ? above : below;
-  const start = from === 0 ? "above zero" : "from " + signed(from);
-  return { move, why: `The ${countIn(how)}: ${above} ${start}, ${below} under it.` };
+  const move = (isAboveZero(play) ? count > 0 : count >= from) ? above : below;
+  return { move, why: `The ${countIn(how)}: ${above} ${startOf(play)}, else ${below}.` };
 }
 
 /** Each move with what it is worth, the one to make at the learner's level first. */
