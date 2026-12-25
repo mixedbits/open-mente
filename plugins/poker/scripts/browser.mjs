@@ -143,12 +143,14 @@ try {
   await frame.getByText("3 / 8").waitFor();
   assert.match(await label(), /Pot 1/);
   const timeline = frame.getByRole("slider", { name: "Hand step" });
-  // Next by keyboard to the last step: it is disabled there, and the focus goes to Play.
+  // Next by keyboard to the last step: it is disabled there, the focus goes to the slider, and a held Enter stays put.
   await timeline.press("End");
   await timeline.press("ArrowLeft");
   await next.press("Enter");
   assert.equal(await next.isDisabled(), true);
-  assert.equal(await frame.evaluate(() => document.activeElement.textContent), "Play");
+  assert.equal(await timeline.evaluate((el) => el === document.activeElement), true);
+  await page.keyboard.press("Enter");
+  assert.equal(await timeline.inputValue(), "8");
   await timeline.press("Home");
   await timeline.press("End");
   assert.match(await label(), /Pot 8/);

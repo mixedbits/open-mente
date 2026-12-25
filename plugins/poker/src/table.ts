@@ -26,7 +26,7 @@ function figureData(script: string): Hand {
   });
   const result = reader.normalise(script);
   if (!result.ok || !parsed) throw Error(result.ok ? "Invalid poker table." : result.errors[0]);
-  return { ...parsed, opening: script.split(/\nstreet\s/i, 1)[0]! };
+  return { ...parsed, opening: script.split("\n").filter((row) => !/^street\s/i.test(row)).join("\n") };
 }
 
 export function readTable(text: string): Table {
@@ -50,7 +50,6 @@ export function readTable(text: string): Table {
       }
     } else {
       if (!/^(game|seat|street)\s+\S/i.test(row)) throw Error("Use game, seat and street rows.");
-      if (!/^street\s/i.test(row) && script.some((each) => /^street\s/i.test(each))) throw Error("Put game and seat rows before the first street.");
       script.push(row);
     }
   }

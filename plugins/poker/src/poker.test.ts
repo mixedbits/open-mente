@@ -244,10 +244,17 @@ test("folded cards and bets from the previous street disappear with the artwork"
   expect(revealed.view.seats.map((s) => s.paidThisStreet)).toEqual([0, 0]);
 });
 
-test("a game or seat row after a street is refused, since the opening picture would leave it out", () => {
-  const rows = ["seat A 60 AsKsQsJs", "seat B 60", 'street pre "A:p1"'];
-  const block = (all: string[]) => ["kind: poker.table", ...all].join("\n");
-  expect(() => readTable(block([...rows, "game omaha"]))).toThrow("before the first street");
-  expect(() => readTable(block([rows[0]!, rows[2]!, rows[1]!]))).toThrow("before the first street");
-  expect(() => readTable(block(["game omaha", ...rows]))).not.toThrow();
+test("game and seat rows after a street draw as they do before it", () => {
+  const street = 'street pre "A:p1"';
+  const words = (rows: string[]) => {
+    const table = readTable(["kind: poker.table", ...rows].join("\n"));
+    if (table.drill) throw Error("Expected a hand");
+    const { svg, words } = presentation(table.hand, 1).still;
+    expect(svg).toContain("<svg");
+    return words;
+  };
+  const seats = ["seat A 60 AsKsQsJs", "seat B 60"];
+  const inOrder = words(["game omaha", ...seats, street]);
+  expect(words([...seats, street, "game omaha"])).toBe(inOrder);
+  expect(words([seats[0]!, street, seats[1]!, "game omaha"])).toBe(inOrder);
 });
