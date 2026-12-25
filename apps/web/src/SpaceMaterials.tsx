@@ -67,6 +67,8 @@ export function SpaceMaterials({ material, openId, onOpen, onRemove, onReorder }
     let to = from;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return;
+      // Let go where the page wasn't told (a menu opened by a Ctrl-click): nothing is dragged.
+      if (!ev.buttons) return end();
       const by = ev.clientY - top() - start;
       if (!dragged.current && Math.abs(by) < DRAG_FROM) return;
       dragged.current = true;

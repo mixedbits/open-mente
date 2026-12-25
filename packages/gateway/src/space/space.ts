@@ -192,14 +192,14 @@ function offered(store: Store, goalId: string): Offered[] {
   // document can't leave the others out; what one doesn't need goes to those that do.
   const fair = Math.max(1, Math.floor(MAX_HEADINGS / Math.max(1, all.length)));
   let spare = MAX_HEADINGS - all.reduce((n, m) => n + Math.min(m.sections.length, fair), 0);
-  // Two materials with the same name (or the same first 60 characters) are numbered, so their sections differ.
-  const seen = new Map<string, number>();
+  // Two materials with the same name (or the same first 60 characters) are numbered, so their sections differ:
+  // as they were added, whatever order they are in now, so a section named before a move is still the same one.
+  const baseOf = (r: SnapRow) => r.s_title.replace(/\s+/g, " ").slice(0, 60);
   return all.flatMap(({ r, sections }) => {
     const extra = Math.max(0, Math.min(spare, sections.length - fair));
     spare -= extra;
-    const base = r.s_title.replace(/\s+/g, " ").slice(0, 60);
-    const nth = (seen.get(fold(base)) ?? 0) + 1;
-    seen.set(fold(base), nth);
+    const base = baseOf(r);
+    const nth = 1 + all.filter((o) => o.r.source_id < r.source_id && fold(baseOf(o.r)) === fold(base)).length;
     const name = nth > 1 ? `${base} (${nth})` : base;
     return sections.slice(0, fair + extra).map((s) => ({
       sourceId: r.source_id,
