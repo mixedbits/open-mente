@@ -1,6 +1,7 @@
 import { test, expect } from "vitest";
 import { practice, restore } from "./practice.ts";
-import { actions, net } from "./rules.ts";
+import { actions, net, total } from "./rules.ts";
+import { strategy } from "./strategy.ts";
 import { table } from "./table.ts";
 const block = "kind: blackjack.table\ndealer: 6d\nplayer: 8h8s";
 test("branch uses the visible position and resumes mid-split", () => {
@@ -9,14 +10,14 @@ test("branch uses the visible position and resumes mid-split", () => {
   const split = practice({ action: "split", state: game });
   const saved = JSON.parse(JSON.stringify(split.game));
   expect(restore(saved)).toEqual(split.game);
-  expect(practice({ action: "resume", state: saved })).toEqual(split);
+  expect(practice({ action: "resume", state: saved })).toMatchObject({ game: split.game, running: split.running });
   expect(practice({ action: "stand", state: saved })).toEqual(practice({ action: "stand", state: split.game }));
   expect(game.block).not.toContain("moves:");
 });
 test("hints never consume cards or change the reserved hole card", () => {
   const { game } = practice({ action: "branch", block });
   const help = practice({ state: game, action: "hints" });
-  expect(help.hint).toBe("split");
+  expect(help.hint).toMatch(/^split\. 16 is the worst/);
   expect(help.game.shoe).toEqual(game.shoe);
   const finish = practice({ state: help.game, action: "stand" });
   expect(table(finish.game.block).frames.at(-1)!.dealer[1]).toBe(game.shoe[0]);
@@ -45,7 +46,71 @@ test("late split after a long first hand remains resumable", () => {
     shoe: Array.from({ length: 31 }, (_, i) => 3 + Math.floor(i / 6) + "h"),
     hints: false,
     prior: 0,
+    bet: 10,
+    won: 0,
+    drill: false,
+    record: { right: 0, decided: 0, owed: {} },
   };
   expect(restore(state)).toEqual(state);
   expect(practice({ state, action: "stand" }).game.block).toMatch(/ s$/);
+});
+
+test("chips, the bet and the record go on from hand to hand and from table to table", () => {
+  let { game } = practice({ action: "branch", block });
+  ({ game } = practice({ action: "bet", value: 50, state: game }));
+  expect(game.block).toContain("bet: 10");
+  const played = practice({ action: "stand", state: game });
+  expect(played).toMatchObject({ isRight: false, game: { record: { right: 0, decided: 1, owed: { "8,8 v 6": 2 } } } });
+  expect(Math.abs(played.game.won)).toBe(10);
+  const next = practice({ action: "next", state: played.game }).game;
+  expect(next.block).toContain("bet: 50");
+  const other = practice({ action: "branch", block, from: next }).game;
+  expect(other).toMatchObject({ won: next.won, record: next.record, bet: 50 });
+  expect(practice({ action: "deal", from: next }).game.record).toEqual(next.record);
+  expect(practice({ action: "deal", from: { shoe: "junk" } }).game.record.decided).toBe(0);
+  for (const bad of [{ bet: 7 }, { won: NaN }, { record: { right: 2, decided: 1, owed: {} } }, { record: { right: 0, decided: 1, owed: { "<b>": 2 } } }])
+    expect(() => restore({ ...next, ...bad })).toThrow();
+});
+test("help isn't counted for the learner, and a hand missed is dealt again until it is right twice", () => {
+  const start = practice({ action: "branch", block }).game;
+  expect(practice({ action: "split", state: start, asked: true }).game.record).toMatchObject({ right: 0, decided: 0 });
+  let game = practice({ action: "drill", state: practice({ action: "stand", state: start }).game }).game;
+  let met = 0;
+  for (let n = 0; n < 200 && game.record.owed["8,8 v 6"]; n++) {
+    const frame = table(game.block).frames.at(-1)!;
+    if (!actions(frame).length) { game = practice({ action: "next", state: game }).game; continue; }
+    if (/dealer: 6.\nplayer: 8.8.$/.test(game.block)) met++;
+    game = practice({ action: strategy(frame)[0]!, state: game }).game;
+  }
+  expect(game.record.owed["8,8 v 6"]).toBeUndefined();
+  expect(met).toBe(2);
+});
+test("thousands of hands, played every way there is, keep every card and never go on against a blackjack", () => {
+  let { game } = practice({ action: "deal" });
+  for (let n = 0; n < 1500; n++) {
+    const frame = table(game.block).frames.at(-1)!;
+    const allowed = actions(frame);
+    if (allowed.length) expect(total([frame.dealer[0]!, game.shoe[0]!]).value).not.toBe(21);
+    game = restore(practice({ action: allowed.length ? allowed[(n * 7) % allowed.length]! : n % 50 ? "next" : "drill", state: game }).game);
+  }
+});
+test("a hint read and put away is still help, and an older table takes up what was learnt since", () => {
+  const start = practice({ action: "branch", block }).game;
+  const read = practice({ action: "hints", state: practice({ action: "hints", state: start }).game }).game;
+  expect(read).toMatchObject({ hints: false, told: true });
+  const played = practice({ action: "split", state: restore(JSON.parse(JSON.stringify(read))) }).game;
+  expect(played.record.decided).toBe(0);
+  expect(played.told).toBeUndefined();
+  const since = { ...start, won: 70, record: { right: 5, decided: 9, owed: { "hard 16+ v T": 1 } } };
+  expect(practice({ action: "resume", state: start, from: since }).game).toMatchObject({ block: start.block, won: 70, record: since.record });
+  expect(practice({ action: "resume", state: since, from: start }).game.record).toEqual(since.record);
+});
+test("a new shoe is said to be new, and one left by a drill isn't gone on with", () => {
+  let reply = practice({ action: "deal" });
+  expect(reply.isNewShoe).toBe(true);
+  while (actions(table(reply.game.block).frames.at(-1)!).length) reply = practice({ action: "stand", state: reply.game });
+  expect(practice({ action: "next", state: reply.game }).isNewShoe).toBe(false);
+  reply = practice({ action: "drill", state: reply.game });
+  while (actions(table(reply.game.block).frames.at(-1)!).length) reply = practice({ action: "stand", state: reply.game });
+  expect(practice({ action: "drill", state: reply.game })).toMatchObject({ isNewShoe: true, game: { drill: false, prior: 0 } });
 });

@@ -1,4 +1,4 @@
-import { actions, isNatural, net, total, type Frame } from "./rules.ts";
+import { actions, isNatural, total, type Frame } from "./rules.ts";
 
 // Adapted from blackjack-trainer src/utils/deck.js (MIT, licenses/blackjack-trainer.txt).
 // Count the compact, exposed cards once each, including both split hands.
@@ -106,22 +106,3 @@ export function strategy(f: Frame) {
 /** The rules of the table, as a learner is told them. */
 export const RULES =
   "Six decks. The dealer looks for blackjack before anyone plays and stands on soft 17. Blackjack pays 3:2. Double on any two cards, also after a split. Split two cards of one rank once; split aces get one card each. Surrender the first two cards for half the bet. No insurance.";
-
-export function facts(f: Frame) {
-  return {
-    action: f.action,
-    dealer: f.dealer,
-    hands: f.hands.map((h) => ({
-      cards: h.cards,
-      bet: h.bet,
-      ...total(h.cards),
-      done: h.done,
-      surrendered: h.surrendered,
-      net: net(f, h),
-    })),
-    activeHand: f.hands.findIndex((h) => !h.done) + 1 || null,
-    actions: actions(f),
-    basicStrategy: strategy(f),
-    hiLoFromZero: count(f),
-  };
-}

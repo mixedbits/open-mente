@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
-import { facts, strategy, count } from "./strategy.ts";
+import { facts } from "./coach.ts";
+import { strategy, count } from "./strategy.ts";
 import { table, draw } from "./table.ts";
 import { answer } from "./answer.ts";
 const block = (player: string, dealer: string, moves = "") =>
@@ -21,8 +22,8 @@ test.each([
 test("split hand count includes each exposed card exactly once", () => {
   const t = table(block("8c8s", "6h", "p3c2c dTs s / 9s 7d"));
   expect(t.frames.map(count)).toEqual([1, 3, 2, 2, 2, 2]);
-  expect(facts(t.frames[2]!).activeHand).toBe(2);
-  expect(facts(t.frames[3]!).basicStrategy).toEqual([]);
+  expect(facts(t.frames[2]!).playing).toBe("hand 2");
+  expect(facts(t.frames[3]!).basicStrategy).toBeUndefined();
 });
 test("a different unseen hand cannot affect table, facts or tool", () => {
   const images = ["dTh / Ts 9c", "h2c s / 8h 3c"].map((m) => {
@@ -35,7 +36,7 @@ test("a different unseen hand cannot affect table, facts or tool", () => {
     ];
   });
   expect(images[0]).toEqual(images[1]);
-  expect(images[0]![2]).toMatchObject({ basicStrategy: ["double"], hiLoFromZero: 3 });
+  expect(images[0]![2]).toMatchObject({ basicStrategy: "double", hiLo: 3 });
 });
 test("check only numbered claims for a single recorded deal", () => {
   const text = "```interactive\n" + block("5s6d", "6c") + "\n```\n";
@@ -47,15 +48,14 @@ test("check only numbered claims for a single recorded deal", () => {
 test("the tutor receives the last visible replay step", () => {
   const text = "Blackjack[kind: blackjack.table|player: 5s6d|dealer: 6c|moves: dTh]";
   expect(answer({ id: 1, method: "facts", place: "tutor", subject: "Blackjack", text })).toMatchObject({
-    dealer: ["6c"],
-    hiLoFromZero: 2,
-    actions: [],
+    dealer: "6c",
+    hiLo: 2,
   });
 });
 test("raw tutor replays start at the initial visible deal", () => {
   const tutor = (moves: string) =>
     answer({ id: 1, method: "facts", place: "tutor", subject: "blackjack", text: block("5s6c", "6d", moves) });
   expect(tutor("dTh / Ts 9c")).toEqual(tutor("h3s s / Jc 8h"));
-  expect(facts(table(block("5s6c", "6d", "r")).frames[1]!)).toMatchObject({ hands: [{ surrendered: true, net: -5 }] });
-  expect(facts(table(block("5s6c", "6d", "s")).frames[1]!)).toMatchObject({ hands: [{ surrendered: false, net: null }] });
+  expect(facts(table(block("5s6c", "6d", "r")).frames[1]!)).toMatchObject({ hands: ["5s 6c = 11, net -5"] });
+  expect(facts(table(block("5s6c", "6d", "s")).frames[1]!)).toMatchObject({ hands: ["5s 6c = 11"] });
 });

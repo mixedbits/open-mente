@@ -49,30 +49,30 @@ try {
     });
   await show({});
   const next = frame.getByRole("button", { name: "Next" });
-  await frame.locator("main").getByRole("status").filter({ hasText: "Initial deal" }).waitFor();
+  await frame.locator(".bj-said").filter({ hasText: "Initial deal" }).waitFor();
   await next.tap();
-  await frame.locator("main").getByRole("status").filter({ hasText: "Double" }).waitFor();
+  await frame.locator(".bj-said").filter({ hasText: "Double" }).waitFor();
   await next.press("Enter");
-  await frame.locator("main").getByRole("status").filter({ hasText: "Dealer reveals" }).waitFor();
+  await frame.locator(".bj-said").filter({ hasText: "Dealer reveals" }).waitFor();
   await next.click();
   await frame
-    .locator("main")
-    .getByRole("status")
-    .filter({ hasText: /Net 20 chips/ })
+    .locator(".bj-said")
+    .filter({ hasText: /Net \+20 chips/ })
     .waitFor();
   assert(await next.isDisabled());
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
-  await frame.getByRole("button", { name: "Replay" }).click();
-  await frame.locator("main").getByRole("status").filter({ hasText: "Initial deal" }).waitFor();
+  for (let n = 0; n < 3; n++) await frame.getByRole("button", { name: "Back" }).click();
+  await frame.locator(".bj-said").filter({ hasText: "Initial deal" }).waitFor();
   await show({ block: block.split("\nmoves:")[0], graded: true, dark: false });
   await next.waitFor({ state: "hidden" });
-  assert(!(await frame.locator("main").innerText()).includes("Net"));
+  assert(!(await frame.locator(".bj").innerText()).includes("Net"));
   await show({ block: "kind: blackjack.table\nplayer: 8c8s\ndealer: 6h" });
   const click = (name) => frame.getByRole("button", { name, exact: true }).click();
   await click("Play from here");
-  await click("Show hints");
-  await frame.getByText(/Try split/).waitFor();
+  await click("Hints");
+  await frame.getByText(/Hint: split\. 16 is the worst/).waitFor();
   await click("Split");
+  await frame.getByText(/^Right\. 16 is the worst/).waitFor();
   await page.waitForFunction(() =>
     events
       .filter((e) => e.type === "keep")
@@ -81,13 +81,51 @@ try {
   );
   const state = await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state);
   await show({ block: manifest.start.block, started: true, kept: { state } });
-  await frame.getByText(/Hand 1 · Choose/).waitFor();
+  await frame.getByText(/Hand 1: your move/).waitFor();
   await click("Stand");
-  await frame.getByText(/Hand 2 · Choose/).waitFor();
+  await frame.getByText(/Hand 2: your move/).waitFor();
   await click("Stand");
-  await frame.getByText(/Net .* chips/).waitFor();
+  await frame.getByText(/You (win|lose)|Nobody wins/).waitFor();
   await click("Next hand");
   await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1)?.state.game?.shoe.length <= 303);
+  // A move that isn't the best is said at once, with why, and is dealt again.
+  await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
+  await click("Play from here");
+  await click("Hit");
+  await frame.getByText(/Basic strategy: stand\. The dealer goes over 42% .* Hitting costs about/).waitFor();
+  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  // The keyboard stays among the buttons, a failed move loses nothing learnt, and one still on its way doesn't come back over the lesson.
+  const focused = () => frame.evaluate(() => document.activeElement.textContent);
+  await frame.getByRole("button", { name: "Hints", exact: true }).press("Enter");
+  await frame.locator('[title^="Say the best"][aria-pressed="true"]').waitFor();
+  assert.equal(await focused(), "Hints");
+  const last = () => page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state);
+  assert.equal((await last()).game.record.decided, 1);
+  await page.evaluate(() => ((window.realAsk = askBlackjack), (window.askBlackjack = async () => null)));
+  // "Next hand", or another card when the last one didn't end it.
+  await frame.locator(".bj-bar").first().getByRole("button").first().click();
+  await frame.getByText("This hand can't be read any more.").waitFor();
+  await page.evaluate(() => (window.askBlackjack = realAsk));
+  await click("New shoe");
+  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  assert.equal((await last()).game.record.decided, 1);
+  const later = await last();
+  await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h", kept: { latest: later } });
+  await frame.getByRole("button", { name: "Play from here" }).press("Enter");
+  await frame.getByRole("button", { name: "Practise misses (1)" }).waitFor();
+  assert.equal(await focused(), "Hit");
+  await page.evaluate(() => (window.askBlackjack = (data) => new Promise((done) => setTimeout(() => done(realAsk(data)), 300))));
+  await click("Stand");
+  await click("Return to lesson");
+  await page.waitForTimeout(600);
+  assert.equal(await frame.locator(".bj-said").innerText(), "Initial deal");
+  assert.equal(await frame.getByRole("button", { name: "Next hand" }).count(), 0);
+  await page.evaluate(() => (window.askBlackjack = realAsk));
+  await show({ block: "kind: blackjack.table\nplayer: 8c8s\ndealer: 6h\nask: action" });
+  await click("Stand");
+  await frame.getByText("Not that. Try again.").waitFor();
+  await click("Split");
+  await frame.getByText(/^Right\./).waitFor();
   const [exercise] = await host.call("blackjack", {
     method: "exercises",
     kind: "table",
@@ -121,7 +159,7 @@ try {
   await frame.locator("input:enabled").waitFor();
   await total.fill(exercise.answer);
   await click("Check");
-  await frame.getByText(/Correct/).waitFor();
+  await frame.getByText(/^Right\./).waitFor();
   console.log("Exercise generation, answer, offline grading and read-only review passed.");
   console.log("Split, hints, restore, dealer settlement and next hand passed.");
   console.log("Worker, still, replay, narrow dark frame, touch, keyboard, mouse and graded decision passed.");

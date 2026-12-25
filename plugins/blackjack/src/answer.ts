@@ -1,6 +1,8 @@
 import { exercise, exercises, grade } from "./exercises.ts";
 import { practice } from "./practice.ts";
-import { facts } from "./strategy.ts";
+import { facts } from "./coach.ts";
+import { total } from "./rules.ts";
+import { count as countOf, strategy } from "./strategy.ts";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { cardsOnly, table } from "./table.ts";
 
@@ -51,17 +53,18 @@ export function answer(request: PluginRequest) {
           try {
             const t = table(block);
             if (deals.length !== 1 || !request.text.includes("```")) continue;
-            const f = facts(t.frames.at(-1)!);
+            const f = t.frames.at(-1)!;
+            const [points, hiLo, moves] = [total(f.hands[0]!.cards).value, countOf(f), strategy(f)];
             for (const raw of request.text.split(/\r?\n/)) {
               const line = raw.trim().replace(/\.$/, "");
               const hand = /^player total:\s*(\d+)$/i.exec(line);
               const count = /^hi-lo:\s*([+-]?\d+)$/i.exec(line);
               const basic = /^basic strategy:\s*(hit|stand|split|double|surrender)$/i.exec(line);
-              if (hand && f.hands.length === 1 && Number(hand[1]) !== f.hands[0]!.value)
-                notes.push("Player total is " + f.hands[0]!.value + ".");
-              if (count && Number(count[1]) !== f.hiLoFromZero) notes.push("Hi-Lo from zero is " + f.hiLoFromZero + ".");
-              if (basic && f.basicStrategy.length && !f.basicStrategy.includes(basic[1]!.toLowerCase()))
-                notes.push("Basic strategy here is " + f.basicStrategy.join(" or ") + ".");
+              if (hand && f.hands.length === 1 && Number(hand[1]) !== points)
+                notes.push("Player total is " + points + ".");
+              if (count && Number(count[1]) !== hiLo) notes.push("Hi-Lo from zero is " + hiLo + ".");
+              if (basic && moves.length && !moves.includes(basic[1]!.toLowerCase()))
+                notes.push("Basic strategy here is " + moves.join(" or ") + ".");
               if (notes.length >= 5) break;
             }
           } catch (error) {

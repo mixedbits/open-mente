@@ -1,6 +1,7 @@
 import { test, expect } from "vitest";
 import { exercise, exercises, grade } from "./exercises.ts";
 import { answer } from "./answer.ts";
+import { spotOf } from "./coach.ts";
 import { table } from "./table.ts";
 const deal = "kind: blackjack.table\ndealer: 6h\nplayer: 5s6d\nask: ";
 test.each([
@@ -48,3 +49,18 @@ test.each(["total\nmoves: s / 2c 9d", "count\nanswer: +3", "constructor", "actio
     expect(() => table(deal + q)).toThrow();
   },
 );
+
+test.each([1, 2, 3])("level %i asks about many kinds of hand, each once", (difficulty) => {
+  const ask = (topic: string, avoid: string[] = []) => exercises({ id: 1, kind: "table", task: "decision", method: "exercises", count: 32, difficulty, topics: [topic], avoid });
+  const first = ask("blackjack basic strategy");
+  const second = ask("blackjack basic strategy", first.map((e) => e.block));
+  const spots = [...first, ...second].map((e) => spotOf(table(e.block).frames.at(-1)!));
+  expect(spots.length).toBeGreaterThan(40);
+  expect(new Set(spots).size).toBe(spots.length);
+  expect(new Set(first.map((e) => e.answer)).size).toBeGreaterThan(2);
+  for (const topic of ["hi-lo counting", "blackjack totals"]) {
+    const items = ask(topic);
+    expect(items).toHaveLength(32);
+    for (const item of items) expect(table(item.block).frames.at(-1)!.hands[0]!.cards.length).toBeGreaterThanOrEqual([2, 4, 5][difficulty - 1]!);
+  }
+});
