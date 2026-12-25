@@ -169,6 +169,40 @@ export function cardsFor(spot: string, random: () => number): { player: string[]
   return ways.length ? { player: ways[Math.floor(random() * ways.length)]!, dealer } : undefined;
 }
 
+/** A hand while it is played, from the learner's first decision on. In chips. */
+export interface Playing {
+  spot: string;
+  /** What the best play from there wins on average, by what the learner goes by. Unknown for one taken up after a split: another hand has a part in the result. */
+  average: number | null;
+  /** What the moves that weren't the best gave away, on average. */
+  gave: number;
+  missed: string[];
+  level?: How["level"];
+}
+export function play(before: Playing | undefined, f: Frame, v: Verdict, bet: number): Playing {
+  const all = advice(f, v.how);
+  const { spot, average, gave, missed } = before ?? { spot: v.spot, average: f.hands.length > 1 ? null : all[0]!.value * bet, gave: 0, missed: [] };
+  // Better than the few rules know: no luck.
+  const gain = v.isRight ? Math.max(0, all.find((c) => c.action === v.action)!.value - all[0]!.value) * bet : 0;
+  return { spot, average: average === null ? null : average + gain, gave: gave + v.cost * bet, missed: v.isRight ? missed : [...missed, v.action + " for " + v.best].slice(-3), ...(v.how.level ? { level: v.how.level } : {}) };
+}
+/** A finished hand in a line: its result is the average, less what was given away, and the rest is luck. */
+export function inShort(played: Playing | undefined, f: Frame, bet: number): string {
+  const won = f.hands.reduce((sum, hand) => sum + (net(f, hand) ?? 0), 0);
+  const chips = (n: number) => String(Number(n.toFixed(1)));
+  const end = ", bet " + bet + (f.hands.length > 1 ? ", split" : "") + (f.hands.some((hand) => hand.bet > bet) ? ", doubled" : "") + ", net " + chips(won);
+  if (!played) return "nothing to decide" + end;
+  const gave = Number(played.gave.toFixed(1));
+  const missed = played.missed.length ? (gave ? "" : ", next to nothing") + " (" + played.missed.join(", ") + ")" : "";
+  const by = played.level === "count" ? " by the count" : played.level === "simple" ? " by the simple rules" : "";
+  const average = played.average === null ? undefined : Number(played.average.toFixed(1));
+  return played.spot.replace("+", " drawn to") + end + ":" + (average === undefined ? " taken up after a split" : " average " + average) + by + ", given away " + gave + missed + (average === undefined ? "" : ", luck " + chips(won - average + gave));
+}
+/** The hands before, for the learner's tutor. */
+export function lately(past: readonly string[] = []): string {
+  return past.length ? " Hands finished, each told by its first decision, the newest last, in chips, where net = average with best play - given away by wrong moves + luck: " + past.join("; ") + "." : "";
+}
+
 /** The record in a few words, for the learner's tutor. */
 export function told(record: Learnt): string {
   if (!record.decided) return "";

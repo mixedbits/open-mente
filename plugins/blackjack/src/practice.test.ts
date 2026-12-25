@@ -114,3 +114,47 @@ test("a new shoe is said to be new, and one left by a drill isn't gone on with",
   while (actions(table(reply.game.block).frames.at(-1)!).length) reply = practice({ action: "stand", state: reply.game });
   expect(practice({ action: "drill", state: reply.game })).toMatchObject({ isNewShoe: true, game: { drill: false, prior: 0 } });
 });
+test("each hand finished is told as what best play gives, what was given away and luck, which add up", () => {
+  let { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Th\nplayer: Tc6s\nbet: 50" });
+  game = practice({ action: "stand", state: game }).game;
+  expect(game.playing).toBeUndefined();
+  expect(game.past).toEqual([expect.stringMatching(/^hard 16 v T, bet 50, net -?50: average -25, given away 2(\.\d)? \(stand for surrender\), luck -?[\d.]+$/)]);
+  let decisions = 0;
+  for (let n = 0; n < 400; n++) {
+    const frame = table(game.block).frames.at(-1)!;
+    const allowed = actions(frame);
+    if (!allowed.length) {
+      const [, net_, average, gave, luck] = /net (\S+): average (\S+), given away ([\d.]+).*, luck (\S+)$/.exec(game.past!.at(-1)!) ?? [];
+      const won = frame.hands.reduce((sum, hand) => sum + net(frame, hand)!, 0);
+      if (net_) expect(Number(average) - Number(gave) + Number(luck)).toBeCloseTo(won, 5);
+      else expect(game.past!.at(-1)).toBe("nothing to decide, bet " + frame.hands[0]!.bet + ", net " + won);
+      expect(game.past!.length).toBeLessThanOrEqual(4);
+    } else decisions++;
+    game = restore(JSON.parse(JSON.stringify(practice({ action: allowed.length ? allowed[(n * 5) % allowed.length]! : "next", state: game }).game)));
+  }
+  expect(decisions).toBeGreaterThan(100);
+  for (const bad of [{ past: [1] }, { past: "x" }, { past: Array(5).fill("x") }, { past: ["x".repeat(201)] }, { playing: {} }, { playing: null }]) expect(() => restore({ ...game, ...bad })).toThrow();
+});
+test("a hand is told with what it was judged by, its first bet and what was done with it", () => {
+  const start = (rows: string, level?: string) => {
+    const { game } = practice({ action: "branch", block: "kind: blackjack.table\n" + rows });
+    return level ? practice({ action: "level", value: level, state: game }).game : game;
+  };
+  const last = (state: unknown, ...moves: string[]) => {
+    for (const action of moves) state = practice({ action, state }).game;
+    return (state as { past: string[] }).past.at(-1);
+  };
+  expect(last(start("dealer: 6d\nplayer: 5s6c"), "double")).toMatch(/^hard 11 v 6, bet 10, doubled, net -?\d+: average 6\.\d, given away 0, luck/);
+  // Nines are split only by one who knows more than the six rules, and that is no luck.
+  const nines = start("dealer: 6d\nplayer: 9s9c", "simple");
+  expect(last(nines, "stand")).toMatch(/average 2\.8 by the simple rules, given away 0,/);
+  expect(practice({ action: "split", state: nines }).game.playing!.average).toBeCloseTo(4.5, 0);
+  expect(last(start("dealer: Th\nplayer: Tc6s", "count"), "surrender")).toMatch(/ by the count, given away 0, luck 0$/);
+  // The other hand's result isn't luck of this one's.
+  expect(last(start("dealer: 6d\nplayer: 8h8s\nmoves: p3sKh s"), "stand")).toMatch(/^hard 18 v 6, bet 10, split, net -?\d+: taken up after a split, given away 0$/);
+});
+test("only the learner's own moves are held against a hand played on from a lesson", () => {
+  // The lesson's hit on 12 against a 4 isn't theirs.
+  const { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: 4h\nplayer: Tc2s\nmoves: h7d" });
+  expect(practice({ action: "stand", state: game }).game.past![0]).toMatch(/^hard 19 drawn to v 4, bet 10, .*given away 0, luck/);
+});
