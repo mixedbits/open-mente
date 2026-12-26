@@ -56,7 +56,7 @@ function strengthsOn(hands: readonly [number, number][], table: readonly Float64
   return sums.map((sum, i) => sum / times[i]!);
 }
 /** A starting hand's name, such as AKs, 72o or 99. */
-export function nameOf(hand: readonly string[]): string {
+function nameOf(hand: readonly string[]): string {
   const [high, low] = hand.toSorted((a, b) => RANKS.indexOf(b[0]!) - RANKS.indexOf(a[0]!)) as [string, string];
   return high[0]! + low[0]! + (high[0] === low[0] ? "" : high[1] === low[1] ? "s" : "o");
 }
@@ -75,7 +75,8 @@ export function shares({ seat, hand, state }: View): { any: number; likely: numb
   const board = state.board.map((card) => deck.indexOf(card));
   const known = [...own, ...board];
   const hands = combos(known);
-  const table = scores(hands, boards(board, known, board.length ? 110 : 150));
+  const ends = boards(board, known, board.length ? 110 : 150);
+  const table = scores(hands, ends);
   const weights = hands.map(() => 1);
   let paid: [number, number] = [0, 0];
   let pot = 0;
@@ -108,7 +109,7 @@ export function shares({ seat, hand, state }: View): { any: number; likely: numb
   const share = (weight: (i: number) => number) => {
     let won = 0;
     let all = 0;
-    boards(board, known, board.length ? 110 : 150).forEach((end, row) => {
+    ends.forEach((end, row) => {
       const mine = rank([...own, ...end], "holdem").best;
       table[row]!.forEach((score, i) => {
         if (score === -Infinity) return;

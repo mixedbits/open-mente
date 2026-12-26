@@ -40,34 +40,41 @@ export function playTable(root: HTMLElement, dark: boolean, kept: unknown, app: 
   root.innerHTML = `<style>
     ${theme(dark)}
     ${controlStyles}
-    .state{display:flex;gap:8px;align-items:baseline;margin:14px 0 0;font-weight:600;min-height:1.5em}
+    .state{display:flex;gap:8px;align-items:baseline;margin:14px 0 0;font-weight:600;min-height:3em}
     .state small{margin-left:auto;font-weight:500;opacity:.8;white-space:nowrap}
     .moves,.sizes{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
     .moves{min-height:42px}
     .moves button{flex:1 1 90px;min-height:42px}
     .sizes>*{flex:1 1 60px}
     .sizes input[type=range]{flex:1 1 100%;margin:0}
-    .said{margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--line)}
-    .said:empty{display:none}
+    .said{box-sizing:border-box;margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--line)}
+    .said:empty{border-color:transparent}
+    .aloud{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
     .sim-controls .main,.sim-controls .main:enabled:hover{background:var(--sim-accent);color:var(--sim-on-accent);border-color:transparent}
   </style><main class="play"><div></div></main>`;
   const main = root.querySelector("main")!;
   const board = root.querySelector("div")!;
   const state = made("p", "state");
   const status = made("span");
-  status.setAttribute("aria-live", "polite");
+  // Read out in one piece, once the opponent is done: what is shown step by step would be cut off.
+  const aloud = made("p", "aloud");
+  aloud.setAttribute("aria-live", "polite");
   const tally = made("small");
   state.append(status, tally);
   const controls = made("div");
   const said = made("p", "said");
   said.setAttribute("aria-live", "polite");
-  main.append(state, controls, said);
+  main.append(state, controls, said, aloud);
+  // A key held down presses once, and doesn't go on to the next decision.
+  controls.addEventListener("keydown", (event) => event.repeat && event.key === "Enter" && event.preventDefault());
   let isBusy = false;
 
-  /** The buttons are made anew: the keyboard goes on from the first of them. */
+  /** The buttons are made anew: the keyboard goes on from the main one, never from Fold. */
   function offer(hadFocus: boolean, ...rows: HTMLElement[]) {
     controls.replaceChildren(...rows);
-    if (hadFocus) controls.querySelector("button")?.focus({ preventScroll: true });
+    if (hadFocus) controls.querySelector<HTMLElement>(".main")?.focus({ preventScroll: true });
+    // Once it has had this much to say, the coach keeps the room.
+    said.style.minHeight = `${said.offsetHeight}px`;
   }
   const row = (className: string, ...elements: HTMLElement[]) => {
     const element = made("div", "sim-controls " + className);
@@ -83,22 +90,26 @@ export function playTable(root: HTMLElement, dark: boolean, kept: unknown, app: 
     try {
       const reply = (await app.ask({ action, ...(game ? { state: game } : {}) })) as Reply | null;
       if (!reply) throw Error("This table can't be read any more.");
+      // Drawn anew meanwhile, from what was kept before: that hand is the one that counts.
+      if (!main.isConnected) return;
       app.keep({ game: reply.game }, reply.words);
-      await show(reply, action === "resume");
-      if (main.isConnected) tell(reply, hadFocus);
+      const news = await show(reply, action === "resume");
+      if (!main.isConnected) return;
+      tell(reply, hadFocus);
+      aloud.textContent = [...news, status.textContent].join(" ");
     } catch (error) {
       if (!main.isConnected) return;
       status.textContent = (error as Error).message;
-      offer(hadFocus, row("moves", button("Try again", () => void send(action, game), "main"), button("New table", () => void send("deal"))));
+      offer(hadFocus, row("moves", button("Try again", () => void send(action, game), "main"), ...(action === "resume" ? [button("New table", () => void send("deal"))] : [])));
     } finally {
       isBusy = false;
     }
   }
 
-  /** Plays out what has happened since the learner's last look, one step at a time. */
-  async function show(reply: Reply, isAtOnce: boolean) {
+  /** Plays out what has happened since the learner's last look, one step at a time, and gives it in words. */
+  async function show(reply: Reply, isAtOnce: boolean): Promise<string[]> {
     const table = readTable(reply.block);
-    if (table.drill) return;
+    if (table.drill) return [];
     const last = reply.steps - 1;
     const isStill = isAtOnce || matchMedia("(prefers-reduced-motion: reduce)").matches;
     said.textContent = reply.game.said ?? "";
@@ -108,6 +119,9 @@ export function playTable(root: HTMLElement, dark: boolean, kept: unknown, app: 
       status.textContent = view.action === view.street ? view.street : view.action.replace("You · ", "You: ").replace("Opponent · ", "Opponent: ");
       if (step < last) await new Promise((resolve) => setTimeout(resolve, STEP));
     }
+    return table.hand.frames.slice(reply.from, reply.steps).flatMap(({ action, actor, street, board: cards }, i, all) =>
+      actor === "Opponent" ? [action.replace(" · ", " ") + "."] : action === street && cards.length > (all[i - 1]?.board.length ?? 0) ? [`${street}: ${cards.join(" ")}.`] : [],
+    );
   }
 
   function tell(reply: Reply, hadFocus: boolean) {

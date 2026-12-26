@@ -32,9 +32,10 @@ export function coach(before: State, hand: string[], move: string): { said: stri
   if (!call) return { said: `Your share of the pot was ${about}.`, short: short + "." };
   const pot = before.pot + call;
   const need = call / pot;
-  const gain = Math.round(likely * pot - call);
+  const exact = likely * pot - call;
+  const gain = Math.round(exact);
   const does = gain === 0 ? `${likely > need ? "gains" : "loses"} less than a chip` : `${gain > 0 ? "gains" : "loses"} about ${chips(Math.abs(gain))}`;
-  const worth = `${move === "c" ? "Calling" : "A call"} ${Math.abs(likely - need) < 0.04 ? "about breaks even" : does + " on average"}${before.street === 3 || call === before.stacks[0] ? "" : ", if nobody bets again"}.`;
+  const worth = `${move === "c" ? "Calling" : "A call"} ${Math.abs(exact) < 0.1 * call ? "about breaks even" : does + " on average"}${before.street === 3 || call === before.stacks[0] ? "" : ", if nobody bets again"}.`;
   return { said: `Pot odds: ${call} to win ${before.pot}, so a call needs ${percent(need)}. Your share was ${about}. ${worth}`, short: `${short}, call ${call} needs ${percent(need)}.` };
 }
 

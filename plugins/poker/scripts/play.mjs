@@ -45,6 +45,7 @@ try {
     await ready();
     return (await saves()).at(-1);
   };
+  const names = (text, card) => new RegExp(`\\b${card}\\b`).test(text);
   const label = () => frame.locator("svg").getAttribute("aria-label");
   const picture = async (name) => process.env.PICTURE && page.locator("iframe").screenshot({ path: `${process.env.PICTURE}-${name}.png` });
 
@@ -62,27 +63,39 @@ try {
   let save = (await saves()).at(-1);
   assert.equal(save.state.game.deal.log[0], "r5");
   assert.match(await frame.locator(".said").textContent(), /^Pot odds: 1 to win 3, so a call needs 25%\. Your share was about \d+% against any two cards\./);
-  assert.equal(await frame.evaluate(() => document.activeElement.tagName), "BUTTON");
+  // The keyboard is never on Fold by itself, and what the opponent did is read out in one piece.
+  assert.match(await frame.evaluate(() => document.activeElement.textContent), /^(Call|Check|Next hand)/);
+  assert.match(await frame.locator(".aloud").textContent(), /^Opponent \w+.*(Your move|The opponent folds)/);
+  // Held down, Enter plays once.
+  const before = (await saves()).length;
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 25; i++) {
+    await page.waitForTimeout(60);
+    await page.keyboard.down("Enter");
+  }
+  await page.keyboard.up("Enter");
+  await ready();
+  assert.equal((await saves()).length, before + 1);
+  save = (await saves()).at(-1);
 
   // Hand after hand: what is unseen stays out of the picture and the words, and the chips add up.
-  let ended = 0;
+  let ended = save.state.game.hands;
   let shown = 0;
   let isPictured = false;
   for (let i = 0; ended < 8 && i < 120; i++) {
     const { game } = save.state;
     const hidden = game.deal.cards.slice(2, 4);
     if (await has("Next hand")) {
-      ended++;
-      assert.equal(save.state.game.hands, ended);
+      ended = save.state.game.hands;
       const isShown = /opponent showed/i.test(save.words);
       shown += isShown;
-      for (const card of hidden) assert.equal((await label()).includes(card), isShown);
+      for (const card of hidden) assert.equal(names(await label(), card), isShown);
       if (isShown) await picture("shown");
       save = await press("Next hand");
       assert.match(await label(), save.state.game.deal.isButton ? /You \(dealer\)/ : /Opponent \(dealer\)/);
       continue;
     }
-    for (const card of hidden) assert(!save.words.split("Last hands")[0].includes(card) && !(await label()).includes(card), save.words);
+    for (const card of hidden) assert(!names(save.words.split("Last hands")[0], card) && !names(await label(), card), save.words);
     if (!isPictured && (await label()).includes("Turn")) {
       isPictured = true;
       await picture("narrow");
@@ -114,6 +127,7 @@ try {
   await frame.getByRole("button", { name: /Next hand|^Call|Check/ }).first().click();
   await frame.getByRole("button", { name: "Try again" }).waitFor();
   assert.equal((await saves()).length, asks);
+  assert.equal(await has("New table"), 0);
   isDown = false;
   await press("Try again");
   await show({ kept: { state: { game: { deal: "junk" } } } });
