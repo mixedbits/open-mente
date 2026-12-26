@@ -202,7 +202,10 @@ describe("lessons draw figures where a figure teaches (FE4)", () => {
     expect(biochem).toContain(DRAWN);
     expect(biochem).toContain('"figure": null');
     expect(biochem).toContain(FIGURES_BRIEF);
-    expect(biochem).toContain(FIGURES_HELP);
+    // Of the help, only the kinds the subject draws.
+    expect(biochem).toContain("## `molecule`");
+    expect(biochem).not.toContain("## `sequence`");
+    expect(lessonSystem(goal("Learn science"), concept("science", "The scientific method"))).toContain(FIGURES_HELP);
     expect(biochem).toContain("the figures you draw (below) are the pictures you make");
     for (const [g, c] of [
       [goal("Learn the French Revolution"), concept("history", "The Estates-General")],

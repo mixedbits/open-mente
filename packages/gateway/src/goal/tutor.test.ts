@@ -166,7 +166,7 @@ describe("the tutor on a goal's page (D94)", () => {
   });
 
   it("streamed, says when its figure is drawn and then checked, then the turn (D166)", async () => {
-    const good = JSON.stringify({ type: "flow", title: "Milestones", nodes: [{ id: "a", label: "Vectors" }, { id: "b", label: "Matrices" }], edges: [{ from: "a", to: "b" }] });
+    const good = 'illustration "Milestones"\nrect wood [10,10,30,10] id=a label=Vectors\nrect wood [10,40,30,10] id=b label=Matrices';
     replies.push("```json\n" + JSON.stringify({ reply: "They build on each other.", changes: [] }) + "\n```\n\n```figure\n" + good + "\n```", "FINE");
     const sse = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can you draw how they fit together?", stream: true })).text();
     const names = [...sse.matchAll(/event: (\w+)\ndata: (.*)\n\n/g)].map((m) => `${m[1]} ${m[2]}`);

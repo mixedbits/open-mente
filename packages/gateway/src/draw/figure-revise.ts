@@ -1,5 +1,5 @@
 import { plainLines, textParts } from "@openmente/sketch/fences";
-import { FIGURES_HELP, needsRevision, renderFigure, type RenderResult } from "figurefactory";
+import { editLines, FIGURES_HELP, formatSpec, needsRevision, renderFigure, type RenderResult } from "figurefactory";
 import { CancelledError, chainFor, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import type { LlmDeps } from "../session/llm.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -102,14 +102,39 @@ function retryMessage(spec: string, notes: string[]): string {
   return [`The figure:\n\`\`\`figure\n${spec.trim()}\n\`\`\``, `What the engine found:\n${notes.map((n) => `- ${n}`).join("\n")}`].join("\n\n");
 }
 
-/** Extract one drawing and serialize it again before inserting it into the original fences. */
-export function specIn(reply: string): string | null {
+/** What a reply's one figure block holds, or the reply itself with none; null with more than one, or over the limit. */
+function blockIn(reply: string): string | null {
   const text = plainLines(reply).trim();
   const blocks = textParts(text).filter((p) => p.kind === "fence" && p.line && p.lang === "figure");
   if (blocks.length > 1) return null;
   const only = blocks[0];
   const candidate = only && only.kind === "fence" ? only.body : text;
-  if (candidate.length > FIGURE_CHARS) return null;
+  return candidate.length > FIGURE_CHARS ? null : candidate;
+}
+
+/**
+ * A figure as FigureScript, whose lines a fix can name: as the engine writes it, without what it ignored (a line left
+ * with a warning would have the whole fix refused). One it refuses is as written, for the line at fault to be fixed;
+ * null for JSON that can't be read.
+ */
+export function scriptOf(spec: string): string | null {
+  const read = formatSpec(spec);
+  if (read.ok) return read.text;
+  return spec.trimStart().startsWith("{") ? null : spec;
+}
+
+/** The figure a reply fixes `script` to: its changed lines put in (`editLines`), or the whole figure when it wrote that. */
+export function fixIn(reply: string, script: string | null): string | null {
+  const block = blockIn(reply);
+  if (block === null || script === null || !/^\s*\d+\+?:/.test(block)) return specIn(reply);
+  const edited = editLines(script, block);
+  return edited.ok ? safeScript(edited.text) : null;
+}
+
+/** Extract one drawing and serialize it again before inserting it into the original fences. */
+export function specIn(reply: string): string | null {
+  const candidate = blockIn(reply);
+  if (candidate === null) return null;
   if (!candidate.trimStart().startsWith("{")) {
     return safeScript(candidate);
   }

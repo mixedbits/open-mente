@@ -20,7 +20,8 @@ import { TEST_TOKEN } from "../../scripts/test-token.ts";
 // no pictures, so one look), in the lesson's tutor (streamed, and replayed to a page that comes back), on graded work
 // (before the review), and beside practice. A card stands in the figure's place meanwhile.
 
-const GOOD = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }], edges: [{ from: "sea", to: "cloud", label: "evaporation" }] });
+// Placed by its writer, so the tutor looks at it (a clean diagram it wouldn't).
+const GOOD = JSON.stringify({ type: "illustration", title: "The water cycle", parts: [{ id: "sea", material: "water", rect: [10, 10, 30, 12], label: "Sea" }, { id: "cloud", material: "water", rect: [10, 45, 30, 12], label: "Cloud" }] });
 const BROKEN = '{"type":"flow","nodes":';
 /** Drawn, with a must-fix note: a node's label too long, cut. */
 const CUT = JSON.stringify({ type: "flow", title: "Cut", nodes: [{ id: "a", label: "x".repeat(200) }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }] });

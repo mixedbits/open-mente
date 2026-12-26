@@ -1,4 +1,4 @@
-import { FIGURES_BRIEF, FIGURES_HELP, RECIPE_SUBJECTS, recipeFor } from "figurefactory";
+import { FIGURES_BRIEF, FIGURES_HELP, helpForKinds, RECIPE_SUBJECTS, recipeFor } from "figurefactory";
 import type { FigureSubject } from "../session/subject-fit.ts";
 import { asksToDraw } from "./sketch.ts";
 
@@ -40,11 +40,35 @@ export const LESSON_FIGURE_LOOKS = LESSON_FIGURES_MOST * LESSON_LOOKS_PER_FIGURE
  * help after the brief: written without it, most specs would guess at their fields and be flagged.
  */
 const LESSON_FIGURE_MARK = "- Figures the app draws.";
-const LESSON_FIGURE_RULE = `${LESSON_FIGURE_MARK} A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): that section's "figure" is an array of FigureScript lines in the lesson JSON, for example ["flow","node a Water","node b Steam","edge a b"]. Omit Markdown fences; "figure" is null in the other sections. The app shows it at the top of its section, above the text, so write the section around it ("in the figure above, ..."), with its labels in the learner's language. One figure a section, ${LESSON_FIGURES_MOST} in the lesson at most. A vectors, graph or geometry block is only for a math object (a vector sum, a function's graph, a shape with its measures), an artwork only for a work of art: anything physical (a molecule, an organ, apparatus, a mechanism, a system) is a figure, even when it has directions or angles. A figure never works out, shows or hints at the answer to a check question.
+const lessonFigureText = (help: string) => `${LESSON_FIGURE_MARK} A concept in this subject has at least one figure, in the section where it shows what that section explains (a molecule, a reaction, a pathway, a cell, an organ, a mechanism, a circuit, a system and its parts): that section's "figure" is an array of FigureScript lines in the lesson JSON, for example ["flow","node a Water","node b Steam","edge a b"]. Omit Markdown fences; "figure" is null in the other sections. The app shows it at the top of its section, above the text, so write the section around it ("in the figure above, ..."), with its labels in the learner's language. One figure a section, ${LESSON_FIGURES_MOST} in the lesson at most. A vectors, graph or geometry block is only for a math object (a vector sum, a function's graph, a shape with its measures), an artwork only for a work of art: anything physical (a molecule, an organ, apparatus, a mechanism, a system) is a figure, even when it has directions or angles. A figure never works out, shows or hints at the answer to a check question.
 ${FIGURES_BRIEF}
 
-${FIGURES_HELP}
+${help}
 In lesson JSON, put each drawing in the section’s "figure" array, one string per line without fences.`;
+
+/**
+ * The kinds each subject group draws, by its recipe: the help carries their instructions and the names of the rest
+ * (a chemistry lesson needn't read how a sequence diagram is written). Null for general science: every kind.
+ */
+const KINDS_OF: Readonly<Record<FigureSubject, readonly string[] | null>> = {
+  chemistry: ["flow", "bar", "illustration", "molecule", "steps"],
+  biochemistry: ["flow", "bar", "illustration", "molecule", "steps"],
+  biology: ["flow", "bar", "illustration", "steps"],
+  physics: ["flow", "bar", "illustration", "solid", "steps", "motion"],
+  "earth-science": ["flow", "bar", "illustration", "solid", "steps"],
+  "system-design": ["flow", "sequence", "bar", "steps"],
+  science: null,
+};
+
+/**
+ * The figures help for a lesson in these subject groups: whole with none, or when one of them may draw anything. (A
+ * tutor's turn always has it whole: a learner who asks for a picture may ask for any kind.)
+ */
+function helpForSubjects(subjects: readonly FigureSubject[]): string {
+  const kinds = subjects.map((subject) => KINDS_OF[subject]);
+  if (!kinds.length || kinds.includes(null)) return FIGURES_HELP;
+  return helpForKinds(["figurescript", ...kinds.flatMap((each) => each ?? [])]);
+}
 
 /** FigureFactory's recipe for each subject group; the general "science" group has none. */
 const RECIPE_OF: Readonly<Record<FigureSubject, string | null>> = {
@@ -102,8 +126,9 @@ export const SUBJECT_GUIDANCE_TOKENS = (() => {
 export function lessonFigureRule(subjects: readonly FigureSubject[]): string | null {
   if (!subjects.length) return null;
   const guidance = subjectFigureGuidance(subjects);
-  if (!guidance) return LESSON_FIGURE_RULE;
-  return `${LESSON_FIGURE_RULE}\n\n${guidance}`;
+  const rule = lessonFigureText(helpForSubjects(subjects));
+  if (!guidance) return rule;
+  return `${rule}\n\n${guidance}`;
 }
 
 /** Whether a lesson writer's instructions ask for figures: a chosen or edited prompt (PX3) may not. */
@@ -112,7 +137,7 @@ export function asksForLessonFigures(system: string): boolean {
 }
 
 /** What the lesson rule adds to a lesson's input at most, at the app's four characters a token, its subject guidance too. */
-export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(LESSON_FIGURE_RULE.length / 4) + SUBJECT_GUIDANCE_TOKENS;
+export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(lessonFigureText(FIGURES_HELP).length / 4) + SUBJECT_GUIDANCE_TOKENS;
 
 /** What a turn that asks for a picture carries after the learner's words. */
 function figureNote(placement: string): string {

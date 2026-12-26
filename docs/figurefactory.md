@@ -1,8 +1,8 @@
 # FigureFactory: how a model and a host use it
 
 FigureFactory is the figures engine ([`DESIGN.md`](DESIGN.md), D161 and D162; [`PLAN.md`](../PLAN.md), rows FE1–FE16).
-OpenMente pins the gateway and web player to [FigureFactory v0.2.0](https://github.com/mixedbits/figure-factory/releases/tag/v0.2.0).
-Tutors write [FigureScript](https://github.com/mixedbits/figure-factory/blob/v0.2.0/docs/figurescript.md)
+OpenMente pins the gateway and web player to [FigureFactory at `cc62ada`](https://github.com/mixedbits/figure-factory/tree/cc62ada8556af62faecf295b1b8cac7c9404eef2), after v0.3.0.
+Tutors write [FigureScript](https://github.com/mixedbits/figure-factory/blob/cc62ada8556af62faecf295b1b8cac7c9404eef2/docs/figurescript.md)
 inside a `figure` fence. Lesson JSON carries a section’s `figure` as an array of script lines.
 The gateway validates those lines and writes the fence. Saved v1 JSON figures still render.
 
@@ -60,14 +60,16 @@ OpenMente limits each drawing to 20,000 characters. Corrections pass through the
 before insertion into Markdown. Keep prose outside the figure.
 
 For a direct integration, pass the script to `renderFigure` and mount the result with
-`figurefactory/mount`. For MCP, see the [server guide](https://github.com/mixedbits/figure-factory/tree/v0.2.0/packages/mcp).
+`figurefactory/mount`. For MCP, see the [server guide](https://github.com/mixedbits/figure-factory/tree/cc62ada8556af62faecf295b1b8cac7c9404eef2/packages/mcp).
 The server provides `figure_help` for syntax and `draw` for rendering.
 
 ## Instructions for the model
 
 OpenMente includes the engine’s `FIGURES_BRIEF` in tutor instructions and sends
-`FIGURES_HELP` when the learner asks for a drawing. A visual review gets the help for
-the figure’s own kind and subject guidance when available.
+`FIGURES_HELP` when the learner asks for a drawing. A lesson gets `helpForKinds` for its
+subject. A visual review gets the help for the figure’s own kind and subject guidance when
+available, and answers with the lines to change (`editLines`). A diagram, sequence or chart
+drawn without a note isn’t reviewed (`LAID_OUT_KINDS`).
 
 ## SVG, PNG, motion and 3D
 
