@@ -11,17 +11,17 @@ export function count(frame: Frame) {
 
 const ranks = Array.from("A23456789TJQK");
 
-/** What each move open to the player comes to on average, in units of the first bet, the most first. Draws are independent, from a shoe with the `trueCount`: for each one more, a deck has half a card more of the tens and aces and half a card less of 2 to 6. */
-export function returns(f: Frame, trueCount = 0): { action: string; value: number }[] {
+/** What each move open to the player comes to on average, in units of the first bet, the most first. Draws are independent, from a shoe with the `trueCount`: for each one more, a deck has half a card more of the tens and aces and half a card less of 2 to 6. `size`: the decks a full shoe has. */
+export function returns(f: Frame, trueCount = 0, size = 6): { action: string; value: number }[] {
   const hand = f.hands.find((h) => !h.done);
   if (!hand) return [];
   const up = f.dealer[0]!;
-  // Draws are from six decks without the dealer's card. Which cards the player holds isn't counted: the chart goes by totals.
+  // Draws are from a full shoe without the dealer's card. Which cards the player holds isn't counted: the chart goes by totals.
   const average = (score: (rank: string) => number, of = ranks) => {
     let sum = 0,
       cards = 0;
     for (const rank of of) {
-      const left = 24 * (1 + (trueCount / 40) * ("23456".includes(rank) ? -1 : "TJQKA".includes(rank) ? 1 : 0)) - (rank === up[0] ? 1 : 0);
+      const left = 4 * size * (1 + (trueCount / 40) * ("23456".includes(rank) ? -1 : "TJQKA".includes(rank) ? 1 : 0)) - (rank === up[0] ? 1 : 0);
       sum += left * score(rank);
       cards += left;
     }

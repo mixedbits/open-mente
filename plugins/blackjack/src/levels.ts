@@ -8,6 +8,8 @@ export interface How {
   level?: Level | undefined;
   running: number;
   decks: number;
+  /** The decks a full shoe has, when not six. */
+  size?: number | undefined;
 }
 
 const isIn = (cards: string, card: string) => cards.includes(card[0]!);
@@ -89,7 +91,7 @@ export function said(f: Frame, how: How): { move: string; why: string } | undefi
 
 /** Each move with what it is worth, the one to make at the learner's level first. */
 export function advice(f: Frame, how: How) {
-  const all = returns(f, how.level === "count" ? trueCount(how) : 0);
+  const all = returns(f, how.level === "count" ? trueCount(how) : 0, how.size);
   const right = said(f, how)?.move ?? strategy(f)[0];
   return all.sort((a, b) => Number(b.action === right) - Number(a.action === right));
 }

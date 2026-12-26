@@ -305,6 +305,11 @@ try {
   await click("Next hand");
   await frame.locator(".bj-worth").waitFor({ state: "detached" });
   assert((await gap()) < 30, "no gap on the next hand: " + (await gap()));
+  // Another number of decks is a new shoe, from the next hand on.
+  const decks = frame.getByRole("group", { name: "Decks in the shoe" });
+  await decks.getByRole("button", { name: "2", exact: true }).click();
+  await decks.locator('[aria-pressed="true"]', { hasText: "2" }).waitFor();
+  assert(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   // Begun anew only when asked twice, and by keyboard.
   const kept = () => page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state.game);
   assert((await kept()).record.decided > 0);
@@ -318,6 +323,7 @@ try {
   await page.keyboard.press("Enter");
   await frame.getByRole("button", { name: "Reset", exact: true }).waitFor();
   assert.equal((await kept()).record.decided, 0);
+  assert.equal((await kept()).size, 2);
   assert.equal(await focused(), "Reset");
   console.log("Exercise generation, answer, offline grading and read-only review passed.");
   console.log("Split, hints, restore, dealer settlement and next hand passed.");
