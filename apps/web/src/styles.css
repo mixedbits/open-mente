@@ -390,6 +390,11 @@ dialog.modal:has(.prompt-editor) { width: min(900px, calc(100vw - 32px)); max-wi
   .main { padding: 24px 20px 48px; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
+/* Beside the sidebar there is no room for two columns well before the sidebar moves to the top. */
+@media (max-width: 960px) {
+  .next { grid-template-columns: 1fr; }
+  .next > .btn { justify-self: start; }
+}
 
 /* --- roadmap (M3) --- */
 .fit { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: var(--radius); font-size: 14px; border: 1px solid transparent; }
@@ -1185,7 +1190,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .icon-btn { padding: 6px 8px; line-height: 0; }
 /* A "next" panel with a form in it: the content takes the full width and the action sits under it */
 .panel.next.stacked { grid-template-columns: 1fr; }
-.panel.next.stacked .cta { flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; }
+.panel.next.stacked .cta { flex-flow: row wrap; justify-content: flex-start; align-items: center; gap: 12px; }
 
 /* A toast that follows you while something is prepared in the background */
 /* Bottom center: clear of the tutor drawer (right) and the sidebar (left). */
@@ -1877,10 +1882,12 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 
 /* A job's model, where the job runs (MI1). */
 .model-choice { position: relative; display: inline-flex; align-items: center; gap: 6px; }
-.model-choice > .btn code { font-size: 12px; }
-.model-choice-list { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 260px; max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+/* A long name is cut short, and is whole in the title and in the list: what is beside it keeps its room. */
+.model-choice > .btn code { max-width: 22ch; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.model-choice-list { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 260px; max-width: min(420px, 90vw); max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
 .model-choice-list button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .model-choice-list button:hover { background: var(--accent-soft); }
+.model-choice-list button > * { min-width: 0; overflow-wrap: anywhere; }
 .model-choice-list code { color: var(--muted); font-size: 12px; }
 /* At the foot of a dialog, the list opens upward, inside it. */
 .modal-body .model-choice-list { top: auto; bottom: calc(100% + 4px); }
