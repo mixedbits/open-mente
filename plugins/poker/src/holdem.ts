@@ -117,7 +117,8 @@ export function played({ isButton, cards, log, start }: Deal): State | undefined
       pay(seat, to);
     }
     s.toAct = other(seat);
-    if (acted < 2 || s.paid[0] !== s.paid[1]) continue;
+    // With one all in and the bets even, nobody has anything left to decide.
+    if (s.paid[0] !== s.paid[1] || (acted < 2 && s.stacks[0] && s.stacks[1])) continue;
     // The street is over. With someone all in, the rest of the board comes at once.
     const isLast = s.street === 3 || !s.stacks[0] || !s.stacks[1];
     s.street = isLast ? 3 : s.street + 1;

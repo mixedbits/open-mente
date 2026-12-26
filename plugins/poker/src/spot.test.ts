@@ -74,6 +74,21 @@ test("what the other can't match comes back", () => {
   expect(start).toMatchObject({ pot: 42, paid: [0, 38], stacks: [38, 60], toAct: 0 });
   expect(streets.at(-1)!.words).toEqual(["B:b98", "B:u60"]);
 });
+test("a hand told to its end, as the lesson writer is shown", () => {
+  for (const show of ['"A:w12"', '"A:w12" deal="B:AdAh"', 'A:w12 deal="B:AdAh"']) {
+    const block = `kind: poker.table\nseat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:c B:k"\nstreet flop "B:b4 A:c" cards=2c7dJh\nstreet turn cards=3c\nstreet river cards=4c\nstreet show ${show}`;
+    expect([3, 4, 6, 7].filter((step) => at(block, step)), show).toEqual([3, 4, 6, 7]);
+    expect(at(block, 12)).toBeUndefined();
+  }
+});
+test("seats that aren't told from the button on aren't gone on with in the wrong order", () => {
+  expect(at('kind: poker.table\nseat Hero 100 AsKd\nseat Villain 100\nstreet pre "Villain:p1 Hero:p2 Villain:c Hero:k"', 3)).toBeUndefined();
+  expect(at('kind: poker.table\nseat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:c B:k"\nstreet flop "A:b2" cards=2c7dJh', 7)).toBeUndefined();
+});
+test("called all in, there is nothing left to decide", () => {
+  const { start, isButton } = at('kind: poker.table\nseat A 2\nseat B 100 AsKd\nstreet pre "A:p1 B:p2"', 3)!;
+  expect(played({ isButton, cards: sample(next, deck, 9), log: ["c"], start })!.end?.isShown).toBe(true);
+});
 test("no playing on without the learner's cards, in another game, or once it is over", () => {
   const hand = (rows: string) => "kind: poker.table\n" + rows;
   expect(at(hand('seat A 100\nseat B 100\nstreet pre "A:p1 B:p2"'), 3)).toBeUndefined();
@@ -93,7 +108,7 @@ test("played on to the end from a lesson's hand, it can always be drawn, and sho
       expect(table.hand.frames).toHaveLength(reply.steps);
       const { cards } = reply.game.deal;
       const known = [...cards.slice(0, 2), ...table.hand.frames.at(-1)!.board];
-      if (!/opponent showed/.test(reply.words)) for (const card of cards) if (!known.includes(card)) expect(reply.block + reply.words).not.toMatch(new RegExp(card));
+      if (!/opponent showed/.test(reply.words)) for (const card of cards) if (!known.includes(card)) expect(reply.block + reply.words).not.toMatch(new RegExp(`${card}(?![a-z])`));
       expect(new Set(cards).size).toBe(9);
       if (!reply.can) break;
       reply = ask({ action: some(played(reply.game.deal)!), state: JSON.parse(JSON.stringify(reply.game)) as Session })!;

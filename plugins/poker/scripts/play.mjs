@@ -164,7 +164,8 @@ try {
   save = await press(/^Call/);
   await show({ block: lesson, started: false, kept: { state: save.state } });
   await ready();
-  assert.equal(await frame.getByRole("button", { name: "Return to lesson" }).count(), 1);
+  // It is there after another move too.
+  if (!(await has("Again, with other cards"))) await press(/^Call|^Check/);
   await frame.getByRole("button", { name: "Return to lesson" }).click();
   await onward.waitFor();
   assert.match(await frame.locator(".sim-track").textContent(), /13 \/ 13/);

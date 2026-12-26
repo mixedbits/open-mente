@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { deck } from "./equity.ts";
 import { BOARD, categoryOf, legal, netOf, played, STACK, STREETS, type Deal, type State } from "./holdem.ts";
 import { decide, shares } from "./opponent.ts";
-import { isLong, readSpot, type Spot, type Street } from "./spot.ts";
+import { isLong, readSpot, type Spot } from "./spot.ts";
 
 /** What is kept of a table. The cards nobody has seen yet are in it, and never in the words for the tutor. */
 export interface Session {
