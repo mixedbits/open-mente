@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FIGURES_BRIEF, FIGURES_HELP } from "figurefactory";
 import { mathUserPrompt } from "../packs/math/prompt.ts";
 import { lessonSystem } from "./lesson-prompt.ts";
-import { drawsGeometry, subjectFit } from "./subject-fit.ts";
+import { drawsGeometry, subjectFit, tutorShows } from "./subject-fit.ts";
 import type { ConceptView, Goal, Grade } from "../state/store.ts";
 
 const goal = (statement: string, audienceGrade: Grade | null = null, language = "en") => ({ statement, language, audienceGrade, targetLevel: "proficient", targetNote: null }) as unknown as Goal;
@@ -129,6 +129,11 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(drawsGeometry(goal("Learn calculus"), concept("math", "Volumes of revolution"))).toBe(true);
     expect(drawsGeometry(goal("Learn calculus"), concept("math", "Limits"))).toBe(false);
     expect(drawsGeometry(goal("Pass the geometry regents"), null)).toBe(true);
+    // A tutor is told how to show what fits its concept; without one, as before.
+    expect(tutorShows(goal("Get good at chess"), concept("general", "Forks and pins"))).toEqual({ geometry: false, vectors: false, graphs: false, artworks: false });
+    expect(tutorShows(goal("Learn the French Revolution"), concept("history", "The Terror")).artworks).toBe(true);
+    expect(tutorShows(goal("Learn calculus"), concept("math", "Limits"))).toMatchObject({ graphs: true, artworks: false });
+    expect(tutorShows(goal("Get good at chess"), null)).toEqual({ geometry: false, vectors: true, graphs: true, artworks: true });
   });
 });
 

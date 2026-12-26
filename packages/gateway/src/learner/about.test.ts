@@ -106,7 +106,7 @@ describe("what is written about a learner (their profile's About)", () => {
     const streamer: Streamer = {
       streamSimple: (_m, c) =>
         (async function* (): AsyncGenerator<StreamEvent> {
-          sent.push(`${c.systemPrompt ?? ""}\n${c.messages.map((m) => String(m.content)).join("\n")}`);
+          sent.push(`${c.systemPrompt ?? ""}\n${c.messages.map((m) => (typeof m.content === "string" ? m.content : m.content.map((b) => (b.type === "text" ? b.text : "")).join("\n"))).join("\n")}`);
           yield { type: "text_delta", delta: "Fine." };
           yield { type: "done", reason: "stop" };
         })(),

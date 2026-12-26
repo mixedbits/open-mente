@@ -3,7 +3,7 @@ import { WIDGET_CHARS } from "@openmente/plugin-sdk";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { FigureStage } from "../draw/figure-revise.ts";
-import { archiveConversation, archivedConversations, archivedMessages, askGoalTutor, clearGoalMessages, deleteArchived, unarchiveConversation, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
+import { archiveConversation, archivedConversations, archivedMessages, askGoalTutor, clearGoalMessages, deleteArchived, unarchiveConversation, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, GOAL_TUTOR_SYSTEM, otherGoalNames, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { withFigureOpen } from "../plugins/taking-part.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
@@ -36,7 +36,7 @@ const AskSchema = z.object({
 
 /**
  * The tutor on a goal's page (D94). `GET /api/goals/:id/tutor`: the conversation, and what one
- * question costs. `POST`: ask (one tutor call; a second when a proposed change has to be put right).
+ * question costs. `POST`: ask (one tutor call; one more when it asks for the other goals' concepts, and one when a proposed change has to be put right).
  * `DELETE`: clear the conversation. `POST /api/goals/:id/tutor/archive`: put it away and begin a new one (AR1);
  * `GET`, `POST` and `DELETE` of `…/archive/:at` read one put away, go on with it, and delete it. `POST /api/goals/:id/tutor/:message/apply|discard`: settle the
  * roadmap changes a reply proposed; no model is called.
@@ -95,16 +95,19 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
   if (one && method === "GET") {
     const config = await loadConfig(home);
     const model = chainFor(config, "tutor")[0] ?? null;
-    // What goes with every question: the roadmap, the other goals' concepts and the recent turns, at about four characters a token, and the instructions.
-    const ids = new Map<string, string>();
+    // What goes with every question: the roadmap, the other goals' names and the recent turns, at about four characters a token, and the instructions.
     const messages = goalMessages(store, goal.id);
     const history = messages.slice(-GOAL_TUTOR_HISTORY).reduce((chars, m) => chars + m.text.length, 0);
-    const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length + history) / 4);
+    const promptTokens = Math.ceil((GOAL_TUTOR_SYSTEM.length + roadmapForTutor(store, goal).text.length + otherGoalNames(store, goal).length + history) / 4);
+    // Asked for by the tutor when a question needs them, in a second call.
+    const otherConcepts = Math.ceil(otherGoalsForTutor(store, goal, new Map()).length / 4);
     // One question: the roadmap and the recent turns go with it. At its most (FX7): a proposed change the roadmap refuses
     // is asked for once more, and a picture asked for carries the figures help (FE4), and the tutor looks at it (D166).
     const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput: promptTokens };
+    // And once more with the other goals' concepts, when it asks for them.
+    const atMost = withDrawing(reply, otherConcepts).map((part) => (part.purpose === "tutor" ? { ...part, calls: [1, 3] as [number, number] } : part));
     const ectx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
-    const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
+    const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, atMost))]) : [null, null];
     sendJson(res, 200, { messages, archived: archivedConversations(store, goal.id), ask: model ? { estimate, more, model } : null });
     return true;
   }

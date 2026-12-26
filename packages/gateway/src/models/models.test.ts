@@ -201,6 +201,12 @@ describe("failover", () => {
     await expect(streamWithFallback(s, chainFor(config), config, { messages: [] }, () => {}, target)).rejects.toMatchObject({ ref: "a/one" });
   });
 
+  it("falls back after text nobody was reading (a reply read whole, asked live for its cached start)", async () => {
+    const s = streamer({ "a/one": [text("partial"), fail("cut off")], "b/two": [text("other"), { type: "done", reason: "stop" }] });
+    const result = await streamWithFallback(s, chainFor(config), config, { messages: [] }, () => {}, target, { live: true, unread: true, stablePrefix: true });
+    expect(result).toMatchObject({ ref: "b/two", text: "other" });
+  });
+
   it("asks the model for as much as the call asks for, not the 8,192 default", async () => {
     const asked: number[] = [];
     const s: Streamer = {

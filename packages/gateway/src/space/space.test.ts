@@ -547,6 +547,10 @@ describe("research spaces (RS1)", () => {
     const before = prompts.length;
     const again = await askTutor({ streamer: testStreamer, config }, store, goal, { question: "In short?" });
     expect(prompts.length - before).toBe(2);
+    // The copies go the same way both times, so the second try reads them from the cache.
+    const [tried, retried] = contents.slice(-2);
+    expect(retried!.stablePrefix).toBe(true);
+    expect((retried!.content as unknown[])[0]).toEqual((tried!.content as unknown[])[0]);
     expect(again.reply.sentences!.map((s) => s.text)).toEqual(["It is about encodings, in my own words."]);
 
     // A model failure mid-reply: an error event, and neither turn is saved.

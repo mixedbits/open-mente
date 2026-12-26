@@ -8,7 +8,7 @@ import { visionChain } from "../models/vision.ts";
 import { notesPrompt } from "../notes/notes.ts";
 import { tutorSystemPrompt } from "../session/grading.ts";
 import { checkGradedReply, GRADED_RULES, NO_OUTSIDE_HELP_REPLY, SAFE_FALLBACK, TUTOR_REPLY_TOKENS } from "../session/integrity.ts";
-import { drawsGeometry, type FigureSubject, subjectFit } from "../session/subject-fit.ts";
+import { tutorShows, type FigureSubject, subjectFit } from "../session/subject-fit.ts";
 import { WORKSHEET_SKILL_PACKS } from "../session/suggested.ts";
 import { tutorBrief } from "../standing/transcript.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -116,14 +116,14 @@ function lessonFigureSubjects(ctx: LessonContext): FigureSubject[] {
 }
 
 /** The tutor's instructions for this lesson: the goal, the concept, the key ideas, and what is known of the learner. */
-function tutorSystem(ctx: LessonContext): string {
+function tutorSystem(ctx: LessonContext, about?: Asked["about"]): string {
   const { store, goal, assets, bp } = ctx;
   const conceptId = bp.focus?.conceptId ?? null;
   const keyIdeas = assets.lesson ? assets.lesson.keyIdeas.join("; ") : null;
   const aboutLearner = [tutorBrief(store, goal, conceptId), notesPrompt(store, goal, conceptId)].filter(Boolean).join("\n\n") || null;
   const worksheet = !!bp.focus && WORKSHEET_SKILL_PACKS.includes(bp.focus.pack);
-  const geometry = drawsGeometry(goal, bp.focus);
-  const prompt = tutorSystemPrompt(goal, bp.focus?.title ?? null, keyIdeas, aboutLearner, { worksheet, geometry });
+  const shows = tutorShows(goal, bp.focus);
+  const prompt = tutorSystemPrompt(goal, bp.focus?.title ?? null, keyIdeas, aboutLearner, { worksheet, ...shows, graphs: shows.graphs || about === "graph" });
   return withCheckGuard(ctx, prompt);
 }
 
@@ -323,7 +323,7 @@ async function answer(ctx: LessonContext, { question: asked, quote, graded, abou
   // Worked out before anything is kept or streamed: a closed-book check open refuses the question.
   const gate = changeGate(ctx, graded);
   const changes = gate === "yes";
-  const system = withChangeRules(ctx, tutorSystem(ctx), gate);
+  const system = withChangeRules(ctx, tutorSystem(ctx, about), gate);
   // A highlighted passage travels with the question: kept in the conversation as a quote after it,
   // and given to the tutor as the thing being asked about.
   const question = withQuote(asked, quote) + (photo ? WITH_PHOTO : "");
