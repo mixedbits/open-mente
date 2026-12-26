@@ -9,7 +9,7 @@
       "twenty-one card game"
     ],
     "about": "Tables in lessons and with the tutor. Practice hands with a coach that says at once whether a move was right and why, and deals the hands you miss. Questions on totals, counts and decisions.",
-    "guidance": "Practice chips only. Rules: six decks, the dealer looks for blackjack before anyone plays and stands on soft 17, blackjack pays 3:2, double on two cards also after a split, one split of a pair, one card on split aces, late surrender, no insurance. Which move is right, what each is worth and why are in the facts: go by them and never work them out yourself. With simpleRule or byCount in the facts, the learner practices that: go by it first. In a question stop at the decision, with no hole card or future draws. Hi-Lo starts from zero for the deal. To have a claim checked beside one table, give it a line of its own: Player total: 11, Hi-Lo: +3 or Basic strategy: double, for the last step.",
+    "guidance": "Practice chips only. Rules: six decks, the dealer looks for blackjack before anyone plays and stands on soft 17, blackjack pays 3:2, double on two cards also after a split, one split of a pair, one card on split aces, late surrender, no insurance. Its basic strategy never surrenders. Which move is right, what each is worth and why are in the facts: go by them and never work them out yourself. With simpleRule or byCount in the facts, the learner practices that: go by it first. In a question stop at the decision, with no hole card or future draws. Hi-Lo starts from zero for the deal. To have a claim checked beside one table, give it a line of its own: Player total: 11, Hi-Lo: +3 or Basic strategy: double, for the last step.",
     "checks": true,
     "kinds": [
       {
@@ -36,7 +36,7 @@
       },
       {
         "name": "strategies",
-        "description": "This table's six beginner's rules, and its true-count index plays and bets. Basic strategy itself is in the facts.",
+        "description": "This table's five beginner's rules, and its true-count index plays and bets. Basic strategy itself is in the facts.",
         "arguments": {},
         "givesAnswer": true
       }
@@ -59,7 +59,7 @@
       ]
     }
   },
-  "version": "0.3.1",
+  "version": "0.4.0",
   "worker": "worker.mjs",
   "frame": "frame.js"
 }

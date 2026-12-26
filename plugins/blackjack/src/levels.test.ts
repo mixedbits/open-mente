@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
 import { answer } from "./answer.ts";
-import { cardsFor, judge, say, spotOf } from "./coach.ts";
+import { cardsFor, judge, say, SPOTS, spotOf } from "./coach.ts";
 import { advice, betAt, PLAYS, said, type How } from "./levels.ts";
 import { practice, restore } from "./practice.ts";
 import { actions, total, type Frame } from "./rules.ts";
-import { returns } from "./strategy.ts";
+import { returns, strategy } from "./strategy.ts";
 import { table } from "./table.ts";
 
 const RANKS = Array.from("A23456789TJQK");
@@ -31,7 +31,7 @@ test("the simple rules cover every hand, and give away under half a bet in a hun
     const all = returns(f);
     const next = (of: (rank: string) => number) => RANKS.reduce((sum, rank) => sum + of(rank), 0) / 13;
     const cost =
-      all[0]!.value - all.find((each) => each.action === move)!.value +
+      all.find((each) => each.action === strategy(f)[0])!.value - all.find((each) => each.action === move)!.value +
       (move === "hit" ? next((rank) => lost([...cards, rank], up, isSplit)) : move === "split" && cards[0] !== "A" ? 2 * next((rank) => lost([cards[0]!, rank], up, true)) : 0);
     known.set(key, cost);
     return cost;
@@ -49,7 +49,7 @@ test("each published index is where the plugin's own sums change the move, withi
     expect(said(frameOf(spot), counted(from + 0.1))!.move, spot).toBe(above);
     expect(said(frameOf(spot), counted(from - 0.1))!.move, spot).toBe(below);
     // With nothing counted it is basic strategy.
-    expect(advice(frameOf(spot), counted(0))[0]!.action, spot).toBe(returns(frameOf(spot))[0]!.action);
+    expect(advice(frameOf(spot), counted(0))[0]!.action, spot).toBe(strategy(frameOf(spot))[0]);
   }
 });
 test("a move is judged by what the learner goes by", () => {
@@ -59,15 +59,26 @@ test("a move is judged by what the learner goes by", () => {
   expect(say(judge(twelve, "hit", { level: "count", running: 9, decks: 4 }), 10)).toMatch(/^By the count: stand\. The true count \+2\.3 \(running \+9, 4 decks left\): stand from \+2, else hit\. Hitting costs /);
   expect(say(judge(twelve, "stand", simple), 10)).toMatch(/^Right\. With 12 to 16, stand against 2 to 6 .* Later, basic strategy says hit here\. From a 3 /);
   expect(judge(twelve, "hit", simple).isRight).toBe(true);
-  // 16 is given up at any count, and played by it once a card was drawn.
-  expect(said(at(["T", "6"], "T"), counted(5))).toBeUndefined();
+  expect(said(at(["T", "6"], "T"), counted(5))!.move).toBe("stand");
   expect(said(at(["T", "4", "2"], "T"), counted(5))!.move).toBe("stand");
   expect(said(at(["5", "5"], "T"), counted(5))!.move).toBe("double");
-  expect(said(at(["7", "7"], "T"), counted(4))!.move).toBe("surrender");
+  // Doubled at any count, as the chart has it.
+  expect(advice(at(["7", "2"], "2"), counted(-5))[0]!.action).toBe("double");
   expect(said(at(["7", "7"], "6"), counted(4))).toBeUndefined();
   // At zero the words agree with the move.
   expect(said(at(["T", "2"], "4"), counted(0))).toMatchObject({ move: "stand", why: expect.stringContaining("stand from 0") });
   expect(said(at(["T", "4", "2"], "T"), counted(0))).toMatchObject({ move: "hit", why: expect.stringContaining("stand above 0") });
+});
+test("what is said agrees with the bars, whatever the count", () => {
+  for (const spot of SPOTS) for (let running = -6; running <= 6; running++) {
+    const f = frameOf(spot), how = counted(running);
+    const [first, ...others] = advice(f, how);
+    const { why } = judge(f, first!.action, how);
+    if (!said(f, how)) expect(why.includes("comes to more"), `${spot} at ${running}`).toBe(others.some((each) => each.value > first!.value + 1e-9));
+  }
+  // By the simple rules the bars begin with basic strategy, which never surrenders.
+  const { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Th\nplayer: Tc6s" });
+  expect(practice({ action: "hit", state: { ...game, level: "simple" } }).worth![0]!.action).toBe("hit");
 });
 test("the bet goes up with the count, and is spoken of when it matters", () => {
   expect([-3, 0, 1.9, 2, 3.5, 4, 9].map(betAt)).toEqual([10, 10, 10, 25, 50, 100, 100]);
@@ -101,7 +112,7 @@ test("practice by the count deals hands it decides, with a count near where they
 });
 test("a play missed by the count is dealt again with a count near where it changes, and a count made up ends with the practice", () => {
   const { game } = practice({ action: "deal" });
-  for (const [spot, from] of [["hard 12+ v 2", 3], ["5,5 v T", 4], ["7,7 v T", 3]] as const) {
+  for (const [spot, from] of [["hard 12+ v 2", 3], ["5,5 v T", 4], ["hard 16 v 9", 5]] as const) {
     let met = 0;
     for (let n = 0; n < 60; n++) {
       const drilled = practice({ action: "next", state: { ...game, block: "kind: blackjack.table\ndealer: 6d\nplayer: ThTs\nmoves: s / Tc 9c", drill: true, level: "count", shoe: [], prior: 0, record: { right: 0, decided: 1, owed: { [spot]: 2 } } } });

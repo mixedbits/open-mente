@@ -10,7 +10,7 @@ export function made<K extends keyof HTMLElementTagNameMap>(name: K, className =
 
 const PARTS = ["Hard totals", "With an ace", "Pairs"];
 const partOf = (row: string) => (row.includes(",") ? 2 : row.startsWith("soft") ? 1 : 0);
-const LEGEND = [["H", "hit"], ["S", "stand"], ["D", "double, or hit when you can't"], ["Ds", "double, or stand"], ["P", "split"], ["R", "surrender, or hit"]] as const;
+const LEGEND = [["H", "hit"], ["S", "stand"], ["D", "double, or hit when you can't"], ["Ds", "double, or stand"], ["P", "split"]] as const;
 const card = (rank: string) => rank.replace("T", "10");
 function rowName(row: string): string {
   if (row === "hard 8") return "5–8";
@@ -56,7 +56,7 @@ export function strategyChart(at: string | undefined, missed: string[]): HTMLEle
   }
   if (here) legend.append(made("span", "", "Outlined: this hand"));
   if (owed.size) legend.append(made("span", "", "Dot: one you still miss"));
-  whole.append(made("p", "", "Your hand down the side, the dealer's card along the top."), tables, legend);
+  whole.append(made("p", "", "Your hand down the side, the dealer's card along the top. From “Optimal Blackjack Strategy”, a paper at Texas A&M University."), tables, legend);
   return whole;
 }
 
@@ -72,7 +72,7 @@ export function levelGuide(level: Level): HTMLElement {
   const plays = made("div", "plays");
   plays.append(...PLAYS.map((play) => made("span", "", inLine(play))));
   whole.append(
-    made("p", "", "Divide the running count by the decks left for the true count. It changes these moves; all others are the chart's. Drawn: on three cards or more, or after a split."),
+    made("p", "", "Divide the running count by the decks left for the true count. It changes these moves; all others are the chart's."),
     plays,
     made("p", "", BET_RULE + " Where insurance is offered, take it from +3."),
   );
@@ -97,7 +97,6 @@ export function worthBars(all: { action: string; value: number }[], bet: number,
     row.append(made("span", "", move[0]!.toUpperCase() + move.slice(1) + (move === action ? " (you)" : "")), track, made("span", "value", chips(value * bet)));
     list.append(row);
   });
-  // An ace and a two against a five: see `returns`.
-  if (all.some((each) => each.value > all[0]!.value)) list.append(made("p", "", "Too close to call by these sums: the published strategy says " + all[0]!.action + "."));
+  if (all.some((each) => each.value > all[0]!.value)) list.append(made("p", "", "The strategy says " + all[0]!.action + ", though by these sums another move comes to more."));
   return list;
 }

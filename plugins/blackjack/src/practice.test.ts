@@ -105,6 +105,27 @@ test("a hint read and put away is still help, and an older table takes up what w
   expect(practice({ action: "resume", state: start, from: since }).game).toMatchObject({ block: start.block, won: 70, record: since.record });
   expect(practice({ action: "resume", state: since, from: start }).game.record).toEqual(since.record);
 });
+test("a table begun anew has no score, keeps what was chosen, and isn't undone by an older one", () => {
+  const old = { ...practice({ action: "deal" }).game, won: -60, bet: 25, level: "simple" as const, past: ["a hand"], record: { right: 11, decided: 12, owed: { "hard 16 v T": 2 } } };
+  const reply = practice({ action: "reset", state: old });
+  expect(reply).toMatchObject({ isNewShoe: true, game: { bet: 25, level: "simple", record: { right: 0, decided: 0, owed: {} }, resets: 1 } });
+  expect(reply.game.won).toBeOneOf([0, 37.5, -25]); // A blackjack ends the hand as it is dealt.
+  const saved = restore(JSON.parse(JSON.stringify(reply.game)));
+  const opened = practice({ action: "resume", state: old, from: saved }).game;
+  expect(opened).toMatchObject({ block: old.block, won: saved.won, record: saved.record, resets: 1 });
+  expect(opened.past).toEqual(saved.past);
+  expect(practice({ action: "resume", state: saved, from: old }).game.record.decided).toBe(0);
+  expect(() => restore({ ...saved, resets: "1" })).toThrow();
+});
+test("what a better move than the strategy's gains is in the average once", () => {
+  const start = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Ah\nplayer: Ac2s\nbet: 100" }).game;
+  // The next card is a five, then a two. The first in the shoe is the dealer's.
+  const next = (shoe: string[], rank: string) => shoe.push(...shoe.splice(shoe.findIndex((card, i) => i > 0 && card[0] === rank), 1));
+  next(start.shoe, "5");
+  const drawn = practice({ action: "hit", state: start }).game;
+  next(drawn.shoe, "2");
+  expect(practice({ action: "hit", state: drawn }).game.playing!.average).toBe(drawn.playing!.average);
+});
 test("a new shoe is said to be new, and one left by a drill isn't gone on with", () => {
   let reply = practice({ action: "deal" });
   expect(reply.isNewShoe).toBe(true);
@@ -118,7 +139,7 @@ test("each hand finished is told as what best play gives, what was given away an
   let { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Th\nplayer: Tc6s\nbet: 50" });
   game = practice({ action: "stand", state: game }).game;
   expect(game.playing).toBeUndefined();
-  expect(game.past).toEqual([expect.stringMatching(/^hard 16 v T, bet 50, net -?50: average -25, given away 2(\.\d)? \(stand for surrender\), luck -?[\d.]+$/)]);
+  expect(game.past).toEqual([expect.stringMatching(/^hard 16 v T, bet 50, net -?50: average -26\.9, given away 0\.1 \(stand for hit\), luck -?[\d.]+$/)]);
   let decisions = 0;
   for (let n = 0; n < 400; n++) {
     const frame = table(game.block).frames.at(-1)!;
@@ -145,11 +166,11 @@ test("a hand is told with what it was judged by, its first bet and what was done
     return (state as { past: string[] }).past.at(-1);
   };
   expect(last(start("dealer: 6d\nplayer: 5s6c"), "double")).toMatch(/^hard 11 v 6, bet 10, doubled, net -?\d+: average 6\.\d, given away 0, luck/);
-  // Nines are split only by one who knows more than the six rules, and that is no luck.
+  // Nines are split only by one who knows more than the five rules, and that is no luck.
   const nines = start("dealer: 6d\nplayer: 9s9c", "simple");
   expect(last(nines, "stand")).toMatch(/average 2\.8 by the simple rules, given away 0,/);
   expect(practice({ action: "split", state: nines }).game.playing!.average).toBeCloseTo(4.5, 0);
-  expect(last(start("dealer: Th\nplayer: Tc6s", "count"), "surrender")).toMatch(/ by the count, given away 0, luck 0$/);
+  expect(last(start("dealer: Th\nplayer: Tc6s", "count"), "surrender")).toMatch(/ by the count, given away 0, next to nothing \(surrender for (hit|stand)\), luck 0$/);
   // The other hand's result isn't luck of this one's.
   expect(last(start("dealer: 6d\nplayer: 8h8s\nmoves: p3sKh s"), "stand")).toMatch(/^hard 18 v 6, bet 10, split, net -?\d+: taken up after a split, given away 0$/);
 });

@@ -151,11 +151,11 @@ try {
   await click("Chart");
   await frame.locator('.bj-chart td.here', { hasText: "H this hand" }).waitFor();
   assert.equal(await frame.locator(".bj-chart td").count(), 280);
-  assert(await page.evaluate(() => events.some((e) => e.type === "large" && e.on)));
+  await page.waitForFunction(() => events.some((e) => e.type === "large" && e.on));
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("dialog").scrollWidth <= innerWidth));
   await page.keyboard.press("Escape");
   await frame.locator(".bj-chart").waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => events.filter((e) => e.type === "large").at(-1).on), false);
+  await page.waitForFunction(() => events.filter((e) => e.type === "large").at(-1).on === false);
   assert.equal(await frame.evaluate(() => document.activeElement.textContent), "Chart");
   await click("Chart");
   await page.evaluate(() => frames[0].postMessage({ om: "widget", type: "small" }, "*"));
@@ -249,7 +249,7 @@ try {
   await click("Simple");
   await frame.locator('[aria-pressed="true"]', { hasText: "Simple" }).waitFor();
   await click("Chart");
-  assert.equal(await frame.locator(".bj-level li").count(), 6);
+  assert.equal(await frame.locator(".bj-level li").count(), 5);
   await click("Close");
   await click("Stand");
   await frame.getByText(/^Right\. With 12 to 16, .* Later, basic strategy says hit here\./).waitFor();
@@ -262,7 +262,7 @@ try {
   await frame.getByText(/Running count .*, [\d.]+ decks? left\./).waitFor();
   assert.match(await page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).words), / Level\[count -?\d+ [\d.]+\]$/);
   await click("Chart");
-  assert.equal(await frame.locator(".bj-level .plays span").count(), 21);
+  assert.equal(await frame.locator(".bj-level .plays span").count(), 16);
   assert(await frame.evaluate(() => document.querySelector("dialog").scrollWidth <= innerWidth));
   await page.keyboard.press("Escape");
   // Played on from while it still closes up, the hand has its whole room at once; and in a low window the keyboard's button is in view after a return.
@@ -290,6 +290,35 @@ try {
   await click("Chart");
   await page.waitForFunction(() => scrollY < 20);
   await click("Close");
+  // What the coach says takes the room it needs, and the next hand holds none for it: the settings stand right under the moves.
+  await page.locator("iframe").evaluate((el) => (el.width = "640"));
+  await show({ block: "kind: blackjack.table\nplayer: Tc9s\ndealer: 6h" });
+  await click("Play from here");
+  const gap = () => frame.evaluate(() => {
+    const [bar, settings] = [...document.querySelectorAll(".bj-bar")].map((el) => el.getBoundingClientRect());
+    return settings.top - bar.bottom;
+  });
+  assert((await gap()) < 30, "no gap before the first move: " + (await gap()));
+  await click("Stand");
+  await frame.locator(".bj-worth").waitFor();
+  assert((await gap()) > 60);
+  await click("Next hand");
+  await frame.locator(".bj-worth").waitFor({ state: "detached" });
+  assert((await gap()) < 30, "no gap on the next hand: " + (await gap()));
+  // Begun anew only when asked twice, and by keyboard.
+  const kept = () => page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state.game);
+  assert((await kept()).record.decided > 0);
+  await frame.getByRole("button", { name: "Reset", exact: true }).dblclick();
+  assert.equal(await focused(), "Clear score and misses?");
+  // A key held down goes on being pressed.
+  await page.waitForTimeout(600);
+  await frame.evaluate(() => { window.held = []; document.activeElement.addEventListener("keydown", (e) => held.push(e.defaultPrevented)); document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, cancelable: true, bubbles: true })); });
+  assert.equal(await frame.evaluate(() => held[0]), true);
+  assert((await kept()).record.decided > 0);
+  await page.keyboard.press("Enter");
+  await frame.getByRole("button", { name: "Reset", exact: true }).waitFor();
+  assert.equal((await kept()).record.decided, 0);
+  assert.equal(await focused(), "Reset");
   console.log("Exercise generation, answer, offline grading and read-only review passed.");
   console.log("Split, hints, restore, dealer settlement and next hand passed.");
   console.log("Worker, still, replay, narrow dark frame, touch, keyboard, mouse and graded decision passed.");
