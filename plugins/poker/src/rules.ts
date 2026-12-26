@@ -71,7 +71,7 @@ export interface Legal {
 const other = (seat: Seat): Seat => (seat ? 0 : 1);
 const RANKS = "23456789TJQKA";
 /** A bet and four raises on one street of a fixed-limit game, as at the World Series of Poker. */
-const MOST_BETS = 5;
+export const MOST_BETS = 5;
 
 export function legal({ game, stakes, toAct, isDraw, stacks, paid, least, street, raises, pot }: State): Legal | undefined {
   if (toAct === undefined || isDraw) return undefined;

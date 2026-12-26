@@ -54,6 +54,22 @@ goes back to the same step. It isn't offered in a question.
 The tutor gets the hand as the learner sees it. Cards not yet seen are kept with the table, so that it can go on, and are never
 in the words or the picture.
 
+## Build a hand
+
+**Build a hand**, beside Stakes and Hands, sets up a hand the learner saw, on TV for example: Hold’em, Omaha or Omaha Hi/Lo, with two to
+nine players listed from the button on, their stacks, and the cards that were seen. Then each move is tapped in at the table, and
+the board cards are picked as they come. Only what the rules allow is offered: whose turn it is, the least and the most that may be bet,
+side pots and split pots are worked out (`src/build.ts`). When a hand is shown down without its cards known, the table asks for them,
+and if nobody showed, for who won.
+
+**Go over it** steps through the finished hand, and the tutor is told the step shown. **Play from here** works as under a lesson's hand.
+The hand is kept after every move, so one that isn't finished can be gone on with, and a finished one changed. The table draws eight
+players and forty steps: players without a bet are left out if there are more, and a move that makes the hand too long is refused.
+No hands come with the plugin.
+
+`node plugins/poker/scripts/recorded.ts <phh-dataset>/data/pluribus` checks the rules against 10,000 published six-player hands
+([phh-dataset](https://github.com/uoftcprg/phh-dataset), MIT): each must end with the chips recorded.
+
 ## Replay a recorded hand
 
 ```interactive
@@ -146,8 +162,8 @@ OPENMENTE_PLUGINS="$PWD/plugins/poker/dist" pnpm dev
 ```
 
 `pnpm --filter @openmente/plugin-poker test` checks the worker and lesson grammar.
-With Chromium installed for Playwright, run `node plugins/poker/scripts/browser.mjs` and
-`node plugins/poker/scripts/play.mjs` from the root.
+With Chromium installed for Playwright, run `node plugins/poker/scripts/browser.mjs`,
+`node plugins/poker/scripts/play.mjs` and `node plugins/poker/scripts/builder.mjs` from the root.
 
 ## Reproduce the data
 
@@ -169,4 +185,4 @@ node scripts/preflop.ts
 ```
 
 The standalone release includes the exercise data, PokerKit rank tables and license notices, and the
-bundled worker and frame. More than two players is a later roadmap step.
+bundled worker and frame. Playing against more than one opponent is a later roadmap step.

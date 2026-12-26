@@ -1,4 +1,5 @@
 import { numeric, oneOf } from "@openmente/simulation-sdk/grading";
+import { build } from "./build.ts";
 import { equity, rangeEquity } from "./equity.ts";
 import { tables, inspect, callEv } from "./model.ts";
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
@@ -111,8 +112,9 @@ export function answer(request: PluginRequest) {
           ? grade(request.answer)
           : null;
       case "ask": {
-        const data = request.data as { spot?: unknown; given?: unknown } | null;
+        const data = request.data as { spot?: unknown; given?: unknown; action?: unknown; hand?: unknown } | null;
         if (request.kind !== "table") return null;
+        if (data?.action === "build") return build(data.hand);
         if (data?.spot !== KEY) return practice(data);
         const result = grade(data.given);
         return result ? { ...result, strategy } : null;
