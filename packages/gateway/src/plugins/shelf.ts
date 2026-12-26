@@ -40,8 +40,8 @@ export class PluginShelf {
   #loading: Promise<void> = Promise.resolve();
   /** What is done with the plugins' files, one thing after another: each finds them as the last one left them. */
   #turn: Promise<unknown> = Promise.resolve();
-  /** The plugins being added, so that one asked for twice is added once; and whether one was removed meanwhile. */
-  readonly #adding = new Map<string, { done: Promise<void>; removed: boolean }>();
+  /** The plugins being added, so that one asked for twice is added once; how much of each has come, and whether it was removed meanwhile. */
+  readonly #adding = new Map<string, { done: Promise<void>; removed: boolean; bytes: number }>();
   /** Where each plugin that runs is, so that one that hasn't changed is left running. */
   readonly #at = new Map<string, string>();
   #refreshing: Promise<void> | undefined;
@@ -63,6 +63,11 @@ export class PluginShelf {
 
   isAdding(id: string): boolean {
     return this.#adding.has(id);
+  }
+
+  /** The plugins being added, each with how many bytes of it have come. */
+  adding(): Record<string, number> {
+    return Object.fromEntries([...this.#adding].map(([id, { bytes }]) => [id, bytes]));
   }
 
   /** Until what is on the shelf is known: before that, "no plugins" would be a wrong answer. */
@@ -137,16 +142,16 @@ export class PluginShelf {
   add(offer: Offer): Promise<void> {
     const under = this.#adding.get(offer.id);
     if (under) return under.done;
-    const adding = { done: Promise.resolve(), removed: false };
-    adding.done = this.#add(offer, () => adding.removed).finally(() => this.#adding.delete(offer.id));
+    const adding = { done: Promise.resolve(), removed: false, bytes: 0 };
+    adding.done = this.#add(offer, () => adding.removed, (bytes) => (adding.bytes = bytes)).finally(() => this.#adding.delete(offer.id));
     this.#adding.set(offer.id, adding);
     return adding.done;
   }
 
-  async #add(offer: Offer, isRemoved: () => boolean): Promise<void> {
+  async #add(offer: Offer, isRemoved: () => boolean, onBytes: (bytes: number) => void): Promise<void> {
     const { catalogue } = this.#options;
     if (!catalogue) throw new CatalogueError("Plugins can't be added here.");
-    const archive = await catalogue.archive(offer);
+    const archive = await catalogue.archive(offer, onBytes);
     await this.#inTurn(async () => {
       if (isRemoved()) throw new CatalogueError("The plugin was removed while it was being added, so it wasn't.");
       const before = this.#host.versionOf(offer.id);

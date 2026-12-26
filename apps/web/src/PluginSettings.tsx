@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LuArrowUp, LuPlus, LuTrash2 } from "react-icons/lu";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 
@@ -7,33 +8,50 @@ export function PluginSettings() {
   const [list, setList] = useState<api.PluginList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The plugin being downloaded, and whether the published list is being fetched. */
-  const [adding, setAdding] = useState<string | null>(null);
+  /** The plugins being downloaded, each with how many bytes have come, and whether the published list is being fetched. */
+  const [adding, setAdding] = useState<Record<string, number>>({});
   const [looking, setLooking] = useState(true);
   /** What the published list is told by: it comes on its own, and holds up nothing else. */
   const [note, setNote] = useState<string | null>(null);
   const changes = useRef(0);
-  const run = async (action: () => Promise<api.PluginList>) => {
+  const change = async (action: () => Promise<api.PluginList>) => {
     changes.current++;
-    setBusy(true);
     setError(null);
     try {
       setList(await action());
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setBusy(false);
+      changes.current++;
     }
   };
-  const add = (id: string) => {
-    setAdding(id);
-    void run(() => api.addPlugin(id)).finally(() => setAdding(null));
+  const run = async (action: () => Promise<api.PluginList>) => {
+    setBusy(true);
+    await change(action).finally(() => setBusy(false));
   };
+  // A download holds up nothing else: the other plugins can be turned on, removed or added meanwhile.
+  const add = (id: string, bytes = 0) => {
+    setAdding((now) => ({ ...now, [id]: bytes }));
+    void change(() => api.addPlugin(id)).finally(() => setAdding(({ [id]: _done, ...rest }) => rest));
+  };
+  const isAdding = Object.keys(adding).length > 0;
+  useEffect(() => {
+    if (!isAdding) return;
+    const timer = setInterval(() => {
+      api.listPlugins().then(({ adding: came }) => setAdding((now) => Object.fromEntries(Object.entries(now).map(([id, bytes]) => [id, Math.max(bytes, came[id] ?? 0)]))), () => undefined);
+    }, 300);
+    return () => clearInterval(timer);
+  }, [isAdding]);
   // What is here is shown at once; what there is to add comes when the list does.
   useEffect(() => {
     let gone = false;
     const look = async () => {
-      await run(api.listPlugins);
+      await run(async () => {
+        const here = await api.listPlugins();
+        // Being added when this page was left: asked for again, that is the same download.
+        if (!gone) for (const [id, bytes] of Object.entries(here.adding)) add(id, bytes);
+        return here;
+      });
       let before = changes.current;
       try {
         let found = await api.findPlugins();
@@ -60,16 +78,16 @@ export function PluginSettings() {
     <section className="page">
       <div className="page-head">
         <h1>Plugins</h1>
-        <p className="lede">A plugin makes the app better at one kind of learning. One you add is off until you turn it on here. Turn it off or remove it whenever you like, for everyone who learns with this app: your lessons stay, and its figures are shown as pictures.</p>
+        <p className="lede">A plugin makes the app better at one kind of learning. One you add is off until you turn it on here, for everyone who learns with this app.</p>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {note && <p className="hint warn-text" role="status">{note}</p>}
-      {list && <PluginRows list={list} busy={busy} looking={looking} adding={adding} onAdd={add} onTurn={(id, on) => void run(() => api.turnPlugin(id, on))} onRemove={(id) => void run(() => api.removePlugin(id))} />}
+      {list && <PluginRows list={list} busy={busy} looking={looking} adding={adding} onAdd={(id) => add(id)} onTurn={(id, on) => void run(() => api.turnPlugin(id, on))} onRemove={(id) => void run(() => api.removePlugin(id))} />}
     </section>
   );
 }
 
-export function PluginRows({ list, busy, looking = false, adding = null, onAdd, onTurn, onRemove }: { list: api.PluginList; busy: boolean; looking?: boolean; adding?: string | null; onAdd: (id: string) => void; onTurn: (id: string, on: boolean) => void; onRemove: (id: string) => void }) {
+export function PluginRows({ list, busy, looking = false, adding = {}, onAdd, onTurn, onRemove }: { list: api.PluginList; busy: boolean; looking?: boolean; adding?: Record<string, number>; onAdd: (id: string) => void; onTurn: (id: string, on: boolean) => void; onRemove: (id: string) => void }) {
   const { plugins, refused } = list;
   const updates = new Map(list.offers.filter((offer) => offer.update).map((offer) => [offer.id, offer]));
   const more = list.offers.filter((offer) => !offer.update);
@@ -77,33 +95,43 @@ export function PluginRows({ list, busy, looking = false, adding = null, onAdd, 
     <>
       {plugins.length + refused.length + more.length === 0 && <div className="panel"><p className="muted plugin-none">{looking ? "Looking for plugins…" : "You have no plugins, and there are none to add yet. They will be listed here when there are."}</p></div>}
       {refused.map((plugin) => (
-        <div key={plugin.id} className="panel plugin-row">
-          <div>
-            <strong>{plugin.name}</strong> <span className="badge muted">Not turned on</span>
-            <p className="error-text" role="alert">{plugin.message}</p>
+        <div key={plugin.id} className="panel plugin-card">
+          <div className="plugin-head">
+            <h2>{plugin.name}</h2>
+            <span className="badge muted">Not turned on</span>
+            <Remove name={plugin.name} busy={busy || plugin.id in adding} onRemove={() => onRemove(plugin.id)} ask={`Remove ${plugin.name} from this computer?`} />
           </div>
-          <Remove name={plugin.name} busy={busy} onRemove={() => onRemove(plugin.id)} ask={`Remove ${plugin.name} from this computer?`} />
+          <p className="error-text" role="alert">{plugin.message}</p>
         </div>
       ))}
-      {plugins.map((plugin) => (
-        <div key={plugin.id} className="panel plugin-row">
-          <div>
-            <strong>{plugin.title}</strong>{" "}
-            <span className="hint">{plugin.version ? `version ${plugin.version}` : "being written, from a folder"}</span>
+      {plugins.map((plugin) => {
+        const update = updates.get(plugin.id);
+        return (
+          <div key={plugin.id} className="panel plugin-card">
+            <div className="plugin-head">
+              <h2>{plugin.title} <span className="hint">{plugin.version ?? "being written, from a folder"}</span></h2>
+              <label className="plugin-switch">
+                {plugin.enabled ? "On" : "Off"}
+                <input type="checkbox" role="switch" checked={plugin.enabled} aria-label={plugin.title} aria-disabled={busy} onChange={(e) => busy || onTurn(plugin.id, e.target.checked)} />
+              </label>
+              <Remove name={plugin.title} busy={busy || plugin.id in adding} onRemove={() => onRemove(plugin.id)} ask={`Remove ${plugin.title} from this computer? Your lessons and what you saved with it stay; its figures become pictures. You can add it again.`} />
+            </div>
             {plugin.about && <p>{plugin.about}</p>}
             <p className="hint">Used in goals about {plugin.subjects.join(", ")}.{plugin.parts.length > 0 && ` It adds ${listed(plugin.parts)}.`}</p>
             {plugin.enabled && plugin.failing && <p className="hint warn-text">It failed several times just now, so it is left out for a few minutes. If this goes on, turn it off.</p>}
+            {update && (
+              <div className="plugin-update">
+                {plugin.id in adding ? <Download offer={update} bytes={adding[plugin.id]!} /> : (
+                  <>
+                    <span>Version {update.version} is out <span className="hint">· {megabytes(update.size)}</span></span>
+                    <button type="button" className="btn small" aria-label={`Update ${plugin.title}`} onClick={() => onAdd(plugin.id)}><LuArrowUp aria-hidden="true" /> Update</button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
-          <div className="plugin-actions">
-            <label className="plugin-switch">
-              <input type="checkbox" role="switch" checked={plugin.enabled} aria-label={plugin.title} aria-disabled={busy} onChange={(e) => busy || onTurn(plugin.id, e.target.checked)} />
-              {plugin.enabled ? "On" : "Off"}
-            </label>
-            {updates.has(plugin.id) && <AddButton offer={updates.get(plugin.id)!} busy={busy} adding={adding} onAdd={onAdd} />}
-            <Remove name={plugin.title} busy={busy} onRemove={() => onRemove(plugin.id)} ask={`Remove ${plugin.title}? Its figures stay as pictures.`} />
-          </div>
-        </div>
-      ))}
+        );
+      })}
       {more.length > 0 && (
         <div className="plugin-more">
           <h2>Plugins you can add</h2>
@@ -111,26 +139,32 @@ export function PluginRows({ list, busy, looking = false, adding = null, onAdd, 
         </div>
       )}
       {more.map((offer) => (
-        <div key={offer.id} className="panel plugin-row">
-          <div>
-            <strong>{offer.title}</strong> <span className="hint">version {offer.version} · {megabytes(offer.size)}</span>
-            <p>{offer.about}</p>
-            <p className="hint">Used in goals about {offer.subjects.join(", ")}.</p>
+        <div key={offer.id} className="panel plugin-card">
+          <div className="plugin-head">
+            <h2>{offer.title} <span className="hint">{offer.version} · {megabytes(offer.size)}</span></h2>
+            {!(offer.id in adding) && <button type="button" className="btn small secondary" aria-label={`Add ${offer.title}`} onClick={() => onAdd(offer.id)}><LuPlus aria-hidden="true" /> Add</button>}
           </div>
-          <div className="plugin-actions"><AddButton offer={offer} busy={busy} adding={adding} onAdd={onAdd} /></div>
+          <p>{offer.about}</p>
+          <p className="hint">Used in goals about {offer.subjects.join(", ")}.</p>
+          {offer.id in adding && <div className="plugin-update"><Download offer={offer} bytes={adding[offer.id]!} /></div>}
         </div>
       ))}
     </>
   );
 }
 
-function AddButton({ offer, busy, adding, onAdd }: { offer: api.PluginOffer; busy: boolean; adding: string | null; onAdd: (id: string) => void }) {
-  const [does, doing] = offer.update ? ["Update", "Updating"] : ["Add", "Adding"];
-  const isAdding = adding === offer.id;
+/** How far a download is; once all of it has come, it is checked and put in. */
+function Download({ offer, bytes }: { offer: api.PluginOffer; bytes: number }) {
+  const percent = Math.min(100, Math.floor((bytes / offer.size) * 100));
+  const says = percent < 100 ? `Downloading ${offer.version}…` : "Installing…";
   return (
-    <button type="button" className={`btn small ${offer.update ? "ghost" : ""}`} disabled={busy} aria-busy={isAdding} aria-label={`${isAdding ? doing : does} ${offer.title}`} title={offer.update ? `Version ${offer.version}, ${megabytes(offer.size)}` : undefined} onClick={() => onAdd(offer.id)}>
-      {isAdding ? `${doing}…` : does}
-    </button>
+    <div className="plugin-download">
+      <span>{says}</span>
+      <span className="hint">{percent}% of {megabytes(offer.size)}</span>
+      <div className="plugin-bar" role="progressbar" aria-label={`${offer.update ? "Updating" : "Adding"} ${offer.title}`} aria-valuenow={percent} aria-valuetext={`${says} ${percent}%`}>
+        <span style={{ width: `${percent}%` }} />
+      </div>
+    </div>
   );
 }
 
@@ -139,7 +173,7 @@ export function megabytes(bytes: number): string {
 }
 
 function Remove({ name, busy, ask, onRemove }: { name: string; busy: boolean; ask: string; onRemove: () => void }) {
-  return <ConfirmButton className="btn ghost small" ask={ask} yes="Remove" disabled={busy} label={`Remove ${name}`} onConfirm={onRemove}>Remove</ConfirmButton>;
+  return <ConfirmButton className="icon-btn" ask={ask} yes="Remove" disabled={busy} label={`Remove ${name}`} onConfirm={onRemove}><LuTrash2 aria-hidden="true" /></ConfirmButton>;
 }
 
 function listed(parts: string[]): string {

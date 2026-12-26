@@ -45,6 +45,8 @@ export interface PluginList {
   refused: { id: string; name: string; message: string }[];
   /** From the published list, as it was last fetched. */
   offers: PluginOffer[];
+  /** The ones being added now, each with how many bytes of it have come. */
+  adding: Record<string, number>;
   /** Why nothing can be added now, said when the list was fetched. */
   note?: string | null;
 }
