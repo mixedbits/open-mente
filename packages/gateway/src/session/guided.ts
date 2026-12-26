@@ -7,6 +7,7 @@ import { bandOf } from "../learner/band.ts";
 import { guidedExamples, type LessonLength } from "./lesson-length.ts";
 import { examplesFound, proveWorkedExamples } from "./lesson-prove.ts";
 import { LessonSchema, type VerifiedLesson } from "./lesson-schema.ts";
+import { asksForSmallerReply, SMALL_REPLY } from "../space/change-request.ts";
 import { subjectFit } from "./subject-fit.ts";
 import { recordCodeStep } from "../models/build-record.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -59,8 +60,8 @@ const ReplySchema = z.object({
   keyIdeas: z.array(z.string()),
   commonMistakes: z.array(z.string()).default([]),
   cards: z.array(z.object({ front: z.string(), back: z.string() })),
-  // (A rubric of one point may come as that point alone.)
-  checkQuestions: z.array(z.object({ question: z.string(), rubric: z.union([z.array(z.string()), z.string().transform((point) => [point])]), objective: z.unknown().optional() })),
+  // (A rubric may come as one text: its lines, or numbered points, are its points.)
+  checkQuestions: z.array(z.object({ question: z.string(), rubric: z.union([z.array(z.string()), z.string().transform((all) => all.split(/\n+|\s+(?=\d[.)]\s)/).filter((point) => point.trim()))]), objective: z.unknown().optional() })),
 });
 
 /**
@@ -122,7 +123,12 @@ export async function writeGuidedLesson(deps: LlmDeps & { verifier?: Verifier },
   const seen = scans && scans.images.length && scans.chain.length ? scans : null;
   if (!opts.sources && !seen) throw new Error("This lesson has no reading to be guided by.");
   const user = seen ? `${request(goal, concept, opts)}\n\n${seen.prompt}`.trim() : request(goal, concept, opts);
-  const { value, model } = await jsonCall(deps, "tutor", "lesson_guided", system(goal, concept, opts.length), user, GuidedSchema, { ...LESSON_CALL, ...(seen ? { images: seen.images, chain: seen.chain } : {}) });
+  const call = (maxTokens: number) => jsonCall(deps, "tutor", "lesson_guided", system(goal, concept, opts.length), user, GuidedSchema, { ...LESSON_CALL, maxTokens, ...(seen ? { images: seen.images, chain: seen.chain } : {}) });
+  // A model that writes no reply that long is asked for a shorter one.
+  const { value, model } = await call(LESSON_CALL.maxTokens).catch((err: unknown) => {
+    if (!asksForSmallerReply(err)) throw err;
+    return call(SMALL_REPLY);
+  });
   const workedExamples = await proveWorkedExamples(deps.verifier, concept, value.workedExamples);
   if (value.workedExamples.length) recordCodeStep("Prove the worked examples", examplesFound(value.workedExamples.length, workedExamples));
   return { lesson: { ...value, sections: [], workedExamples, guided: true }, model };
