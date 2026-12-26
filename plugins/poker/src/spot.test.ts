@@ -3,7 +3,7 @@ import { randomStream } from "@openmente/simulation-sdk";
 import { sample } from "@openmente/simulation-sdk/math";
 import { answer } from "./answer.ts";
 import { deck } from "./equity.ts";
-import { legal, played, type Deal } from "./holdem.ts";
+import { legal, played, type Deal } from "./rules.ts";
 import { practice, seen, type Session } from "./practice.ts";
 import { readSpot, spotAt } from "./spot.ts";
 import { readTable } from "./table.ts";
@@ -23,17 +23,17 @@ function some(state: NonNullable<ReturnType<typeof played>>, folds = 0.05): stri
 test("a hand read back from any of its steps stands as it did when it was played", () => {
   let tried = 0;
   for (let i = 0; i < 150; i++) {
-    const deal: Deal = { isButton: i % 2 === 0, cards: sample(next, deck, 9), log: [] };
+    const deal: Deal = { game: "holdem", isButton: i % 2 === 0, cards: sample(next, deck, 9), log: [] };
     for (let state = played(deal)!; !state.end && deal.log.length < 20; state = played(deal)!) {
-      const { block, steps } = seen({ deal, won: 0, hands: 0, past: [], decisions: [] });
+      const { block, steps } = seen({ deal, game: "holdem", won: 0, hands: 0, past: [], decisions: [] });
       // The seat with the button comes first in a recorded hand.
       const rows = block.split("\n");
       const ordered = (deal.isButton ? rows : [...rows.slice(0, 2), rows[3]!, rows[2]!, ...rows.slice(4)]).join("\n");
       const { start, isButton, hand } = readSpot(ordered, steps - 1);
-      const again = played({ isButton, cards: deal.cards, log: [], start })!;
+      const again = played({ game: "holdem", isButton, cards: deal.cards, log: [], start })!;
       expect({ again, isButton, hand }).toEqual({ again: state, isButton: deal.isButton, hand: deal.cards.slice(0, 2) });
       const move = some(state);
-      expect(played({ isButton, cards: deal.cards, log: [move], start })).toEqual(played({ ...deal, log: [...deal.log, move] }));
+      expect(played({ game: "holdem", isButton, cards: deal.cards, log: [move], start })).toEqual(played({ ...deal, log: [...deal.log, move] }));
       deal.log.push(move);
       tried++;
     }
