@@ -29,8 +29,8 @@ Keep the first implementation free of UI and engine dependencies. Exercise it wi
 - The save `{ index }`: it is read into the cursor, so older saves open at their step.
 
 **Chess and Go: not migrated.** Their row has a button to the end of a game, where `timeline` has only its slider for
-that, and takes one line where `timeline` takes two. They also draw everything under the board anew at each step, while `timeline` has to
-stay in place to go on playing and to keep the keyboard. Little of their own code would go.
+that. They also draw everything under the board anew at each step, while `timeline` has to stay in place to go on playing and to
+keep the keyboard. Little of their own code would go. Go has a plain slider of its own above that row.
 
 ## Removed
 

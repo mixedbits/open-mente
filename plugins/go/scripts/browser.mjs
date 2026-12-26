@@ -129,6 +129,15 @@ try {
   await says("The start of the game.");
   await press("Next");
   assert.equal(await seek.inputValue(), "1");
+  // Playing itself, it stops as soon as the slider is held.
+  await press("Play it on");
+  await page.mouse.move(box.x + 8 + (1 / lines.length) * (box.width - 16), box.y + box.height / 2);
+  await page.mouse.down();
+  await frame.getByRole("button", { name: "Play it on" }).waitFor();
+  const held = await seek.inputValue();
+  await page.waitForTimeout(1500);
+  assert.equal(await seek.inputValue(), held);
+  await page.mouse.up();
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
   if (process.env.PICTURE) await page.screenshot({ path: process.env.PICTURE });
   await press("Close this game");

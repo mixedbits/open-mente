@@ -153,6 +153,8 @@ class GoBoard {
     Object.assign(this.#seek, { type: "range", min: "0", step: "1", hidden: true });
     this.#seek.setAttribute("aria-label", "Move of the game");
     this.#seek.addEventListener("input", () => this.#turnTo(Number(this.#seek.value)));
+    // Taken hold of, it stays where it is: a game that is playing itself stops.
+    this.#seek.addEventListener("pointerdown", () => this.#turnTo(this.#review!.at));
     this.#whole.append(made("style", "", STYLE), this.#holder, this.#seek, this.#below, ...(this.#isStarted ? [this.#list] : []));
     root.replaceChildren(this.#whole);
     if (shown.answer) {
