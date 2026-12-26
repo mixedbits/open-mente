@@ -1,15 +1,16 @@
 import { expect, test } from "vitest";
 import { answer } from "./answer.ts";
+import { codeOf } from "./code.ts";
+import { sizesOf } from "./games.ts";
 import { deck, equity } from "./equity.ts";
 import { legal, netOf, played, type Deal, type State } from "./rules.ts";
 import { decide, shares } from "./opponent.ts";
-import { buttonAt } from "./play-table.ts";
 import { coach, practice, restore, seen, type Session } from "./practice.ts";
 import { presentation, readTable } from "./table.ts";
 
 const cards = "As Kd 7c 2h Qs Js 3d 4c Ts".split(" ");
 const dealt = (log: string, more: Partial<Deal> = {}): Deal => ({ game: "holdem", isButton: true, cards, log: log ? log.split(" ") : [], ...more });
-const game = (deal: Deal): Session => ({ deal, game: "holdem", won: 0, hands: 0, past: [], decisions: [] });
+const game = (deal: Deal): Session => ({ deal, game: "holdem", session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [] });
 const view = (state: State | undefined, hand: string[]) => ({ seat: 0 as const, hand, thrown: [], state: state! });
 const half = () => 0.5;
 
@@ -91,12 +92,13 @@ test("the button is drawn beside whoever has it", () => {
   const table = readTable(seen(game(dealt("", { isButton: false, log: ["c"] }))).block);
   if (table.drill) throw Error();
   const { svg } = presentation(table.hand, 0).still;
-  expect(svg).toContain("You (dealer)");
-  const moved = buttonAt(svg, false);
-  expect(moved).toHaveLength(svg.length);
-  expect(moved).toContain("Opponent (dealer)");
-  expect(moved).not.toContain("You (dealer)");
-  expect(moved.indexOf(">D</text>")).toBeGreaterThan(svg.indexOf(">D</text>"));
+  expect(svg).toContain("Opponent (dealer)");
+  expect(svg).not.toContain("You (dealer)");
+  const yours = readTable(seen(game(dealt(""))).block);
+  if (yours.drill) throw Error();
+  const mine = presentation(yours.hand, 0).still.svg;
+  expect(mine).toContain("You (dealer)");
+  expect(svg.indexOf(">D</text>")).toBeGreaterThan(mine.indexOf(">D</text>"));
 });
 
 test("the coach gives the price, the share and what a call is worth, and no best move", () => {
@@ -134,4 +136,50 @@ test("a save that isn't one is refused", () => {
   expect(restore(good)).toEqual(good);
   for (const bad of [null, {}, { ...good, deal: null }, { ...good, won: "1" }, { ...good, past: Array(9).fill("") }, game(dealt("r3")), game(dealt("r6")), game(dealt("", { cards: Array(9).fill("As") })), game(dealt("", { cards: cards.slice(1) })), { ...good, said: "x".repeat(500) }])
     expect(() => restore(bad)).toThrow();
+});
+
+test("a hand's code gives back its table, and nothing that wasn't seen", () => {
+  for (const log of ["", "c k", "r6 f", "r6 c b8 r30 f", "r200 c", "c k k k k k k k"]) {
+    for (const isButton of [true, false]) {
+      const { block } = seen(game(dealt(log, { isButton: isButton || log.startsWith("r6 f"), log: log.split(" ").filter(Boolean) })));
+      const code = codeOf(block);
+      const given = readTable(`kind: poker.table\ntitle: Texas Hold’em\nhand: ${code}`);
+      const whole = readTable(block);
+      expect(given).toEqual(whole);
+      expect(code.length).toBeLessThan(block.length / 2);
+    }
+  }
+  expect(codeOf(seen(game(dealt("r6 c b8 f"))).block)).toBe("holdem;200;AsKd;-;/Yp1.Op2.Yr6.Oc;QsJs3d/Ob8.Yf.Ou8.Ow12");
+});
+test.each(["", "holdem", "holdem;200;AsKd;-", "constructor;200;AsKd;-;/", "holdem;200;AsKd;-;/Yp1 Op2", "holdem;200;AsKd;-;/Yp1/x", 'holdem;200;AsKd;-;"/Yp1', "holdem;200;AsKd;-;/;/;/;/;/", "holdem;200;AsKd;As9d;/Yp1", "x".repeat(700)])("a code that isn't one is refused: %s", (code) => {
+  expect(() => readTable(`kind: poker.table\nhand: ${code || "-"}`)).toThrow();
+});
+test("other stakes come with the next hand, or at once in one not begun, and every sum goes by them", () => {
+  let reply = ask({ action: "stakes", state: ask({ action: "deal" })!.game, value: { times: 5, depth: 0.5 } })!;
+  expect(reply.game).toMatchObject({ dealt: 1, hands: 0, stakes: { times: 5, depth: 0.5 }, deal: { stakes: { times: 5, depth: 0.5 } } });
+  expect(reply.words).toContain("blinds 5 and 10, 500 each");
+  expect(reply.block).toContain("seat You 500");
+  while (!reply.finished) reply = ask({ action: reply.can!.call ? "f" : "k", state: reply.game })!;
+  expect(reply.finished).toMatchObject({ n: 1, net: reply.game.won });
+  reply = ask({ action: "stakes", state: reply.game, value: { times: 1, depth: 1 } })!;
+  expect(reply.game).toMatchObject({ dealt: 2 });
+  expect(reply.game.stakes ?? reply.game.deal.stakes).toBeUndefined();
+  expect(ask({ action: "stakes", state: reply.game, value: { times: 3, depth: 1 } })).toBeNull();
+  expect(ask({ action: "stakes", state: reply.game, value: null })).toBeNull();
+  // Fewer chips than usual would leave a fixed-limit hand all in.
+  expect(sizesOf("stud8", { times: 2, depth: 0.2 })).toEqual({ stack: 1000, forced: [4, 8], bets: [20, 20, 40, 40, 40] });
+});
+test("a new session starts its count and its hands again, with the same game and stakes", () => {
+  const before = ask({ action: "stakes", state: ask({ action: "deal" })!.game, value: { times: 2, depth: 1 } })!.game;
+  const over = ask({ action: "new", state: { ...before, won: 40, hands: 3, dealt: 4 } })!.game;
+  expect(over).toMatchObject({ won: 0, hands: 0, dealt: 1, past: [], stakes: { times: 2, depth: 1 } });
+  expect(over.session).not.toBe(before.session);
+});
+test("the tutor's words keep whole codes, the oldest hand left out first", () => {
+  const code = codeOf(seen(game(dealt("r200 c"))).block);
+  const past = Array.from({ length: 4 }, (_, i) => `${i} ${"x".repeat(230)} Code ${code}${";".padEnd(300, "a")}!`);
+  const { words } = seen({ ...game(dealt("")), past });
+  expect(words.length).toBeLessThanOrEqual(2000);
+  expect(words.endsWith("a!")).toBe(true);
+  expect(words).not.toContain(past[0]);
 });

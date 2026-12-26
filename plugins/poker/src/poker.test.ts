@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { equity } from "./equity.ts";
 import { expect, test } from "vitest";
 import { answer, grade } from "./answer.ts";
@@ -257,4 +258,15 @@ test("game and seat rows after a street draw as they do before it", () => {
   const inOrder = words(["game omaha", ...seats, street]);
   expect(words([...seats, street, "game omaha"])).toBe(inOrder);
   expect(words([seats[0]!, street, seats[1]!, "game omaha"])).toBe(inOrder);
+});
+test("the tables the guide and the tutor's help show can be drawn, and their facts told", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const blocks = [...read("../README.md").matchAll(/```interactive\n([\s\S]*?)```/g)].map(([, block]) => block!.trim());
+  const { help } = JSON.parse(read("../plugin.json")).manifest.kinds[0];
+  expect(help).toContain("pot 40, seats, then street turn cards=2c7dJhQs");
+  blocks.push("kind: poker.table\npot 40\nburn true\nseat A 100 AsKd\nseat B 100\nstreet turn cards=2c7dJhQs");
+  expect(blocks).toHaveLength(5);
+  for (const block of blocks) expect(answer({ method: "check", text: "```interactive\n" + block + "\n```" } as never), block).toEqual({ ok: true });
+  const coded = blocks.find((block) => block.includes("hand:"))!;
+  expect(JSON.stringify(answer({ method: "facts", place: "lesson", text: "```interactive\n" + coded + "\n```" } as never))).toContain("Qs");
 });

@@ -2,6 +2,7 @@ import { theme } from "./theme.ts";
 import { dataTable, tableStyles } from "@openmente/simulation-sdk/figures";
 import { controlStyles, timeline, toggle } from "@openmente/simulation-sdk/controls";
 import { replay } from "@openmente/simulation-sdk";
+import { draw } from "./motion.ts";
 import { presentation, type Hand } from "./table.ts";
 
 export function replayTable(
@@ -13,6 +14,8 @@ export function replayTable(
   save: (state: unknown, words: string) => void,
   /** The step can be played on from, and doing so. */
   playOn?: { canFrom(step: number): boolean; play(step: number): void },
+  /** What stands under it. */
+  under: HTMLElement[] = [],
 ) {
   const cursor = replay(hand.frames.length, graded ? { step: hand.frames.length - 1 } : kept);
   root.innerHTML = `<style>
@@ -57,10 +60,14 @@ export function replayTable(
     row.append(onward);
     root.querySelector("main")!.append(row);
   }
+  root.querySelector("main")!.append(...under);
+  let drawn = -1;
   function update(keep: boolean) {
     onward.disabled = !playOn?.canFrom(cursor.index);
     const { view, still } = presentation(hand, cursor.index, dark);
-    board.innerHTML = still.svg;
+    // One step on is played out; a jump is just drawn.
+    draw(board, still.svg, cursor.index !== drawn + 1 || matchMedia("(prefers-reduced-motion: reduce)").matches);
+    drawn = cursor.index;
     message.querySelector("small")!.textContent = view.street;
     message.querySelector("span")!.textContent = view.action === view.street ? "" : view.action;
     message.querySelector("strong")!.textContent = "Pot " + view.pot;

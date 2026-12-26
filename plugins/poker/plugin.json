@@ -24,7 +24,7 @@
           "river-decision"
         ],
         "asks": true,
-        "help": "Replay a hand. Example, one row per line:\nkind: poker.table\ngame holdem\nseat A 100 AsKd\nseat B 100\nstreet pre \"A:p1 B:p2 A:c B:k\"\nstreet flop \"B:b4\" cards=2c7dJh\nGames holdem, omaha, omaha8 (pre/flop/turn/river, add new cards only), stud, stud8 (third through seventh, deal=\"A:4s B:7h\" after third), 27 (deal/draw1/draw2/draw3, deal=\"A:24:3h7d B:0\" replaces slots 2,4 and B stands pat). 2–8 seats, stack then cards, T for ten, ?? for unknown or omit all. a ante, p post, b bet, r raise to, i all-in added, c call, k check, f fold, u return, w award, h high, l low. Give amounts except c/k/f. Optional street show A:w12 deal=\"B:AdAh\".",
+        "help": "Replay a hand, one row per line:\nkind: poker.table\ngame holdem\nseat A 100 AsKd\nseat B 100\nstreet pre \"A:p1 B:p2 A:c B:k\"\nstreet flop \"B:b4\" cards=2c7dJh\nGames holdem, omaha, omaha8 (pre/flop/turn/river, add new cards only), stud, stud8 (third through seventh, deal=\"A:4s B:7h\" after third), 27 (deal/draw1/draw2/draw3, deal=\"A:24:3h7d B:0\" replaces slots 2,4 and B stands pat). 2–8 seats, stack then cards, T for ten, ?? for unknown or omit all. a ante, p post, b bet, r raise to, i all-in added, c call, k check, f fold, u return, w award, h high, l low. Give amounts except c/k/f. Optional street show A:w12 deal=\"B:AdAh\".\nFor a finished practice hand write only kind and hand: with its whole Code.\nFor one spot alone: pot 40, seats, then street turn cards=2c7dJhQs. burn true shows burns.",
         "asking": "For optional river pot odds practice use kind: poker.table and spot: river-call-v1 alone on separate lines. The learner chooses call or fold and gives break-even equity before the range appears."
       }
     ],
@@ -88,7 +88,7 @@
       }
     ]
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "worker": "worker.mjs",
   "frame": "frame.js"
 }

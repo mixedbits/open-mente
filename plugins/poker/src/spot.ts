@@ -30,27 +30,29 @@ function streetsOf(block: string): { name: string; words: string[] }[] {
 }
 
 /** Two players left in a Hold'em hand, one of them to act, and the learner's cards known: otherwise undefined. */
-export function spotAt(block: string, hand: Hand, index: number): Spot | undefined {
+export function spotAt(hand: Hand, index: number): Spot | undefined {
   const frame = hand.frames[index];
-  if (!frame || hand.game !== "holdem") return undefined;
+  // Chips that were in the pot from the start have no moves behind them to go by.
+  if (!frame || hand.game !== "holdem" || hand.frames[0]!.pot) return undefined;
   const left = frame.seats.filter((seat) => !seat.folded);
-  const all = streetsOf(block);
+  const all = streetsOf(hand.block);
   const steps = [undefined, ...all.flatMap(({ name, words }, street) => [undefined, ...words].map((word) => ({ name, street, word })))];
   if (left.length !== 2 || steps.length !== hand.frames.length || !steps[index]) return undefined;
   const { street, name } = steps[index];
   if (name === "show" || isLong(index + 1, 3 - street)) return undefined;
 
-  // The first seat has the button. A hand recorded in another order isn't gone on with in the wrong one.
+  // The first seat has the button, but at the practice table, where the learner always sits first. A hand recorded in another order isn't gone on with in the wrong one.
+  const around = <T>(seats: readonly T[]) => (hand.isTheirButton ? seats.toReversed() : seats);
   const isInOrder = steps.every((step, i) => {
     const opener = steps[i + 1]?.word?.split(":")[0];
     if (!step || step.word || step.name === "show" || !opener) return true;
-    const { seats } = hand.frames[i]!;
+    const seats = around(hand.frames[i]!.seats);
     const expected = step.street || seats.length > 2 ? [...seats.slice(1), seats[0]!].find((seat) => !seat.folded && seat.stack) : seats[0];
     return expected?.id === opener;
   });
   if (!isInOrder) return undefined;
 
-  const [first, second] = [...frame.seats.slice(1), frame.seats[0]!].filter((seat) => !seat.folded) as [typeof frame.seats[number], typeof frame.seats[number]];
+  const [first, second] = [...around(frame.seats).slice(1), around(frame.seats)[0]!].filter((seat) => !seat.folded) as [typeof frame.seats[number], typeof frame.seats[number]];
   const moves: (Omit<Move, "seat"> & { id: string })[] = [];
   let big = 1;
   let least = 1;
@@ -136,7 +138,7 @@ export function spotAt(block: string, hand: Hand, index: number): Spot | undefin
 }
 export function readSpot(block: string, index: number): Spot {
   const table = readTable(block);
-  const spot = table.drill ? undefined : spotAt(block, table.hand, index);
+  const spot = table.drill ? undefined : spotAt(table.hand, index);
   if (!spot) throw Error("This step can't be played on from.");
   return spot;
 }

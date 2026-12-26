@@ -18,13 +18,24 @@ or at once if nothing has been done in this one.
 | Seven-Card Stud, and Hi/Lo | fixed limit, 10 and 20 | 500 chips each, antes 2, bring-in 4 |
 | 2–7 Triple Draw | fixed limit, 10 and 20 | 500 chips each, blinds 5 and 10 |
 
+These are the sizes to begin with. **Stakes** changes the blinds or bets (up to 50 times these) and what each starts a hand with
+(from a fifth to five times as deep, never less than the usual in fixed limit). They come with the next hand, or at once if nothing has been
+done in this one. **New session** there starts the count again.
+
+**Hands** lists the hands played, five to a page, session by session, for as long as the app's data is kept. **Replay** steps through one in the table's
+place, with what the coach noted, and the tutor is told which hand it is. The trash can removes a session's hands. A hand played on from a
+lesson isn't kept here. The app holds 1,000 records for the plugin, of up to 40 hands each; past that the oldest go.
+
+A card is burned before the flop, the turn and the river, and beside the board the burned cards are shown face down. Chips go into the pot,
+cards are dealt one after another, and only what changes moves. Nothing moves for a learner who asks for less motion.
+
 A fixed-limit street has a bet and four raises at most. In games with blinds the button changes hands each time.
 
 **Take back** returns to the last decision with the same cards; a hand with a decision taken back isn't counted in the score.
 
 **Play from here**, under a recorded Hold’em hand in a lesson or a reply, plays on from the step that is shown. It needs two
-players left in the hand, one of them to act, the learner's cards known (the player to act, or else the other), and the seats listed
-from the button on. The
+players left in the hand, one of them to act, the learner's cards known (the player to act, or else the other), no `pot` row, and the seats
+listed from the button on. The
 opponent's cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
 goes back to the same step. It isn't offered in a question.
 
@@ -73,6 +84,25 @@ Give the seat ID, starting stack and optional cards. Use T for ten. The first se
 
 The table tracks chips and validates the recording format. The writer supplies the action order,
 returns and awards. A successful replay alone cannot establish that every bet or payout was legal.
+
+Two rows save writing. `burn true` shows the burned cards. `pot 40` starts with chips already in the pot, so that a spot can begin on its
+own street with the whole board, without the streets before it:
+
+```interactive
+kind: poker.table
+pot 40
+seat A 80 AsKd
+seat B 80
+street turn B:b20 cards=2c7dJhQs
+```
+
+A hand from the practice table has a code of about 40 tokens, which the tutor is told once the hand is over. A table is drawn from it alone,
+so the hand isn't written out again (`src/code.ts`). It shows the opponent's cards only if the hand did:
+
+```interactive
+kind: poker.table
+hand: holdem;200;AsKd;-;/Yp1.Op2.Yr6.Oc;QsJs3d/Ob8.Yf.Ou8.Ow12
+```
 
 ## Tools for lessons and tutoring
 

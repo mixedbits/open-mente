@@ -2,11 +2,18 @@ import { figureAt } from "@openmente/simulation-sdk/figures";
 import { readWidget } from "@openmente/plugin-sdk";
 import { createFigures } from "figurefactory";
 import { poker } from "figurefactory-poker";
+import { rowsOf } from "./code.ts";
 import { position } from "./position.ts";
 
 export const BLOCK = "kind: poker.table\nspot: river-call-v1";
 type Parsed = NonNullable<ReturnType<typeof poker.read>>;
-export type Hand = Parsed & { opening: string };
+export type Hand = Parsed & {
+  opening: string;
+  /** Its rows in full, also when it was given by its code. */
+  block: string;
+  /** Of the practice table: the opponent, who sits second, has the button. */
+  isTheirButton: boolean;
+};
 type Table = { drill: true } | { drill: false; hand: Hand };
 
 /** Keep reading, chip accounting and rendering on the same implementation as FigureFactory. */
@@ -26,7 +33,13 @@ function figureData(script: string): Hand {
   });
   const result = reader.normalise(script);
   if (!result.ok || !parsed) throw Error(result.ok ? "Invalid poker table." : result.errors[0]);
-  return { ...parsed, opening: script.split("\n").filter((row) => !/^street\s/i.test(row)).join("\n") };
+  const rows = script.split("\n");
+  return {
+    ...parsed,
+    opening: rows.filter((row) => !/^street\s/i.test(row)).join("\n"),
+    block: ["kind: poker.table", ...rows.slice(1)].join("\n"),
+    isTheirButton: parsed.frames[0]!.seats.map((seat) => seat.id).join() === "You,Opponent" && /^street (?:pre|deal) "Opponent:p/m.test(script),
+  };
 }
 
 export function readTable(text: string): Table {
@@ -36,10 +49,11 @@ export function readTable(text: string): Table {
   const fields = new Set<string>();
   const script: string[] = [];
   let drill = false;
+  let coded: string[] | undefined;
   for (const raw of text.trim().split(/\r?\n/)) {
     const row = raw.trim();
     if (!row) continue;
-    const field = /^(kind|title|spot)\s*:\s*(\S.*)$/i.exec(row);
+    const field = /^(kind|title|spot|hand)\s*:\s*(\S.*)$/i.exec(row);
     if (field) {
       const name = field[1]!.toLowerCase();
       if (fields.has(name)) throw Error("Duplicate table field.");
@@ -48,19 +62,33 @@ export function readTable(text: string): Table {
         if (field[2] !== "river-call-v1") throw Error("Unknown poker exercise.");
         drill = true;
       }
+      if (name === "hand") coded = rowsOf(field[2]!);
     } else {
-      if (!/^(game|seat|street)\s+\S/i.test(row)) throw Error("Use game, seat and street rows.");
+      if (!/^(game|pot|burn|seat|street)\s+\S/i.test(row)) throw Error("Use game, pot, burn, seat and street rows.");
       script.push(row);
     }
   }
   if (drill) {
-    if (script.length) throw Error("The built-in exercise has a fixed setup.");
+    if (script.length || coded) throw Error("The built-in exercise has a fixed setup.");
     return { drill: true };
   }
-  return { drill: false, hand: figureData(["poker " + JSON.stringify(widget.title || "Poker"), ...script].join("\n")) };
+  if (coded && script.length) throw Error("A hand given by its code has no other rows.");
+  return { drill: false, hand: figureData(["poker " + JSON.stringify(widget.title || "Poker"), ...(coded ?? script)].join("\n")) };
 }
 
 type Frame = Parsed["frames"][number];
+/** FigureFactory gives the button to the first seat, which is the learner's, the nearest. Here it goes to whoever has it. */
+export function buttonAt(svg: string, isButton: boolean): string {
+  if (isButton) return svg;
+  const disc = /<circle cx="-80"[^>]*\/><circle cx="-80"[^>]*\/><text x="-80"[^>]*>D<\/text>/;
+  const [found] = disc.exec(svg) ?? [];
+  if (!found) return svg;
+  const [before, after] = svg.split(found) as [string, string];
+  // Both badges are drawn one after the other: the opponent's ends the next group.
+  const end = after.indexOf("</g>", after.indexOf("</g>") + 1);
+  return (before + after.slice(0, end) + found + after.slice(end)).replace("You (dealer)", "You").replace(/Opponent, /, "Opponent (dealer), ");
+}
+
 function drawFrame(opening: string, game: Hand["game"], chosen: Frame, dark: boolean) {
   const instance = createFigures({
     kinds: [
@@ -77,9 +105,12 @@ function drawFrame(opening: string, game: Hand["game"], chosen: Frame, dark: boo
   return instance.renderFigure(opening, { maxWidth: 560, theme: dark ? "dark" : "light" });
 }
 
-export function presentation({ opening, game, frames, title }: Hand, index: number, dark = false) {
+export function presentation({ opening, game, frames, title, isTheirButton }: Hand, index: number, dark = false) {
   return figureAt(frames, index, {
-    draw: (frame) => drawFrame(opening, game, frame, dark),
+    draw: (frame) => {
+      const drawn = drawFrame(opening, game, frame, dark);
+      return drawn.ok ? { ...drawn, svg: buttonAt(drawn.svg, !isTheirButton) } : drawn;
+    },
     project: (frame, step) => visible(game, frame, step),
     describe: (view) => title + ". " + describe(view),
   });
