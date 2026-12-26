@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import type { PluginList } from "./api.ts";
+import { describe, expect, it, vi } from "vitest";
+import { addPlugin, type PluginList } from "./api.ts";
 import { SettingsTabs } from "./app/SettingsTabs.tsx";
 import { PluginRows } from "./PluginSettings.tsx";
 
@@ -53,5 +53,19 @@ describe("Settings → Plugins", () => {
     expect(updating).toContain('aria-label="Updating Chess"');
     expect(updating).toContain("Installing…");
     expect(updating).toMatch(/<button[^>]*aria-label="Remove Chess"[^>]*disabled|<button[^>]*disabled[^>]*aria-label="Remove Chess"/);
+  });
+
+  it("asks once for a plugin that is being added, however often the page is opened meanwhile", async () => {
+    const fetched = vi.fn(async () => Response.json({ plugins: [], refused: [], offers: [], adding: {} }));
+    vi.stubGlobal("fetch", fetched);
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      await Promise.all([addPlugin("chess"), addPlugin("chess")]);
+      expect(fetched).toHaveBeenCalledTimes(1);
+      await addPlugin("chess");
+      expect(fetched).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

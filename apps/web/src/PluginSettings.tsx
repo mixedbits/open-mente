@@ -30,15 +30,21 @@ export function PluginSettings() {
     await change(action).finally(() => setBusy(false));
   };
   // A download holds up nothing else: the other plugins can be turned on, removed or added meanwhile.
-  const add = (id: string, bytes = 0) => {
+  const add = (id: string, { offers }: api.PluginList, bytes = 0) => {
     setAdding((now) => ({ ...now, [id]: bytes }));
-    void change(() => api.addPlugin(id)).finally(() => setAdding(({ [id]: _done, ...rest }) => rest));
+    const title = offers.find((offer) => offer.id === id)?.title ?? id;
+    void change(() => api.addPlugin(id).catch((err: Error) => {
+      throw new Error(`${title}: ${err.message}`);
+    })).finally(() => setAdding(({ [id]: _done, ...rest }) => rest));
   };
   const isAdding = Object.keys(adding).length > 0;
   useEffect(() => {
     if (!isAdding) return;
+    let isAsking = false;
     const timer = setInterval(() => {
-      api.listPlugins().then(({ adding: came }) => setAdding((now) => Object.fromEntries(Object.entries(now).map(([id, bytes]) => [id, Math.max(bytes, came[id] ?? 0)]))), () => undefined);
+      if (isAsking) return;
+      isAsking = true;
+      api.listPlugins().then(({ adding: came }) => setAdding((now) => Object.fromEntries(Object.entries(now).map(([id, bytes]) => [id, Math.max(bytes, came[id] ?? 0)]))), () => undefined).finally(() => (isAsking = false));
     }, 300);
     return () => clearInterval(timer);
   }, [isAdding]);
@@ -49,7 +55,7 @@ export function PluginSettings() {
       await run(async () => {
         const here = await api.listPlugins();
         // Being added when this page was left: asked for again, that is the same download.
-        if (!gone) for (const [id, bytes] of Object.entries(here.adding)) add(id, bytes);
+        if (!gone) for (const [id, bytes] of Object.entries(here.adding)) add(id, here, bytes);
         return here;
       });
       let before = changes.current;
@@ -82,7 +88,7 @@ export function PluginSettings() {
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {note && <p className="hint warn-text" role="status">{note}</p>}
-      {list && <PluginRows list={list} busy={busy} looking={looking} adding={adding} onAdd={(id) => add(id)} onTurn={(id, on) => void run(() => api.turnPlugin(id, on))} onRemove={(id) => void run(() => api.removePlugin(id))} />}
+      {list && <PluginRows list={list} busy={busy} looking={looking} adding={adding} onAdd={(id) => add(id, list)} onTurn={(id, on) => void run(() => api.turnPlugin(id, on))} onRemove={(id) => void run(() => api.removePlugin(id))} />}
     </section>
   );
 }
@@ -114,7 +120,7 @@ export function PluginRows({ list, busy, looking = false, adding = {}, onAdd, on
                 {plugin.enabled ? "On" : "Off"}
                 <input type="checkbox" role="switch" checked={plugin.enabled} aria-label={plugin.title} aria-disabled={busy} onChange={(e) => busy || onTurn(plugin.id, e.target.checked)} />
               </label>
-              <Remove name={plugin.title} busy={busy || plugin.id in adding} onRemove={() => onRemove(plugin.id)} ask={`Remove ${plugin.title} from this computer? Your lessons and what you saved with it stay; its figures become pictures. You can add it again.`} />
+              <Remove key={`${plugin.id in adding}`} name={plugin.title} busy={busy || plugin.id in adding} onRemove={() => onRemove(plugin.id)} ask={`Remove ${plugin.title} from this computer? Your lessons and what you saved with it stay, but its figures can't be played with. You can add it again.`} />
             </div>
             {plugin.about && <p>{plugin.about}</p>}
             <p className="hint">Used in goals about {plugin.subjects.join(", ")}.{plugin.parts.length > 0 && ` It adds ${listed(plugin.parts)}.`}</p>

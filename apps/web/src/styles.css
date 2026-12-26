@@ -1977,7 +1977,7 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .plugin-update { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 45px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
 .plugin-download { flex: 1; display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-variant-numeric: tabular-nums; }
 .plugin-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
-.plugin-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.3s linear; }
+.plugin-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent-text); transition: width 0.3s linear; }
 @media (prefers-reduced-motion: reduce) { .plugin-switch input, .plugin-switch input::before, .plugin-bar > span { transition: none; } }
 .plugin-none { margin: 0; }
 @media (max-width: 640px) { .plugin-suggestion { grid-template-columns: 1fr; } }
