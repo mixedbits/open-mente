@@ -34,6 +34,10 @@
   --ok-soft: #e3f3e9;
   --err: #c2382f;
   --err-soft: #fbe7e5;
+  --code-word: #8f3a9e;
+  --code-name: #1f5fae;
+  --code-text: #1a713e;
+  --code-number: #9a5200;
   --shadow: 0 1px 2px rgb(31 26 18 / 0.05), 0 1px 1px rgb(31 26 18 / 0.03);
   --scroll-shadow: rgb(31 26 18 / 0.13);
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%238a8174' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -68,6 +72,10 @@
     --ok-soft: #15291d;
     --err: #ff7a70;
     --err-soft: #331a18;
+    --code-word: #d9a0e6;
+    --code-name: #8ab8f2;
+    --code-text: #7fcf9d;
+    --code-number: #f2b26a;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
     --scroll-shadow: rgb(0 0 0 / 0.6);
     color-scheme: dark;
@@ -528,6 +536,13 @@ dialog.sketch-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   .sk [stroke="#b58105"] { stroke: #e8c15a; } .sk [fill="#b58105"] { fill: #e8c15a; }
   .sk [stroke="#ffffff"] { stroke: #1b1814; } .sk [fill="#ffffff"] { fill: #1b1814; }
 }
+/* Code in a language the app knows (`Code`). */
+.hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-tag, .hljs-name, .hljs-selector-tag { color: var(--code-word); }
+.hljs-title, .hljs-section, .hljs-attr, .hljs-attribute { color: var(--code-name); }
+.hljs-string, .hljs-regexp, .hljs-char { color: var(--code-text); }
+.hljs-subst { color: var(--fg); }
+.hljs-number, .hljs-type, .hljs-meta, .hljs-symbol { color: var(--code-number); }
+.hljs-comment { color: var(--muted); font-style: italic; }
 .math-text pre { margin: 0; padding: 12px 14px; background: var(--surface-2); border-radius: 8px; overflow-x: auto; font-size: 13.5px; }
 .math-display { display: block; overflow-x: auto; padding: 4px 0; }
 .item { gap: 14px; }

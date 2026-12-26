@@ -280,3 +280,22 @@ describe("words in a formula", () => {
     expect(renderToStaticMarkup(<MathText text={"$$\\text{SELECT city}$$"} />)).not.toContain("<wbr>");
   });
 });
+
+describe("code in a language that is named", () => {
+  const shown = (text: string) => renderToStaticMarkup(<MathText text={text} />);
+  it("has its words colored, and is otherwise as written", () => {
+    const code = 'def f(x):\n    return "<b>" if x < 1 else None  # &amp;';
+    const html = shown(`\`\`\`python\n${code}\n\`\`\``);
+    expect(html).toContain('<span class="hljs-keyword">def</span>');
+    expect(html).not.toContain("<b>");
+    const plain = html.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    expect(plain).toBe(code);
+    expect(shown("```c++\nint x = 1;\n```")).toContain('<pre><code><span class="hljs-type">int</span>');
+  });
+  it("stays plain when no language is named, or one that isn't known", () => {
+    for (const lang of ["", "nosuch"]) expect(shown(`\`\`\`${lang}\nfor x in y\n\`\`\``)).toContain("<pre><code>for x in y");
+    // What only looks like a language is what the block holds.
+    for (const held of ["42", "2x + 1", "-5 + 3", "1\n2\n3"]) expect(shown(`It is \`\`\`${held}\`\`\` here.`)).toContain(`<pre><code>${held}</code></pre>`);
+    expect(shown("```c#\nint x;\n```")).not.toContain("hljs");
+  });
+});
