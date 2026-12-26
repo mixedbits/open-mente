@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ConceptView, Goal, Grade } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
-import { jsonCall, type LlmDeps } from "./llm.ts";
+import { jsonCall, LESSON_CALL, type LlmDeps } from "./llm.ts";
 import { bandOf, gradeLabel, readingLevel, schoolGrade, tooHard, type ReadingLevel } from "../learner/band.ts";
 import { recordCodeStep, withTemplate } from "../models/build-record.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
@@ -18,12 +18,6 @@ import { LessonSchema, objectiveId, type CheckQuestion, type Lesson, type Lesson
 export { gradingKeyIdeas, LessonSchema, MAX_CHECKS, teachPlaces } from "./lesson-schema.ts";
 export type { CheckQuestion, LessonGrading, Lesson, LessonFigure, LessonReading, VerifiedLesson, WorkedExample } from "./lesson-schema.ts";
 export { asksForCode, readiness } from "./lesson-prompt.ts";
-
-/**
- * A lesson is long JSON. Thinking counts against the output limit, so the model thinks briefly
- * and the limit leaves room to spare; only the tokens used are paid for.
- */
-const LESSON_CALL = { maxTokens: 48_000, effort: "low" } as const;
 
 /** What a learner reads of a lesson as running text: its explanation, not its questions or cards. */
 const lessonProse = (l: Lesson): string => [...(l.objectives ?? []), l.intro, ...(l.explore ?? []), ...l.sections.flatMap((s) => [s.body, s.rule ?? "", s.note ?? ""]), ...l.workedExamples.map((e) => `${e.problem}\n${e.steps}`), ...l.keyIdeas].join("\n");

@@ -33,17 +33,17 @@ const GUIDED = {
 };
 
 /** A model that sets up guided lessons, and says what it was sent. */
-function model(): Streamer & { sent: { system: string; user: string; content: unknown }[]; replies: string[] } {
-  const sent: { system: string; user: string; content: unknown }[] = [];
+function model(): Streamer & { sent: { system: string; user: string; content: unknown; maxTokens?: number | undefined }[]; replies: string[] } {
+  const sent: { system: string; user: string; content: unknown; maxTokens?: number | undefined }[] = [];
   /** Replies to give first, in order; then the guided lesson. */
   const replies: string[] = [];
   return {
     sent,
     replies,
-    streamSimple: (_m, c) =>
+    streamSimple: (_m, c, o) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = c.messages[0]!.content;
-        sent.push({ system: String(c.systemPrompt ?? ""), user: Array.isArray(content) ? content.map((x: { text?: string }) => x.text ?? "").join("") : String(content), content });
+        sent.push({ system: String(c.systemPrompt ?? ""), user: Array.isArray(content) ? content.map((x: { text?: string }) => x.text ?? "").join("") : String(content), content, maxTokens: o?.maxTokens });
         yield { type: "text_delta", delta: replies.shift() ?? JSON.stringify(GUIDED) };
         yield { type: "done", reason: "stop" };
       })(),
@@ -165,6 +165,28 @@ describe("a guided lesson (GU1b)", () => {
     expect(streamer.sent[1]!.user).toContain("couldn't be used: cards");
     // How it was made names the guided writer's prompt (PX3).
     expect(mainPromptOf(recordOfSession(store.db, ready.id)!)?.system).toContain("You set up a guided lesson");
+  });
+
+  it("asks a model that can't write that much for a shorter reply", async () => {
+    keepReading();
+    asCsvCourse();
+    const stream = streamer.streamSimple;
+    streamer.streamSimple = (m, c, o) => {
+      if ((o?.maxTokens ?? 0) > 8192) throw new Error("max_tokens: 48000 > 8192, which is the maximum allowed number of output tokens");
+      return stream(m, c, o);
+    };
+    expect((await preparer.prepare(goal.id, undefined, conceptId)).status).toBe("ready");
+    expect(streamer.sent.map((s) => s.maxTokens)).toEqual([8192]);
+  });
+
+  it("has room for a model that thinks at length, and takes a rubric given as one text", async () => {
+    keepReading();
+    asCsvCourse();
+    streamer.replies.push(JSON.stringify({ ...GUIDED, checkQuestions: [{ ...GUIDED.checkQuestions[0], rubric: "1. the chain needs a start\n2. each case needs the one before" }] }));
+    const ready = await preparer.prepare(goal.id, undefined, conceptId);
+    expect((ready.assets as unknown as SessionAssets).lesson!.checkQuestions[0]!.rubric).toEqual(["1. the chain needs a start", "2. each case needs the one before"]);
+    expect(streamer.sent).toHaveLength(1);
+    expect(streamer.sent[0]!.maxTokens).toBe(48_000);
   });
 
   it("keeps the concept's way only once the lesson is taught so, and switches one at a time", async () => {
