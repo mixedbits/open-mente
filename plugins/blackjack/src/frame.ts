@@ -170,6 +170,7 @@ class Practice {
   readonly #board: HTMLElement;
   readonly #below: Below;
   readonly #shown: Shown;
+  /** Back to the lesson's hand, for a table that was opened from one. */
   readonly #leave: (() => void) | undefined;
   readonly #keep: KeepHand;
   #reply: Reply | undefined;
@@ -179,7 +180,6 @@ class Practice {
   #counted = "";
   #isBusy = false;
   #isAsked = false;
-  #isLeft = false;
   /** When Reset was pressed once: it asks before the score is gone. */
   #resetting: number | undefined;
   /** The decision last made, and the move. */
@@ -199,11 +199,6 @@ class Practice {
     this.#isAsked = true;
   }
 
-  /** Whatever still comes is for a table that isn't there any more. */
-  stop(): void {
-    this.#isLeft = true;
-  }
-
   async send(action: string, more: { block?: string; state?: Session; from?: Session | undefined; value?: number | string | undefined } = {}): Promise<void> {
     if (this.#isBusy) return;
     this.#isBusy = true;
@@ -211,7 +206,6 @@ class Practice {
     const decision = isMove && this.#reply ? table(this.#reply.game.block).frames.at(-1)! : undefined;
     try {
       const reply = (await openmente.ask({ action, ...(this.#reply ? { state: this.#reply.game } : {}), ...(isMove && this.#isAsked ? { asked: true } : {}), ...more })) as Reply | null;
-      if (this.#isLeft) return;
       if (!reply) throw new Error("This hand can't be read any more.");
       if (isMove || action === "next" || action === "reset") this.#isAsked = false;
       if (decision) this.#last = { frame: decision, action };
@@ -227,9 +221,12 @@ class Practice {
       this.#reply = isSetting ? { ...reply, ...(verdict ? { verdict, isRight: isRight!, worth: worth! } : {}), ...(betSaid ? { betSaid } : {}) } : reply;
       // There is no asking for what was just said.
       if (reply.isCountTold) this.#isCounted = true;
-      this.#show();
+      if (action === "reset" && this.#leave) {
+        // The hand dealt anew isn't shown: the lesson's takes its place.
+        this.#keepHand();
+        this.#leave();
+      } else this.#show();
     } catch (error) {
-      if (this.#isLeft) return;
       this.#below.said.replaceChildren(made("p", "", (error as Error).message));
       this.#below.act(
         button("Try again", () => void this.send(action, more), "main"),
@@ -239,8 +236,6 @@ class Practice {
           this.#below.settings.replaceChildren();
           void this.send("deal", { from });
         })] : []),
-        // With a hand on the table it stands among the settings.
-        ...(this.#leave && !this.#reply ? [button("Return to lesson", this.#leave)] : []),
       );
     } finally {
       this.#isBusy = false;
@@ -368,7 +363,8 @@ class Practice {
     });
     // Nor is a key held down.
     element.addEventListener("keydown", (event) => event.repeat && event.preventDefault());
-    element.title = "Begin anew: no chips won or lost, nothing missed, and a new shoe";
+    element.title = "Begin anew: no chips won or lost, nothing missed, and " + (this.#leave ? "the lesson's hand again" : "a new shoe");
+    element.className = "reset";
     return element;
   }
 
@@ -399,7 +395,6 @@ class Practice {
       bets,
       decks,
       this.#reset(),
-      ...(this.#leave ? [button("Return to lesson", this.#leave, "leave")] : []),
     );
   }
 }
@@ -475,7 +470,6 @@ openmente.onShow((root, shown) => {
     void hand.send(action, more);
   };
   const back = () => {
-    hand?.stop();
     hand = undefined;
     const height = whole.offsetHeight;
     anew();

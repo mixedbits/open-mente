@@ -89,5 +89,5 @@ export const STYLE = `
 .bj-level .plays { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 16px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
 .bj-bets { display: flex; align-items: center; gap: 4px; }
 .bj-bets span { margin-right: 4px; opacity: .8; }
-.bj .leave { margin-left: auto; }
+.bj .reset { margin-left: auto; }
 `;
