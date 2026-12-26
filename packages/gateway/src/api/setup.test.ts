@@ -14,9 +14,12 @@ let server: Server;
 let base: string;
 let port: number;
 
+/** What the last call to OpenRouter added to its request. */
+let sentThinking: unknown;
 const fakeStreamer: Streamer = {
   streamSimple: (model, _ctx, opts) =>
     (async function* (): AsyncGenerator<StreamEvent> {
+      if (model.provider === "openrouter") sentThinking = await opts?.onPayload?.({}, model);
       if (opts?.apiKey === "bad") {
         yield { type: "error", reason: "error", error: { errorMessage: "401 invalid x-api-key" } };
         return;
@@ -54,7 +57,7 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
     return Response.json({ data: auth === "Bearer sk-empty" ? [] : [{ id: "gpt-x" }] });
   }
   // OpenRouter lists its models for anyone, whatever the key.
-  if (url.startsWith("https://openrouter.ai/api/v1/models")) return Response.json({ data: [{ id: "vendor/model-x" }] });
+  if (url.startsWith("https://openrouter.ai/api/v1/models")) return Response.json({ data: [{ id: "vendor/model-x", reasoning: { supported_efforts: ["max", "high", "low", "none"], default_effort: "high", mandatory: false } }] });
   throw new TypeError("fetch failed");
 }) as typeof fetch;
 
@@ -265,6 +268,31 @@ describe("setup API", () => {
     const res = await post("/api/setup/models", { provider: "openrouter", apiKey: "sk-or-typo" });
     expect(await res.json()).toMatchObject({ models: [{ id: "vendor/model-x" }], kept: false });
     expect(await credentialsFile()).toBe("");
+  });
+
+  it("offers the thinking a model of OpenRouter lists, and keeps what is chosen without canceling what's being made", async () => {
+    let changed = 0;
+    await new Promise((r) => server.close(r));
+    server = createGateway({ token: TEST_TOKEN, home, streamer: fakeStreamer, fetch: fakeFetch, env: {}, onModelsChanged: () => changed++ });
+    base = `http://127.0.0.1:${await listen(server, 0)}`;
+    const ref = "openrouter/vendor/model-x";
+    const put = (body: object) => fetch(`${base}/api/setup/roles`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const read = async () => (await fetch(`${base}/api/setup/roles`)).json();
+    await post("/api/setup/save", { provider: "openrouter", model: "vendor/model-x", apiKey: "sk-or" });
+    const before = changed;
+    expect((await read()).available.find((m: { ref: string }) => m.ref === ref).thinking).toEqual({ levels: ["none", "low", "high"], usual: "high" });
+    expect((await put({ thinking: { [ref]: "low" } })).status).toBe(200);
+    expect((await read()).thinking).toEqual({ [ref]: "low" });
+    // The test message is asked the same way.
+    await (await post("/api/setup/test", { provider: "openrouter", model: "vendor/model-x" })).text();
+    expect(sentThinking).toEqual({ reasoning: { effort: "low" } });
+    // Another job's change leaves it; null is the model's own way again.
+    await put({ drill: null });
+    expect((await read()).thinking).toEqual({ [ref]: "low" });
+    await put({ thinking: { [ref]: null } });
+    expect(await readFile(configPath(), "utf8")).not.toContain("thinking");
+    expect(changed).toBe(before);
+    for (const bad of [{ [ref]: "max" }, { "ollama/qwen3:8b": "low" }]) expect((await put({ thinking: bad })).status).toBe(400);
   });
 
   it("keeps nothing for an empty list, unchanged Ollama settings, or a key for a server that takes none", async () => {

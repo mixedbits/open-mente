@@ -5,7 +5,7 @@ import { ConfigError, ConfigSchema, loadConfig, openmenteHome, ROLES, saveConfig
 import { LOCAL_KEY, resolveApiKey, storeApiKey } from "../models/credentials.ts";
 import { detectExistingAccess } from "../models/detect.ts";
 import { rejectedKey, DiscoveryError, listModels } from "../models/discovery.ts";
-import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, type ProviderInfo } from "../models/providers.ts";
+import { BUILT_IN_PROVIDERS, isKeepAlive, resolveProvider, THINKING_LEVELS, type ProviderInfo } from "../models/providers.ts";
 import { MAX_PROVIDER_ID, parseModelRef, PROVIDER_ID } from "../models/refs.ts";
 import { streamText, type Streamer } from "../models/runtime.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -56,11 +56,13 @@ export function friendlyModelError(message: string, providerLabel: string): stri
 /** Claude subscription tokens: subscription sign-in is deferred until provider terms are reviewed (D13). */
 const SUBSCRIPTION_TOKEN = /^sk-ant-oat/;
 
-const RolesSchema = z.strictObject(
-  Object.fromEntries(
+const RolesSchema = z.strictObject({
+  ...(Object.fromEntries(
     ROLES.map((r) => [r, z.string().refine((v) => parseModelRef(v) !== null, 'expected "provider/model"').nullable().optional()]),
-  ) as Record<(typeof ROLES)[number], z.ZodOptional<z.ZodNullable<z.ZodString>>>,
-);
+  ) as Record<(typeof ROLES)[number], z.ZodOptional<z.ZodNullable<z.ZodString>>>),
+  /** How long OpenRouter's models think, by model; null: the model's own way again. */
+  thinking: z.record(z.string().refine((v) => parseModelRef(v)?.provider === "openrouter", "expected a model of OpenRouter"), z.enum(THINKING_LEVELS).nullable()).optional(),
+});
 
 /** Every chat model the learner can use right now: providers with a key, and local servers that answer. */
 async function availableModels(config: Config, home: string, fetchImpl: typeof fetch) {
@@ -73,7 +75,7 @@ async function availableModels(config: Config, home: string, fetchImpl: typeof f
       if (provider.kind === "api-key" && !key) return [];
       try {
         const models = await listModels(provider, keyToList(provider, key), fetchImpl);
-        return models.map((m) => ({ ref: `${provider.id}/${m.id}`, label: m.label, provider: provider.label, recommended: !!m.recommended }));
+        return models.map((m) => ({ ref: `${provider.id}/${m.id}`, label: m.label, provider: provider.label, recommended: !!m.recommended, ...(m.thinking ? { thinking: m.thinking } : {}) }));
       } catch {
         return [];
       }
@@ -133,7 +135,7 @@ function keyToList(provider: ProviderInfo, key: string | undefined): string | un
 
 /**
  * The models, as far as what is being made with them goes (D107): how long Ollama keeps one loaded, and whether
- * it thinks first, change how it's run, not which, so changing them cancels nothing.
+ * a model thinks first, change how it's run, not which, so changing them cancels nothing.
  */
 function whichModels(models: Config["models"]): string {
   const providers = Object.fromEntries(
@@ -141,7 +143,7 @@ function whichModels(models: Config["models"]): string {
       .map(([id, { keepAlive: _, thinking: __, ...rest }]) => [id, rest] as const)
       .filter(([, rest]) => Object.keys(rest).length),
   );
-  return JSON.stringify({ ...models, providers });
+  return JSON.stringify({ ...models, providers, thinking: undefined });
 }
 
 async function state(home: string) {
@@ -303,6 +305,7 @@ async function testModel({ deps, home, req, res }: SetupContext): Promise<void> 
   const { config } = await loadConfigSafe(home);
   const provider = providerFor(body, config);
   const apiKey = await keyFor(body, provider, config, home);
+  const thinking = config.models.thinking?.[`${provider.id}/${body.model}`];
 
   res.writeHead(200, {
     "content-type": "text/event-stream; charset=utf-8",
@@ -316,7 +319,7 @@ async function testModel({ deps, home, req, res }: SetupContext): Promise<void> 
   try {
     const result = await withLearnerProviders(req, [provider.baseUrl], () => withUsage({ purpose: "test" }, () => streamText(
       deps.streamer,
-      { provider, modelId: body.model, apiKey },
+      { provider, modelId: body.model, apiKey, ...(thinking ? { thinking } : {}) },
       { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
       (delta) => send("delta", { text: delta }),
       // Room for thinking: current Claude models always reason before the visible reply.
@@ -342,10 +345,10 @@ function emptyReplyMessage(stopReason: unknown): string {
 /** GET /api/setup/roles — which model does which job, and the models there are to choose from. */
 async function sendRoles({ home, fetchImpl, res }: SetupContext): Promise<void> {
   const { config } = await loadConfigSafe(home);
-  sendJson(res, 200, { primary: config.models.primary ?? null, roles: config.models.roles, available: await availableModels(config, home, fetchImpl) });
+  sendJson(res, 200, { primary: config.models.primary ?? null, roles: config.models.roles, thinking: config.models.thinking ?? {}, available: await availableModels(config, home, fetchImpl) });
 }
 
-/** PUT /api/setup/roles — which model does which job (DESIGN §6). Unset roles use the primary model. */
+/** PUT /api/setup/roles — which model does which job (DESIGN §6), and how long those of OpenRouter think. Unset roles use the primary model. */
 async function saveRoles({ deps, home, req, res }: SetupContext): Promise<void> {
   const body = RolesSchema.parse(await readJsonBody(req));
   const { config, error } = await loadConfigSafe(home);
@@ -355,9 +358,14 @@ async function saveRoles({ deps, home, req, res }: SetupContext): Promise<void> 
     if (ref === undefined) continue;
     await setRole(config, home, role, ref);
   }
-  const before = JSON.stringify((await loadConfigSafe(home)).config.models);
+  if (body.thinking) {
+    const kept = Object.entries({ ...config.models.thinking, ...body.thinking }).flatMap(([ref, level]) => (level ? [[ref, level] as const] : []));
+    if (kept.length) config.models.thinking = Object.fromEntries(kept);
+    else delete config.models.thinking;
+  }
+  const before = whichModels((await loadConfigSafe(home)).config.models);
   await saveConfig(config, home);
-  if (JSON.stringify(config.models) !== before) deps.onModelsChanged?.();
+  if (whichModels(config.models) !== before) deps.onModelsChanged?.();
   sendJson(res, 200, await state(home));
 }
 

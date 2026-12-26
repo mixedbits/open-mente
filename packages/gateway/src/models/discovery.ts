@@ -1,11 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { ProviderInfo } from "./providers.ts";
+import { THINKING_LEVELS, type ProviderInfo, type ThinkingLevel } from "./providers.ts";
 
 export interface ModelOption {
   id: string;
   label: string;
   /** The one of the provider's models we suggest, preselected in onboarding. */
   recommended?: boolean;
+  /** How long it can be asked to think, and what it does when it isn't asked. Absent: it can't be. */
+  thinking?: { levels: ThinkingLevel[]; usual?: string };
 }
 
 export class DiscoveryError extends Error {
@@ -47,6 +49,19 @@ async function getJson(fetchImpl: Fetch, url: string, headers: Record<string, st
 function arrayAt(value: unknown, key: string): Record<string, unknown>[] {
   const arr = (value as Record<string, unknown> | null)?.[key];
   return Array.isArray(arr) ? (arr.filter((x) => x && typeof x === "object") as Record<string, unknown>[]) : [];
+}
+
+/**
+ * What OpenRouter's list says of a model's thinking: `supported_efforts`, null for every one of them. A model without
+ * them can't be asked for more or less, one with `default_enabled` false thinks only when asked, and one that must think refuses "none".
+ */
+function thinkingOf(provider: ProviderInfo, model: Record<string, unknown>): Pick<ModelOption, "thinking"> {
+  const reasoning = model.reasoning as { supported_efforts?: unknown; default_effort?: unknown; default_enabled?: unknown; mandatory?: unknown } | null | undefined;
+  const efforts = reasoning?.supported_efforts;
+  if (provider.id !== "openrouter" || (efforts !== null && !Array.isArray(efforts))) return {};
+  const levels = THINKING_LEVELS.filter((level) => (efforts === null || efforts.includes(level)) && !(level === "none" && reasoning!.mandatory));
+  const usual = reasoning!.default_enabled === false ? "none" : str(reasoning!.default_effort);
+  return levels.length ? { thinking: { levels, ...(usual ? { usual } : {}) } } : {};
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -107,7 +122,7 @@ export async function listModels(
       });
       models = arrayAt(body, "data").flatMap((m) => {
         const id = str(m.id);
-        return id ? [{ id, label: str(m.name) ?? id }] : [];
+        return id ? [{ id, label: str(m.name) ?? id, ...thinkingOf(provider, m) }] : [];
       });
       break;
     }

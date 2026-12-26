@@ -6,6 +6,10 @@
  * (e.g. ANTHROPIC_API_KEY for "anthropic") lines up with ours.
  */
 
+/** How long a model may think before it answers, as OpenRouter names it; the longer ones it has cost too much for a lesson. */
+export const THINKING_LEVELS = ["none", "low", "medium", "high"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
 export type ModelListing = "anthropic" | "openai" | "google" | "ollama";
 
 export interface ProviderInfo {

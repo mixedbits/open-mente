@@ -4,7 +4,7 @@ import { createApiRegistry, createLlmRuntime, type Context, type Model, type Sim
 import { registerBuiltInApiProviders } from "@openclaw/ai/providers";
 import type { Config } from "../config.ts";
 import { resolveApiKey } from "./credentials.ts";
-import { keepAliveValue, resolveProvider, type ProviderInfo } from "./providers.ts";
+import { keepAliveValue, resolveProvider, type ProviderInfo, type ThinkingLevel } from "./providers.ts";
 import { parseModelRef } from "./refs.ts";
 import { heldBack, streamAnthropic } from "./live.ts";
 import { isPdfRefusal, pdfSupport, type AttachedPdf } from "./pdf.ts";
@@ -59,6 +59,8 @@ export interface ModelTarget {
   provider: ProviderInfo;
   modelId: string;
   apiKey: string;
+  /** How long the learner wants it to think (OpenRouter). Absent: the model's own way. */
+  thinking?: ThinkingLevel;
 }
 
 /**
@@ -149,15 +151,16 @@ export interface StreamOptions {
 }
 
 /** What is changed in the request the library has made, just before it goes out; null: nothing. */
-function payloadChange(provider: ProviderInfo, pdf: AttachedPdf | undefined): ((payload: unknown) => object) | null {
+function payloadChange({ provider, thinking }: ModelTarget, pdf: AttachedPdf | undefined): ((payload: unknown) => object) | null {
   const support = pdf ? pdfSupport(provider, pdf.pages) : null;
-  if (!provider.keepAlive && provider.thinking !== false && !support) return null;
+  if (!provider.keepAlive && provider.thinking !== false && !thinking && !support) return null;
   return (payload) => {
     const changed = {
       ...(payload as object),
       // Ollama's own field, beside the OpenAI ones its /v1 endpoint reads; "none" is how that endpoint is told not to think.
       ...(provider.keepAlive ? { keep_alive: keepAliveValue(provider.keepAlive) } : {}),
       ...(provider.thinking === false ? { reasoning_effort: "none" } : {}),
+      ...(thinking ? { reasoning: { effort: thinking } } : {}),
     };
     return pdf && support ? support.addTo(changed, pdf) : changed;
   };
@@ -190,7 +193,7 @@ export async function streamText(
   const output = outputFor(ref, asked);
   try {
     const model = buildModel(target, options.images ?? false, options.maxTokens);
-    const onPayload = payloadChange(target.provider, options.pdf);
+    const onPayload = payloadChange(target, options.pdf);
     for await (const event of streamer.streamSimple(model, context, {
       apiKey: target.apiKey,
       ...(options.maxTokens ? { maxTokens: options.maxTokens } : {}),
@@ -263,7 +266,8 @@ export async function resolveTarget(ref: string, config: Config): Promise<ModelT
   if (!provider) throw new ModelCallError(ref, `Unknown provider "${parsed.provider}".`);
   const apiKey = await resolveApiKey(provider, config);
   if (!apiKey) throw new ModelCallError(ref, `No API key for ${provider.label}.`);
-  return { provider, modelId: parsed.model, apiKey };
+  const thinking = config.models.thinking?.[ref];
+  return { provider, modelId: parsed.model, apiKey, ...(thinking ? { thinking } : {}) };
 }
 
 /**
