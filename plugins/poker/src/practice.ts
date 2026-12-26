@@ -41,6 +41,8 @@ const notesOf = (decisions: string[]) => {
   const all = decisions.join(" ");
   return all.length <= 300 ? all : all.slice(0, all.lastIndexOf(". ", 295) + 1) + " …";
 };
+/** Said where the codes are: told only in the kind's help, a tutor wrote the hand out again in rows. */
+const SHOWN = "To show or replay one that ends with a hand: row, the whole figure is two rows: kind: poker.table and then that row copied from here. ";
 const percent = (share: number) => Math.round(share * 100) + "%";
 const chips = (n: number) => `${n} ${n === 1 ? "chip" : "chips"}`;
 
@@ -105,7 +107,7 @@ function goOn(game: Session): Session {
       game.won += net;
       game.hands++;
     }
-    game.past = [...game.past, `${state.game === "holdem" ? "" : GAMES[state.game].title + ", "}${handOf(game.deal, state, 0).join(" ")}${state.board.length ? " on " + state.board.join(" ") : ""}: ${signed(net)}${game.isTaken ? " (a move taken back)" : ""}. ${game.decisions.join(" ")}`.slice(0, LONGEST_PAST).trim() + (spot ? "" : ` Code ${codeOf(tableOf(game.deal, state).block)}`)].slice(-MOST_PAST);
+    game.past = [...game.past, `${state.game === "holdem" ? "" : GAMES[state.game].title + ", "}${handOf(game.deal, state, 0).join(" ")}${state.board.length ? " on " + state.board.join(" ") : ""}: ${signed(net)}${game.isTaken ? " (a move taken back)" : ""}. ${game.decisions.join(" ")}`.slice(0, LONGEST_PAST).trim() + (spot ? "" : ` hand: ${codeOf(tableOf(game.deal, state).block)}`)].slice(-MOST_PAST);
   }
   return game;
 }
@@ -269,7 +271,7 @@ export function seen(game: Session) {
   // The oldest go first where there is no room: a code cut short is none.
   const said = words.filter(Boolean).join(" ").slice(0, MOST_WORDS);
   let past = game.past;
-  const last = () => (past.length ? ` Last hands: ${past.join(" | ")}` : "");
+  const last = () => (past.length ? ` Last hands, the newest last. ${past.some((hand) => hand.includes(" hand: ")) ? SHOWN : ""}${past.join(" | ")}` : "");
   while (said.length + last().length > MOST_WORDS) past = past.slice(1);
   return {
     block,

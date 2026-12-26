@@ -123,7 +123,7 @@ test("a session: dealt, played, kept, and gone on with", () => {
   reply = ask({ action: "f", state: reply.game })!;
   expect(reply.game).toMatchObject({ won: -1, hands: 1 });
   expect(reply.result).toBe("You fold. You lose 1 chip.");
-  expect(reply.words).toContain("Last hands:");
+  expect(reply.words).toContain("Last hands,");
   expect(ask({ action: "c", state: reply.game })).toBeNull();
   const kept = JSON.parse(JSON.stringify(reply.game)) as Session;
   expect(ask({ action: "resume", state: kept })!.game).toEqual(reply.game);
@@ -177,9 +177,14 @@ test("a new session starts its count and its hands again, with the same game and
 });
 test("the tutor's words keep whole codes, the oldest hand left out first", () => {
   const code = codeOf(seen(game(dealt("r200 c"))).block);
-  const past = Array.from({ length: 4 }, (_, i) => `${i} ${"x".repeat(230)} Code ${code}${";".padEnd(300, "a")}!`);
+  const past = Array.from({ length: 4 }, (_, i) => `${i} ${"x".repeat(230)} hand: ${code}${";".padEnd(300, "a")}!`);
   const { words } = seen({ ...game(dealt("")), past });
   expect(words.length).toBeLessThanOrEqual(2000);
   expect(words.endsWith("a!")).toBe(true);
   expect(words).not.toContain(past[0]);
+});
+test("the tutor is told to copy a code only when a hand has one", () => {
+  const told = (past: string[]) => seen({ ...game(dealt("")), past }).words;
+  expect(told(["As Kd: +2. pre: c, share 60%."])).not.toContain("hand:");
+  expect(told(["As Kd: +2.", "Qh 8c: +4. hand: holdem;200;Qh8c;-;/Yp1.Op2.Yf.Ow3"])).toContain("two rows: kind: poker.table");
 });

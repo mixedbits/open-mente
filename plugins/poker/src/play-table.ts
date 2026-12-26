@@ -295,7 +295,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const table = readTable(`kind: poker.table\ntitle: Hand ${n}, ${signed(net)}\nhand: ${code}`);
     if (table.drill) return;
     const { hand } = table;
-    const keep = (_: unknown, words: string) => app.keep({ game }, `The learner looks back at hand ${n} of their practice, ${signed(net)}. Code ${code} The coach noted: ${decisions} The step shown: ${words}`.slice(0, 2000));
+    const keep = (_: unknown, words: string) => app.keep({ game }, `The learner looks back at hand ${n} of their practice, ${signed(net)}. To show it, the whole figure is two rows: kind: poker.table and then hand: ${code} The coach noted: ${decisions} The step shown: ${words}`.slice(0, 2000));
     const back = button("Back to the table", () => playTable(root, dark, { action: "resume", state: game }, app, undefined, { session: looked.session, page: looked.page }));
     replayTable(root, hand, dark, false, undefined, keep, undefined, [...(decisions ? [made("p", "", `What the coach noted. ${inWords(decisions)}`)] : []), row("", back)]);
     keep(undefined, presentation(hand, 0).still.words);

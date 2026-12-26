@@ -246,7 +246,7 @@ try {
   await list.first().getByRole("button").click();
   await frame.getByRole("slider", { name: "Hand step" }).press("End");
   assert.match(await frame.locator(".status").textContent(), /Pot 0/);
-  await page.waitForFunction(() => /^The learner looks back at hand \d+ of their practice, .*Code holdem;200;.*Pot 0/.test(events.filter((e) => e.type === "keep").at(-1).words));
+  await page.waitForFunction(() => /^The learner looks back at hand \d+ of their practice, .*hand: holdem;200;.*Pot 0/.test(events.filter((e) => e.type === "keep").at(-1).words));
   assert.deepEqual((await saves()).at(-1).state.game, save.state.game);
   await picture("replay");
   await frame.getByRole("button", { name: "Back to the table" }).click();
