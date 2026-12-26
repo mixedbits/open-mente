@@ -802,20 +802,20 @@ Parked 2026-12-18 (not needed for personal use): reading a saved page as the bro
 
 **Shared requirements for Poker, Go and Blackjack.** All three games follow [Chess](plugins/chess) and [the plugin contract](docs/DESIGN.md#13i-interactive-diagrams-and-plugins-planned-d128-d129-d174) (D174–D180). Use contract 2 or contract 3 for graded exercises, the SDK worker and sealed frame, goal-scoped guidance, facts, tools and checks, and saved stills with text when a plugin is unavailable. Test pointer, touch and keyboard input. Keep answer keys private and block **Play from here** and tutor hints that would solve an open graded question. Publish each plugin independently through the signed catalogue with its engine hashes, platform checks and license notices. Offer it on matching goals through PG4d. Match Go as a board game separately from the programming language.
 
+- 📋 **CB1 Chemistry** (`plugins/chemistry`): counting atoms in an equation, molecule shapes, a titration curve, an energy profile. Kinds and their tasks, with little for the other parts: it shows the contract holds for a plugin that isn't a game.
+- 📋 **PG5 Subject packs in repositories of their own:** they call models, the checker and the museums. Measure first what moving one out (visual art) would save and cost. The graph tool stays: it has its own tab, routes and tables.
+- 📋 **PG6 Plugins others wrote:** only when someone wants to write one. Needs a real sandbox for a plugin's process, and an adversarial review.
+
 **Data structures and algorithms** (`plugins/algorithms`; Joel, 2026-12-25). The rules are exact, so the plugin runs the algorithm itself: a model names one and its input in a short row (`sort quick 5 2 9 1 7`), and never works out a step. No engine to bundle. A FigureFactory add-on draws, as for Poker.
 
 - 📋 **ALG1 Algorithms, the runs and their pictures** (like CH1). A step-by-step run, always right, in lessons and tutor replies: arrays and sorting (insertion, merge, quick), binary search, binary search trees and heaps, and graph search (breadth-first, depth-first, Dijkstra). Every run is tested against a plain reference on random inputs, with ties, empty inputs and duplicates. A block has a size limit, so a run can't grow without end.
 - 📋 **ALG2 Algorithms, you make the next move** (like CH3a). The learner picks the swap, the next node or the side to search; the plugin says whether the algorithm would, and where it went another way. Moves that are as good are accepted (ties). The tutor is told the state the learner sees, not the steps to come.
-- 📋 **ALG3 Algorithms, questions** (contract 3). Made from fresh inputs and graded by code, with no model: the array after two passes, the heap after a removal, the order nodes are visited in, an input that makes this quicksort slow.
+- 📋 **ALG3 Algorithms, questions** (contract 3). Made from fresh inputs and graded by code, with no model: the array after two passes, the heap after a removal, the order nodes are visited in, an input that makes this quicksort slow. The app asks a plugin for questions only on concepts whose subject has no practice of its own, and programming and math have theirs: first decide how a plugin’s questions come beside those.
 - 📋 **ALG4 Algorithms, what it costs and when it breaks.** Two runs side by side on one input with their operations counted, and as the input grows; a base case left out, or Dijkstra with a negative edge, and the learner finds the input that shows it.
 - 📋 **ALG5 Algorithms, more of them.** Linked lists, stacks and queues, hash tables, balanced trees, tables of dynamic programming.
 - 📋 **ALG6 Algorithms, your own code** (only after a decision). The learner's Python drives the same pictures. A plugin can't use the app's Python sandbox today, so this needs a change to the contract, and a review of its safety.
 
 Not planned: a library of animations only to watch, and a bank of contest problems.
-
-- 📋 **CB1 Chemistry** (`plugins/chemistry`): counting atoms in an equation, molecule shapes, a titration curve, an energy profile. Kinds and their tasks, with little for the other parts: it shows the contract holds for a plugin that isn't a game.
-- 📋 **PG5 Subject packs in repositories of their own:** they call models, the checker and the museums. Measure first what moving one out (visual art) would save and cost. The graph tool stays: it has its own tab, routes and tables.
-- 📋 **PG6 Plugins others wrote:** only when someone wants to write one. Needs a real sandbox for a plugin's process, and an adversarial review.
 
 **Simulation SDK track**
 
