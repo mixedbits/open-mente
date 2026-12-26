@@ -1,4 +1,4 @@
-import { helpFor } from "figurefactory";
+import { formatSpec, helpFor, numberLines } from "figurefactory";
 import { describe, expect, it } from "vitest";
 import { CancelledError } from "../models/runtime.ts";
 import { figurePng, LOOK_IMAGE_HEIGHT, LOOK_IMAGE_WIDTH, lookZoom, PNG_MIN_ZOOM, PNG_SVG_CHARS, worthAPicture } from "./figure-png.ts";
@@ -9,12 +9,21 @@ import { renderFigure } from "figurefactory";
 
 // D166: the tutor looks at its figure, within the limits, and only a parsed spec reaches the reply.
 
-const GOOD = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }], edges: [{ from: "sea", to: "cloud", label: "evaporation" }] });
-const BETTER = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }, { id: "rain", label: "Rain" }], edges: [{ from: "sea", to: "cloud" }, { from: "cloud", to: "rain" }] });
-const BEST = JSON.stringify({ type: "flow", title: "The water cycle", nodes: [{ id: "sea", label: "Sea" }, { id: "cloud", label: "Cloud" }, { id: "rain", label: "Rain" }, { id: "river", label: "River" }], edges: [{ from: "sea", to: "cloud" }, { from: "cloud", to: "rain" }, { from: "rain", to: "river" }] });
+/** A drawing whose writer places its parts, so it is looked at; the engine notes nothing in it. */
+const water = (...parts: string[]) => JSON.stringify({ type: "illustration", title: "The water cycle", parts: parts.map((label, i) => ({ id: label.toLowerCase(), material: "water", ellipse: [20, 15 + i * 25, 12, 8], label })) });
+const GOOD = water("Sea", "Cloud");
+const BETTER = water("Sea", "Cloud", "Rain");
+const BEST = water("Sea", "Cloud", "Rain", "River");
+/** Laid out by the engine. */
+const FLOW = 'flow "The water cycle"\nnode sea Sea\nnode cloud Cloud\nedge sea cloud';
 const BROKEN = '{"type":"flow","nodes":';
 /** Drawn, with a must-fix note: a node's label too long, cut. */
 const CUT = JSON.stringify({ type: "flow", title: "Cut", nodes: [{ id: "a", label: "x".repeat(200) }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }] });
+const formatted = (spec: string) => {
+  const read = formatSpec(spec);
+  if (!read.ok) throw new Error("not read");
+  return read.text;
+};
 const fenced = (spec: string) => "```figure\n" + spec + "\n```";
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47];
 
@@ -49,13 +58,13 @@ describe("a look at a figure", () => {
     // The picture comes first, then the words.
     expect(sent[0]!.content[0]!.type).toBe("image");
     expect(wordsOf(sent[0]!.content)).toContain("The learner asked: Can you draw the water cycle?");
-    expect(wordsOf(sent[0]!.content)).toContain(GOOD);
+    expect(wordsOf(sent[0]!.content)).toContain(numberLines(formatted(GOOD)));
   });
 
   it("fixed once: the fix is looked at again, and kept as code wrote it", async () => {
     const { look, sent } = stubLook(true, `Here you go:\n${fenced(BETTER)}`, "FINE");
     expect(await lookAtFigure(GOOD, look)).toEqual({ spec: BETTER, looks: 2 });
-    expect(wordsOf(sent[1]!.content)).toContain(BETTER);
+    expect(wordsOf(sent[1]!.content)).toContain(numberLines(formatted(BETTER)));
   });
 
   it("a fix that is worse (flagged, or not a spec) keeps the version before it, and ends the looks", async () => {
@@ -67,6 +76,27 @@ describe("a look at a figure", () => {
     // A good fix, then a worse one: the good fix stays.
     const { look } = stubLook(true, fenced(BETTER), fenced(CUT));
     expect(await lookAtFigure(GOOD, look)).toEqual({ spec: BETTER, looks: 2 });
+  });
+
+  it("fixed by its changed lines: put into the figure it was shown, script or JSON; a fix that names no line there is thrown away", async () => {
+    const script = formatted(GOOD);
+    const rain = 'ellipse water [20,65,12,8] id=rain label=Rain';
+    for (const spec of [GOOD, script]) {
+      const { look } = stubLook(true, fenced(`${script.split("\n").length}+: ${rain}`), "FINE");
+      expect(await lookAtFigure(spec, look)).toEqual({ spec: formatted(BETTER), looks: 2 });
+    }
+    for (const bad of ["9: x", "2: ellipse water [1,1,1,1]\n2:", "1: illustration\nand words", "2: ```\n3: INJECTED", "2: use other", "__proto__: x"]) {
+      const { look } = stubLook(true, fenced(bad));
+      expect(await lookAtFigure(GOOD, look), bad).toEqual({ spec: GOOD, looks: 1 });
+    }
+  });
+
+  it("not made for a figure the engine laid out itself without a note; made for one with a note, or a plot", async () => {
+    const { look, sent } = stubLook(true);
+    expect(await lookAtFigure(FLOW, look)).toEqual({ spec: FLOW, looks: 0 });
+    expect(sent).toEqual([]);
+    expect((await lookAtFigure(CUT, look)).looks).toBe(1);
+    expect((await lookAtFigure('plot\nfunction Wave "sin(x)"\ndomain [-6,6]', look)).looks).toBe(1);
   });
 
   it("never more than the limit, however many fixes come back", async () => {
@@ -99,9 +129,9 @@ describe("a look at a figure", () => {
 
   it("its instructions are the same for every figure of a kind, the rules first and then that kind's help", async () => {
     expect(lookSystem(GOOD)).toBe(lookSystem(BETTER));
-    expect(lookSystem("flow\nnode a Water\nnode b Steam\nedge a b")).toBe(lookSystem(GOOD));
+    expect(lookSystem("illustration\nrect water [10,10,20,20]")).toBe(lookSystem(GOOD));
     expect(lookSystem(GOOD).startsWith("You check one figure")).toBe(true);
-    expect(lookSystem(GOOD).endsWith(helpFor("flow"))).toBe(true);
+    expect(lookSystem(GOOD).endsWith(helpFor("illustration"))).toBe(true);
   });
 });
 

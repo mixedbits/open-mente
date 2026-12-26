@@ -21,7 +21,7 @@
     "@tiptap/react": "3.35.1",
     "@tiptap/starter-kit": "3.35.1",
     "@tiptap/suggestion": "3.35.1",
-    "figurefactory": "github:mixedbits/figure-factory#v0.2.0",
+    "figurefactory": "github:mixedbits/figure-factory#cc62ada8556af62faecf295b1b8cac7c9404eef2",
     "highlight.js": "^11.13.0",
     "katex": "^0.19.1",
     "mathjs": "15.2.0",

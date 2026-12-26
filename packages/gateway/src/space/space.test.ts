@@ -991,7 +991,7 @@ describe("the tutor reads the whole copy (RT1)", () => {
 
   it("looks at its figure after the reply is read, with the request in a line, the block and its notes (D166)", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
-    const good = JSON.stringify({ type: "flow", title: "Encoder to decoder", nodes: [{ id: "e", label: "Encoder" }, { id: "d", label: "Decoder" }], edges: [{ from: "e", to: "d" }] });
+    const good = JSON.stringify({ type: "illustration", title: "Encoder to decoder", parts: [{ id: "e", material: "water", rect: [10, 10, 30, 12], label: "Encoder" }, { id: "d", material: "water", rect: [10, 45, 30, 12], label: "Decoder" }] });
     const broken = '{"type":"flow","nodes":';
     const json = JSON.stringify({ sentences: [{ text: "Here is the shape of it.", passage: null, quote: null }] });
     replies.push("```json\n" + json + "\n```\n\n```figure\n" + broken + "\n```", "```figure\n" + good + "\n```");

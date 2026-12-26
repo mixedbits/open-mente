@@ -8,8 +8,8 @@ import { generateLesson } from "./lesson.ts";
 // FE4, D166: a lesson's drawn figures are written as section fields, put at the top of their sections by code, and each
 // is looked at once with the subject's drawing guidance; a fix is kept only when the engine draws it without a must-fix note.
 
-const GOOD = JSON.stringify({ type: "flow", title: "A pathway", nodes: [{ id: "a", label: "Start" }, { id: "b", label: "Product" }], edges: [{ from: "a", to: "b", label: "step one" }] });
-const GOOD_TOO = JSON.stringify({ type: "flow", title: "Another", nodes: [{ id: "c", label: "In" }, { id: "d", label: "Out" }], edges: [{ from: "c", to: "d" }] });
+const GOOD = JSON.stringify({ type: "illustration", title: "A pathway", parts: [{ id: "a", material: "water", rect: [10, 10, 30, 12], label: "Start" }, { id: "b", material: "water", rect: [10, 45, 30, 12], label: "Product" }] });
+const GOOD_TOO = JSON.stringify({ type: "illustration", title: "Another", parts: [{ id: "c", material: "water", rect: [10, 10, 30, 12], label: "In" }, { id: "d", material: "water", rect: [10, 45, 30, 12], label: "Out" }] });
 /** Refused by the engine: a flow with no nodes. */
 const BROKEN = JSON.stringify({ type: "flow", nodes: "none" });
 const fenced = (spec: string) => "```figure\n" + spec + "\n```";

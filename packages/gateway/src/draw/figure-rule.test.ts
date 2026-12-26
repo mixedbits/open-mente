@@ -1,5 +1,5 @@
 import { SKETCH_BRIEF, SKETCH_HELP } from "@openmente/sketch";
-import { FIGURES_BRIEF, FIGURES_HELP, recipeFor, renderFigure } from "figurefactory";
+import { FIGURES_BRIEF, FIGURES_HELP, HELP_KINDS, recipeFor, renderFigure } from "figurefactory";
 import { describe, expect, it } from "vitest";
 import { FIGURE_AFTER_JSON, FIGURE_HELP_TOKENS, FIGURE_RULE, FIGURE_RULE_TOKENS, figureHelpFor, lessonFigureRule, MOLECULE_RULE, SUBJECT_GUIDANCE_TOKENS, subjectFigureGuidance } from "./figure-rule.ts";
 
@@ -40,6 +40,23 @@ describe("the figures help in a turn", () => {
     const help = figureHelpFor("Can you sketch the water cycle?", FIGURE_AFTER_JSON);
     expect(help.endsWith(`\n${FIGURE_AFTER_JSON})`)).toBe(true);
     expect(FIGURE_HELP_TOKENS * 4).toBeGreaterThanOrEqual(help.length);
+  });
+});
+
+describe("the figures help for a subject", () => {
+  const SUBJECTS = ["chemistry", "biochemistry", "biology", "physics", "earth-science", "system-design"] as const;
+  it("has the kinds its recipe names, and is shorter than the whole; general science, or no subject, has it whole", () => {
+    for (const subject of SUBJECTS) {
+      const rule = lessonFigureRule([subject])!;
+      const recipe = subjectFigureGuidance([subject]);
+      const headings = [...rule.matchAll(/^## .*`.*$|^## (?:Steps|Motion).*$/gm)].join(" ");
+      for (const kind of HELP_KINDS.filter((k) => recipe.includes(`\`${k}\``))) expect(headings.toLowerCase(), `${subject}: ${kind}`).toContain(kind);
+      expect(rule).not.toContain(FIGURES_HELP);
+      expect(rule.length).toBeLessThan(lessonFigureRule(["science"])!.length + recipe.length);
+      expect(figureHelpFor("draw it", "", [subject]).length).toBeLessThan(figureHelpFor("draw it").length + recipe.length);
+    }
+    expect(lessonFigureRule(["science"])).toContain(FIGURES_HELP);
+    expect(lessonFigureRule(["biology", "science"])).toContain(FIGURES_HELP);
   });
 });
 
