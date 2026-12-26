@@ -180,8 +180,8 @@ class Practice {
   #isBusy = false;
   #isAsked = false;
   #isLeft = false;
-  /** Reset was pressed once: it asks before the score is gone. */
-  #isResetting = false;
+  /** When Reset was pressed once: it asks before the score is gone. */
+  #resetting: number | undefined;
   /** The decision last made, and the move. */
   #last: { frame: Frame; action: string } | undefined;
 
@@ -213,9 +213,9 @@ class Practice {
       const reply = (await openmente.ask({ action, ...(this.#reply ? { state: this.#reply.game } : {}), ...(isMove && this.#isAsked ? { asked: true } : {}), ...more })) as Reply | null;
       if (this.#isLeft) return;
       if (!reply) throw new Error("This hand can't be read any more.");
-      if (isMove || action === "next") this.#isAsked = false;
+      if (isMove || action === "next" || action === "reset") this.#isAsked = false;
       if (decision) this.#last = { frame: decision, action };
-      this.#isResetting = false;
+      this.#resetting = undefined;
       if (action === "next" || action === "drill" || action === "reset") {
         this.#last = undefined;
         this.#isCounted = false;
@@ -359,6 +359,19 @@ class Practice {
     return [made("span", "", "Running count?"), input, button("Check", answer, "main"), button("Skip", () => { this.#isCounted = true; this.#show(); })];
   }
 
+  #reset(): HTMLButtonElement {
+    const element = button(this.#resetting === undefined ? "Reset" : "Clear score and misses?", () => {
+      // The second press of a double-click isn't an answer.
+      if (this.#resetting !== undefined) return performance.now() - this.#resetting > 500 ? void this.send("reset") : undefined;
+      this.#resetting = performance.now();
+      this.#show();
+    });
+    // Nor is a key held down.
+    element.addEventListener("keydown", (event) => event.repeat && event.preventDefault());
+    element.title = "Begin anew: no chips won or lost, nothing missed, and a new shoe";
+    return element;
+  }
+
   #settings(game: Session): void {
     const bets = made("div", "bj-bets");
     bets.setAttribute("role", "group");
@@ -380,11 +393,7 @@ class Practice {
       }),
       levels,
       bets,
-      Object.assign(button(this.#isResetting ? "Clear score and misses?" : "Reset", () => {
-        if (this.#isResetting) return void this.send("reset");
-        this.#isResetting = true;
-        this.#show();
-      }), { title: "Begin anew: no chips won or lost, nothing missed, and a new shoe" }),
+      this.#reset(),
       ...(this.#leave ? [button("Return to lesson", this.#leave, "leave")] : []),
     );
   }

@@ -308,8 +308,12 @@ try {
   // Begun anew only when asked twice, and by keyboard.
   const kept = () => page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state.game);
   assert((await kept()).record.decided > 0);
-  await frame.getByRole("button", { name: "Reset", exact: true }).press("Enter");
+  await frame.getByRole("button", { name: "Reset", exact: true }).dblclick();
   assert.equal(await focused(), "Clear score and misses?");
+  // A key held down goes on being pressed.
+  await page.waitForTimeout(600);
+  await frame.evaluate(() => { window.held = []; document.activeElement.addEventListener("keydown", (e) => held.push(e.defaultPrevented)); document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, cancelable: true, bubbles: true })); });
+  assert.equal(await frame.evaluate(() => held[0]), true);
   assert((await kept()).record.decided > 0);
   await page.keyboard.press("Enter");
   await frame.getByRole("button", { name: "Reset", exact: true }).waitFor();
