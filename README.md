@@ -86,7 +86,7 @@ Problem sets and exams cover math, science, Python programming, history, writing
 
 ### Homework, without the answers
 
-Add an assignment as a PDF, photos or text. It opens as its own pages, with each question beside a box for your work. The tutor asks what you tried, finds the step that goes wrong and explains the idea, and is held back from giving the answer. **Submit** gives you a score and shows where your answer goes wrong, never the solution. Homework grading is new, and works without an answer key, so it can be wrong.
+Add an assignment as a PDF, photos or text. A PDF or photos open as their own pages, and a second tab has each question with a box for your work. The tutor asks what you tried, finds the step that goes wrong and explains the idea, and is held back from giving the answer. **Submit** gives you a score and shows where your answer goes wrong, never the solution. Homework grading is new, and works without an answer key, so it can be wrong.
 
 ## Know what you know
 
@@ -113,9 +113,11 @@ A model can talk about chess, but it can't be trusted to know which moves are le
 | ![The blackjack plugin: a hand of 16 against a dealer's 2, with the coach saying that standing was right, why, and what each move is worth on average](docs/images/plugin-blackjack.png) | ![The poker plugin: a Texas Hold'em hand on the flop, with fold, call and raise, and the coach's pot odds for the last call](docs/images/plugin-poker.png) |
 
 - **[Chess](plugins/chess).** Play an engine from 1000 to 3400 Elo, replay every game, and get an approximate rating. Practice is over 6,500 puzzles from real games.
-- **[Go](plugins/go).** Play KataGo at a person's rank, from 20 kyu to 9 dan, on 9×9, 13×13 or 19×19, with a head start if you want one. Practice is over 500 problems. The opponent needs a Mac with Apple silicon.
-- **[Blackjack](plugins/blackjack).** Every move is judged at once, with the reason and what it cost, and the hands you miss are dealt again. Go from simple rules to basic strategy to counting cards.
+- **[Go](plugins/go).** Play KataGo at a person's rank, from 20 kyu to 9 dan, on 9×9, 13×13 or 19×19, with a head start if you want one. Practice is over 500 problems.
+- **[Blackjack](plugins/blackjack).** Every move is judged at once, with the reason and what it cost, and you can practice the hands you miss until you get them right. Go from simple rules to basic strategy to counting cards.
 - **[Poker](plugins/poker).** Play six games, from Texas Hold'em to 2–7 Triple Draw, against a practice opponent. See the odds behind each call, replay your hands, or build one you saw and go over it.
+
+The chess and Go opponents need a Mac with Apple silicon; elsewhere, their boards and practice still work.
 
 Playing and practicing with them calls no model, so it costs nothing. Blackjack and poker are for practice chips only.
 
@@ -223,7 +225,8 @@ flowchart TB
   library --> models
   session --> verifier
   packs --> verifier
-  session --> plugins
+  models --> plugins
+  api --> plugins
   packs --> plugins
   exams --> packs
   sheets --> packs
