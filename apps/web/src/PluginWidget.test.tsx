@@ -62,7 +62,7 @@ describe("a plugin's figure on the page", () => {
     expect(odd).toMatch(/A\..*B\..*C\./s);
     for (const shown of [page(written, true), page(written), odd]) for (const raw of ["fen", "pgn", "kind:"]) expect(shown).not.toContain(raw);
     // Other code is code.
-    expect(page("```js\nlet interactive = 1;\n```")).toContain("let interactive = 1;");
+    expect(page("```js\nlet interactive = 1;\n```").replace(/<[^>]+>/g, "")).toContain("let interactive = 1;");
   });
 
   it("is kept in a note as words", () => {

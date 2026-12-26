@@ -1,5 +1,6 @@
 import * as api from "../api.ts";
 import type { SessionView } from "../api.ts";
+import { Code } from "../Code.tsx";
 import { InlineText, MathText } from "../MathText.tsx";
 import { ResourceTitle } from "../ResourceTitle.tsx";
 import { TutorArtworks } from "../TutorArtworks.tsx";
@@ -167,7 +168,7 @@ function WorkedExampleCard({ example: ex, n }: { example: Example; n: number }) 
         {ex.verified && <VerifiedBadge code={!!ex.code} />}
       </div>
       <MathText text={ex.problem} movable />
-      {ex.code && <pre className="code-example"><code>{ex.code}</code></pre>}
+      {ex.code && <pre className="code-example"><Code code={ex.code} lang="python" /></pre>}
       <details>
         <summary>Work through it{ex.answer ? <> · answer <code>{ex.answer}</code></> : null}</summary>
         <MathText text={ex.steps} movable />

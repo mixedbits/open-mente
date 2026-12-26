@@ -51,3 +51,10 @@ describe("the lesson's resources (RL1a)", () => {
     expect(renderToStaticMarkup(<LessonView lesson={lessonWithHeading("H")} sources={sources} reading={sources[0]!} />)).not.toContain(">Read</button>");
   });
 });
+
+it("colors a worked example's code, which is Python, and leaves its text as written", () => {
+  const lesson = { intro: "", sections: [], workedExamples: [{ problem: "P", steps: "S", code: "def find(self, k):\n    return k in self.table" }], keyIdeas: [], commonMistakes: [] } as unknown as Lesson;
+  const code = renderToStaticMarkup(<LessonView lesson={lesson} />).match(/<pre class="code-example">(.*?)<\/pre>/s)?.[1] ?? "";
+  expect(code).toContain('<span class="hljs-keyword">def</span>');
+  expect(code.replace(/<[^>]+>/g, "")).toBe("def find(self, k):\n    return k in self.table");
+});

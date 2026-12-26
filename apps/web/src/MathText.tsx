@@ -1,3 +1,4 @@
+import { Code } from "./Code.tsx";
 import { InteractiveBlock, UnreadFigure } from "./InteractiveBlock.tsx";
 import katex from "katex";
 import "katex/dist/katex.min.css";
@@ -17,7 +18,7 @@ import { parseVectors } from "./vectors.ts";
 /**
  * Minimal Markdown + LaTeX for problems and solutions: paragraphs, ``` code blocks, `inline
  * code`, **bold**, and $inline$ / $$display$$ math via KaTeX. Text is never injected as HTML;
- * only KaTeX's own output is.
+ * only KaTeX's and the code highlighter's own output is.
  */
 /**
  * Models sometimes escape every command twice ("\\lim_{x\\to a}" for "\lim_{x\to a}"), which KaTeX
@@ -428,7 +429,7 @@ export function MathText({ text, className, movable = false, live = false }: { t
       } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());
-      } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}><code>{body}</code></pre>);
+      } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}><Code code={piece.body} lang={piece.lang} /></pre>);
     } else if (piece.kind === "math") {
       blocks.push(renderMath(part.slice(2, -2).trim(), true, `d${pi}`));
     } else {
