@@ -74,7 +74,7 @@ h2 { font-size: 15px; font-weight: 650; }
 .lede { color: var(--muted); font-size: 15.5px; text-wrap: pretty; }
 .muted { color: var(--muted); font-size: 14px; }
 .error-text { color: var(--err); font-size: 14px; }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+code { font-family: "Card Suits", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
 a { color: var(--accent-text); }
 
 /* ---------- buttons ---------- */
