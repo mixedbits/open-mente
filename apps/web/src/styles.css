@@ -1,4 +1,13 @@
 /* OpenMente UI — warm neutrals, amber accent. Tokens first; components below. */
+
+/* ♠ ♣ ♥ ♦ in a lesson on a card game, in their own colors rather than the text's. Only how they are drawn: the text stays as it was
+   written, for the notes marked in it, and no prompt asks for it. */
+@font-face {
+  font-family: "Card Suits";
+  src: local("Apple Color Emoji"), local("Segoe UI Emoji"), local("Noto Color Emoji");
+  unicode-range: U+2660, U+2663, U+2665, U+2666;
+}
+
 :root {
   --bg: #f7f4ef;
   --surface: #ffffff;
@@ -24,7 +33,7 @@
   --control-h: 40px;
 
   color-scheme: light;
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Card Suits", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.5;
   color: var(--fg);
@@ -706,12 +715,12 @@ dialog.modal:has(.queue-output) { width: min(820px, calc(100vw - 32px)); max-wid
 .lesson[data-band="k2"], .check-question[data-band="k2"] {
   --band-a: #f0780f; --band-b: #2a7de1; --band-note: #ffe66b;
   --band-size: 21px; --band-lh: 1.7; --band-measure: 36ch; --band-radius: 20px;
-  --band-font: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --band-font: "Card Suits", ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
 }
 .lesson[data-band="35"], .check-question[data-band="35"] {
   --band-a: #e8791a; --band-b: #1f6fc4; --band-note: #ffec8a;
   --band-size: 18px; --band-lh: 1.65; --band-measure: 48ch; --band-radius: 16px;
-  --band-font: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+  --band-font: "Card Suits", ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
 }
 /* On a dark page the two colors are lighter, and what is written on them is dark. (After the bands' own values: same weight, later wins.) */
 @media (prefers-color-scheme: dark) {
