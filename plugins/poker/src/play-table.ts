@@ -137,7 +137,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       return;
     }
     const { call, raise } = can;
-    status.textContent = `Your move${hand ? `, with ${hand.toLowerCase()}` : ""}.${call ? ` ${call} to call, ${pot} in the pot.` : ""}`;
+    status.textContent = `Your move${leave ? ` as ${reply.names[0]}` : ""}${hand ? `, with ${hand.toLowerCase()}` : ""}.${call ? ` ${call} to call, ${pot} in the pot.` : ""}`;
     const move = (text: string, sent: string, className = "") => button(text, () => void send(sent, game), className);
     const moves = [...(call ? [move("Fold", "f")] : []), call ? move(`Call ${call}`, "c", "main") : move("Check", "k", "main")];
     if (!raise) return offer(hadFocus, row("moves", ...moves), ...quiet);

@@ -157,7 +157,7 @@ try {
   await onward.click();
   await page.waitForFunction((n) => events.filter((e) => e.type === "keep").length > n, played);
   await ready();
-  assert.match(await frame.locator(".state").textContent(), /21 to call, 57 in the pot/);
+  assert.match(await frame.locator(".state").textContent(), /^Your move as A, with one pair\. 21 to call, 57 in the pot/);
   assert(!/7h|7d/.test(await label()), await label());
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
   await picture("lesson");
