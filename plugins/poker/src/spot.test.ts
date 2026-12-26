@@ -1,0 +1,131 @@
+import { expect, test } from "vitest";
+import { randomStream } from "@openmente/simulation-sdk";
+import { sample } from "@openmente/simulation-sdk/math";
+import { answer } from "./answer.ts";
+import { deck } from "./equity.ts";
+import { legal, played, type Deal } from "./holdem.ts";
+import { practice, seen, type Session } from "./practice.ts";
+import { readSpot, spotAt } from "./spot.ts";
+import { readTable } from "./table.ts";
+
+type Reply = NonNullable<ReturnType<typeof practice>>;
+const ask = (data: object) => answer({ id: 1, method: "ask", kind: "table", data: data as never }) as Reply | null;
+const { next } = randomStream(5);
+/** Any move there is. */
+function some(state: NonNullable<ReturnType<typeof played>>, folds = 0.05): string {
+  const { call, raise } = legal(state)!;
+  const x = next();
+  if (call && x < folds) return "f";
+  if (!raise || x < 0.6) return call ? "c" : "k";
+  return (Math.max(...state.paid) ? "r" : "b") + Math.min(raise.max, raise.min + Math.floor(next() * state.pot));
+}
+
+test("a hand read back from any of its steps stands as it did when it was played", () => {
+  let tried = 0;
+  for (let i = 0; i < 150; i++) {
+    const deal: Deal = { isButton: i % 2 === 0, cards: sample(next, deck, 9), log: [] };
+    for (let state = played(deal)!; !state.end && deal.log.length < 20; state = played(deal)!) {
+      const { block, steps } = seen({ deal, won: 0, hands: 0, past: [], decisions: [] });
+      // The seat with the button comes first in a recorded hand.
+      const rows = block.split("\n");
+      const ordered = (deal.isButton ? rows : [...rows.slice(0, 2), rows[3]!, rows[2]!, ...rows.slice(4)]).join("\n");
+      const { start, isButton, hand } = readSpot(ordered, steps - 1);
+      const again = played({ isButton, cards: deal.cards, log: [], start })!;
+      expect({ again, isButton, hand }).toEqual({ again: state, isButton: deal.isButton, hand: deal.cards.slice(0, 2) });
+      const move = some(state);
+      expect(played({ isButton, cards: deal.cards, log: [move], start })).toEqual(played({ ...deal, log: [...deal.log, move] }));
+      deal.log.push(move);
+      tried++;
+    }
+  }
+  expect(tried).toBeGreaterThan(400);
+});
+
+const three = `kind: poker.table
+title: Three to the flop
+seat A 100 AsKd
+seat B 60
+seat C 150 7h7d
+street pre "B:p1 C:p2 A:r6 B:c C:c"
+street flop "B:k C:k A:b9 B:f C:r30 A:c" cards=Kc7s2d
+street turn "C:b50 A:f" cards=9h`;
+const at = (block: string, step: number) => {
+  const table = readTable(block);
+  if (table.drill) throw Error();
+  return spotAt(block, table.hand, step);
+};
+test("with a third player out, the two left play on, for the whole pot", () => {
+  // Three are in until B folds.
+  for (const step of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) expect(at(three, step)).toBeUndefined();
+  const facing = at(three, 11)!;
+  expect(facing.names).toEqual(["C", "A"]);
+  expect(facing.start).toMatchObject({ toAct: 0, pot: 27, paid: [0, 9], stacks: [144, 85], least: 9, street: 1 });
+  const raised = at(three, 12)!;
+  expect(raised.names).toEqual(["A", "C"]);
+  expect(raised.start).toMatchObject({ toAct: 0, pot: 57, paid: [9, 30], least: 21, stack: 100 });
+  // The street is over: nobody is to act until the next card.
+  expect(at(three, 13)).toBeUndefined();
+  expect(at(three, 14)!.start).toMatchObject({ street: 2, toAct: 0, pot: 78, paid: [0, 0], least: 2 });
+  expect(at(three, 15)!.isButton).toBe(true);
+  expect(at(three, 16)).toBeUndefined();
+});
+test("what the other can't match comes back", () => {
+  const { start, streets } = at('kind: poker.table\nseat A 40 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:c B:k"\nstreet flop "B:b98" cards=2c7dJh', 7)!;
+  expect(start).toMatchObject({ pot: 42, paid: [0, 38], stacks: [38, 60], toAct: 0 });
+  expect(streets.at(-1)!.words).toEqual(["B:b98", "B:u60"]);
+});
+test("no playing on without the learner's cards, in another game, or once it is over", () => {
+  const hand = (rows: string) => "kind: poker.table\n" + rows;
+  expect(at(hand('seat A 100\nseat B 100\nstreet pre "A:p1 B:p2"'), 3)).toBeUndefined();
+  expect(at(hand('game omaha\nseat A 100 AsKdQh2c\nseat B 100\nstreet pre "A:p1 B:p2"'), 3)).toBeUndefined();
+  expect(at(hand('seat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:f B:w3"'), 4)).toBeUndefined();
+  expect(at(hand('seat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:f B:w3"'), 5)).toBeUndefined();
+  expect(at(hand('seat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2"'), 3)!.start.toAct).toBe(0);
+  expect(ask({ action: "from", block: three, step: 5 })).toBeNull();
+});
+
+test("played on to the end from a lesson's hand, it can always be drawn, and shows no dealt card early", () => {
+  for (let i = 0; i < 8; i++) {
+    let reply = ask({ action: "from", block: three, step: [11, 12, 14, 15][i % 4] })!;
+    for (let moves = 0; moves < 12; moves++) {
+      const table = readTable(reply.block);
+      if (table.drill) throw Error();
+      expect(table.hand.frames).toHaveLength(reply.steps);
+      const { cards } = reply.game.deal;
+      const known = [...cards.slice(0, 2), ...table.hand.frames.at(-1)!.board];
+      if (!/opponent showed/.test(reply.words)) for (const card of cards) if (!known.includes(card)) expect(reply.block + reply.words).not.toMatch(new RegExp(card));
+      expect(new Set(cards).size).toBe(9);
+      if (!reply.can) break;
+      reply = ask({ action: some(played(reply.game.deal)!), state: JSON.parse(JSON.stringify(reply.game)) as Session })!;
+    }
+    expect(reply.words).toContain("Playing on from step");
+    if (!reply.can) {
+      const end = readTable(reply.block);
+      if (!end.drill) expect(end.hand.frames.at(-1)!.pot).toBe(0);
+      const again = ask({ action: "next", state: reply.game })!;
+      expect(again.game.deal.cards.slice(0, 2)).toEqual(reply.game.deal.cards.slice(0, 2));
+      expect(again.game.hands).toBe(1);
+    }
+  }
+}, 30_000);
+test("a save of another hand, or one that was changed, is refused", () => {
+  const { game } = ask({ action: "from", block: three, step: 12 })!;
+  expect(ask({ action: "resume", state: game })!.game).toEqual(game);
+  expect(ask({ action: "resume", state: { ...game, from: { block: three, step: 5 } } })).toBeNull();
+  expect(ask({ action: "resume", state: { ...game, deal: { ...game.deal, isButton: false } } })).toBeNull();
+});
+
+test("a decision taken back: the same cards from there, and the hand doesn't count", () => {
+  const first = ask({ action: "deal" })!;
+  expect(first.canTakeBack).toBe(false);
+  expect(ask({ action: "back", state: first.game })).toBeNull();
+  const folded = ask({ action: "f", state: first.game })!;
+  expect(folded.game).toMatchObject({ won: -1, hands: 1 });
+  const back = ask({ action: "back", state: folded.game })!;
+  expect(back.game).toMatchObject({ won: 0, hands: 0, past: [], decisions: [], isTaken: true, deal: first.game.deal });
+  expect(back.block).toBe(first.block);
+  const again = ask({ action: "f", state: back.game })!;
+  expect(again.game).toMatchObject({ won: 0, hands: 0 });
+  expect(again.result).toContain("It isn't counted");
+  expect(ask({ action: "next", state: again.game })!.game.isTaken).toBeUndefined();
+});

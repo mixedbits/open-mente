@@ -78,33 +78,14 @@ export function shares({ seat, hand, state }: View): { any: number; likely: numb
   const ends = boards(board, known, board.length ? 110 : 150);
   const table = scores(hands, ends);
   const weights = hands.map(() => 1);
-  let paid: [number, number] = [0, 0];
-  let pot = 0;
   for (let street = 0; street <= state.street; street++) {
-    const moves = state.moves.filter((m) => m.street === street);
-    // The blinds: the first to act before the flop has the small one.
-    paid = street ? [0, 0] : moves[0]?.seat === 1 || (!moves.length && state.toAct === 1) ? [2, 1] : [1, 2];
-    pot += paid[0] + paid[1];
-    let at: number[] | undefined;
-    const places = () => {
-      if (street === 0) return standing(hands.map((pair) => preflop[nameOf(pair.map((card) => deck[card]!)) as keyof typeof preflop]));
-      const then = board.slice(0, BOARD[street]);
-      return standing(strengthsOn(hands, street === state.street ? table : scores(hands, boards(then, known, 40))));
-    };
-    let raises = street ? 0 : 1;
-    for (const { seat: by, move } of moves) {
-      const top = Math.max(...paid);
-      const to = move === "c" ? top : isRaise(move) ? Number(move.slice(1)) : paid[by];
-      const more = isRaise(move) ? to - top : top - paid[by];
-      const size = more / (pot + (isRaise(move) ? top - paid[by] : 0));
-      if (by !== seat) {
-        const where = (at ??= places());
-        weights.forEach((weight, i) => (weights[i] = weight * likely(move[0]!, where[i]!, size, raises > (street ? 0 : 1))));
-      }
-      if (isRaise(move)) raises++;
-      pot += to - paid[by];
-      paid[by] = to;
-    }
+    const moves = state.moves.filter((m) => m.seat !== seat && m.street === street);
+    if (!moves.length) continue;
+    const then = board.slice(0, BOARD[street]);
+    const places = !street
+      ? standing(hands.map((pair) => preflop[nameOf(pair.map((card) => deck[card]!)) as keyof typeof preflop]))
+      : standing(strengthsOn(hands, street === state.street ? table : scores(hands, boards(then, known, 40))));
+    for (const { move, size, raises } of moves) weights.forEach((weight, i) => (weights[i] = weight * likely(move[0]!, places[i]!, size, raises > 0)));
   }
   const share = (weight: (i: number) => number) => {
     let won = 0;
@@ -122,15 +103,15 @@ export function shares({ seat, hand, state }: View): { any: number; likely: numb
   return { any: share(() => 1), likely: share((i) => weights[i]!) };
 }
 
-/** The practice opponent's move. It is given a view, so it can't know more than one. */
-export function decide(view: View, random: () => number): string {
+/** The practice opponent's move. It is given a view, so it can't know more than one. `isCalm`: it has raised enough for one hand. */
+export function decide(view: View, random: () => number, isCalm = false): string {
   const { seat, state } = view;
   const { call, raise } = legal(state)!;
   const { likely: share } = shares(view);
   const price = call / (state.pot + call);
   const own = state.moves.filter((m) => m.seat === seat && m.street === state.street && isRaise(m.move)).length;
   const raised = state.moves.filter((m) => m.street === state.street && isRaise(m.move)).length;
-  const canRaise = raise && own < MOST_RAISES;
+  const canRaise = raise && own < MOST_RAISES && !isCalm;
   const top = Math.max(...state.paid);
   const isRiver = state.street === 3;
 

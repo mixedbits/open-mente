@@ -135,6 +135,46 @@ try {
   save = await press("New table");
   assert.equal(save.state.game.hands, 0);
 
+  // A decision taken back: the same table as before it, and the hand isn't counted.
+  while (await has("Next hand")) await press("Next hand");
+  const { won, hands } = (await saves()).at(-1).state.game;
+  const board = await label();
+  await press((await has("Fold")) ? "Fold" : "Check");
+  save = await press("Take back");
+  assert.equal(await label(), board);
+  assert.deepEqual([save.state.game.won, save.state.game.hands], [won, hands]);
+
+  // A lesson's hand is played on from where it can be, and gone back to at the same step.
+  const lesson = 'kind: poker.table\ntitle: Three to the flop\nseat A 100 AsKd\nseat B 60\nseat C 150 7h7d\nstreet pre "B:p1 C:p2 A:r6 B:c C:c"\nstreet flop "B:k C:k A:b9 B:f C:r30" cards=Kc7s2d';
+  await page.locator("iframe").evaluate((el) => (el.width = "300"));
+  await show({ block: lesson, started: false, dark: true });
+  const onward = frame.getByRole("button", { name: "Play from here" });
+  await onward.waitFor();
+  assert.equal(await onward.isDisabled(), true);
+  await frame.getByRole("slider", { name: "Hand step" }).press("End");
+  assert.equal(await onward.isDisabled(), false);
+  const played = (await saves()).length;
+  await onward.click();
+  await page.waitForFunction((n) => events.filter((e) => e.type === "keep").length > n, played);
+  await ready();
+  assert.match(await frame.locator(".state").textContent(), /21 to call, 57 in the pot/);
+  assert(!/7h|7d/.test(await label()), await label());
+  assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+  await picture("lesson");
+  save = await press(/^Call/);
+  await show({ block: lesson, started: false, kept: { state: save.state } });
+  await ready();
+  assert.equal(await frame.getByRole("button", { name: "Return to lesson" }).count(), 1);
+  await frame.getByRole("button", { name: "Return to lesson" }).click();
+  await onward.waitFor();
+  assert.match(await frame.locator(".sim-track").textContent(), /13 \/ 13/);
+  await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1).state.game === undefined);
+  await show({ block: lesson, started: false, graded: true });
+  await onward.waitFor({ state: "detached" });
+  await show({ kept: { state: save.state }, latest: null });
+  await ready();
+  assert.equal(await has("Return to lesson"), 0);
+
   // With motion, the opponent's moves come one at a time.
   await page.emulateMedia({ reducedMotion: "no-preference" });
   while (await has("Next hand")) await press("Next hand");
@@ -142,7 +182,7 @@ try {
   await frame.locator(".state").filter({ hasText: /You: (Calls|Checks)/ }).waitFor();
   await ready();
   assert.deepEqual(errors, []);
-  console.log(`Played ${ended} hands, ${shown} shown down: hidden cards, chips, button, slider, keyboard, 300 pixels, resumed, all in, no answer, junk.`);
+  console.log(`Played ${ended} hands, ${shown} shown down: hidden cards, chips, button, slider, keyboard, 300 pixels, resumed, all in, no answer, junk, taken back, on from a lesson.`);
 } finally {
   await browser.close();
 }
