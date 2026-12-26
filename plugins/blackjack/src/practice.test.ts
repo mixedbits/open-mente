@@ -1,7 +1,8 @@
 import { test, expect } from "vitest";
-import { practice, restore } from "./practice.ts";
+import { answer } from "./answer.ts";
+import { DECKS, practice, restore } from "./practice.ts";
 import { actions, net, total } from "./rules.ts";
-import { strategy } from "./strategy.ts";
+import { returns, strategy } from "./strategy.ts";
 import { table } from "./table.ts";
 const block = "kind: blackjack.table\ndealer: 6d\nplayer: 8h8s";
 test("branch uses the visible position and resumes mid-split", () => {
@@ -125,6 +126,62 @@ test("what a better move than the strategy's gains is in the average once", () =
   const drawn = practice({ action: "hit", state: start }).game;
   next(drawn.shoe, "2");
   expect(practice({ action: "hit", state: drawn }).game.playing!.average).toBe(drawn.playing!.average);
+});
+test.each(DECKS)("a shoe of %i decks: whole, played down, kept, drilled and counted", (decks) => {
+  const start = practice({ action: "deal" }).game;
+  let game = practice({ action: "decks", value: decks, state: start }).game;
+  // The hand on the table goes on with the shoe it came from.
+  expect(game.shoe).toEqual(start.shoe);
+  let shoes = 0;
+  for (let n = 0; n < 500; n++) {
+    game = restore(JSON.parse(JSON.stringify(game)));
+    const frame = table(game.block).frames.at(-1)!;
+    const allowed = actions(frame);
+    const wasDrill = game.drill;
+    const reply = practice({ action: allowed.length ? allowed[(n * 7) % allowed.length]! : n % 40 === 39 ? "drill" : "next", state: game });
+    if (!allowed.length && reply.isNewShoe) {
+      shoes++;
+      // Nothing is out but this hand: every card is there as often as there are decks.
+      const out = table(reply.game.block).frames.at(-1)!;
+      const all = [...reply.game.shoe, ...out.dealer, ...out.hands.flatMap((h) => h.cards)];
+      expect(all).toHaveLength(52 * decks);
+      expect(new Set(all).size).toBe(52);
+      for (const card of ["Ah", "Tc", "2d"]) expect(all.filter((each) => each === card)).toHaveLength(decks);
+      if (!reply.game.drill && !wasDrill) expect(reply.game.prior).toBe(0);
+    }
+    game = reply.game;
+  }
+  expect(shoes).toBeGreaterThan(decks === 8 ? 0 : 1);
+  // By the count, practice is dealt from the middle of a shoe this large.
+  let counted = practice({ action: "level", value: "count", state: { ...game, drill: true } }).game;
+  for (let n = 0; n < 150; n++) {
+    const over = !actions(table(counted.block).frames.at(-1)!).length;
+    const reply = practice({ action: over ? "next" : "stand", state: restore(JSON.parse(JSON.stringify(counted))) });
+    expect(reply.decks).toBeLessThanOrEqual(decks);
+    counted = reply.game;
+  }
+});
+test("the decks chosen are for the next hand, and go by the averages, the tutor and a lesson's hand", () => {
+  const { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: 6d\nplayer: Tc6s" });
+  const chosen = practice({ action: "decks", value: 1, state: game }).game;
+  expect(chosen).toMatchObject({ decks: 1, block: game.block });
+  expect(chosen).not.toHaveProperty("size");
+  const next = practice({ action: "next", state: practice({ action: "stand", state: chosen }).game });
+  expect(next).toMatchObject({ isNewShoe: true, game: { size: 1, decks: 1 } });
+  expect(practice({ action: "decks", value: 6, state: next.game }).game).not.toHaveProperty("decks");
+  const frame = table(game.block).frames[0]!;
+  const stand = (size?: number) => returns(frame, 0, size).find((each) => each.action === "stand")!.value;
+  expect(stand(6)).toBe(stand());
+  expect(stand(1)).not.toBe(stand(6));
+  // Two of one card in a lesson's hand don't fit one deck.
+  const twin = practice({ action: "branch", block: "kind: blackjack.table\ndealer: 6d\nplayer: 8h8h", from: chosen }).game;
+  expect(twin).toMatchObject({ size: 2, decks: 1 });
+  expect(restore(twin)).toEqual(twin);
+  const text = "Blackjack[" + game.block.replaceAll("\n", "|") + "]";
+  expect(answer({ id: 1, method: "facts", place: "tutor", subject: "Blackjack", text: text + " Shoe[2]" })).toMatchObject({ decksInShoe: 2 });
+  expect(answer({ id: 1, method: "facts", place: "tutor", subject: "Blackjack", text })).not.toHaveProperty("decksInShoe");
+  for (const bad of [{ size: 3 }, { decks: 0 }, { decks: "1" }, { size: 1 }]) expect(() => restore({ ...game, ...bad })).toThrow();
+  expect(() => practice({ action: "decks", value: 3, state: game })).toThrow();
 });
 test("a new shoe is said to be new, and one left by a drill isn't gone on with", () => {
   let reply = practice({ action: "deal" });

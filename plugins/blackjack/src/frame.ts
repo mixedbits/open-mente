@@ -222,7 +222,7 @@ class Practice {
         this.#counted = "";
       }
       // Changing a setting takes back nothing that was just said.
-      const isSetting = action === "bet" || action === "hints" || action === "level";
+      const isSetting = action === "bet" || action === "decks" || action === "hints" || action === "level";
       const { verdict, isRight, worth, betSaid } = this.#reply ?? {};
       this.#reply = isSetting ? { ...reply, ...(verdict ? { verdict, isRight: isRight!, worth: worth! } : {}), ...(betSaid ? { betSaid } : {}) } : reply;
       // There is no asking for what was just said.
@@ -296,7 +296,7 @@ class Practice {
 
   #keepHand(): void {
     const { game, running, decks } = this.#reply!;
-    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + lately(game.past) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]" + (game.level ? ` Level[${game.level} ${running} ${decks}]` : ""));
+    this.#keep(game, this.#quiz, describe(table(game.block).frames.at(-1)!) + told(game.record) + lately(game.past) + " Blackjack[" + game.block.replaceAll("\n", "|") + "]" + (game.level ? ` Level[${game.level} ${running} ${decks}]` : "") + (game.size ? ` Shoe[${game.size}]` : ""));
   }
 
   #turn(frame: Frame): string {
@@ -377,6 +377,10 @@ class Practice {
     bets.setAttribute("role", "group");
     bets.setAttribute("aria-label", "Bet on the next hand");
     bets.append(made("span", "", "Next bet"), ...BETS.map((chips) => toggle(String(chips), chips === game.bet, `Bet ${chips} chips on the next hand`, () => void this.send("bet", { value: chips }))));
+    const decks = made("div", "bj-bets");
+    decks.setAttribute("role", "group");
+    decks.setAttribute("aria-label", "Decks in the shoe");
+    decks.append(made("span", "", "Decks"), ...[1, 2, 4, 6, 8].map((n) => toggle(String(n), n === (game.decks ?? 6), `A shoe of ${n} ${n > 1 ? "decks" : "deck"}, new with the next hand`, () => void this.send("decks", { value: n }))));
     const levels = made("div", "bj-bets");
     levels.setAttribute("role", "group");
     levels.setAttribute("aria-label", "Strategy");
@@ -393,6 +397,7 @@ class Practice {
       }),
       levels,
       bets,
+      decks,
       this.#reset(),
       ...(this.#leave ? [button("Return to lesson", this.#leave, "leave")] : []),
     );

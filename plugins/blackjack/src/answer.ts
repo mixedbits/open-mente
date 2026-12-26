@@ -1,6 +1,6 @@
 import { exercise, exercises, grade } from "./exercises.ts";
 import { practice } from "./practice.ts";
-import { facts } from "./coach.ts";
+import { BASIC, facts } from "./coach.ts";
 import { strategies, type Level } from "./levels.ts";
 import { total } from "./rules.ts";
 import { count as countOf, strategy } from "./strategy.ts";
@@ -18,7 +18,8 @@ export function answer(request: PluginRequest) {
         const context = /Blackjack\[([^\]]+)\]/.exec(request.text)?.[1];
         const text = context?.replaceAll("|", "\n") ?? blocks(request.text).at(-1);
         const [, level, running, decks] = /Level\[(simple|count) (-?\d+) ([\d.]+)\]/.exec(context ? request.text : "") ?? [];
-        return text ? facts(table(text).frames.at(!context && request.place === "tutor" ? 0 : -1)!, level ? { level: level as Level, running: Number(running), decks: Number(decks) } : undefined) : null;
+        const size = Number(/Shoe\[([1248])\]/.exec(context ? request.text : "")?.[1]) || undefined;
+        return text ? facts(table(text).frames.at(!context && request.place === "tutor" ? 0 : -1)!, level ? { level: level as Level, running: Number(running), decks: Number(decks), size } : { ...BASIC, size }) : null;
       }
       case "tool": {
         if (request.name === "strategies") return strategies();

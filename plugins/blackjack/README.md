@@ -68,8 +68,9 @@ strategy, why, and what it gave away. The dealer's hole card is set aside at the
   - **Basic**: the chart.
   - **Count**: the chart, changed at 16 kinds of hand by the true count (the Illustrious 18, without insurance and without 9 against a 2, which the paper always doubles), and a bet that goes up with it. The table shows how many decks are left; the learner keeps the count. A verdict tells the count, and practice deals those hands with a count near where the move changes.
 - **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
-- **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left.
+- **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left, or 26 of a single deck.
 - **Reset**, pressed twice, begins anew: no chips won or lost, no share, no misses, no hands before for the tutor, and a new shoe. The strategy, the bet and the other settings stay. An older table opened later takes up the new start.
+- **Decks** sets how many the shoe has: 1, 2, 4, 6 or 8. The next hand begins the new shoe. The averages, the count and the tutor go by it. The chart is the same for all, and so are the numbers from which the count changes a move, which are meant for several decks. Lessons and questions have six.
 - The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.
 
 ## Tutor
