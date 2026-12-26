@@ -1,4 +1,4 @@
-import { Code } from "./Code.tsx";
+import { Code, isLanguage } from "./Code.tsx";
 import { InteractiveBlock, UnreadFigure } from "./InteractiveBlock.tsx";
 import katex from "katex";
 import "katex/dist/katex.min.css";
@@ -429,7 +429,7 @@ export function MathText({ text, className, movable = false, live = false }: { t
       } else if (/^```draw[ \t]*\n/i.test(part)) {
         blocks.push(<Drawings key={`w${pi}`} block={body.trim()} before={drawBlocks.join("\n")} />);
         drawBlocks.push(body.trim());
-      } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}><Code code={piece.body} lang={piece.lang} /></pre>);
+      } else blocks.push(vectors ? <VectorDiagram key={`v${pi}`} spec={vectors} /> : <pre key={`c${pi}`}>{piece.line && isLanguage(piece.lang) ? <Code code={piece.body} lang={piece.lang} /> : <code>{body}</code>}</pre>);
     } else if (piece.kind === "math") {
       blocks.push(renderMath(part.slice(2, -2).trim(), true, `d${pi}`));
     } else {

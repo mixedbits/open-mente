@@ -293,6 +293,9 @@ describe("code in a language that is named", () => {
     expect(shown("```c++\nint x = 1;\n```")).toContain('<pre><code><span class="hljs-type">int</span>');
   });
   it("stays plain when no language is named, or one that isn't known", () => {
-    for (const lang of ["", "nosuch"]) expect(shown(`\`\`\`${lang}\nfor x in y\n\`\`\``)).toContain("<pre><code>for x in y</code></pre>");
+    for (const lang of ["", "nosuch"]) expect(shown(`\`\`\`${lang}\nfor x in y\n\`\`\``)).toContain("<pre><code>for x in y");
+    // What only looks like a language is what the block holds.
+    for (const held of ["42", "2x + 1", "-5 + 3", "1\n2\n3"]) expect(shown(`It is \`\`\`${held}\`\`\` here.`)).toContain(`<pre><code>${held}</code></pre>`);
+    expect(shown("```c#\nint x;\n```")).not.toContain("hljs");
   });
 });
