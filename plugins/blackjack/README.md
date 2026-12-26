@@ -56,7 +56,7 @@ by the plugin's own code, at once and for no tokens.
 
 ## Play
 
-**Play blackjack** deals from a shuffled six-deck shoe. **Play from here** goes on from the decision shown, with a fresh shoe
+**Play blackjack** deals from a shuffled shoe, of six decks until another number is chosen. **Play from here** goes on from the decision shown, with a fresh shoe
 without the cards that are out; what the lesson has later doesn't carry over. After each move the table says whether it was basic
 strategy, why, and what it gave away. The dealer's hole card is set aside at the deal and shown when the hands are finished.
 
@@ -70,7 +70,7 @@ strategy, why, and what it gave away. The dealer's hole card is set aside at the
 - **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
 - **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left, or 26 of a single deck.
 - **Reset**, pressed twice, begins anew: no chips won or lost, no share, no misses, no hands before for the tutor, and a new shoe. The strategy, the bet and the other settings stay. An older table opened later takes up the new start.
-- **Decks** sets how many the shoe has: 1, 2, 4, 6 or 8. The next hand begins the new shoe. The averages, the count and the tutor go by it. The chart is the same for all, and so are the numbers from which the count changes a move, which are meant for several decks. Lessons and questions have six.
+- **Decks** sets how many the shoe has: 1, 2, 4, 6 or 8. The next hand begins the new shoe. The averages, the count and the tutor go by it. The chart is the same for all, and so are the numbers from which the count changes a move, which are meant for several decks. A lesson's own walk through a hand, questions, and the tutor's look at a written hand go by six; **Play from here** goes by the learner's.
 - The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.
 
 ## Tutor
