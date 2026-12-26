@@ -1,4 +1,4 @@
-import type { Move, Seat, Start } from "./holdem.ts";
+import type { Move, Seat, Start } from "./rules.ts";
 import { readTable, type Hand } from "./table.ts";
 
 /** A step of a recorded hand that can be played on from. */
@@ -17,8 +17,8 @@ export interface Spot {
   streets: { words: string[] }[];
 }
 const NAMES = ["pre", "flop", "turn", "river"];
-/** A drawn table has room for 40 steps: from here on each street takes four at most, and the end three. */
-export const isLong = (steps: number, street: number) => steps + 4 * (3 - street) > 32;
+/** A drawn table has room for 40 steps: from here on each street takes four at most, and the end five. */
+export const isLong = (steps: number, streetsLeft: number) => steps + 4 * streetsLeft > 32;
 
 function streetsOf(block: string): { name: string; words: string[] }[] {
   return block.split(/\r?\n/).flatMap((row) => {
@@ -38,7 +38,7 @@ export function spotAt(block: string, hand: Hand, index: number): Spot | undefin
   const steps = [undefined, ...all.flatMap(({ name, words }, street) => [undefined, ...words].map((word) => ({ name, street, word })))];
   if (left.length !== 2 || steps.length !== hand.frames.length || !steps[index]) return undefined;
   const { street, name } = steps[index];
-  if (name === "show" || isLong(index + 1, street)) return undefined;
+  if (name === "show" || isLong(index + 1, 3 - street)) return undefined;
 
   // The first seat has the button. A hand recorded in another order isn't gone on with in the wrong one.
   const isInOrder = steps.every((step, i) => {

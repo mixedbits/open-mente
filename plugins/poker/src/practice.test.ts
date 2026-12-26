@@ -1,15 +1,16 @@
 import { expect, test } from "vitest";
 import { answer } from "./answer.ts";
 import { deck, equity } from "./equity.ts";
-import { legal, netOf, played, type Deal } from "./holdem.ts";
+import { legal, netOf, played, type Deal, type State } from "./rules.ts";
 import { decide, shares } from "./opponent.ts";
 import { buttonAt } from "./play-table.ts";
 import { coach, practice, restore, seen, type Session } from "./practice.ts";
 import { presentation, readTable } from "./table.ts";
 
 const cards = "As Kd 7c 2h Qs Js 3d 4c Ts".split(" ");
-const dealt = (log: string, more: Partial<Deal> = {}): Deal => ({ isButton: true, cards, log: log ? log.split(" ") : [], ...more });
-const game = (deal: Deal): Session => ({ deal, won: 0, hands: 0, past: [], decisions: [] });
+const dealt = (log: string, more: Partial<Deal> = {}): Deal => ({ game: "holdem", isButton: true, cards, log: log ? log.split(" ") : [], ...more });
+const game = (deal: Deal): Session => ({ deal, game: "holdem", won: 0, hands: 0, past: [], decisions: [] });
+const view = (state: State | undefined, hand: string[]) => ({ seat: 0 as const, hand, thrown: [], state: state! });
 const half = () => 0.5;
 
 test("the button acts first before the flop and last after it", () => {
@@ -37,16 +38,16 @@ test("on the river the share against any two cards is the exact one", () => {
   const state = played(dealt("c k k k k k k"))!;
   const exact = equity("holdem", "AsKd,????", state.board.join(""), "")!;
   expect(exact.method).toBe("exact");
-  expect(shares({ seat: 0, hand: ["As", "Kd"], state }).any).toBeCloseTo(exact.shares[0]!, 10);
+  expect(shares({ seat: 0, hand: ["As", "Kd"], thrown: [], state }).any).toBeCloseTo(exact.shares[0]!, 10);
 });
 test("betting makes strong hands likelier", () => {
-  const share = (log: string) => shares({ seat: 0, hand: ["8h", "8c"], state: played(dealt(log, { cards: ["8h", "8c", ...cards.slice(2)] }))! }).likely;
+  const share = (log: string) => shares({ seat: 0, hand: ["8h", "8c"], thrown: [], state: played(dealt(log, { cards: ["8h", "8c", ...cards.slice(2)] }))! }).likely;
   expect(share("c k b4 c b12")).toBeLessThan(share("c k k k k") - 0.1);
 });
 test("the opponent keeps strong hands, gives up weak ones, and makes moves that can be made", () => {
   const facing = (hand: string[], log: string) => {
     const state = played(dealt(log, { cards: ["9c", "4d", ...hand, ...cards.slice(4)] }))!;
-    return decide({ seat: 1, hand, state }, half);
+    return decide({ seat: 1, hand, thrown: [], state }, half);
   };
   expect(facing(["Ah", "Ad"], "r200")).toBe("c");
   expect(facing(["7c", "2h"], "r200")).toBe("f");
@@ -94,16 +95,16 @@ test("the button is drawn beside whoever has it", () => {
 });
 
 test("the coach gives the price, the share and what a call is worth, and no best move", () => {
-  const { said } = coach(played(dealt("c k k k k k b4", { isButton: false, log: "c k k k k k k b4".split(" ") }))!, ["As", "Kd"], "f");
+  const { said } = coach(view(played(dealt("c k k k k k b4", { isButton: false, log: "c k k k k k k b4".split(" ") }))!, ["As", "Kd"]), "f");
   expect(said).toMatch(/^Pot odds: 4 to win 8, so a call needs 33%\. Your share was about \d+% against the hands that fit its betting, \d+% against any two cards\. A call (gains|loses|about breaks)/);
   expect(said).not.toMatch(/best|should|nobody bets/);
-  expect(coach(played(dealt("r200", { isButton: false }))!, ["7c", "2h"], "c").said).not.toContain("nobody bets");
-  expect(coach(played(dealt(""))!, ["As", "Kd"], "c").said).toMatch(/needs 25%.*against any two cards\. Calling gains about 2 chips on average, if nobody bets again\.$/);
+  expect(coach(view(played(dealt("r200", { isButton: false }))!, ["7c", "2h"]), "c").said).not.toContain("nobody bets");
+  expect(coach(view(played(dealt(""))!, ["As", "Kd"]), "c").said).toMatch(/needs 25%.*against any two cards\. Calling gains about 2 chips on average, if nobody bets again\.$/);
 });
 
 test("a call that loses all it costs doesn't break even, however small it is beside the pot", () => {
-  const state = played({ isButton: false, cards: "3h 2d 9c 9d 5c 6s Th Jd Kc".split(" "), log: "r60 c b132 c k k b8".split(" ") })!;
-  expect(coach(state, ["3h", "2d"], "c").said).toMatch(/Calling loses about 7 chips on average\.$/);
+  const state = played({ game: "holdem", isButton: false, cards: "3h 2d 9c 9d 5c 6s Th Jd Kc".split(" "), log: "r60 c b132 c k k b8".split(" ") })!;
+  expect(coach(view(state, ["3h", "2d"]), "c").said).toMatch(/Calling loses about 7 chips on average\.$/);
 });
 
 const ask = (data: object) => answer({ id: 1, method: "ask", kind: "table", data: data as never }) as ReturnType<typeof practice>;

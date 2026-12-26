@@ -1,15 +1,11 @@
 import { randomStream } from "@openmente/simulation-sdk";
 import { sample } from "@openmente/simulation-sdk/math";
 import { deck, rank } from "./equity.ts";
-import { BOARD, legal, type Seat, type State } from "./holdem.ts";
+import { boardAt, lastStreet } from "./games.ts";
+import { estimate, standing, toThrow, type View } from "./playout.ts";
+import { legal } from "./rules.ts";
 import preflop from "./preflop.json" with { type: "json" };
 
-/** What one player knows: their own two cards, and what is on the table for all to see. */
-export interface View {
-  seat: Seat;
-  hand: string[];
-  state: State;
-}
 /** How often the opponent raises on one street, so that a hand comes to an end. */
 const MOST_RAISES = 2;
 const RANKS = "23456789TJQKA";
@@ -32,13 +28,6 @@ function boards(board: readonly number[], known: readonly number[], most: number
 /** The score of each hand on each finished board; -Infinity where the board has one of its cards. */
 function scores(hands: readonly [number, number][], ends: readonly number[][]): Float64Array[] {
   return ends.map((end) => Float64Array.from(hands, ([a, b]) => (end.includes(a) || end.includes(b) ? -Infinity : rank([a, b, ...end], "holdem").best)));
-}
-/** Where each hand stands among all of them, from 0, the weakest, to 1. */
-function standing(strengths: readonly number[]): number[] {
-  const order = strengths.map((_, i) => i).sort((a, b) => strengths[a]! - strengths[b]!);
-  const places = Array<number>(order.length);
-  order.forEach((hand, place) => (places[hand] = place / (order.length - 1)));
-  return places;
 }
 function strengthsOn(hands: readonly [number, number][], table: readonly Float64Array[]): number[] {
   const sums = hands.map(() => 0);
@@ -63,14 +52,16 @@ function nameOf(hand: readonly string[]): string {
 
 const rise = (at: number, from: number) => 1 / (1 + Math.exp(-14 * (at - from)));
 /** How likely a player is to make this move with a hand that stands there: strong hands bet, some weak ones bluff, middling ones call. */
-function likely(move: string, at: number, size: number, isAgain: boolean): number {
+export function likely(move: string, at: number, size: number, isAgain: boolean): number {
   if (move === "k") return 1 - 0.7 * rise(at, 0.7);
   if (move === "c") return 0.04 + rise(at, 0.3 + 0.15 * Math.min(size, 2)) * (1 - 0.5 * rise(at, 0.92));
   return (isAgain ? 0.2 : 0.45) + rise(at, (isAgain ? 0.75 : 0.55) + 0.1 * Math.min(size, 1.5));
 }
 
 /** The share of the pot this hand wins on average: against any two cards, and against the hands the other player's betting makes likely. */
-export function shares({ seat, hand, state }: View): { any: number; likely: number } {
+export function shares(view: View): { any: number; likely: number } {
+  const { seat, hand, state } = view;
+  if (state.game !== "holdem") return estimate(view, likely);
   const own = hand.map((card) => deck.indexOf(card));
   const board = state.board.map((card) => deck.indexOf(card));
   const known = [...own, ...board];
@@ -81,7 +72,7 @@ export function shares({ seat, hand, state }: View): { any: number; likely: numb
   for (let street = 0; street <= state.street; street++) {
     const moves = state.moves.filter((m) => m.seat !== seat && m.street === street);
     if (!moves.length) continue;
-    const then = board.slice(0, BOARD[street]);
+    const then = board.slice(0, boardAt(street));
     const places = !street
       ? standing(hands.map((pair) => preflop[nameOf(pair.map((card) => deck[card]!)) as keyof typeof preflop]))
       : standing(strengthsOn(hands, street === state.street ? table : scores(hands, boards(then, known, 40))));
@@ -103,9 +94,13 @@ export function shares({ seat, hand, state }: View): { any: number; likely: numb
   return { any: share(() => 1), likely: share((i) => weights[i]!) };
 }
 
+/** The share after throwing these cards away, in 2–7. */
+export const sharesThrowing = (view: View, places: number[]) => estimate(view, likely, places);
+
 /** The practice opponent's move. It is given a view, so it can't know more than one. `isCalm`: it has raised enough for one hand. */
 export function decide(view: View, random: () => number, isCalm = false): string {
-  const { seat, state } = view;
+  const { seat, hand, state } = view;
+  if (state.isDraw) return "d" + toThrow(hand, 4 - state.street).join("");
   const { call, raise } = legal(state)!;
   const { likely: share } = shares(view);
   const price = call / (state.pot + call);
@@ -113,13 +108,13 @@ export function decide(view: View, random: () => number, isCalm = false): string
   const raised = state.moves.filter((m) => m.street === state.street && isRaise(m.move)).length;
   const canRaise = raise && own < MOST_RAISES && !isCalm;
   const top = Math.max(...state.paid);
-  const isRiver = state.street === 3;
+  const isRiver = state.street === lastStreet(state.game);
 
   const bet = () => {
     const part = [0.5, 0.67, 0.8, 1][Math.floor(random() * 4)]!;
     const to = Math.max(raise!.min, top + Math.round(part * (state.pot + call)));
-    // With little left behind, all of it.
-    return (top ? "r" : "b") + (to > 0.7 * raise!.max ? raise!.max : to);
+    // With little left behind, all of it; no more than the game allows.
+    return (top ? "r" : "b") + (to > (state.game === "holdem" ? 0.7 : 1) * raise!.max ? raise!.max : to);
   };
   const isStrong = share > (call ? 0.62 : 0.57) + 0.07 * raised;
   if (canRaise && (isStrong || (state.street === 0 && !raised && share > 0.5)) && random() < 0.8) return bet();

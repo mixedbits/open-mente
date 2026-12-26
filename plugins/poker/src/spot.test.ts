@@ -3,7 +3,7 @@ import { randomStream } from "@openmente/simulation-sdk";
 import { sample } from "@openmente/simulation-sdk/math";
 import { answer } from "./answer.ts";
 import { deck } from "./equity.ts";
-import { legal, played, type Deal } from "./holdem.ts";
+import { legal, played, type Deal } from "./rules.ts";
 import { practice, seen, type Session } from "./practice.ts";
 import { readSpot, spotAt } from "./spot.ts";
 import { readTable } from "./table.ts";
@@ -23,17 +23,17 @@ function some(state: NonNullable<ReturnType<typeof played>>, folds = 0.05): stri
 test("a hand read back from any of its steps stands as it did when it was played", () => {
   let tried = 0;
   for (let i = 0; i < 150; i++) {
-    const deal: Deal = { isButton: i % 2 === 0, cards: sample(next, deck, 9), log: [] };
+    const deal: Deal = { game: "holdem", isButton: i % 2 === 0, cards: sample(next, deck, 9), log: [] };
     for (let state = played(deal)!; !state.end && deal.log.length < 20; state = played(deal)!) {
-      const { block, steps } = seen({ deal, won: 0, hands: 0, past: [], decisions: [] });
+      const { block, steps } = seen({ deal, game: "holdem", won: 0, hands: 0, past: [], decisions: [] });
       // The seat with the button comes first in a recorded hand.
       const rows = block.split("\n");
       const ordered = (deal.isButton ? rows : [...rows.slice(0, 2), rows[3]!, rows[2]!, ...rows.slice(4)]).join("\n");
       const { start, isButton, hand } = readSpot(ordered, steps - 1);
-      const again = played({ isButton, cards: deal.cards, log: [], start })!;
+      const again = played({ game: "holdem", isButton, cards: deal.cards, log: [], start })!;
       expect({ again, isButton, hand }).toEqual({ again: state, isButton: deal.isButton, hand: deal.cards.slice(0, 2) });
       const move = some(state);
-      expect(played({ isButton, cards: deal.cards, log: [move], start })).toEqual(played({ ...deal, log: [...deal.log, move] }));
+      expect(played({ game: "holdem", isButton, cards: deal.cards, log: [move], start })).toEqual(played({ ...deal, log: [...deal.log, move] }));
       deal.log.push(move);
       tried++;
     }
@@ -73,6 +73,9 @@ test("what the other can't match comes back", () => {
   const { start, streets } = at('kind: poker.table\nseat A 40 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:c B:k"\nstreet flop "B:b98" cards=2c7dJh', 7)!;
   expect(start).toMatchObject({ pot: 42, paid: [0, 38], stacks: [38, 60], toAct: 0 });
   expect(streets.at(-1)!.words).toEqual(["B:b98", "B:u60"]);
+  // All in is what the shorter stack can match.
+  const reply = ask({ action: "from", block: 'kind: poker.table\nseat A 100 AsKd\nseat B 60\nstreet pre "A:p1 B:p2 A:r6 B:c"\nstreet flop "B:k" cards=2c7dJh', step: 7 })!;
+  expect([reply.can!.raise!.max, reply.all]).toEqual([54, 54]);
 });
 test("a hand told to its end, as the lesson writer is shown", () => {
   for (const show of ['"A:w12"', '"A:w12" deal="B:AdAh"', 'A:w12 deal="B:AdAh"']) {
@@ -87,7 +90,7 @@ test("seats that aren't told from the button on aren't gone on with in the wrong
 });
 test("called all in, there is nothing left to decide", () => {
   const { start, isButton } = at('kind: poker.table\nseat A 2\nseat B 100 AsKd\nstreet pre "A:p1 B:p2"', 3)!;
-  expect(played({ isButton, cards: sample(next, deck, 9), log: ["c"], start })!.end?.isShown).toBe(true);
+  expect(played({ game: "holdem", isButton, cards: sample(next, deck, 9), log: ["c"], start })!.end?.isShown).toBe(true);
 });
 test("no playing on without the learner's cards, in another game, or once it is over", () => {
   const hand = (rows: string) => "kind: poker.table\n" + rows;

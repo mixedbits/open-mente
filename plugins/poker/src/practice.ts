@@ -1,12 +1,16 @@
 import { randomInt } from "node:crypto";
 import { deck } from "./equity.ts";
-import { BOARD, categoryOf, legal, netOf, played, STACK, STREETS, type Deal, type State } from "./holdem.ts";
-import { decide, shares } from "./opponent.ts";
+import { boardAt, GAMES, hasBoard, isStud, lastStreet, type Game } from "./games.ts";
+import { decide, shares, sharesThrowing } from "./opponent.ts";
+import type { View } from "./playout.ts";
+import { cardsIn, categoryOf, handOf, legal, netOf, played, thrown, type Deal, type Seat, type State } from "./rules.ts";
 import { isLong, readSpot, type Spot } from "./spot.ts";
 
 /** What is kept of a table. The cards nobody has seen yet are in it, and never in the words for the tutor. */
 export interface Session {
   deal: Deal;
+  /** The game of the next hand. */
+  game: Game;
   /** The step of a lesson's hand that is played on from. */
   from?: { block: string; step: number };
   /** A decision of this hand was taken back, so it doesn't count. */
@@ -27,25 +31,30 @@ const percent = (share: number) => Math.round(share * 100) + "%";
 const chips = (n: number) => `${n} ${n === 1 ? "chip" : "chips"}`;
 
 /** What a call cost and what it was worth, in full and in short. Never which move was best: that hangs on all that would still be bet. */
-export function coach(before: State, hand: string[], move: string): { said: string; short: string } {
-  const { call } = legal(before)!;
-  const { any, likely } = shares({ seat: 0, hand, state: before });
+export function coach(view: View, move: string): { said: string; short: string } {
+  const { state: before } = view;
+  const { game, street, isDraw } = before;
+  const places = [...move.slice(1)].map(Number);
+  const { any, likely } = isDraw ? sharesThrowing(view, places) : shares(view);
+  const anyHand = game === "holdem" ? "any two cards" : "any hand";
   // Nothing the opponent did says anything about its cards yet.
   const isOpen = !before.moves.some(({ seat }) => seat === 1);
-  const about = `about ${percent(likely)} against ${isOpen ? "any two cards" : `the hands that fit its betting, ${percent(any)} against any two cards`}`;
-  const short = `${STREETS[before.street]}: ${move}, share ${percent(likely)}`;
+  const about = `about ${percent(likely)} against ${isOpen ? anyHand : `the hands that fit its betting, ${percent(any)} against ${anyHand}`}`;
+  const short = `${GAMES[game].streets[street]}: ${move}, share ${percent(likely)}`;
+  if (isDraw) return { said: `${places.length ? `You drew ${places.length}` : "You stood pat"}, for a share of ${about}.`, short: short + "." };
+  const { call } = legal(before)!;
   if (!call) return { said: `Your share of the pot was ${about}.`, short: short + "." };
   const pot = before.pot + call;
   const need = call / pot;
   const exact = likely * pot - call;
   const gain = Math.round(exact);
   const does = gain === 0 ? `${likely > need ? "gains" : "loses"} less than a chip` : `${gain > 0 ? "gains" : "loses"} about ${chips(Math.abs(gain))}`;
-  const worth = `${move === "c" ? "Calling" : "A call"} ${Math.abs(exact) < 0.1 * call ? "about breaks even" : does + " on average"}${before.street === 3 || call === before.stacks[0] || !before.stacks[1] ? "" : ", if nobody bets again"}.`;
+  const worth = `${move === "c" ? "Calling" : "A call"} ${Math.abs(exact) < 0.1 * call ? "about breaks even" : does + " on average"}${street === lastStreet(game) || call === before.stacks[0] || !before.stacks[1] ? "" : ", if nobody bets again"}.`;
   return { said: `Pot odds: ${call} to win ${before.pot}, so a call needs ${percent(need)}. Your share was ${about}. ${worth}`, short: `${short}, call ${call} needs ${percent(need)}.` };
 }
 
-function fresh(isButton: boolean): Deal {
-  return { isButton, cards: shuffled(deck).slice(0, 9), log: [] };
+function fresh(game: Game, isButton: boolean): Deal {
+  return { game, isButton, cards: shuffled(deck).slice(0, cardsIn(game)), log: [] };
 }
 function shuffled(from: readonly string[]): string[] {
   const cards = [...from];
@@ -58,9 +67,10 @@ function shuffled(from: readonly string[]): string[] {
 /** A lesson's hand from one of its steps: the opponent's cards and those to come are dealt anew. */
 function freshFrom({ isButton, start, hand, shown }: Spot): Deal {
   const rest = shuffled(deck.filter((card) => !shown.includes(card)));
-  return { isButton, cards: [...hand, ...rest.slice(0, 2), ...start.board, ...rest.slice(2, 7 - start.board.length)], log: [], start };
+  return { game: "holdem", isButton, cards: [...hand, ...rest.slice(0, 2), ...start.board, ...rest.slice(2, 7 - start.board.length)], log: [], start };
 }
 const spotOf = ({ from }: Session) => (from ? readSpot(from.block, from.step) : undefined);
+const viewOf = (deal: Deal, state: State, seat: Seat): View => ({ seat, hand: handOf(deal, state, seat), thrown: thrown(deal, state, seat), state });
 const netIn = (game: Session, state: State) => netOf(state, game.deal.start?.stack);
 const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
 function add(game: Session, move: string): State {
@@ -73,20 +83,20 @@ function add(game: Session, move: string): State {
 function goOn(game: Session): Session {
   let state = played(game.deal)!;
   const spot = spotOf(game);
-  while (state.toAct === 1) state = add(game, decide({ seat: 1, hand: game.deal.cards.slice(2, 4), state }, random, isLong(tableOf(game.deal, state, spot).steps, state.street)));
+  while (state.toAct === 1) state = add(game, decide(viewOf(game.deal, state, 1), random, isLong(tableOf(game.deal, state, spot).steps, lastStreet(state.game) - state.street)));
   if (state.end) {
     const net = netIn(game, state);
     if (!game.isTaken) {
       game.won += net;
       game.hands++;
     }
-    game.past = [...game.past, `${game.deal.cards.slice(0, 2).join(" ")}${state.board.length ? " on " + state.board.join(" ") : ""}: ${signed(net)}${game.isTaken ? " (a move taken back)" : ""}. ${game.decisions.join(" ")}`.slice(0, LONGEST_PAST).trim()].slice(-MOST_PAST);
+    game.past = [...game.past, `${state.game === "holdem" ? "" : GAMES[state.game].title + ", "}${handOf(game.deal, state, 0).join(" ")}${state.board.length ? " on " + state.board.join(" ") : ""}: ${signed(net)}${game.isTaken ? " (a move taken back)" : ""}. ${game.decisions.join(" ")}`.slice(0, LONGEST_PAST).trim()].slice(-MOST_PAST);
   }
   return game;
 }
 function begin(deal: Deal, before?: Pick<Session, "from"> & Partial<Session>): Session {
   const { won = 0, hands = 0, past = [], from } = before ?? {};
-  return goOn({ deal, won, hands, past, decisions: [], ...(from ? { from } : {}) });
+  return goOn({ deal, game: before?.game ?? deal.game, won, hands, past, decisions: [], ...(from ? { from } : {}) });
 }
 /** How many of the moves come before the learner's last one; undefined when there is none to take back. */
 function beforeLast({ log, start }: Deal, { moves }: State): number | undefined {
@@ -110,113 +120,170 @@ function takeBack(game: Session, state: State): Session | null {
   };
 }
 
+const isGame = (value: unknown): value is Game => typeof value === "string" && Object.hasOwn(GAMES, value);
 const isText = (value: unknown, longest: number) => typeof value === "string" && value.length <= longest;
 const isTexts = (list: unknown, most: number, longest: number): list is string[] => Array.isArray(list) && list.length <= most && list.every((text) => isText(text, longest));
 export function restore(kept: unknown): Session {
   const s = kept as Session;
-  const { isButton, cards, log } = s?.deal ?? {};
+  const { game, isButton, cards, log } = s?.deal ?? {};
   if (
+    !isGame(game) ||
+    !isGame(s.game) ||
     typeof isButton !== "boolean" ||
-    !isTexts(cards, 9, 2) ||
-    new Set(cards).size !== 9 ||
+    !isTexts(cards, 40, 2) ||
+    cards.length !== cardsIn(game) ||
+    new Set(cards).size !== cards.length ||
     cards.some((card) => !deck.includes(card)) ||
-    !isTexts(log, 30, 10) ||
+    !isTexts(log, 40, 10) ||
     (s.from !== undefined && (!isText(s.from?.block, 4000) || !Number.isInteger(s.from.step))) ||
     !Number.isInteger(s.won) ||
     !Number.isInteger(s.hands) ||
     s.hands < 0 ||
     !isTexts(s.past, MOST_PAST, LONGEST_PAST) ||
-    !isTexts(s.decisions, 30, 80) ||
+    !isTexts(s.decisions, 40, 80) ||
     (s.said !== undefined && !isText(s.said, 400))
   )
     throw Error("This table can't be read any more.");
   const from = s.from && { block: s.from.block, step: s.from.step };
   const spot = from && readSpot(from.block, from.step);
-  const deal: Deal = { isButton, cards, log, ...(spot ? { start: spot.start } : {}) };
+  const deal: Deal = { game, isButton, cards, log, ...(spot ? { start: spot.start } : {}) };
   const state = played(deal);
-  if (spot && (spot.isButton !== isButton || [...spot.hand, ...spot.start.board].some((card, i) => card !== cards[i < 2 ? i : i + 2]))) throw Error("This table can't be read any more.");
+  if (spot && (game !== "holdem" || spot.isButton !== isButton || [...spot.hand, ...spot.start.board].some((card, i) => card !== cards[i < 2 ? i : i + 2]))) throw Error("This table can't be read any more.");
   if (!state || state.toAct === 1) throw Error("This table can't be read any more.");
-  return { deal, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
+  return { deal, game: s.game, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
 }
 
 const [YOU, THEM] = ["You", "Opponent"] as const;
 /** The hand as the learner sees it, in the writing of a recorded table, and how many steps that has. */
-function tableOf({ isButton, cards, start }: Deal, state: State, spot?: Spot): { block: string; steps: number } {
+function tableOf(deal: Deal, state: State, spot?: Spot): { block: string; steps: number } {
+  const { game, isButton, cards, start } = deal;
+  const { title, streets: named, stack, forced, dealt } = GAMES[game];
   const names = spot?.names ?? [YOU, THEM];
   const [you, them] = names;
-  const streets: string[][] = spot ? spot.streets.map(({ words }) => [...words]) : [[`${names[isButton ? 0 : 1]}:p1`, `${names[isButton ? 1 : 0]}:p2`]];
-  while (streets.length < 4 && BOARD[streets.length]! <= state.board.length) streets.push([]);
-  for (const { seat, street, move } of state.moves.slice(start?.moves.length)) streets[street]!.push(`${names[seat]}:${move}`);
-  const seats = spot?.seats ?? [YOU, THEM].map((id) => ({ id, stack: STACK }));
-  const rows = ["kind: poker.table", ...(spot && !spot.title ? [] : [`title: ${spot?.title ?? "Poker practice"}`]), ...seats.map(({ id, stack }) => `seat ${id} ${stack}${id === you ? " " + cards.slice(0, 2).join("") : ""}`)];
-  let shown = "";
+  const hidden = (n: number) => "??".repeat(n);
+  // The first to act on the first street has the small blind; in stud it is the other who brought it in.
+  const first = isStud(game) ? (state.moves[0]?.seat ?? state.toAct!) : isButton ? 0 : 1;
+  const forcedMoves = isStud(game) ? [`${you}:a${forced[0]}`, `${them}:a${forced[0]}`, `${names[1 - first]}:p${forced[1]}`] : [`${names[first]}:p${forced[0]}`, `${names[1 - first]}:p${forced[1]}`];
+  // While cards are thrown away, what comes for them isn't on the table yet.
+  const last = state.isDraw ? state.street - 1 : state.street;
+  const streets = Array.from({ length: last + 1 }, (_, i) => [...(spot?.streets[i]?.words ?? (i ? [] : forcedMoves))]);
+  for (const { seat, street, move } of state.moves.slice(start?.moves.length)) if (move[0] !== "d") streets[street]!.push(`${names[seat]}:${move}`);
+  const dealtOn = (street: number): string => {
+    if (!street) return "";
+    if (hasBoard(game)) return ` cards=${state.board.slice(boardAt(street - 1), boardAt(street)).join("")}`;
+    if (isStud(game)) return ` deal="${you}:${cards[2 + street]} ${them}:${street === 4 ? "??" : cards[9 + street]}"`;
+    const draws = ([0, 1] as const).map((seat) => {
+      const at = state.moves.findIndex((m) => m.seat === seat && m.street === street && m.move[0] === "d");
+      const places = state.moves[at]!.move.slice(1);
+      const now = handOf(deal, { ...state, moves: state.moves.slice(0, at + 1) }, seat);
+      return `${names[seat]}:${places ? `${places}:${seat ? hidden(places.length) : [...places].map((place) => now[Number(place) - 1]).join("")}` : "0"}`;
+    });
+    return ` deal="${draws.join(" ")}"`;
+  };
+  const show = (seat: Seat) => (isStud(game) ? (seat ? hidden(2) + cards[9] : cards.slice(0, 3).join("")) : seat ? "" : cards.slice(0, dealt).join(""));
+  const seats = spot?.seats ?? ([0, 1] as const).map((seat) => ({ id: names[seat]!, stack }));
+  const heading = spot ? spot.title : title;
+  const rows = ["kind: poker.table", ...(heading ? [`title: ${heading}`] : []), ...(game === "holdem" ? [] : [`game ${game}`]), ...seats.map(({ id, stack }) => `seat ${id} ${stack} ${id === you ? show(0) : id === them ? show(1) : ""}`.trim())];
+  let shown: string[] = [];
   if (state.end) {
-    const { isShown, won } = state.end;
+    const { isShown, won, high, low } = state.end;
     const extra = isShown ? 0 : Math.abs(state.paid[0] - state.paid[1]);
-    const wins = won.flatMap((n, seat) => (n ? [...(extra ? [`${names[seat]}:u${extra}`] : []), `${names[seat]}:w${n - extra}`] : []));
-    if (isShown) {
-      shown = `street show "${wins.join(" ")}" deal="${them}:${cards.slice(2, 4).join("")}"`;
-      streets.push(wins);
-    } else streets.at(-1)!.push(...wins);
+    const pays = (verb: string, part: readonly number[]) => part.flatMap((n, seat) => (n ? [`${names[seat]}:${verb}${n}`] : []));
+    if (isShown) shown = high && low ? [...pays("h", high), ...pays("l", low)] : pays("w", won);
+    else streets[last]!.push(...(extra ? pays("u", won.map((n) => n && extra)) : []), ...pays("w", won.map((n) => n && n - extra)));
   }
-  streets.forEach((moves, at) => {
-    if (at > 3 || (shown && at === streets.length - 1)) return;
-    rows.push(`street ${STREETS[at]}${moves.length ? ` "${moves.join(" ")}"` : ""}${at ? ` cards=${state.board.slice(BOARD[at - 1], BOARD[at]).join("")}` : ""}`);
-  });
-  if (shown) rows.push(shown);
-  return { block: rows.join("\n"), steps: 1 + streets.reduce((sum, moves) => sum + 1 + moves.length, 0) };
+  streets.forEach((moves, street) => rows.push(`street ${named[street]}${moves.length ? ` "${moves.join(" ")}"` : ""}${dealtOn(street)}`));
+  if (shown.length) rows.push(`street show "${shown.join(" ")}" deal="${them}:${handOf(deal, state, 1).join("")}"`);
+  return { block: rows.join("\n"), steps: 1 + streets.reduce((sum, moves) => sum + 1 + moves.length, 0) + (shown.length ? 1 + shown.length : 0) };
 }
 
+/** Within a sentence. A hand told by its ranks, K-J-7-4-3, stays as it is. */
+const small = (text: string) => (text[1] === "-" ? text : text.charAt(0).toLowerCase() + text.slice(1));
+const drew = (move: string) => (move.length > 1 ? `drew ${move.length - 1}` : "stood pat");
 /** What the learner may know of the table: for the frame to draw, and in words for the tutor. */
 export function seen(game: Session) {
   const { deal } = game;
   const state = played(deal)!;
-  const hand = deal.cards.slice(0, 2);
-  const made = state.board.length ? categoryOf(hand, state.board) : "";
+  const { title, streets, stack, forced, limit } = GAMES[deal.game];
+  const hand = handOf(deal, state, 0);
+  // Two cards alone say nothing yet.
+  const made = categoryOf(deal.game, hand, state.board);
   const spot = spotOf(game);
   const { block, steps } = tableOf(deal, state, spot);
-  const { end, pot, board } = state;
+  const { end, pot, board, up, moves, isDraw, street } = state;
   const can = legal(state);
   const net = end ? netIn(game, state) : 0;
-  const theirs = end?.isShown ? categoryOf(deal.cards.slice(2, 4), board) : "";
+  const theirs = end?.isShown ? categoryOf(deal.game, handOf(deal, state, 1), board) : "";
+  const half = ([you, them]: [number, number]) => (you && them ? "is shared" : you ? "is yours" : "is the opponent's");
   const result = !end
     ? ""
-    : (theirs ? `${made} against ${theirs.toLowerCase()}. ` : state.moves.at(-1)!.seat ? "The opponent folds. " : "You fold. ") + (net > 0 ? `You win ${chips(net)}.` : net < 0 ? `You lose ${chips(-net)}.` : "You end up even.") + (game.isTaken ? " It isn't counted: you took a move back." : "");
-  const betting = STREETS.flatMap((name, street) => {
-    const moves = state.moves.filter((m) => m.street === street).map((m) => (m.seat ? "opponent " : "learner ") + m.move);
-    return moves.length ? [`${name}: ${moves.join(", ")}`] : [];
+    : (theirs ? `${made} against ${small(theirs)}. ` : moves.at(-1)!.seat ? "The opponent folds. " : "You fold. ") +
+      (end.high && end.low ? `The high half ${half(end.high)}, the low half ${half(end.low)}. ` : "") +
+      (net > 0 ? `You win ${chips(net)}.` : net < 0 ? `You lose ${chips(-net)}.` : "You end up even.") +
+      (game.isTaken ? " It isn't counted: you took a move back." : "");
+  const theirDraw = moves.findLast((m) => m.seat === 1 && m.street === street && m.move[0] === "d");
+  const betting = streets.flatMap((name, at) => {
+    const made = moves.filter((m) => m.street === at).map(({ seat, move }) => (seat ? "opponent " : "learner ") + (move[0] === "d" ? drew(move) : move));
+    return made.length ? [`${name}: ${made.join(", ")}`] : [];
   });
+  const holds = `${hand.join(" ")}${made ? ` (${small(made)})` : ""}.`;
+  const sizes = isStud(deal.game) ? `antes ${forced[0]}, bring-in ${forced[1]}` : `blinds ${forced[0]} and ${forced[1]}`;
   const words = [
     spot
-      ? `Playing on from step ${game.from!.step} of the lesson's hand as ${spot.names[0]} against ${spot.names[1]}, whose cards and those to come are dealt anew. The learner acts ${deal.isButton ? "last" : "first"} after the flop. They have ${hand.join(" ")}${made ? ` (${made.toLowerCase()})` : ""}.`
-      : `Playing two-player Texas Hold’em for practice chips, blinds 1 and 2, ${STACK} each at the start of a hand. The learner ${deal.isButton ? "has the button" : "is in the big blind"} with ${hand.join(" ")}${made ? ` (${made.toLowerCase()})` : ""}.`,
+      ? `Playing on from step ${game.from!.step} of the lesson's hand as ${spot.names[0]} against ${spot.names[1]}, whose cards and those to come are dealt anew. The learner acts ${deal.isButton ? "last" : "first"} after the flop. They have ${holds}`
+      : `Playing two-player ${title} for practice chips, ${limit === "fixed" ? "fixed limit" : limit + " limit"}, ${sizes}, ${stack} each at the start of a hand. The learner ${isStud(deal.game) ? "has" : (deal.isButton ? "has the button" : "is in the big blind") + " with"} ${holds}`,
     board.length ? `Board ${board.join(" ")}.` : "",
+    up[1].length ? `Of these ${up[0].join(" ")} lie open; the opponent shows ${up[1].join(" ")}.` : "",
     betting.length ? `Moves (k check, c call, f fold, b bet, r raise to): ${betting.join("; ")}.` : "",
-    end ? result + (theirs ? ` The opponent showed ${deal.cards.slice(2, 4).join(" ")}.` : "") : `Pot ${pot}. The learner is to act${can!.call ? `: ${can!.call} to call, which needs ${percent(can!.call / (pot + can!.call))}` : ""}.`,
+    end ? result + (theirs ? ` The opponent showed ${handOf(deal, state, 1).join(" ")}.` : "") : `Pot ${pot}. The learner is to ${isDraw ? "choose which cards to throw away" : "act"}${can?.call ? `: ${can.call} to call, which needs ${percent(can.call / (pot + can.call))}` : ""}.`,
     game.isTaken && !end ? "They took a decision of this hand back." : "",
     game.said ? `Said of the last decision: ${game.said}` : "",
     `${signed(game.won)} chips over ${game.hands} ${game.hands === 1 ? "hand" : "hands"}.`,
     game.past.length ? `Last hands: ${game.past.join(" | ")}` : "",
   ];
-  return { block, steps, names: spot?.names ?? [YOU, THEM], isButton: deal.isButton, canTakeBack: beforeLast(deal, state) !== undefined, made, pot, top: Math.max(...state.paid), can, result, words: words.filter(Boolean).join(" ").slice(0, 2000) };
+  return {
+    block,
+    steps,
+    names: spot?.names ?? [YOU, THEM],
+    isButton: deal.isButton,
+    canTakeBack: beforeLast(deal, state) !== undefined,
+    made: small(made),
+    /** The learner's cards, when some are to be thrown away. */
+    throwing: isDraw ? hand : undefined,
+    /** What the opponent did with its cards on this draw. */
+    news: theirDraw && !end ? `The opponent ${drew(theirDraw.move)}.` : "",
+    pot,
+    top: Math.max(...state.paid),
+    can,
+    /** What puts one of the two all in. */
+    all: Math.min(state.paid[0] + state.stacks[0], state.paid[1] + state.stacks[1]),
+    result,
+    words: words.filter(Boolean).join(" ").slice(0, 2000),
+  };
 }
 
-/** What the frame asks for: a first table, a lesson's hand from a step, one that was kept, the next hand, a decision taken back, or the learner's move and the opponent's answer to it. */
+/** What the frame asks for: a first table, a lesson's hand from a step, one that was kept, the next hand, another game, a decision taken back, or the learner's move and the opponent's answer to it. */
 export function practice(data: unknown) {
-  const { action, state, block, step } = data as { action?: unknown; state?: unknown; block?: unknown; step?: unknown };
+  const { action, state, block, step, value } = data as { action?: unknown; state?: unknown; block?: unknown; step?: unknown; value?: unknown };
   if (typeof action !== "string") return null;
   // What was already on the table; the frame plays the rest out step by step.
   const show = (game: Session, from: number) => ({ game, from, ...seen(game) });
-  const DEALT = 3;
-  if (action === "deal") return show(begin(fresh(true)), DEALT);
-  if (action === "from") return typeof block === "string" && Number.isInteger(step) ? show(begin(freshFrom(readSpot(block, step as number)), { from: { block, step: step as number } }), step as number) : null;
+  const showDealt = (game: Session) => show(game, seen({ ...game, deal: { ...game.deal, log: [] } }).steps - 1);
+  if (action === "deal") return showDealt(begin(fresh("holdem", true)));
+  if (action === "from") return typeof block === "string" && Number.isInteger(step) ? showDealt(begin(freshFrom(readSpot(block, step as number)), { from: { block, step: step as number } })) : null;
   const game = restore(state);
   const { steps } = seen(game);
   if (action === "resume") return show(game, steps - 1);
   const now = played(game.deal)!;
+  if (action === "game") {
+    if (!isGame(value) || game.from) return null;
+    game.game = value;
+    // A hand the learner has done nothing in yet makes way for it.
+    return now.end || beforeLast(game.deal, now) === undefined ? showDealt(begin(fresh(value, !game.deal.isButton), game)) : show(game, steps - 1);
+  }
   if (action === "next") {
     const spot = spotOf(game);
-    return !now.end ? null : spot ? show(begin(freshFrom(spot), game), game.from!.step) : show(begin(fresh(!game.deal.isButton), game), DEALT);
+    return now.end ? showDealt(begin(spot ? freshFrom(spot) : fresh(game.game, !game.deal.isButton), game)) : null;
   }
   if (action === "back") {
     const before = takeBack(game, now);
@@ -224,7 +291,7 @@ export function practice(data: unknown) {
   }
   if (now.end) return null;
   add(game, action);
-  const { said, short } = coach(now, game.deal.cards.slice(0, 2), action);
+  const { said, short } = coach(viewOf(game.deal, now, 0), action);
   game.said = said;
   game.decisions = [...game.decisions, short];
   return show(goOn(game), steps);
