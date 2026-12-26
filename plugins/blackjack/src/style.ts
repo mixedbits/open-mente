@@ -12,8 +12,9 @@ export const STYLE = `
 .bj-said { min-height: 6.4em; }
 .bj-said.short { min-height: 1.45em; }
 .bj-said p + p { margin-top: 4px; }
-.bj-said .right, .bj-said .wrong { border-left: 3px solid #16a34a; }
+.bj-said .right, .bj-said .wrong, .bj-said .hint { border-left: 3px solid #16a34a; }
 .bj-said .wrong { border-color: #d97706; }
+.bj-said .hint { border-color: #3b82f6; }
 .bj-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 36px; }
 .bj button, .bj input:not([type=range]) { box-sizing: border-box; font: inherit; color: inherit; background: none; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 8px; height: 36px; padding: 0 12px; }
 .bj button { cursor: pointer; white-space: nowrap; }
@@ -43,8 +44,10 @@ export const STYLE = `
 .bj .play button.main { background: #0f7a5f; border-color: #0f7a5f; color: #fff; }
 .bj .play input { height: 46px; }
 .play .bj-said { min-height: 0; }
-.play .bj-said .right, .play .bj-said .wrong { padding: 8px 12px; border-radius: 0 10px 10px 0; background: color-mix(in srgb, #16a34a 12%, transparent); }
+.play .bj-said .right, .play .bj-said .wrong, .play .bj-said .hint { padding: 8px 12px; border-radius: 0 10px 10px 0; background: color-mix(in srgb, #16a34a 12%, transparent); }
 .play .bj-said .wrong { background: color-mix(in srgb, #d97706 14%, transparent); }
+.play .bj-said .hint { background: color-mix(in srgb, #3b82f6 18%, transparent); }
+.play .bj-said .hint strong { font-size: 16px; }
 .play .quiet:empty { display: none; }
 .play .quiet { padding-top: 10px; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
 .bj .play .quiet button { border-radius: 20px; }

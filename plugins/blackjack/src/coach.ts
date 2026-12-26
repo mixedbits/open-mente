@@ -53,17 +53,17 @@ export function dealerBusts(up: string): number {
   return from([up[0]!], RANKS.filter((r) => !isNatural([up, r])));
 }
 
-/** Why the best move is the best, with the numbers that decide it. */
-export function reason(f: Frame): string {
+/** Why the strategy's move is the one, with the numbers that decide it. `count`: the true count, for one who goes by it. */
+export function reason(f: Frame, count = 0): string {
   const { cards } = playing(f)!;
   const { value, soft } = total(cards);
   const up = f.dealer[0]![0]!;
   const [action] = strategy(f);
-  const all = returns(f);
+  const all = returns(f, count);
   const most = all[0]!;
   const ahead = most.value - all.find((each) => each.action === action)!.value;
   if (ahead > 1e-9)
-    return "That is the strategy's rule here. By this table's own sums " + DOING[most.action]!.toLowerCase() + " comes to a little more: " + (ahead < 0.01 ? "less than 0.01" : ahead.toFixed(2)) + " of a bet on average.";
+    return "That is the strategy's rule here. By this table's own sums " + DOING[most.action]!.toLowerCase() + " comes to more: " + (ahead < 0.01 ? "less than 0.01" : ahead.toFixed(2)) + " of a bet on average.";
   const over = percent(RANKS.filter((r) => total([...cards, r]).value > 21).length / 13);
   const theirs = percent(dealerBusts(up));
   const pair = cards[0]![0]!;
@@ -87,6 +87,9 @@ export function reason(f: Frame): string {
   }
 }
 
+/** The true count, for one who goes by it. */
+export const counted = (how: How) => (how.level === "count" ? trueCount(how) : 0);
+
 export function judge(f: Frame, action: string, how = BASIC): Verdict {
   const all = advice(f, how);
   const best = all[0]!;
@@ -94,7 +97,7 @@ export function judge(f: Frame, action: string, how = BASIC): Verdict {
   const [basic] = strategy(f);
   // One who plays by the few rules and knows better isn't wrong.
   const isRight = made.action === best.action || (how.level === "simple" && made.action === basic);
-  let why = said(f, how)?.why ?? reason(f);
+  let why = said(f, how)?.why ?? reason(f, counted(how));
   if (how.level === "simple" && best.action !== basic) why += " Later, basic strategy says " + basic + " here. " + reason(f);
   return { action, best: best.action, isRight, cost: isRight ? 0 : Math.max(0, best.value - made.value), spot: spotOf(f), why, how };
 }
@@ -121,6 +124,12 @@ export interface Learnt {
   right: number;
   decided: number;
   owed: { [spot: string]: number };
+}
+/** Which of two tables knows more of the learner, for sorting: the one begun anew last, then the one with the most decisions. */
+export const knowsMore = (a: Known, b: Known) => (a.resets ?? 0) - (b.resets ?? 0) || (a.record?.decided ?? 0) - (b.record?.decided ?? 0);
+interface Known {
+  record?: Learnt;
+  resets?: number;
 }
 const MOST_OWED = 40;
 export const NOTHING: Learnt = { right: 0, decided: 0, owed: {} };
@@ -186,8 +195,8 @@ export interface Playing {
 export function play(before: Playing | undefined, f: Frame, v: Verdict, bet: number): Playing {
   const all = advice(f, v.how);
   const { spot, average, gave, missed } = before ?? { spot: v.spot, average: f.hands.length > 1 ? null : all[0]!.value * bet, gave: 0, missed: [] };
-  // Better than what the learner goes by knows: no luck.
-  const gain = Math.max(0, all.find((c) => c.action === v.action)!.value - all[0]!.value) * bet;
+  // Better than what the learner goes by knows: no luck. After the first decision the average has it already.
+  const gain = before ? 0 : Math.max(0, all.find((c) => c.action === v.action)!.value - all[0]!.value) * bet;
   return { spot, average: average === null ? null : average + gain, gave: gave + v.cost * bet, missed: v.isRight ? missed : [...missed, v.action + " for " + v.best].slice(-3), ...(v.how.level ? { level: v.how.level } : {}) };
 }
 /** A finished hand in a line: its result is the average, less what was given away, and the rest is luck. */
@@ -231,7 +240,7 @@ export function facts(f: Frame, how = BASIC) {
     }),
     ...(f.hands.length > 1 && active >= 0 ? { playing: "hand " + (active + 1) } : {}),
     ...(all.length
-      ? { basicStrategy: strategy(f).join(" or "), why: reason(f), worth: Object.fromEntries(all.map(({ action, value }) => [action, Number(value.toFixed(2))])) }
+      ? { basicStrategy: strategy(f).join(" or "), why: reason(f, counted(how)), worth: Object.fromEntries(all.map(({ action, value }) => [action, Number(value.toFixed(2))])) }
       : {}),
     ...(level ? { [how.level === "simple" ? "simpleRule" : "byCount"]: level.move + ". " + level.why } : how.level === "count" ? { trueCount: Number(trueCount(how).toFixed(1)) } : {}),
     hiLo: count(f),

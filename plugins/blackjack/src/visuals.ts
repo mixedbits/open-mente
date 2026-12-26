@@ -97,6 +97,6 @@ export function worthBars(all: { action: string; value: number }[], bet: number,
     row.append(made("span", "", move[0]!.toUpperCase() + move.slice(1) + (move === action ? " (you)" : "")), track, made("span", "value", chips(value * bet)));
     list.append(row);
   });
-  if (all.some((each) => each.value > all[0]!.value)) list.append(made("p", "", "By these sums another move comes to more. The strategy you go by says " + all[0]!.action + "."));
+  if (all.some((each) => each.value > all[0]!.value)) list.append(made("p", "", "The strategy says " + all[0]!.action + ", though by these sums another move comes to more."));
   return list;
 }

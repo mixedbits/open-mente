@@ -47,7 +47,7 @@ by the plugin's own code, at once and for no tokens.
 | --- | --- |
 | `src/rules.ts`, `src/table.ts` | What may be done at the table, a hand as it is written, and drawing it |
 | `src/visuals.ts` | The chart and the bars |
-| `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. and the paper's strategy. `chart.test.ts` holds it to the paper's tables |
+| `src/strategy.ts` | What each move is worth on average, the paper's strategy, and the Hi-Lo count. `chart.test.ts` holds it to the paper's tables |
 | `src/levels.ts` | The simple rules, the plays and bets by the count. `levels.test.ts` works out what the rules cost, and that each play changes where the plugin's own sums say, within one |
 | `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practice; how much of a result was the moves and how much luck; what the tutor is told |
 | `src/practice.ts` | The shoe and the hand being played |
@@ -69,6 +69,7 @@ strategy, why, and what it gave away. The dealer's hole card is set aside at the
   - **Count**: the chart, changed at 16 kinds of hand by the true count (the Illustrious 18, without insurance and without 9 against a 2, which the paper always doubles), and a bet that goes up with it. The table shows how many decks are left; the learner keeps the count. A verdict tells the count, and practice deals those hands with a count near where the move changes.
 - **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
 - **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left.
+- **Reset**, pressed twice, begins anew: no chips won or lost, no share, no misses, no hands before for the tutor, and a new shoe. The strategy, the bet and the other settings stay. An older table opened later takes up the new start.
 - The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.
 
 ## Tutor

@@ -105,6 +105,27 @@ test("a hint read and put away is still help, and an older table takes up what w
   expect(practice({ action: "resume", state: start, from: since }).game).toMatchObject({ block: start.block, won: 70, record: since.record });
   expect(practice({ action: "resume", state: since, from: start }).game.record).toEqual(since.record);
 });
+test("a table begun anew has no score, keeps what was chosen, and isn't undone by an older one", () => {
+  const old = { ...practice({ action: "deal" }).game, won: -60, bet: 25, level: "simple" as const, past: ["a hand"], record: { right: 11, decided: 12, owed: { "hard 16 v T": 2 } } };
+  const reply = practice({ action: "reset", state: old });
+  expect(reply).toMatchObject({ isNewShoe: true, game: { bet: 25, level: "simple", record: { right: 0, decided: 0, owed: {} }, resets: 1 } });
+  expect(reply.game.won).toBeOneOf([0, 37.5, -25]); // A blackjack ends the hand as it is dealt.
+  const saved = restore(JSON.parse(JSON.stringify(reply.game)));
+  const opened = practice({ action: "resume", state: old, from: saved }).game;
+  expect(opened).toMatchObject({ block: old.block, won: saved.won, record: saved.record, resets: 1 });
+  expect(opened.past).toEqual(saved.past);
+  expect(practice({ action: "resume", state: saved, from: old }).game.record.decided).toBe(0);
+  expect(() => restore({ ...saved, resets: "1" })).toThrow();
+});
+test("what a better move than the strategy's gains is in the average once", () => {
+  const start = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Ah\nplayer: Ac2s\nbet: 100" }).game;
+  // The next card is a five, then a two. The first in the shoe is the dealer's.
+  const next = (shoe: string[], rank: string) => shoe.push(...shoe.splice(shoe.findIndex((card, i) => i > 0 && card[0] === rank), 1));
+  next(start.shoe, "5");
+  const drawn = practice({ action: "hit", state: start }).game;
+  next(drawn.shoe, "2");
+  expect(practice({ action: "hit", state: drawn }).game.playing!.average).toBe(drawn.playing!.average);
+});
 test("a new shoe is said to be new, and one left by a drill isn't gone on with", () => {
   let reply = practice({ action: "deal" });
   expect(reply.isNewShoe).toBe(true);

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { answer } from "./answer.ts";
-import { cardsFor, judge, say, spotOf } from "./coach.ts";
+import { cardsFor, judge, say, SPOTS, spotOf } from "./coach.ts";
 import { advice, betAt, PLAYS, said, type How } from "./levels.ts";
 import { practice, restore } from "./practice.ts";
 import { actions, total, type Frame } from "./rules.ts";
@@ -68,6 +68,17 @@ test("a move is judged by what the learner goes by", () => {
   // At zero the words agree with the move.
   expect(said(at(["T", "2"], "4"), counted(0))).toMatchObject({ move: "stand", why: expect.stringContaining("stand from 0") });
   expect(said(at(["T", "4", "2"], "T"), counted(0))).toMatchObject({ move: "hit", why: expect.stringContaining("stand above 0") });
+});
+test("what is said agrees with the bars, whatever the count", () => {
+  for (const spot of SPOTS) for (let running = -6; running <= 6; running++) {
+    const f = frameOf(spot), how = counted(running);
+    const [first, ...others] = advice(f, how);
+    const { why } = judge(f, first!.action, how);
+    if (!said(f, how)) expect(why.includes("comes to more"), `${spot} at ${running}`).toBe(others.some((each) => each.value > first!.value + 1e-9));
+  }
+  // By the simple rules the bars begin with basic strategy, which never surrenders.
+  const { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Th\nplayer: Tc6s" });
+  expect(practice({ action: "hit", state: { ...game, level: "simple" } }).worth![0]!.action).toBe("hit");
 });
 test("the bet goes up with the count, and is spoken of when it matters", () => {
   expect([-3, 0, 1.9, 2, 3.5, 4, 9].map(betAt)).toEqual([10, 10, 10, 25, 50, 100, 100]);

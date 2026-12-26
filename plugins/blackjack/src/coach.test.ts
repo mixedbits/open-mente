@@ -11,12 +11,12 @@ test("a move is judged with the reason and what it gives away", () => {
   expect(wrong).toMatchObject({ isRight: false, best: "stand", spot: "hard 16 v 6" });
   expect(say(wrong, 10)).toMatch(/^Basic strategy: stand\. The dealer goes over 42% of the time from a 6, and a card takes you over 62%\. .* Hitting costs about \d\.\d chips on average\.$/);
   // Where the sums put another move ahead, the strategy's is still the right one, and the other isn't said to cost anything.
-  const sixes = "That is the strategy's rule here. By this table's own sums hitting comes to a little more: 0.04 of a bet on average.";
+  const sixes = "That is the strategy's rule here. By this table's own sums hitting comes to more: 0.04 of a bet on average.";
   expect(say(judge(at("6 6", "7"), "split"), 10)).toBe("Right. " + sixes);
   expect(judge(at("6 6", "7"), "hit")).toMatchObject({ isRight: false, cost: 0 });
   expect(say(judge(at("6 6", "7"), "hit"), 10)).toBe("Basic strategy: split. " + sixes);
-  expect(say(judge(at("T 6", "T"), "surrender"), 10)).toMatch(/^Basic strategy: hit\. .* surrendering comes to a little more: 0\.04 of a bet on average\.$/);
-  expect(reason(at("A 4", "4"))).toContain("doubling comes to a little more: less than 0.01 of a bet");
+  expect(say(judge(at("T 6", "T"), "surrender"), 10)).toMatch(/^Basic strategy: hit\. .* surrendering comes to more: 0\.04 of a bet on average\.$/);
+  expect(reason(at("A 4", "4"))).toContain("doubling comes to more: less than 0.01 of a bet");
 });
 test("surrender is open and is never what the strategy says, at any level", () => {
   for (const spot of SPOTS) {

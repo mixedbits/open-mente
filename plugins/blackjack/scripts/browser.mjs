@@ -305,6 +305,16 @@ try {
   await click("Next hand");
   await frame.locator(".bj-worth").waitFor({ state: "detached" });
   assert((await gap()) < 30, "no gap on the next hand: " + (await gap()));
+  // Begun anew only when asked twice, and by keyboard.
+  const kept = () => page.evaluate(() => events.filter((e) => e.type === "keep").at(-1).state.game);
+  assert((await kept()).record.decided > 0);
+  await frame.getByRole("button", { name: "Reset", exact: true }).press("Enter");
+  assert.equal(await focused(), "Clear score and misses?");
+  assert((await kept()).record.decided > 0);
+  await page.keyboard.press("Enter");
+  await frame.getByRole("button", { name: "Reset", exact: true }).waitFor();
+  assert.equal((await kept()).record.decided, 0);
+  assert.equal(await focused(), "Reset");
   console.log("Exercise generation, answer, offline grading and read-only review passed.");
   console.log("Split, hints, restore, dealer settlement and next hand passed.");
   console.log("Worker, still, replay, narrow dark frame, touch, keyboard, mouse and graded decision passed.");

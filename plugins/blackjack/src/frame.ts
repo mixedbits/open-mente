@@ -1,6 +1,6 @@
 import { replay } from "@openmente/simulation-sdk";
 import { controlStyles, timeline } from "@openmente/simulation-sdk/controls";
-import { lately, spotOf, told } from "./coach.ts";
+import { knowsMore, lately, spotOf, told } from "./coach.ts";
 import { BETS, decksIn } from "./levels.ts";
 import type { practice, Session } from "./practice.ts";
 import { actions, describe, isNatural, net, total, type Frame } from "./rules.ts";
@@ -180,6 +180,8 @@ class Practice {
   #isBusy = false;
   #isAsked = false;
   #isLeft = false;
+  /** Reset was pressed once: it asks before the score is gone. */
+  #isResetting = false;
   /** The decision last made, and the move. */
   #last: { frame: Frame; action: string } | undefined;
 
@@ -213,7 +215,8 @@ class Practice {
       if (!reply) throw new Error("This hand can't be read any more.");
       if (isMove || action === "next") this.#isAsked = false;
       if (decision) this.#last = { frame: decision, action };
-      if (action === "next" || action === "drill") {
+      this.#isResetting = false;
+      if (action === "next" || action === "drill" || action === "reset") {
         this.#last = undefined;
         this.#isCounted = false;
         this.#counted = "";
@@ -274,7 +277,12 @@ class Practice {
     if (betSaid) said.push(made("p", "", betSaid));
     if (verdict) said.push(made("p", isRight ? "right" : "wrong", verdict));
     if (verdict && this.#last) said.push(worthBars(worth!, this.#last.frame.hands.find((hand) => !hand.done)!.bet, this.#last.action));
-    if (hint) said.push(made("p", "", "Hint: " + hint));
+    if (hint) {
+      const [move, why] = [hint.slice(0, hint.indexOf(".") + 1), hint.slice(hint.indexOf(".") + 1)];
+      const line = made("p", "hint");
+      line.append(made("strong", "", "Hint: " + move), why);
+      said.push(line);
+    }
     if ((this.#quiz || game.level === "count") && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
     this.#below.said.replaceChildren(...said);
@@ -372,6 +380,11 @@ class Practice {
       }),
       levels,
       bets,
+      Object.assign(button(this.#isResetting ? "Clear score and misses?" : "Reset", () => {
+        if (this.#isResetting) return void this.send("reset");
+        this.#isResetting = true;
+        this.#show();
+      }), { title: "Begin anew: no chips won or lost, nothing missed, and a new shoe" }),
       ...(this.#leave ? [button("Return to lesson", this.#leave, "leave")] : []),
     );
   }
@@ -427,8 +440,8 @@ openmente.onShow((root, shown) => {
   let hand: Practice | undefined;
   openmente.onTutor?.((what) => what === "asked" && hand?.helped());
   /** The learner's record goes with them from one table to the next. */
-  // Whichever table has the most decisions behind it.
-  let from = [kept.game, kept.past, latest.game, latest.past].filter((s) => s !== undefined).sort((a, b) => (b.record?.decided ?? 0) - (a.record?.decided ?? 0))[0];
+  // Whichever table knows more of them.
+  let from = [kept.game, kept.past, latest.game, latest.past].filter((s) => s !== undefined).sort((a, b) => knowsMore(b, a))[0];
   let quiz = kept.quiz ?? latest.quiz ?? false;
   const anew = (isPlay = false) => {
     const old = whole.lastElementChild!;
