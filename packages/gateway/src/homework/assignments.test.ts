@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
-import { addAssignment, AssignmentPatchSchema, getAssignment, getPage, listAssignments, MAX_PAGES, putPage, saveWorking, splitQuestions, updateAssignment } from "./assignments.ts";
+import { addAssignment, AssignmentPatchSchema, getAssignment, getPage, getPdf, putPdf, listAssignments, MAX_PAGES, putPage, saveWorking, splitQuestions, updateAssignment } from "./assignments.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 let home: string;
@@ -252,5 +252,37 @@ describe("an assignment's pages as pictures (HW1b)", () => {
     expect(getPage(store, a.id, 0).equals(page)).toBe(true);
     store.db.run("DELETE FROM assignments WHERE id = ?", a.id);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM assignment_files")!.n).toBe(0);
+  });
+});
+
+describe("an assignment's PDF (HW5)", () => {
+  const pdf = (text = "x") => Buffer.from(`%PDF-1.4\n${text}`).toString("base64");
+
+  it("is kept and given back, in place of the one before, and goes with its assignment", () => {
+    const a = addAssignment(store, goal().id, { title: "x", material: "1. a" });
+    expect(a.pdf).toBe(false);
+    expect(() => getPdf(store, a.id)).toThrow(/isn't kept/);
+    expect(() => putPdf(store, a.id, Buffer.from("not one").toString("base64"))).toThrow(/isn't a PDF/);
+    putPdf(store, a.id, pdf("one"));
+    putPdf(store, a.id, pdf("two"));
+    expect(getPdf(store, a.id).toString()).toBe("%PDF-1.4\ntwo");
+    expect(getAssignment(store, a.id).pdf).toBe(true);
+    store.db.run("DELETE FROM assignments WHERE id = ?", a.id);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM assignment_pdfs")!.n).toBe(0);
+  });
+
+  it("goes through the API", async () => {
+    const a = addAssignment(store, goal().id, { title: "x", material: "1. a" });
+    const server: Server = createGateway({ store, home, token: TEST_TOKEN });
+    const url = `http://127.0.0.1:${await listen(server, 0)}`;
+    const headers = { "x-openmente-token": TEST_TOKEN, "content-type": "application/json" };
+    try {
+      expect((await fetch(`${url}/api/assignments/${a.id}/pdf`, { headers })).status).toBe(404);
+      expect((await fetch(`${url}/api/assignments/${a.id}/pdf`, { method: "PUT", headers, body: JSON.stringify({ data: pdf() }) })).status).toBe(200);
+      const got = await fetch(`${url}/api/assignments/${a.id}/pdf`, { headers });
+      expect([got.headers.get("content-type"), got.headers.get("cache-control"), await got.text()]).toEqual(["application/pdf", "no-store", "%PDF-1.4\nx"]);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });

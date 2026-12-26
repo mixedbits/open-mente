@@ -2564,6 +2564,11 @@ page, or **Open** on the queue's note, so nothing changes under a learner readin
     or a photo for the computer, never graded, with no tutor until HW2. A question's name on the link
     is a hash of its number and text, not its place, so once the split is corrected what was sent
     stays with its question, or with none.
+  - *As built (HW5):* the PDF an assignment's text was read from is kept with it, whole, in the
+    database (`assignment_pdfs`, up to 30 MB), and shown as its pages by the viewer a guided lesson
+    uses (`PdfPages`). An assignment with a PDF or pictures of its pages has two tabs, **Assignment**
+    and **Questions**, each left where it was; it opens on the first until a question is worked. A PDF
+    with no text in it is taken as HW1b's pages.
 - **The homework tutor (HW2)** follows §11 for graded work, at its strictest, whether the assignment
   is graded or not:
   - **Never:** the answer, a final result, a full solution, the next step written for the learner, or

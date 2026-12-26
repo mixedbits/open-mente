@@ -620,8 +620,10 @@ dialog.modal:has(.homework) { width: min(960px, calc(100vw - 32px)); max-width: 
 .homework-concepts { display: grid; gap: 6px; }
 .homework-add .homework-concepts .check { display: flex; align-items: baseline; gap: 8px; }
 /* The tutor under a question (HW2) */
-.homework-work { display: grid; gap: 12px; }
-.homework-work[hidden] { display: none; }
+.homework-work, .homework-tab { display: grid; gap: 12px; }
+.homework-work[hidden], .homework-tab[hidden], .homework-pages[hidden] { display: none; }
+/* The assignment as its pages, or its questions (HW5): in reach down a long one */
+.homework-tabs { position: sticky; top: 8px; z-index: 2; justify-self: start; }
 .homework-help { align-items: flex-start; }
 .homework-tutor { flex: 1 1 100%; display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .homework-tutor .head-row { display: flex; justify-content: space-between; align-items: center; }

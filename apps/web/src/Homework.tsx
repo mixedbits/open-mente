@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { costText, useActionEstimates } from "./CostEstimate.tsx";
@@ -8,6 +8,7 @@ import { MadeProblems, MakeAssignment } from "./HomeworkMade.tsx";
 import { GradedQuestion } from "./GradedQuestion.tsx";
 import { MathText } from "./MathText.tsx";
 import { Modal } from "./Modal.tsx";
+import { PdfPages } from "./PdfPages.tsx";
 import { AskOnPhone, PhoneAnswers, PhoneDraft, PhonePages } from "./PhoneLink.tsx";
 import { base64 } from "./phone/encoding.ts";
 import { shrink } from "./phone/shrink.ts";
@@ -177,6 +178,8 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
   const [error, setError] = useState<string | null>(null);
   /** Its pages as pictures (HW1b), each with whether it was read into the text. */
   const [pages, setPages] = useState<{ data: string; read: boolean }[]>([]);
+  /** The PDF its text was read from (HW5): kept with it, to show as its pages. */
+  const [pdf, setPdf] = useState<File | null>(null);
   const unread = pages.filter((p) => !p.read).length;
   const [readable, setReadable] = useState(true);
   useEffect(() => {
@@ -278,12 +281,13 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
       }
       a ??= await api.addAssignment(slug, { title: title.trim(), due: due || null, conceptId: lesson || null, material: text });
       setMade(a);
+      if (pdf) await api.keepAssignmentPdf(a.id, base64(new Uint8Array(await pdf.arrayBuffer())));
       // (A page already there is put in its own place again.)
       for (const [i, p] of pages.entries()) await api.addAssignmentPage(a.id, i, p.data);
       await takeLastPages(a.id, !!made || !!phone?.open);
       onAdded(a);
     } catch (e) {
-      setError(a ? `The assignment was added, but not all its pages: ${(e as Error).message}` : (e as Error).message);
+      setError(a ? `The assignment was added, but not all of its pages were kept: ${(e as Error).message}` : (e as Error).message);
       setBusy(false);
     }
   }
@@ -315,15 +319,29 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
           </select>
         </label>
       )}
+      {/* Not while pages are read: a scan chosen then would be read among them. */}
+      <fieldset disabled={working}>
       <FileTextButton
         maxChars={api.MAX_ASSIGNMENT_TEXT}
         label="Upload a PDF or text file"
         onText={(t, name) => {
+          if (!title.trim()) setTitle(name.slice(0, 200));
+          // A scan has no text: its pages are read as pictures.
+          if (!t) return;
           // Pages were read into the text already: added after them, not in their place.
           setText((was) => (pages.some((p) => p.read) ? `${was.trimEnd()}\n\n${t}`.slice(0, api.MAX_ASSIGNMENT_TEXT) : t));
-          if (!title.trim()) setTitle(name.slice(0, 200));
+        }}
+        onPdf={(p) => {
+          if (p && !p.text) return void choose([p.file]);
+          setPdf(p?.file ?? null);
         }}
       />
+      </fieldset>
+      {pdf && (
+        <p className="hint">
+          {pdf.name} is kept with the assignment, to read beside its questions. <button type="button" className="link" onClick={() => setPdf(null)}>Keep only the text</button>
+        </p>
+      )}
       <div className="homework-pages-pick">
         <div className="actions">
           <label className={`btn ghost small file-pick ${working || made || pages.length >= api.MAX_ASSIGNMENT_PAGES ? "disabled" : ""}`}>
@@ -426,14 +444,31 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Question[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showPages, setShowPages] = useState(false);
+  /** The tab open (HW5): at first the assignment itself, or its questions once one is worked. */
+  const [tab, setTab] = useState<"document" | "questions">("questions");
+  const hasDocument = !!a && (a.pdf || a.pages > 0);
+  const shown = hasDocument ? tab : "questions";
+  /** Where each tab was left: they scroll in the same window. */
+  const top = useRef<HTMLDivElement>(null);
+  const places = useRef({ document: 0, questions: 0 });
+  function show(next: "document" | "questions") {
+    places.current[shown] = top.current?.closest("dialog")?.scrollTop ?? 0;
+    setTab(next);
+  }
+  useLayoutEffect(() => {
+    const window = top.current?.closest("dialog");
+    if (window) window.scrollTop = places.current[tab];
+  }, [tab]);
   /** Each problem's count of answers that came from the phone (HW3): its card starts over with what is kept. */
   const [remade, setRemade] = useState<Record<string, number>>({});
   const saver = useWorkingSaver(id, setError);
   /** The tutor's conversations (HW2), read with the assignment. */
   const [tutor, setTutor] = useState<Awaited<ReturnType<typeof api.homeworkTutor>> | null>(null);
   useEffect(() => {
-    api.getAssignment(id).then(setA).catch((e: Error) => setError(e.message));
+    api.getAssignment(id).then((got) => {
+      setA(got);
+      setTab(got.worked ? "questions" : "document");
+    }).catch((e: Error) => setError(e.message));
     api.homeworkTutor(id).then(setTutor).catch((e: Error) => setError(e.message));
   }, [id]);
 
@@ -474,25 +509,29 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   return (
     <PhoneAnswers target={a.handedInAt ? null : `/api/assignments/${id}`} onGraded={reload} label="Work on my phone" what={a.made ? "It opens these problems in your phone's browser. What you submit there is kept here, to hand in." : "It opens these questions in your phone's browser. Working you write there, or a photo of it, shows beside its question here."}>
     {(phoneButton) => (
-    <div className="panel homework assignment">
+    <div className="panel homework assignment" ref={top}>
       <div className="head-row">
         <button type="button" className="btn ghost small" onClick={onBack}>← Homework</button>
-        {!editing && phoneButton}
+        {!editing && shown === "questions" && phoneButton}
       </div>
       <h2>{a.title}</h2>
       <p className="hint">{[a.handedInAt ? "Handed in" : dueLine(a.due), a.lesson, !a.handedInAt && (a.made ? "To hand in here" : a.graded && "To hand in")].filter(Boolean).join(" · ")}</p>
       {tutor?.refused && <p className="alert muted-alert">{tutor.refused}</p>}
-      {a.intro && <MathText className="homework-intro" text={a.intro} />}
       {error && <p className="error-text" role="alert">{error}</p>}
-      {a.pages > 0 && (
-        <div className="homework-pages">
-          <button type="button" className="btn ghost small" aria-expanded={showPages} onClick={() => setShowPages(!showPages)}>
-            {showPages ? "Hide the pages" : a.pages === 1 ? "Show the page" : `Show the ${a.pages} pages`}
-          </button>
-          {showPages && Array.from({ length: a.pages }, (_, i) => <img key={i} src={api.assignmentPageUrl(a.id, i)} alt={`Page ${i + 1} of the assignment`} loading="lazy" />)}
+      {hasDocument && (
+        <div className="segmented homework-tabs" role="tablist" aria-label="The assignment and its questions">
+          <button type="button" role="tab" aria-selected={shown === "document"} className={shown === "document" ? "active" : ""} onClick={() => show("document")}>Assignment</button>
+          <button type="button" role="tab" aria-selected={shown === "questions"} className={shown === "questions" ? "active" : ""} onClick={() => show("questions")}>Questions ({a.questions})</button>
         </div>
       )}
-
+      {hasDocument && (
+        <div className="homework-pages" role="tabpanel" aria-label="Assignment" hidden={shown !== "document"}>
+          {a.pdf && <PdfPages src={api.assignmentPdfUrl(a.id)} title={a.title} startPage={null} find={null} onSelect={() => {}} onPage={() => {}} onShowText={() => show("questions")} />}
+          {Array.from({ length: a.pages }, (_, i) => <img key={i} src={api.assignmentPageUrl(a.id, i)} alt={`Page ${i + 1} of the assignment`} loading="lazy" />)}
+        </div>
+      )}
+      <div className="homework-tab" {...(hasDocument ? { role: "tabpanel", "aria-label": "Questions" } : {})} hidden={shown !== "questions"}>
+      {a.intro && <MathText className="homework-intro" text={a.intro} />}
       {a.made && (
         <>
           <MadeProblems
@@ -604,6 +643,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
           </div>
       </div>
       )}
+      </div>
     </div>
     )}
     </PhoneAnswers>

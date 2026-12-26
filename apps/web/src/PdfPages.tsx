@@ -120,7 +120,8 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setWidth(Math.floor(el.clientWidth));
+    // (Hidden, it has no width: the pages keep theirs, and their place.)
+    const measure = () => el.clientWidth && setWidth(Math.floor(el.clientWidth));
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(el);
