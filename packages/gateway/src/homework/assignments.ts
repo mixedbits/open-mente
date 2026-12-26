@@ -20,6 +20,16 @@ export interface AssignmentQuestion {
   working: string;
 }
 
+/** An answer to an uploaded assignment's question as it was graded (HW6). */
+export interface HomeworkGrade {
+  /** The answer that was graded: the box may hold another since. */
+  answer: string;
+  /** From 0 to 1; null where the question can't be graded from its text (it goes by a figure). */
+  score: number | null;
+  feedback: string;
+  model: string;
+}
+
 export interface AssignmentSummary {
   id: number;
   title: string;
@@ -47,7 +57,7 @@ export interface Assignment extends AssignmentSummary {
   /** What comes before its first question (its instructions). */
   intro: string;
   /** `key`: the question's name on a phone's link (HW1c). */
-  questionList: (AssignmentQuestion & { key: string; /** Its practice item, in one the app made (HW3). */ itemId: string | null })[];
+  questionList: (AssignmentQuestion & { key: string; grade: HomeworkGrade | null; /** Its practice item, in one the app made (HW3). */ itemId: string | null })[];
 }
 
 /**
@@ -169,7 +179,7 @@ export function listAssignments(store: Store, goalId: string, conceptId: string 
 export function getAssignment(store: Store, id: number): Assignment {
   const r = store.db.get<Row>(`${SELECT} WHERE a.id = ?`, id);
   if (!r) throw new StateError("not_found", "That assignment doesn't exist.");
-  const questionList = withKeys(store.db.all<AssignmentQuestion & { itemId: string | null }>("SELECT label, prompt, working, item_id AS itemId FROM assignment_questions WHERE assignment_id = ? ORDER BY position", id));
+  const questionList = withKeys(store.db.all<AssignmentQuestion & { itemId: string | null; grade: string | null }>("SELECT label, prompt, working, item_id AS itemId, grade FROM assignment_questions WHERE assignment_id = ? ORDER BY position", id)).map((q) => ({ ...q, grade: q.grade ? (JSON.parse(q.grade) as HomeworkGrade) : null }));
   return { ...summary(r), goalId: r.goal_id, intro: r.intro, questionList };
 }
 
@@ -186,9 +196,15 @@ function followQuestions(store: Store, id: number, was: readonly (readonly strin
   }
 }
 
-function putQuestions(store: Store, id: number, questions: readonly AssignmentQuestion[]): void {
+function putQuestions(store: Store, id: number, questions: readonly (AssignmentQuestion & { key?: string | undefined })[]): void {
+  // A grade stays with its question while what it asks is the same (HW6).
+  const graded = new Map(getAssignment(store, id).questionList.map((q) => [q.key, q]));
+  const gradeOf = (q: { key?: string | undefined; prompt: string }) => {
+    const was = q.key ? graded.get(q.key) : undefined;
+    return was?.grade && was.prompt === q.prompt ? JSON.stringify(was.grade) : null;
+  };
   store.db.run("DELETE FROM assignment_questions WHERE assignment_id = ?", id);
-  questions.forEach((q, i) => store.db.run("INSERT INTO assignment_questions (assignment_id, position, label, prompt, working) VALUES (?, ?, ?, ?, ?)", id, i, q.label, q.prompt, q.working));
+  questions.forEach((q, i) => store.db.run("INSERT INTO assignment_questions (assignment_id, position, label, prompt, working, grade) VALUES (?, ?, ?, ?, ?, ?)", id, i, q.label, q.prompt, q.working, gradeOf(q)));
 }
 
 /** An assignment from its material: its questions split out by code, for the learner to correct. */

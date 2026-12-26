@@ -1614,4 +1614,8 @@ export const MIGRATIONS: readonly string[] = [
     data          BLOB NOT NULL
   );
   `,
+  // How the learner's answer to an uploaded assignment's question was graded (HW6): the last one submitted, as JSON.
+  `
+  ALTER TABLE assignment_questions ADD COLUMN grade TEXT;
+  `,
 ];

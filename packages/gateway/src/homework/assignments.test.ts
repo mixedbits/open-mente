@@ -109,7 +109,7 @@ describe("assignments (HW1a)", () => {
     expect(listAssignments(store, g.id).map((a) => a.title)).toEqual(["PS1", "PS2", "Extra"]);
     expect(listAssignments(store, g.id, "c1").map((a) => [a.title, a.lesson, a.questions, a.graded])).toEqual([["PS1", "Induction", 3, true]]);
     expect(late.questionList.map((q) => q.prompt)).toEqual(["a", "b"]);
-    expect(none.questionList).toEqual([{ label: "1", prompt: "Do this.", working: "", itemId: null, key: expect.stringMatching(/^hw:/) }]);
+    expect(none.questionList).toEqual([{ label: "1", prompt: "Do this.", working: "", itemId: null, grade: null, key: expect.stringMatching(/^hw:/) }]);
 
     saveWorking(store, soon.id, 1, "y = 2");
     expect(listAssignments(store, g.id)[0]!.worked).toBe(1);
@@ -273,7 +273,7 @@ describe("an assignment's PDF (HW5)", () => {
 
   it("goes through the API", async () => {
     const a = addAssignment(store, goal().id, { title: "x", material: "1. a" });
-    const server: Server = createGateway({ store, home, token: TEST_TOKEN });
+    const server: Server = createGateway({ store, home, token: TEST_TOKEN, streamer: { streamSimple: () => (async function* () {})() } });
     const url = `http://127.0.0.1:${await listen(server, 0)}`;
     const headers = { "x-openmente-token": TEST_TOKEN, "content-type": "application/json" };
     try {

@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { HomeworkGrade } from "./HomeworkGrade.tsx";
 import { HomeworkTutor } from "./HomeworkTutor.tsx";
 import { MadeProblems, MakeAssignment } from "./HomeworkMade.tsx";
 import { GradedQuestion } from "./GradedQuestion.tsx";
@@ -586,6 +587,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
       {/* Kept on the page while the split is corrected: a tutor's reply under way isn't lost. */}
       {!a.made && (
       <div hidden={!!editing} className="homework-work">
+          {tutor && !tutor.refused && <p className="hint">Submit an answer to see how it went and where it goes wrong, never the solution. The grader is a model and can be mistaken. This doesn't count toward mastery.</p>}
           <ol className="homework-questions" role="list">
             {a.questionList.map((q, i) => (
               <li key={`${i}:${q.label}`}>
@@ -598,7 +600,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
                   rows={5}
                   max={api.MAX_ASSIGNMENT_WORKING}
                   label={`Your working for question ${q.label}`}
-                  placeholder="Your working"
+                  placeholder="Your working and answer"
                   onChange={(text) => work(i, text)}
                   above={q.key && <PhoneDraft k={q.key} current={q.working} submits={false} onUse={(text) => work(i, text)} onPhoto={(text) => {
                     const all = [q.working.trimEnd(), text].filter(Boolean).join("\n\n");
@@ -606,6 +608,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
                     work(i, all);
                   }} />}
                 />
+                {q.key && tutor && !tutor.refused && <HomeworkGrade assignment={id} k={q.key} working={q.working} grade={q.grade ?? null} onGraded={(grade) => setA((now) => now && { ...now, questionList: now.questionList.map((x) => (x.key === q.key ? { ...x, grade } : x)) })} />}
                 {q.key && (
                   <div className="actions homework-help">
                     <AskOnPhone k={q.key} />
