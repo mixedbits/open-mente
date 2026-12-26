@@ -7,33 +7,6 @@ The SDK has no runtime dependencies. It uses the [existing plugin contract](../.
 
 Use `replay(frames.length, kept)` for a nonempty recording. Read `index`, `canUndo` and `canRedo` to draw the selected frame and enable controls. Call `undo()`, `redo()` or `reset()` to navigate. The saved shape is `{ step: number }`. Invalid positions start at zero. See [Poker](../../plugins/poker/src/lesson-table.ts) for a graded view and public tutor description.
 
-## Repeatable experiments
-
-```ts
-import { simulation } from "@openmente/simulation-sdk";
-
-const dice = simulation({
-  key: "statistics/d6/v1",
-  initial: { rolls: 0, total: 0 },
-  advance(state, action, random) {
-    if (action !== "roll") return undefined;
-    return { rolls: state.rolls + 1, total: state.total + 1 + Math.floor(random() * 6) };
-  },
-}, 42);
-
-dice.step("roll");
-const saved = dice.snapshot();
-dice.step("roll");
-dice.restore(saved);
-dice.step("roll"); // Same second roll.
-```
-
-Use small, structured-cloneable states. Keep transitions synchronous, deterministic and free of side effects. Validate each action and return `undefined` to reject it. Use only the supplied random function during a transition. For sampling without history, `randomStream(seed).next()` draws a fraction in [0, 1). Pass the stream's numeric snapshot back to `randomStream` to resume.
-
-Save the simulation snapshot with `openmente.keep` and describe only what the learner sees. Restore with the same key and unsigned 32-bit seed. Change the key when configuration or rules change. Restore replays all actions including redo history, returning false on an incompatible snapshot or rejected action. Undo followed by an accepted step replaces the redo branch. Reset clears the experiment.
-
-A run holds up to 256 actions. Keys and actions each allow 1–128 JSON-encoded characters excluding the surrounding quotes. The snapshot contains the seed and all actions. **Use public data only.** Keep hidden hands, future answers and grading keys in the worker.
-
 ## Controls in a plugin frame
 
 Import `controlStyles`, `quantity`, `toggle` and `timeline` from `@openmente/simulation-sdk/controls`.
@@ -63,50 +36,21 @@ from any controls that could reveal an answer.
 Run `node plugins/poker/scripts/browser.mjs` from the repository root after building Poker
 to exercise the controls in a sealed frame with Playwright Chromium.
 
-## Numerical tools
+## Sampling
 
-Use `@openmente/simulation-sdk/math` in a worker or frame. Each sampler takes a function
-that draws from [0, 1). Pass the simulation's random callback or a seeded stream's `next`.
+`randomStream(seed)` gives a repeatable stream of draws from an unsigned 32-bit seed. Pass its
+`snapshot()` back to `randomStream` to go on from there. `sample(random, population, count)`
+from `@openmente/simulation-sdk/math` draws without replacement from a copy. Equal values at different positions can both
+appear.
 
 ```ts
 import { randomStream } from "@openmente/simulation-sdk";
-import { monteCarlo, sample, integrate } from "@openmente/simulation-sdk/math";
+import { sample } from "@openmente/simulation-sdk/math";
 
-const stream = randomStream(42);
-const result = monteCarlo(stream.next, 10_000, random => {
-  const [first, second] = sample(random, ["red", "red", "blue", "blue"], 2);
-  return Number(first === second);
-});
-// Compare result.mean with the exact probability of 1/3.
+const cards = sample(randomStream(42).next, deck, 5);
 ```
 
-- `sample(random, population, count)` draws without replacement from a copy. Equal
-  values at different positions can both appear. The original array stays unchanged.
-- `uniform(random, min, max)` draws between increasing bounds. `bernoulli(random, p)`
-  returns zero or one. `normal(random, mean, deviation)` takes a positive standard
-  deviation and consumes two draws per observation.
-- `summarize(values)` and `monteCarlo` return count, min, max, mean, sample variance
-  and standard error of the mean. Both uncertainty measures are null for one observation.
-  Interpret standard error only for independent trials from the same distribution.
-  Summaries and simulations accept 1 to 1,000,000 observations or steps. Apply smaller
-  limits in plugins to keep each worker request within its deadline.
-
-### Spring experiment
-
-For a unit mass with spring constant 4, release the mass one unit from equilibrium.
-Its exact position is `cos(2t)`. After a quarter period it crosses zero with velocity −2.
-
-```ts
-const start = { position: 1, velocity: 0 };
-const spring = (x: number) => -4 * x;
-const coarse = integrate(start, spring, Math.PI / 4, 16);
-const fine = integrate(start, spring, Math.PI / 4, 128);
-```
-
-Compare the absolute position errors. The fixed-step velocity Verlet integrator accepts
-one-dimensional acceleration that depends on position alone. Use consistent units,
-positive elapsed time and an integer step count. Check convergence by reducing the step
-size. A finite result alone cannot establish accuracy.
+**Use it for public data only.** The stream can be predicted: never use it for hidden hands, future answers or grading keys.
 
 ## Worker-side grading
 
@@ -122,13 +66,9 @@ throw. Pass only `{ score, feedback }` to the host after submission. OpenMente a
 own correctness threshold of 0.8.
 
 ```ts
-import { numeric, oneOf, sequence, weighted } from "@openmente/simulation-sdk/grading";
+import { numeric } from "@openmente/simulation-sdk/grading";
 
-const score = weighted([
-  { weight: 2, score: oneOf(finalState, ["stable", "balanced"]) },
-  { weight: 1, score: numeric(measuredSpeed, 5, 0.05) },
-  { weight: 1, score: sequence(actions, [["zero", "measure"], ["calibrate", "measure"]]) },
-]);
+const score = numeric(measuredSpeed, 5, 0.05);
 return score === null ? null : { score, feedback };
 ```
 
@@ -136,12 +76,6 @@ return score === null ? null : { score, feedback };
   The default is exact equality. Normalize percentages and units before calling it.
 - `oneOf` accepts any listed canonical ID. Normalize aliases in the plugin. A well-formed
   unlisted ID scores zero. Do any legality checks before scoring.
-- `sequence` accepts any complete listed path. Pass `true` as the third argument to award
-  the best matching prefix divided by the longer of the two lengths. Extra actions reduce
-  credit. Empty responses are ungraded. IDs and actions are 1–128 characters. Use up to
-  256 outcomes or 64 paths of up to 256 actions each.
-- `weighted` combines up to 256 criteria with positive finite weights. If a part is ungraded,
-  the whole response stays ungraded. Choose weights and partial-credit rules in the plugin.
 
 ## Figures and tables
 
