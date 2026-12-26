@@ -6,6 +6,9 @@ This product includes software developed by MixedBits, LLC.
 Includes FigureFactory and FigureFactory Poker, licensed under Apache 2.0.
 The river exercise uses original data generated with MixedBits Poker Solver.
 
+Includes a solver built from GTOpen (https://github.com/mixedbits/GTOpen), licensed under Apache 2.0
+(engine/LICENSE, and engine/NOTICE for what else is in it). MixedBits, LLC added the program holdem.rs and took the unused weights out of the network leaf_net_v4.bin.
+
 Five-card rank tables generated from PokerKit.
 
 MIT License
