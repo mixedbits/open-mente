@@ -48,7 +48,7 @@ export const ConfigSchema = z.strictObject({
         })
         .prefault({}),
       /** How long a model thinks before it answers, for those that let it be set (OpenRouter's). Absent: the model's own way. */
-      thinking: z.record(ModelRefString, z.enum(THINKING_LEVELS)).optional(),
+      thinking: z.record(ModelRefString.refine((ref) => ref.startsWith("openrouter/"), "expected a model of OpenRouter"), z.enum(THINKING_LEVELS)).optional(),
       providers: z
         .record(
           z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID),

@@ -53,14 +53,14 @@ function arrayAt(value: unknown, key: string): Record<string, unknown>[] {
 
 /**
  * What OpenRouter's list says of a model's thinking: `supported_efforts`, null for every one of them. A model without
- * them can't be asked for more or less, and one that must think refuses "none".
+ * them can't be asked for more or less, one with `default_enabled` false thinks only when asked, and one that must think refuses "none".
  */
 function thinkingOf(provider: ProviderInfo, model: Record<string, unknown>): Pick<ModelOption, "thinking"> {
-  const reasoning = model.reasoning as { supported_efforts?: unknown; default_effort?: unknown; mandatory?: unknown } | null | undefined;
+  const reasoning = model.reasoning as { supported_efforts?: unknown; default_effort?: unknown; default_enabled?: unknown; mandatory?: unknown } | null | undefined;
   const efforts = reasoning?.supported_efforts;
   if (provider.id !== "openrouter" || (efforts !== null && !Array.isArray(efforts))) return {};
   const levels = THINKING_LEVELS.filter((level) => (efforts === null || efforts.includes(level)) && !(level === "none" && reasoning!.mandatory));
-  const usual = str(reasoning!.default_effort);
+  const usual = reasoning!.default_enabled === false ? "none" : str(reasoning!.default_effort);
   return levels.length ? { thinking: { levels, ...(usual ? { usual } : {}) } } : {};
 }
 

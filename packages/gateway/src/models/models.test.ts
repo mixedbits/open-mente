@@ -286,7 +286,7 @@ describe("failover", () => {
           yield { type: "done", reason: "stop" } as StreamEvent;
         })(),
     };
-    const chosen = ConfigSchema.parse({ models: { thinking: { "openrouter/d/one": "none", "openrouter/d/two": "low", "lmstudio/three": "low" } } });
+    const chosen = ConfigSchema.parse({ models: { thinking: { "openrouter/d/one": "none", "openrouter/d/two": "low" } } });
     vi.stubEnv("OPENROUTER_API_KEY", "test");
     vi.stubEnv("OPENMENTE_HOME", home);
     for (const ref of ["openrouter/d/one", "openrouter/d/two", "openrouter/d/other", "lmstudio/three"]) await streamWithFallback(s, [ref], chosen, { messages: [] }, () => {});

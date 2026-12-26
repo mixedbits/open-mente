@@ -305,6 +305,7 @@ async function testModel({ deps, home, req, res }: SetupContext): Promise<void> 
   const { config } = await loadConfigSafe(home);
   const provider = providerFor(body, config);
   const apiKey = await keyFor(body, provider, config, home);
+  const thinking = config.models.thinking?.[`${provider.id}/${body.model}`];
 
   res.writeHead(200, {
     "content-type": "text/event-stream; charset=utf-8",
@@ -318,7 +319,7 @@ async function testModel({ deps, home, req, res }: SetupContext): Promise<void> 
   try {
     const result = await withLearnerProviders(req, [provider.baseUrl], () => withUsage({ purpose: "test" }, () => streamText(
       deps.streamer,
-      { provider, modelId: body.model, apiKey },
+      { provider, modelId: body.model, apiKey, ...(thinking ? { thinking } : {}) },
       { systemPrompt: TEST_PROMPT.systemPrompt, messages: [{ role: "user", content: TEST_PROMPT.question, timestamp: Date.now() }] },
       (delta) => send("delta", { text: delta }),
       // Room for thinking: current Claude models always reason before the visible reply.

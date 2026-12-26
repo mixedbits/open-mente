@@ -266,7 +266,7 @@ export async function resolveTarget(ref: string, config: Config): Promise<ModelT
   if (!provider) throw new ModelCallError(ref, `Unknown provider "${parsed.provider}".`);
   const apiKey = await resolveApiKey(provider, config);
   if (!apiKey) throw new ModelCallError(ref, `No API key for ${provider.label}.`);
-  const thinking = provider.id === "openrouter" ? config.models.thinking?.[ref] : undefined;
+  const thinking = config.models.thinking?.[ref];
   return { provider, modelId: parsed.model, apiKey, ...(thinking ? { thinking } : {}) };
 }
 

@@ -14,9 +14,12 @@ let server: Server;
 let base: string;
 let port: number;
 
+/** What the last call to OpenRouter added to its request. */
+let sentThinking: unknown;
 const fakeStreamer: Streamer = {
   streamSimple: (model, _ctx, opts) =>
     (async function* (): AsyncGenerator<StreamEvent> {
+      if (model.provider === "openrouter") sentThinking = await opts?.onPayload?.({}, model);
       if (opts?.apiKey === "bad") {
         yield { type: "error", reason: "error", error: { errorMessage: "401 invalid x-api-key" } };
         return;
@@ -280,6 +283,9 @@ describe("setup API", () => {
     expect((await read()).available.find((m: { ref: string }) => m.ref === ref).thinking).toEqual({ levels: ["none", "low", "high"], usual: "high" });
     expect((await put({ thinking: { [ref]: "low" } })).status).toBe(200);
     expect((await read()).thinking).toEqual({ [ref]: "low" });
+    // The test message is asked the same way.
+    await (await post("/api/setup/test", { provider: "openrouter", model: "vendor/model-x" })).text();
+    expect(sentThinking).toEqual({ reasoning: { effort: "low" } });
     // Another job's change leaves it; null is the model's own way again.
     await put({ drill: null });
     expect((await read()).thinking).toEqual({ [ref]: "low" });

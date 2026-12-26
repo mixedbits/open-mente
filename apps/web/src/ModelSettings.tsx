@@ -66,9 +66,9 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
   for (const m of available ?? []) byProvider.set(m.provider, [...(byProvider.get(m.provider) ?? []), m]);
   const stale = (ref: string | undefined) => !!ref && !!available && !available.some((m) => m.ref === ref);
 
-  // Of the models chosen, each once: those that can be asked to think more or less.
+  // Of the models chosen, each once: those that can be asked to think more or less, or were asked when they could.
   const chosen = new Set([primary, ...ROLES.map(({ role }) => roles[role])]);
-  const thinkers = (available ?? []).flatMap(({ ref, label, thinking: can }) => (can && chosen.has(ref) ? [{ ref, label, can }] : []));
+  const thinkers = (available ?? []).flatMap(({ ref, label, thinking: can }) => (chosen.has(ref) && (can || thinking[ref]) ? [{ ref, label, usual: can?.usual, levels: can?.levels ?? [] }] : []));
 
   async function save() {
     setBusy(true);
@@ -143,7 +143,7 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
             <h3>Thinking</h3>
             <p className="hint">How long a model thinks before it answers. Less is faster and cheaper, and a long lesson is less likely to be cut off; hard questions may go worse.</p>
             <div className="roles">
-              {thinkers.map(({ ref, label, can }) => (
+              {thinkers.map(({ ref, label, usual, levels }) => (
                 <label key={ref} className="role-row">
                   <div className="option-label">{label}</div>
                   <select
@@ -153,10 +153,11 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
                       setThinking({ ...thinking, [ref]: (e.target.value || null) as ThinkingLevel | null });
                     }}
                   >
-                    <option value="">The model's own{can.usual ? ` (${LEVEL[can.usual] ?? can.usual})` : ""}</option>
-                    {can.levels.map((level) => (
+                    <option value="">The model's own{usual ? ` (${LEVEL[usual] ?? usual})` : ""}</option>
+                    {levels.map((level) => (
                       <option key={level} value={level}>{LEVEL[level]![0]!.toUpperCase() + LEVEL[level]!.slice(1)}</option>
                     ))}
+                    {thinking[ref] && !levels.includes(thinking[ref]) && <option value={thinking[ref]}>{LEVEL[thinking[ref]]}: this model no longer takes it</option>}
                   </select>
                 </label>
               ))}
