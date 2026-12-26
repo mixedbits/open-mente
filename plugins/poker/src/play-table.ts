@@ -1,4 +1,6 @@
 import { controlStyles } from "@openmente/simulation-sdk/controls";
+import { buildTable } from "./build-table.ts";
+import { bin, button, cardsOf, made, row, SUITS } from "./dom.ts";
 import { DEPTHS, GAMES, isStud, PLAIN, sizesOf, TIMES, type Stakes } from "./games.ts";
 import { history, type Finished, type Session } from "./history.ts";
 import { replayTable } from "./lesson-table.ts";
@@ -8,7 +10,7 @@ import { presentation, readTable } from "./table.ts";
 import { theme } from "./theme.ts";
 
 export type Reply = NonNullable<ReturnType<typeof practice>>;
-interface App {
+export interface App {
   ask(data: unknown): Promise<unknown>;
   keep(state: unknown, words: string): void;
   record(id: string, data: unknown): void;
@@ -16,7 +18,6 @@ interface App {
 }
 const STEP = 650;
 const A_PAGE = 5;
-const SUITS: Record<string, string> = { c: "♣", d: "♦", h: "♥", s: "♠" };
 const MOVES: Record<string, string> = { f: "fold", k: "check", c: "call", b: "bet ", r: "raise to " };
 /** The coach's notes are kept short, for the tutor: `turn: r40, share 61%.` Here in words. */
 const inWords = (decisions: string) =>
@@ -24,24 +25,11 @@ const inWords = (decisions: string) =>
     `${street === "pre" ? "Before the flop" : street[0]!.toUpperCase() + street.slice(1)}: ${move === "d" ? (n ? `draw ${n.length}` : "stand pat") : MOVES[move] + n},`);
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`;
 
-function made<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag);
-  element.className = className;
-  element.textContent = text;
-  return element;
-}
-function button(text: string, act: () => void, className = ""): HTMLButtonElement {
-  const element = made("button", className, text);
-  element.type = "button";
-  element.onclick = act;
-  return element;
-}
-
 /** One for the page, however often the table is drawn: its changes wait for each other. */
 let past: ReturnType<typeof history> | undefined;
 
 /** A table for two against the plugin's opponent. The worker holds the rules; this draws what it says and sends the moves. */
-export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: () => void, opened?: { session: string; page: number }) {
+export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: { text: string; act: () => void }, opened?: { session: string; page: number }) {
   root.innerHTML = `<style>
     ${theme(dark)}
     ${controlStyles}
@@ -101,7 +89,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   main.addEventListener("keydown", (event) => event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement && event.preventDefault());
   let isBusy = false;
   let wasPicking = false;
-  const leaving = () => (leave ? [button("Return to lesson", leave)] : []);
+  const leaving = () => (leave ? [button(leave.text, leave.act)] : []);
 
   /** The buttons are made anew: the keyboard goes on from the main one, never from Fold, or from the cards to choose, or the list of games it was on. */
   function offer(hadFocus: boolean, ...rows: HTMLElement[]) {
@@ -110,11 +98,6 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     // Once it has had this much to say, the coach keeps the room.
     said.style.minHeight = `${said.offsetHeight}px`;
   }
-  const row = (className: string, ...elements: HTMLElement[]) => {
-    const element = made("div", "sim-controls " + className);
-    element.append(...elements);
-    return element;
-  };
 
   async function send(action: string, game?: unknown, more = {}) {
     if (isBusy) return;
@@ -227,9 +210,6 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       made("p", "", "The count starts again. The hands you played stay under Hands."),
     ];
   }
-  function cardsOf(text: string): HTMLElement[] {
-    return (text.match(/../g) ?? []).filter((card) => card !== "??").map((card) => made("span", `card${/[dh]/.test(card[1]!) ? " red" : ""}`, card[0]! + SUITS[card[1]!]! + " "));
-  }
   function handList(sessions: Session[], game: Reply["game"]): HTMLElement[] {
     const session = sessions.find(({ id }) => id === (looked.session || game.session)) ?? (looked.session ? sessions[0] : undefined);
     const again = () => panel.replaceChildren(...handList(sessions, game));
@@ -276,10 +256,8 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       again();
       panel.querySelector<HTMLElement>("[data-key=remove]")?.focus({ preventScroll: true });
     };
-    const bin = button("", ask(true));
-    bin.dataset.key = "remove";
-    bin.setAttribute("aria-label", "Remove this session's hands");
-    bin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+    const remove = bin("Remove this session's hands", ask(true));
+    remove.dataset.key = "remove";
     const keepIt = button("Keep them", ask(false));
     keepIt.dataset.key = "remove";
     const acts = looked.isAsked
@@ -287,7 +265,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
         looked = { session: "", page: 0, isAsked: false };
         return unfold(game);
       }).then(() => panel.querySelector<HTMLElement>("[data-key=session]")?.focus({ preventScroll: true }), () => panel.replaceChildren(made("p", "", "These hands couldn't be removed. Open this again to try once more.")))), keepIt]
-      : [...(pages > 1 ? [turn("Newer", page - 1), made("span", "", `${page + 1} of ${pages}`), turn("Older", page + 1)] : []), bin];
+      : [...(pages > 1 ? [turn("Newer", page - 1), made("span", "", `${page + 1} of ${pages}`), turn("Older", page + 1)] : []), remove];
     return [row("", pick), list, row("", ...acts)];
   }
   /** A hand that is over, step by step in the table's place, with what the coach noted. */
@@ -300,6 +278,13 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     replayTable(root, hand, dark, false, undefined, keep, undefined, [...(decisions ? [made("p", "", `What the coach noted. ${inWords(decisions)}`)] : []), row("", back)]);
     keep(undefined, presentation(hand, 0).still.words);
     back.focus({ preventScroll: true });
+  }
+  /** A hand seen somewhere is built in the table's place. The game that was on is kept meanwhile, and come back to. */
+  function builder(game: Reply["game"]) {
+    const keep = (words: string) => app.keep({ game }, words);
+    const again = () => playTable(root, dark, { action: "resume", state: game }, app);
+    buildTable(root, dark, { ask: app.ask, record: app.record, records: app.records, say: keep }, again, (block, step, act) =>
+      playTable(root, dark, { action: "from", block, step }, { ...app, keep: (_, words) => keep(words) }, { text: "Back to the hand", act }));
   }
   /** In 2–7: which cards go. */
   function throws(cards: string[], news: string, game: Reply["game"]) {
@@ -321,7 +306,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   function tell(reply: Reply, hadFocus: boolean) {
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
     tally.textContent = game.hands ? `${signed(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
-    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), opener("stakes", "Stakes", game), opener("hands", "Hands", game)]))];
+    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), opener("stakes", "Stakes", game), opener("hands", "Hands", game), button("Build a hand", () => builder(game))]))];
     void unfold(game);
     if (throwing) return offer(hadFocus, ...throws(throwing, news, game), ...quiet);
     if (!can) {

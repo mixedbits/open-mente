@@ -100,9 +100,12 @@ openmente.onShow((root, shown) => {
       });
     const play = (first: Parameters<typeof playTable>[2], step: number) => {
       kept = { step };
-      playTable(root, shown.dark, first, { ...openmente, keep: (state, words) => openmente.keep({ ...(state as object), step }, words) }, () => {
-        lesson();
-        openmente.keep(kept, presentation(hand, step).still.words);
+      playTable(root, shown.dark, first, { ...openmente, keep: (state, words) => openmente.keep({ ...(state as object), step }, words) }, {
+        text: "Return to lesson",
+        act: () => {
+          lesson();
+          openmente.keep(kept, presentation(hand, step).still.words);
+        },
       });
     };
     const game = shown.graded ? undefined : (gameIn(shown.kept) as { from?: { step?: unknown } } | undefined);
