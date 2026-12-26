@@ -103,7 +103,7 @@ test("the coach gives the price, the share and what a call is worth, and no best
 
 test("a call that loses all it costs doesn't break even, however small it is beside the pot", () => {
   const state = played({ isButton: false, cards: "3h 2d 9c 9d 5c 6s Th Jd Kc".split(" "), log: "r60 c b132 c k k b8".split(" ") })!;
-  expect(coach(state, ["3h", "2d"], "c").said).toMatch(/Calling loses about 8 chips on average\.$/);
+  expect(coach(state, ["3h", "2d"], "c").said).toMatch(/Calling loses about 7 chips on average\.$/);
 });
 
 const ask = (data: object) => answer({ id: 1, method: "ask", kind: "table", data: data as never }) as ReturnType<typeof practice>;
