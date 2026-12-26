@@ -188,16 +188,16 @@ export class PluginCatalogue {
     });
   }
 
-  /** A version's archive, only when it is the very file the list names. */
-  async archive({ id: plugin, release }: Pick<Offer, "id" | "release">): Promise<Buffer> {
+  /** A version's archive, only when it is the very file the list names. `onBytes` is told how much has come so far. */
+  async archive({ id: plugin, release }: Pick<Offer, "id" | "release">, onBytes?: (bytes: number) => void): Promise<Buffer> {
     const { size, sha256 } = release;
-    const bytes = await this.#download(archiveAt(plugin, release), size, ARCHIVE_TIME, "The plugin couldn't be downloaded. Check that this computer is online, and try again.");
+    const bytes = await this.#download(archiveAt(plugin, release), size, ARCHIVE_TIME, "The plugin couldn't be downloaded. Check that this computer is online, and try again.", onBytes);
     if (bytes.length !== size || createHash("sha256").update(bytes).digest("hex") !== sha256) throw new CatalogueError("What was downloaded isn't the plugin that was published, so it wasn't added. Try again in a while.");
     return bytes;
   }
 
   /** A published file; given up as soon as it is larger than it should be. */
-  async #download(at: string, most: number, time: number, failed: string): Promise<Buffer> {
+  async #download(at: string, most: number, time: number, failed: string, onBytes?: (bytes: number) => void): Promise<Buffer> {
     const chunks: Uint8Array[] = [];
     let length = 0;
     let isUnanswered = true;
@@ -209,6 +209,7 @@ export class PluginCatalogue {
         length += chunk.byteLength;
         if (length > most) throw new Error("larger than it should be");
         chunks.push(chunk);
+        onBytes?.(length);
       }
     } catch (error) {
       console.error(`[plugins] ${at}: ${(error as Error).message}`);

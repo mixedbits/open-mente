@@ -247,6 +247,33 @@ describe("several things at once", () => {
     expect([host.list(), shelf.refused().length, asked]).toEqual([[], 1, [RELEASES + LIST_AT]]);
   });
 
+  it("is known by how much of it has come while it is being added, and not after", async () => {
+    await publish(web, keyFiles.ours, "k-1", [built("1.0.0")]);
+    let finish = () => {};
+    const halfway = (async (url: string | URL | Request) => {
+      const response = await fetchFromWeb(url);
+      if (String(url).endsWith(LIST_FILE)) return response;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, 100));
+          finish = () => {
+            controller.enqueue(bytes.subarray(100));
+            controller.close();
+          };
+        },
+      }));
+    }) as typeof fetch;
+    const { catalogue, shelf } = computer({ fetch: halfway });
+    await shelf.refresh();
+    const adding = shelf.add(catalogue.offers()[0]!);
+    expect(shelf.adding()).toEqual({ chess: 0 });
+    await vi.waitFor(() => expect(shelf.adding()).toEqual({ chess: 100 }));
+    finish();
+    await adding;
+    expect([shelf.adding(), host.versionOf("chess")]).toEqual([{}, "1.0.0"]);
+  });
+
   it("removed while its update is on its way, it stays removed", async () => {
     const { catalogue, shelf } = await withVersion("1.0.0");
     await publish(web, keyFiles.ours, "k-1", [built("1.1.0")]);
@@ -478,7 +505,7 @@ describe("the plugins' page", () => {
       return { status: res.status, body: (await res.json()) as Record<string, unknown> };
     };
     try {
-      expect((await ask("GET", "/api/plugins")).body).toEqual({ plugins: [], refused: [], offers: [] });
+      expect((await ask("GET", "/api/plugins")).body).toEqual({ plugins: [], refused: [], offers: [], adding: {} });
       expect(asked).toEqual([]);
       expect((await ask("POST", "/api/plugins/chess/add")).status).toBe(404);
       const { offers } = (await ask("POST", "/api/plugin-offers")).body as { offers: object[] };

@@ -45,6 +45,8 @@ export interface PluginList {
   refused: { id: string; name: string; message: string }[];
   /** From the published list, as it was last fetched. */
   offers: PluginOffer[];
+  /** The ones being added now, each with how many bytes of it have come. */
+  adding: Record<string, number>;
   /** Why nothing can be added now, said when the list was fetched. */
   note?: string | null;
 }
@@ -61,10 +63,18 @@ export const listPlugins = () => call<PluginList>("/api/plugins");
 export const findPlugins = () => call<PluginList>("/api/plugin-offers", {});
 /** Told on the window when a plugin was put in, wherever that was. */
 export const PLUGIN_ADDED = "openmente-plugin-added";
-export const addPlugin = (id: string) => call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {}).then((list) => {
-  window.dispatchEvent(new Event(PLUGIN_ADDED));
-  return list;
-});
+const beingAdded = new Map<string, Promise<PluginList>>();
+/** Answers when the plugin is in. Asked again meanwhile, it waits on the same request: a browser has only a few at a time for the whole app. */
+export const addPlugin = (id: string): Promise<PluginList> => {
+  const under = beingAdded.get(id);
+  if (under) return under;
+  const adding = call<PluginList>(`/api/plugins/${encodeURIComponent(id)}/add`, {}).then((list) => {
+    window.dispatchEvent(new Event(PLUGIN_ADDED));
+    return list;
+  }).finally(() => beingAdded.delete(id));
+  beingAdded.set(id, adding);
+  return adding;
+};
 /** The plugins there are to add that fit a goal, from the list as it was last fetched. */
 export const suggestedPlugins = (slugOrId: string) => call<{ suggested: (PluginOffer & { adding: boolean })[] }>(`/api/goals/${encodeURIComponent(slugOrId)}/plugins`).then((r) => r.suggested);
 

@@ -52,6 +52,7 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     // Not here yet, or here in an older version. One being written is its writer's to change.
     offers: (catalogue?.offers() ?? []).filter((offer) => !shelf?.isBeingWritten(offer.id) && (!host.versionOf(offer.id) || byVersion(offer.version, host.versionOf(offer.id)) < 0))
       .map(({ release: _release, ...offer }) => ({ ...offer, update: host.versionOf(offer.id) !== "" })),
+    adding: shelf?.adding() ?? {},
   });
   /** What the learner is told when the list or a plugin can't be had. */
   const inWords = async <T>(work: Promise<T>): Promise<T> => {
