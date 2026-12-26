@@ -102,9 +102,12 @@ export interface AvailableModel {
   label: string;
   provider: string;
   recommended: boolean;
+  /** How long it can be asked to think, and what it does when it isn't asked. Absent: it can't be. */
+  thinking?: { levels: ThinkingLevel[]; usual?: string };
 }
 
+export type ThinkingLevel = "none" | "low" | "medium" | "high";
 export type Role = "planner" | "tutor" | "grader" | "drill";
 
-export const getRoles = () => call<{ primary: string | null; roles: Partial<Record<Role, string>>; available: AvailableModel[] }>("/api/setup/roles");
-export const saveRoles = (roles: Partial<Record<Role, string | null>>) => send<SetupState>("PUT", "/api/setup/roles", roles);
+export const getRoles = () => call<{ primary: string | null; roles: Partial<Record<Role, string>>; thinking: Record<string, ThinkingLevel>; available: AvailableModel[] }>("/api/setup/roles");
+export const saveRoles = (roles: Partial<Record<Role, string | null>> & { thinking?: Record<string, ThinkingLevel | null> }) => send<SetupState>("PUT", "/api/setup/roles", roles);

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigError, ConfigSchema, configPath, loadConfig, saveConfig } from "../config.ts";
 import { resolveApiKey, storeApiKey } from "./credentials.ts";
 import { detectExistingAccess } from "./detect.ts";
@@ -275,6 +275,23 @@ describe("failover", () => {
     await run("ollama", { thinking: true });
     await run("lmstudio", { thinking: false });
     expect(sent).toEqual([{ model: "m", reasoning_effort: "none" }, { model: "m", keep_alive: "24h", reasoning_effort: "none" }, "none", "none"]);
+  });
+
+  it("asks a model of OpenRouter to think as long as the learner chose, and no other model", async () => {
+    const sent: unknown[] = [];
+    const s: Streamer = {
+      streamSimple: (model, _context, options) =>
+        (async function* () {
+          sent.push(options?.onPayload ? await options.onPayload({ model: model.id }, model) : "none");
+          yield { type: "done", reason: "stop" } as StreamEvent;
+        })(),
+    };
+    const chosen = ConfigSchema.parse({ models: { thinking: { "openrouter/d/one": "none", "openrouter/d/two": "low", "lmstudio/three": "low" } } });
+    vi.stubEnv("OPENROUTER_API_KEY", "test");
+    vi.stubEnv("OPENMENTE_HOME", home);
+    for (const ref of ["openrouter/d/one", "openrouter/d/two", "openrouter/d/other", "lmstudio/three"]) await streamWithFallback(s, [ref], chosen, { messages: [] }, () => {});
+    expect(sent).toEqual([{ model: "d/one", reasoning: { effort: "none" } }, { model: "d/two", reasoning: { effort: "low" } }, "none", "none"]);
+    vi.unstubAllEnvs();
   });
 
   it("reports every failure when the whole chain fails", async () => {

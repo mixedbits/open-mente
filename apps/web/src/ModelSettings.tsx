@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import { InProgressWarning } from "./InProgressWarning.tsx";
-import type { AvailableModel, Estimate, Role } from "./api.ts";
+import type { AvailableModel, Estimate, Role, ThinkingLevel } from "./api.ts";
 import { costText, invalidateActionEstimates, modelsText } from "./CostEstimate.tsx";
 
 const ROLES: { role: Role; label: string; hint: string; advice: string }[] = [
@@ -16,6 +16,8 @@ const ROLES: { role: Role; label: string; hint: string; advice: string }[] = [
   { role: "drill", label: "Drills", hint: "Makes flashcards and quick practice.", advice: "A cheap or local model is fine here." },
 ];
 
+const LEVEL: Record<string, string> = { none: "off", minimal: "very low", low: "low", medium: "medium", high: "high", xhigh: "very high", max: "the most" };
+
 interface Props {
   onChangePrimary: () => void;
   onDone: () => void;
@@ -26,6 +28,7 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
   const [primary, setPrimary] = useState<string | null>(null);
   const [available, setAvailable] = useState<AvailableModel[] | null>(null);
   const [roles, setRoles] = useState<Partial<Record<Role, string>>>({});
+  const [thinking, setThinking] = useState<Record<string, ThinkingLevel | null>>({});
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
       .then((r) => {
         setPrimary(r.primary);
         setRoles(r.roles);
+        setThinking(r.thinking);
         setAvailable(r.available);
       })
       .catch((e: Error) => setError(e.message));
@@ -62,12 +66,16 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
   for (const m of available ?? []) byProvider.set(m.provider, [...(byProvider.get(m.provider) ?? []), m]);
   const stale = (ref: string | undefined) => !!ref && !!available && !available.some((m) => m.ref === ref);
 
+  // Of the models chosen, each once: those that can be asked to think more or less.
+  const chosen = new Set([primary, ...ROLES.map(({ role }) => roles[role])]);
+  const thinkers = (available ?? []).flatMap(({ ref, label, thinking: can }) => (can && chosen.has(ref) ? [{ ref, label, can }] : []));
+
   async function save() {
     setBusy(true);
     setError(null);
     setSaved(false);
     try {
-      await api.saveRoles(Object.fromEntries(ROLES.map(({ role }) => [role, roles[role] ?? null])));
+      await api.saveRoles({ ...Object.fromEntries(ROLES.map(({ role }) => [role, roles[role] ?? null])), thinking });
       invalidateActionEstimates();
       setSaved(true);
     } catch (e) {
@@ -129,6 +137,31 @@ export function ModelSettings({ onChangePrimary, onDone }: Props) {
               </label>
             ))}
           </div>
+        )}
+        {thinkers.length > 0 && (
+          <>
+            <h3>Thinking</h3>
+            <p className="hint">How long a model thinks before it answers. Less is faster and cheaper, and a long lesson is less likely to be cut off; hard questions may go worse.</p>
+            <div className="roles">
+              {thinkers.map(({ ref, label, can }) => (
+                <label key={ref} className="role-row">
+                  <div className="option-label">{label}</div>
+                  <select
+                    value={thinking[ref] ?? ""}
+                    onChange={(e) => {
+                      setSaved(false);
+                      setThinking({ ...thinking, [ref]: (e.target.value || null) as ThinkingLevel | null });
+                    }}
+                  >
+                    <option value="">The model's own{can.usual ? ` (${LEVEL[can.usual] ?? can.usual})` : ""}</option>
+                    {can.levels.map((level) => (
+                      <option key={level} value={level}>{LEVEL[level]![0]!.toUpperCase() + LEVEL[level]!.slice(1)}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </>
         )}
         {preview && (
           <div className="estimate-preview" aria-live="polite">

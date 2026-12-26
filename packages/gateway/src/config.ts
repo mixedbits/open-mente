@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import JSON5 from "json5";
 import { z } from "zod";
 import { MAX_PROVIDER_ID, parseModelRef, PROVIDER_ID } from "./models/refs.ts";
-import { isKeepAlive } from "./models/providers.ts";
+import { isKeepAlive, THINKING_LEVELS } from "./models/providers.ts";
 import { TEMPLATE_PIECES_MAX, TemplatePieceSchema } from "./prompts/template.ts";
 
 /** Root for config, credentials and (later) state. `OPENMENTE_HOME` overrides `~/.openmente`. */
@@ -47,6 +47,8 @@ export const ConfigSchema = z.strictObject({
           drill: ModelRefString.optional(),
         })
         .prefault({}),
+      /** How long a model thinks before it answers, for those that let it be set (OpenRouter's). Absent: the model's own way. */
+      thinking: z.record(ModelRefString, z.enum(THINKING_LEVELS)).optional(),
       providers: z
         .record(
           z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID),
