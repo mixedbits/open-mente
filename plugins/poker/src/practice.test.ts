@@ -71,6 +71,11 @@ test("cards not yet seen change nothing the learner or the tutor is shown", () =
   expect(seen(game(dealt("r6 c b8 f"))).words).not.toMatch(/7c|2h|4c|Ts/);
   expect(seen(game(dealt("r200 c"))).words).toContain("The opponent showed 7c 2h.");
 });
+test("while a bet is faced, the tutor is told that the share it hears of belongs to the decision before", () => {
+  const said = "Your share was about 54%.";
+  expect(seen({ ...game(dealt("r6 c b8")), said }).words).toContain(`Said of the decision before this one, whose share is another: ${said}`);
+  expect(seen({ ...game(dealt("r200 c")), said }).words).toContain(`Said of the last decision: ${said}`);
+});
 test("every table that is played can be drawn, with its chips", () => {
   for (const log of ["", "c k", "r6 f", "r6 c b8 r30 f", "r200 c", "r200 f", "c k k k k k k k", "c k k b10 r198 c"]) {
     const { block, steps, pot, result } = seen(game(dealt(log)));
