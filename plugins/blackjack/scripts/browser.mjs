@@ -333,6 +333,9 @@ try {
   await page.waitForTimeout(600);
   await frame.evaluate(() => { window.held = []; document.activeElement.addEventListener("keydown", (e) => held.push(e.defaultPrevented)); document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, cancelable: true, bubbles: true })); });
   assert.equal(await frame.evaluate(() => held[0]), true);
+  // Tab and the arrows go on doing what they do.
+  await frame.evaluate(() => ["Tab", "ArrowDown"].forEach((key) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, repeat: true, cancelable: true, bubbles: true }))));
+  assert.deepEqual(await frame.evaluate(() => held.slice(1)), [false, false], "a held Tab or arrow");
   assert((await kept()).record.decided > 0);
   await page.keyboard.press("Enter");
   // The lesson's hand is back, and what is played from it begins at nothing, with the settings as they were.
