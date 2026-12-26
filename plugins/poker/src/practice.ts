@@ -42,7 +42,7 @@ const notesOf = (decisions: string[]) => {
   return all.length <= 300 ? all : all.slice(0, all.lastIndexOf(". ", 295) + 1) + " …";
 };
 /** Said where the codes are: told only in the kind's help, a tutor wrote the hand out again in rows. */
-const SHOWN = "Last hands, the newest last. To show or replay one, the whole figure is two rows: kind: poker.table and then its row beginning hand: copied from here. ";
+const SHOWN = "To show or replay one that ends with a hand: row, the whole figure is two rows: kind: poker.table and then that row copied from here. ";
 const percent = (share: number) => Math.round(share * 100) + "%";
 const chips = (n: number) => `${n} ${n === 1 ? "chip" : "chips"}`;
 
@@ -271,7 +271,7 @@ export function seen(game: Session) {
   // The oldest go first where there is no room: a code cut short is none.
   const said = words.filter(Boolean).join(" ").slice(0, MOST_WORDS);
   let past = game.past;
-  const last = () => (past.length ? ` ${SHOWN}${past.join(" | ")}` : "");
+  const last = () => (past.length ? ` Last hands, the newest last. ${past.some((hand) => hand.includes(" hand: ")) ? SHOWN : ""}${past.join(" | ")}` : "");
   while (said.length + last().length > MOST_WORDS) past = past.slice(1);
   return {
     block,

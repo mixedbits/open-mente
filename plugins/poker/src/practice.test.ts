@@ -183,3 +183,8 @@ test("the tutor's words keep whole codes, the oldest hand left out first", () =>
   expect(words.endsWith("a!")).toBe(true);
   expect(words).not.toContain(past[0]);
 });
+test("the tutor is told to copy a code only when a hand has one", () => {
+  const told = (past: string[]) => seen({ ...game(dealt("")), past }).words;
+  expect(told(["As Kd: +2. pre: c, share 60%."])).not.toContain("hand:");
+  expect(told(["As Kd: +2.", "Qh 8c: +4. hand: holdem;200;Qh8c;-;/Yp1.Op2.Yf.Ow3"])).toContain("two rows: kind: poker.table");
+});
