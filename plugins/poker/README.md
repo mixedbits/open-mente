@@ -5,25 +5,39 @@ the lesson writer and tutor. All calculations run locally with practice chips.
 
 ## Play poker
 
-**Play poker** on a poker goal's page opens two-player no-limit Texas Hold’em for practice chips. Blinds are 1 and 2, every
-hand starts with 200 chips each, and the button changes hands each time. The learner folds, checks, calls, or sets a bet with a
-slider or a part of the pot. The hand and the score are kept, and opening the table again goes on with the same hand.
+**Play poker** on a poker goal's page opens a table for two, for practice chips, with any of the six games below. The learner
+folds, checks, calls, bets with a slider or a part of the pot where the size is free, and in 2–7 picks the cards to throw away.
+The hand and the score are kept, and opening the table again goes on with the same hand. Another game comes with the next hand,
+or at once if nothing has been done in this one.
+
+| Game | Betting | Start of a hand |
+| --- | --- | --- |
+| Texas Hold’em | no limit | 200 chips each, blinds 1 and 2 |
+| Omaha | pot limit | 200 chips each, blinds 1 and 2 |
+| Omaha Hi/Lo | fixed limit, 10 and 20 | 500 chips each, blinds 5 and 10 |
+| Seven-Card Stud, and Hi/Lo | fixed limit, 10 and 20 | 500 chips each, antes 2, bring-in 4 |
+| 2–7 Triple Draw | fixed limit, 10 and 20 | 500 chips each, blinds 5 and 10 |
+
+A fixed-limit street has a bet and four raises at most. In games with blinds the button changes hands each time.
 
 **Take back** returns to the last decision with the same cards; a hand with a decision taken back isn't counted in the score.
 
 **Play from here**, under a recorded Hold’em hand in a lesson or a reply, plays on from the step that is shown. It needs two
-players left in the hand, one of them to act, and the learner's cards known (the player to act, or else the other). The
+players left in the hand, one of them to act, the learner's cards known (the player to act, or else the other), and the seats listed
+from the button on. The
 opponent's cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
 goes back to the same step. It isn't offered in a question.
 
-- **The rules** are in `src/holdem.ts`. `scripts/rules.py` plays random hands in PokerKit and here: whose turn it is, what may be
+- **The rules** are in `src/rules.ts`. `scripts/rules.py` plays random hands of each game in PokerKit and here: whose turn it is, what may be
   bet, the pot and the payout must agree at every step.
-- **The opponent** (`src/opponent.ts`) is given its own two cards and what is on the table, nothing else. It weighs the hands the
+- **The opponent** (`src/opponent.ts`) is given its own cards and what is on the table, nothing else. It weighs the hands the
   learner may hold by how they bet, compares its share of the pot with the price, and bluffs now and then. It is a practice
-  partner, not an expert or a solver. `scripts/opponent.ts` plays it against simple players: it beats one that always calls, one
-  that moves at random, one that always bets the pot and one that is always all in.
+  partner, not an expert or a solver. In Hold’em it goes through every hand the learner may hold; in the other games there are
+  too many, so it deals out 500 of them (`src/playout.ts`). In 2–7 it throws cards away by a few plain rules.
+  `scripts/opponent.ts` plays it against simple players: it wins from one that always calls and one
+  that moves at random in all six games, and in Hold’em and Omaha from one that always bets the pot.
 - **The coach** says after each decision what the pot odds were, the learner's share against the hands that fit the opponent's
-  betting and against any two cards, and what a call gains or loses on average if nobody bets again. These are estimates. It
+  betting and against any hand, and what a call gains or loses on average if nobody bets again. These are estimates. It
   never names a best move, since that depends on all the betting still to come.
 
 The tutor gets the hand as the learner sees it. Cards not yet seen are kept with the table, so that it can go on, and are never
@@ -125,4 +139,4 @@ node scripts/preflop.ts
 ```
 
 The standalone release includes the exercise data, PokerKit rank tables and license notices, and the
-bundled worker and frame. Playing the other five variants is a later roadmap step.
+bundled worker and frame. More than two players is a later roadmap step.

@@ -4,7 +4,7 @@ import { boardAt, GAMES, hasBoard, isStud, lastStreet, type Game } from "./games
 import { decide, shares, sharesThrowing } from "./opponent.ts";
 import type { View } from "./playout.ts";
 import { cardsIn, categoryOf, handOf, legal, netOf, played, thrown, type Deal, type Seat, type State } from "./rules.ts";
-import { isLong, readSpot, type Spot, type Street } from "./spot.ts";
+import { isLong, readSpot, type Spot } from "./spot.ts";
 
 /** What is kept of a table. The cards nobody has seen yet are in it, and never in the words for the tutor. */
 export interface Session {

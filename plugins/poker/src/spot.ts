@@ -13,24 +13,19 @@ export interface Spot {
   shown: string[];
   title: string;
   seats: { id: string; stack: number }[];
-  streets: Street[];
-}
-export interface Street {
-  name: string;
-  words: string[];
-  cards: string;
+  /** The moves recorded on each street up to that step. */
+  streets: { words: string[] }[];
 }
 const NAMES = ["pre", "flop", "turn", "river"];
 /** A drawn table has room for 40 steps: from here on each street takes four at most, and the end three. */
 export const isLong = (steps: number, streetsLeft: number) => steps + 4 * streetsLeft > 32;
 
-function streetsOf(block: string): Street[] {
+function streetsOf(block: string): { name: string; words: string[] }[] {
   return block.split(/\r?\n/).flatMap((row) => {
     const [, name, rest] = /^\s*street\s+(\w+)(.*)$/i.exec(row) ?? [];
     if (!name) return [];
-    const cards = /\bcards="?([^"]*?)"?(?:\s+\w+=|\s*$)/.exec(rest!)?.[1] ?? "";
-    const words = rest!.match(/[a-z][a-z0-9]{0,7}:[apbrickfuwhl]\d*(?=["\s]|$)/gi) ?? [];
-    return [{ name: name.toLowerCase(), words: rest!.includes("deal=") ? [] : words, cards }];
+    const words = rest!.replace(/\bdeal=(?:"[^"]*"|\S+)/i, "").match(/[a-z][a-z0-9]{0,7}:[apbrickfuwhl]\d*(?=["\s]|$)/gi) ?? [];
+    return [{ name: name.toLowerCase(), words }];
   });
 }
 
@@ -44,6 +39,16 @@ export function spotAt(block: string, hand: Hand, index: number): Spot | undefin
   if (left.length !== 2 || steps.length !== hand.frames.length || !steps[index]) return undefined;
   const { street, name } = steps[index];
   if (name === "show" || isLong(index + 1, 3 - street)) return undefined;
+
+  // The first seat has the button. A hand recorded in another order isn't gone on with in the wrong one.
+  const isInOrder = steps.every((step, i) => {
+    const opener = steps[i + 1]?.word?.split(":")[0];
+    if (!step || step.word || step.name === "show" || !opener) return true;
+    const { seats } = hand.frames[i]!;
+    const expected = step.street || seats.length > 2 ? [...seats.slice(1), seats[0]!].find((seat) => !seat.folded && seat.stack) : seats[0];
+    return expected?.id === opener;
+  });
+  if (!isInOrder) return undefined;
 
   const [first, second] = [...frame.seats.slice(1), frame.seats[0]!].filter((seat) => !seat.folded) as [typeof frame.seats[number], typeof frame.seats[number]];
   const moves: (Omit<Move, "seat"> & { id: string })[] = [];
@@ -102,7 +107,7 @@ export function spotAt(block: string, hand: Hand, index: number): Spot | undefin
     room--;
     const words = s.words.slice(0, room);
     room -= words.length;
-    return { ...s, words };
+    return { words };
   });
   if (back) streets.at(-1)!.words.push(`${seats[over!].id}:u${back}`);
   return {

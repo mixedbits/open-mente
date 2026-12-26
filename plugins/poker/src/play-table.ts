@@ -75,7 +75,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   // A key held down presses once, and doesn't go on to the next decision.
   controls.addEventListener("keydown", (event) => event.repeat && event.key === "Enter" && event.preventDefault());
   let isBusy = false;
-  const leaving = leave ? [button("Return to lesson", leave)] : [];
+  const leaving = () => (leave ? [button("Return to lesson", leave)] : []);
 
   /** The buttons are made anew: the keyboard goes on from the main one, never from Fold. */
   function offer(hadFocus: boolean, ...rows: HTMLElement[]) {
@@ -108,7 +108,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     } catch (error) {
       if (!main.isConnected) return;
       status.textContent = (error as Error).message;
-      offer(hadFocus, row("moves", button("Try again", () => void send(action, game, more), "main"), ...(action === "resume" && !leave ? [button("New table", () => void send("deal"))] : []), ...leaving));
+      offer(hadFocus, row("moves", button("Try again", () => void send(action, game, more), "main"), ...(action === "resume" && !leave ? [button("New table", () => void send("deal"))] : []), ...leaving()));
     } finally {
       isBusy = false;
     }
@@ -162,7 +162,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   function tell(reply: Reply, hadFocus: boolean) {
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
     tally.textContent = game.hands ? `${game.won > 0 ? "+" : game.won < 0 ? "−" : ""}${Math.abs(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
-    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving : [picker(game)]))];
+    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game)]))];
     if (throwing) return offer(hadFocus, ...throws(throwing, news, game), ...quiet);
     if (!can) {
       status.textContent = result;

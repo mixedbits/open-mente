@@ -144,6 +144,41 @@ try {
   assert.equal(await label(), board);
   assert.deepEqual([save.state.game.won, save.state.game.hands], [won, hands]);
 
+  // The other games, a hand of each: what is unseen stays unseen, and it all fits.
+  await page.locator("iframe").evaluate((el) => (el.width = "300"));
+  for (const [id, title] of [["omaha", "Omaha"], ["omaha8", "Omaha Hi/Lo"], ["stud", "Seven-Card Stud"], ["stud8", "Seven-Card Stud Hi/Lo"], ["27", "2–7 Triple Draw"]]) {
+    await frame.getByRole("combobox").selectOption(title);
+    await page.waitForFunction((id) => events.filter((e) => e.type === "keep").at(-1).state.game.game === id, id);
+    await ready();
+    while ((await saves()).at(-1).state.game.deal.game !== id) await press((await has("Next hand")) ? "Next hand" : (await has("Fold")) ? "Fold" : /^Check|^Call/);
+    let isDrawn = false;
+    for (let moves = 0; !(await has("Next hand")) && moves < 20; moves++) {
+      assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300), title);
+      const { words, state } = (await saves()).at(-1);
+      const at = id === "27" ? 5 : id.startsWith("stud") ? 7 : 4;
+      const hidden = state.game.deal.cards.slice(at, id.startsWith("stud") ? at + 2 : 2 * at);
+      for (const card of hidden) assert(!names(words.split("Last hands")[0], card) && !names(await label(), card), words);
+      if (moves === (id === "27" ? 1 : 3)) await picture(id);
+      const cards = frame.locator(".cards button");
+      if (await cards.count()) {
+        await cards.nth(0).click();
+        await cards.nth(4).press("Enter");
+        await cards.nth(0).press("Space");
+        assert.deepEqual(await cards.evaluateAll((all) => all.map((one) => one.getAttribute("aria-pressed"))), ["false", "false", "false", "false", "true"]);
+        const { cards: dealt } = (await saves()).at(-1).state.game.deal;
+        assert.equal(dealt.length, 40);
+        save = await press("Draw 1");
+        assert.match(save.state.game.deal.log.findLast((move) => /^d/.test(move)), /^d/);
+        isDrawn = true;
+      } else await press(/^Call|^Check/);
+    }
+    assert.equal(await has("Next hand"), 1, title);
+    assert.equal(isDrawn, id === "27");
+    await picture(id + "-end");
+  }
+  await frame.getByRole("combobox").selectOption("Texas Hold’em");
+  await ready();
+
   // A lesson's hand is played on from where it can be, and gone back to at the same step.
   const lesson = 'kind: poker.table\ntitle: Three to the flop\nseat A 100 AsKd\nseat B 60\nseat C 150 7h7d\nstreet pre "B:p1 C:p2 A:r6 B:c C:c"\nstreet flop "B:k C:k A:b9 B:f C:r30" cards=Kc7s2d';
   await page.locator("iframe").evaluate((el) => (el.width = "300"));
@@ -164,7 +199,8 @@ try {
   save = await press(/^Call/);
   await show({ block: lesson, started: false, kept: { state: save.state } });
   await ready();
-  assert.equal(await frame.getByRole("button", { name: "Return to lesson" }).count(), 1);
+  // It is there after another move too.
+  if (!(await has("Again, with other cards"))) await press(/^Call|^Check/);
   await frame.getByRole("button", { name: "Return to lesson" }).click();
   await onward.waitFor();
   assert.match(await frame.locator(".sim-track").textContent(), /13 \/ 13/);
@@ -182,7 +218,7 @@ try {
   await frame.locator(".state").filter({ hasText: /You: (Calls|Checks)/ }).waitFor();
   await ready();
   assert.deepEqual(errors, []);
-  console.log(`Played ${ended} hands, ${shown} shown down: hidden cards, chips, button, slider, keyboard, 300 pixels, resumed, all in, no answer, junk, taken back, on from a lesson.`);
+  console.log(`Played ${ended} hands, ${shown} shown down: hidden cards, chips, button, slider, keyboard, 300 pixels, resumed, all in, no answer, junk, taken back, the other five games, on from a lesson.`);
 } finally {
   await browser.close();
 }
