@@ -5,7 +5,15 @@
 @font-face {
   font-family: "Card Suits";
   src: local("Apple Color Emoji"), local("Segoe UI Emoji"), local("Noto Color Emoji");
-  unicode-range: U+2660, U+2663, U+2665, U+2666;
+  unicode-range: U+2665, U+2666;
+}
+/* ♠ and ♣ are nearly black, so in the dark they keep the text's color. */
+@media (prefers-color-scheme: light) {
+  @font-face {
+    font-family: "Card Suits";
+    src: local("Apple Color Emoji"), local("Segoe UI Emoji"), local("Noto Color Emoji");
+    unicode-range: U+2660, U+2663;
+  }
 }
 
 :root {

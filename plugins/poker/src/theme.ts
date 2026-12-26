@@ -1,8 +1,8 @@
 /** Shared frame palette for the table, playback and range explorer. */
 export function theme(dark: boolean) {
   return `
-    /* ♠ ♣ ♥ ♦ in their own colors, as the app draws them in a lesson. */
-    @font-face{font-family:"Card Suits";src:local("Apple Color Emoji"),local("Segoe UI Emoji"),local("Noto Color Emoji");unicode-range:U+2660,U+2663,U+2665,U+2666}
+    /* ♠ ♣ ♥ ♦ in their own colors, as the app draws them in a lesson: in the dark ♠ and ♣, nearly black, keep the text's. */
+    @font-face{font-family:"Card Suits";src:local("Apple Color Emoji"),local("Segoe UI Emoji"),local("Noto Color Emoji");unicode-range:U+2665,U+2666${dark ? "" : ",U+2660,U+2663"}}
     main{--sim-accent:${dark ? "#74dfbc" : "#07654f"};--sim-on-accent:${dark ? "#092c23" : "#fff"};
       --line:${dark ? "#354842" : "#dce6e1"};--soft:${dark ? "#1e3530" : "#edf6f2"};
       width:100%;max-width:560px;margin:auto;box-sizing:border-box;
