@@ -141,6 +141,11 @@ Up to two missing cards are enumerated exactly. Larger spaces use 3,000 repeatab
 These shares describe the specified holdings and runout assumptions. They do not establish GTO play.
 The host withholds the analysis tools during guarded questions.
 
+## The solver
+
+The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. Nothing
+asks it yet: the tutor is next, then the opponent (PKR6 in [`PLAN.md`](../../PLAN.md)). On any other computer the plugin works as it did.
+
 ## Optional graded river exercise
 
 ```interactive
