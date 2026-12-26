@@ -297,6 +297,22 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(made.couldNot).toMatch(/isn't the code of a concept in another goal/);
   });
 
+  it("asks for the other goals' concepts however the reply is shaped, and is told of them only when there are some", async () => {
+    replies.push({ reply: "None.", changes: [] });
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "Any overlap?" });
+    expect(`${systems[0]}${prompts[0]}`).not.toContain('"needs"');
+    const other = store.createGoal({ kind: "competence", statement: "Machine learning", weeklyHours: 4, targetLevel: "proficient", mode: "relaxed", language: "en" });
+    store.addConcept(other.id, { title: "Dot products", pack: "math", masteryCriteria: "m" });
+    for (const asking of [{ reply: "", changes: [], needs: "other goals" }, { reply: null, needs: "other goals" }, { reply: "Let me look.", changes: [], needs: "other goals" }]) {
+      const from = prompts.length;
+      replies.push(asking, { reply: "Dot products are in both.", changes: [] });
+      const { messages } = await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Any overlap?" })).json();
+      expect(messages[1].text).toBe("Dot products are in both.");
+      expect(prompts.length - from).toBe(2);
+      expect(prompts.at(-1)).toContain('S1: "Dot products"');
+    }
+  });
+
   it("marks a proposal stale when the roadmap changed under it, and clears the conversation on request", async () => {
     replies.push({ reply: "I'd rename it.", changes: [{ op: "edit", concept: "C2", title: "Matrices and inverses" }] });
     const reply = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Rename matrices." })).json()).messages[1];

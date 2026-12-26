@@ -387,7 +387,8 @@ async function streamOnce(
           target,
           attached?.context ?? context,
           (d) => {
-            emitted = true;
+            // Text nobody reads as it comes can still be thrown away for the next model's.
+            emitted = options.unread !== true;
             onDelta(d);
           },
           { ...plainOptions, fallback: failures.length > 0, ...(attached ? { pdf: attached } : {}) },
