@@ -287,7 +287,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
       await takeLastPages(a.id, !!made || !!phone?.open);
       onAdded(a);
     } catch (e) {
-      setError(a ? `The assignment was added, but not all its pages: ${(e as Error).message}` : (e as Error).message);
+      setError(a ? `The assignment was added, but not all of its pages were kept: ${(e as Error).message}` : (e as Error).message);
       setBusy(false);
     }
   }
@@ -319,6 +319,8 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
           </select>
         </label>
       )}
+      {/* Not while pages are read: a scan chosen then would be read among them. */}
+      <fieldset disabled={working}>
       <FileTextButton
         maxChars={api.MAX_ASSIGNMENT_TEXT}
         label="Upload a PDF or text file"
@@ -334,6 +336,7 @@ function AddAssignment({ slug, lessons, conceptId, onAdded, onCancel }: { slug: 
           setPdf(p?.file ?? null);
         }}
       />
+      </fieldset>
       {pdf && (
         <p className="hint">
           {pdf.name} is kept with the assignment, to read beside its questions. <button type="button" className="link" onClick={() => setPdf(null)}>Keep only the text</button>
@@ -441,10 +444,10 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Question[] | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The tab chosen (HW5); none yet: the assignment itself, or its questions once one is worked. */
-  const [tab, setTab] = useState<"document" | "questions" | null>(null);
+  /** The tab open (HW5): at first the assignment itself, or its questions once one is worked. */
+  const [tab, setTab] = useState<"document" | "questions">("questions");
   const hasDocument = !!a && (a.pdf || a.pages > 0);
-  const shown = hasDocument ? (tab ?? (a.worked ? "questions" : "document")) : "questions";
+  const shown = hasDocument ? tab : "questions";
   /** Where each tab was left: they scroll in the same window. */
   const top = useRef<HTMLDivElement>(null);
   const places = useRef({ document: 0, questions: 0 });
@@ -454,7 +457,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   }
   useLayoutEffect(() => {
     const window = top.current?.closest("dialog");
-    if (tab && window) window.scrollTop = places.current[tab];
+    if (window) window.scrollTop = places.current[tab];
   }, [tab]);
   /** Each problem's count of answers that came from the phone (HW3): its card starts over with what is kept. */
   const [remade, setRemade] = useState<Record<string, number>>({});
@@ -462,7 +465,10 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
   /** The tutor's conversations (HW2), read with the assignment. */
   const [tutor, setTutor] = useState<Awaited<ReturnType<typeof api.homeworkTutor>> | null>(null);
   useEffect(() => {
-    api.getAssignment(id).then(setA).catch((e: Error) => setError(e.message));
+    api.getAssignment(id).then((got) => {
+      setA(got);
+      setTab(got.worked ? "questions" : "document");
+    }).catch((e: Error) => setError(e.message));
     api.homeworkTutor(id).then(setTutor).catch((e: Error) => setError(e.message));
   }, [id]);
 
@@ -506,7 +512,7 @@ export function AssignmentView({ id, onBack }: { id: number; onBack: () => void 
     <div className="panel homework assignment" ref={top}>
       <div className="head-row">
         <button type="button" className="btn ghost small" onClick={onBack}>← Homework</button>
-        {!editing && phoneButton}
+        {!editing && shown === "questions" && phoneButton}
       </div>
       <h2>{a.title}</h2>
       <p className="hint">{[a.handedInAt ? "Handed in" : dueLine(a.due), a.lesson, !a.handedInAt && (a.made ? "To hand in here" : a.graded && "To hand in")].filter(Boolean).join(" · ")}</p>
