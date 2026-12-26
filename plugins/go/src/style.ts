@@ -31,6 +31,7 @@ export const STYLE = `
 .go-wrong { border-color: #dc2626; }
 .go-talk { padding: 4px 0 4px 12px; border-left: 3px solid #f59e0b; }
 .go [hidden] { display: none; }
+.go-seek { display: block; box-sizing: border-box; width: calc(100% - 4px); height: 24px; margin: 8px 2px 0; accent-color: #2563eb; cursor: pointer; }
 .go-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .go-bar > .gap { flex: 1; }
 .go-bar > .count { min-width: 3.4em; text-align: center; opacity: .75; font-size: 13px; font-variant-numeric: tabular-nums; }

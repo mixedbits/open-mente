@@ -97,6 +97,8 @@ class GoBoard {
   readonly #holder = made("div", "go-board");
   readonly #figure = made("div");
   readonly #points = made("div", "go-points");
+  /** To any move of a game looked back at. It stands by itself: what is below is made anew at each step, and one that is dragged has to stay. */
+  readonly #seek = made("input", "go-seek");
   readonly #below = made("div", "go-below");
   readonly #said = made("p", "go-say");
   readonly #list = made("section", "go-games");
@@ -148,7 +150,12 @@ class GoBoard {
     this.#points.setAttribute("aria-label", "The board. Arrow keys go from point to point; Enter puts a stone there, or shows a group's liberties.");
     this.#points.addEventListener("keydown", (event) => this.#key(event));
     this.#holder.append(this.#figure, this.#points);
-    this.#whole.append(made("style", "", STYLE), this.#holder, this.#below, ...(this.#isStarted ? [this.#list] : []));
+    Object.assign(this.#seek, { type: "range", min: "0", step: "1", hidden: true });
+    this.#seek.setAttribute("aria-label", "Move of the game");
+    this.#seek.addEventListener("input", () => this.#turnTo(Number(this.#seek.value)));
+    // Taken hold of, it stays where it is: a game that is playing itself stops.
+    this.#seek.addEventListener("pointerdown", () => this.#turnTo(this.#review!.at));
+    this.#whole.append(made("style", "", STYLE), this.#holder, this.#seek, this.#below, ...(this.#isStarted ? [this.#list] : []));
     root.replaceChildren(this.#whole);
     if (shown.answer) {
       const { given } = shown.answer;
@@ -681,6 +688,7 @@ class GoBoard {
   // What stands under the board
 
   #tell(): void {
+    this.#seek.hidden = !this.#review || this.#offered !== undefined;
     if (this.#shown.answer) return this.#tellGiven(this.#shown.answer.isOpen);
     if (this.#shown.graded) return this.#tellFigure([]);
     if (this.#offered) return this.#tellOffer();
@@ -808,6 +816,9 @@ class GoBoard {
   #tellReview(): void {
     const { game, match, at: step, isPlaying } = this.#review!;
     const { length } = game.moves;
+    this.#seek.max = String(length);
+    this.#seek.value = String(step);
+    this.#seek.setAttribute("aria-valuetext", `${step} of ${length}`);
     const isLast = step === length;
     const mover = step === 0 ? undefined : other(turn(at(game, step)));
     const words = step === 0 ? "The start of the game." : `Move ${step}: ${mover === match.side ? "you" : "KataGo"} ${moveIn(game.moves[step - 1]!)}.${isLast ? ` ${resultOf(match)}` : ""}`;
