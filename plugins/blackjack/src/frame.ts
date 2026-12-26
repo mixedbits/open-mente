@@ -44,7 +44,7 @@ function button(text: string, act: () => void, className = ""): HTMLButtonElemen
   element.type = "button";
   element.addEventListener("click", act);
   // A key held down is one press: the button that comes next in its place isn't pressed too.
-  element.addEventListener("keydown", (event) => event.repeat && event.preventDefault());
+  element.addEventListener("keydown", (event) => event.repeat && ["Enter", " "].includes(event.key) && event.preventDefault());
   return element;
 }
 function toggle(text: string, isOn: boolean, says: string, act: () => void): HTMLButtonElement {
