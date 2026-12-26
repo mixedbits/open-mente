@@ -43,6 +43,8 @@ function button(text: string, act: () => void, className = ""): HTMLButtonElemen
   const element = made("button", className, text);
   element.type = "button";
   element.addEventListener("click", act);
+  // A key held down is one press: the button that comes next in its place isn't pressed too.
+  element.addEventListener("keydown", (event) => event.repeat && event.preventDefault());
   return element;
 }
 function toggle(text: string, isOn: boolean, says: string, act: () => void): HTMLButtonElement {
@@ -170,8 +172,8 @@ class Practice {
   readonly #board: HTMLElement;
   readonly #below: Below;
   readonly #shown: Shown;
-  /** Back to the lesson's hand, for a table that was opened from one. */
-  readonly #leave: (() => void) | undefined;
+  /** Back to the lesson's hand, for a table that was opened from one, with what goes on from here. */
+  readonly #leave: ((game: Session) => void) | undefined;
   readonly #keep: KeepHand;
   #reply: Reply | undefined;
   #quiz: boolean;
@@ -185,7 +187,7 @@ class Practice {
   /** The decision last made, and the move. */
   #last: { frame: Frame; action: string } | undefined;
 
-  constructor(board: HTMLElement, below: Below, shown: Shown, quiz: boolean, keep: KeepHand, leave?: () => void) {
+  constructor(board: HTMLElement, below: Below, shown: Shown, quiz: boolean, keep: KeepHand, leave?: (game: Session) => void) {
     this.#board = board;
     this.#below = below;
     this.#shown = shown;
@@ -221,11 +223,9 @@ class Practice {
       this.#reply = isSetting ? { ...reply, ...(verdict ? { verdict, isRight: isRight!, worth: worth! } : {}), ...(betSaid ? { betSaid } : {}) } : reply;
       // There is no asking for what was just said.
       if (reply.isCountTold) this.#isCounted = true;
-      if (action === "reset" && this.#leave) {
-        // The hand dealt anew isn't shown: the lesson's takes its place.
-        this.#keepHand();
-        this.#leave();
-      } else this.#show();
+      // The hand dealt anew isn't shown there: the lesson's takes its place.
+      if (action === "reset" && this.#leave) this.#leave(reply.game);
+      else this.#show();
     } catch (error) {
       this.#below.said.replaceChildren(made("p", "", (error as Error).message));
       this.#below.act(
@@ -361,8 +361,6 @@ class Practice {
       this.#resetting = performance.now();
       this.#show();
     });
-    // Nor is a key held down.
-    element.addEventListener("keydown", (event) => event.repeat && event.preventDefault());
     element.title = "Begin anew: no chips won or lost, nothing missed, and " + (this.#leave ? "the lesson's hand again" : "a new shoe");
     element.className = "reset";
     return element;
@@ -400,7 +398,7 @@ class Practice {
 }
 
 /** A table in a text: a hand walked through, that can be played on from any decision. */
-function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: number, keep: (index: number, words: string) => void, play: (index: number) => void): void {
+function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: number, keep: (index: number, words: string) => void, play: (index: number) => void, isKept: boolean): void {
   below.said.classList.toggle("short", true);
   below.settings.hidden = true;
   let width = 0;
@@ -424,7 +422,7 @@ function walk(board: HTMLElement, below: Below, t: Table, shown: Shown, index: n
     if (isKept) keep(index, describe(frame) + " Blackjack[" + visibleBlock(t, index).replaceAll("\n", "|") + "]");
   };
   if (cursor.length > 1) below.bar.before(timeline("Step of the hand", cursor, go).element);
-  go(false);
+  go(isKept);
 }
 
 openmente.onShow((root, shown) => {
@@ -469,11 +467,12 @@ openmente.onShow((root, shown) => {
     }, shown.started ? undefined : back);
     void hand.send(action, more);
   };
-  const back = () => {
+  const back = (game: Session) => {
+    from = game;
     hand = undefined;
     const height = whole.offsetHeight;
     anew();
-    lesson();
+    lesson(true);
     // The lesson's table is less high: the page closes up by and by, and the table comes into view with it.
     const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const behavior = isStill ? "auto" : "smooth";
@@ -483,14 +482,14 @@ openmente.onShow((root, shown) => {
     if (isStill) showButton();
     else whole.animate([{ height: height + "px" }, { height: whole.offsetHeight + "px" }], { duration: 350, easing: "ease-in-out" }).onfinish = showButton;
   };
-  const lesson = () => walk(board, below, t, shown, index, (at, words) => {
+  const lesson = (isKept: boolean) => walk(board, below, t, shown, index, (at, words) => {
     index = at;
     openmente.keep({ index, quiz, ...(from ? { past: from } : {}) }, words);
   }, (at) => {
     index = at;
     play("branch", { block: visibleBlock(t, at), ...(from ? { from } : {}) });
-  });
+  }, isKept);
   if (kept.game) play("resume", { state: kept.game, ...(from ? { from } : {}) });
   else if (shown.started) play("deal", from ? { from } : {});
-  else lesson();
+  else lesson(false);
 });

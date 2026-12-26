@@ -339,6 +339,15 @@ try {
   await frame.getByRole("button", { name: "Play from here" }).waitFor();
   assert.deepEqual((await last()).past.record, { right: 0, decided: 0, owed: {} });
   assert.equal((await last()).past.decks, 2);
+  const returned = await last();
+  // Enter held down on the button that is there now plays nothing on.
+  const beforeHeld = await page.evaluate(() => events.length);
+  for (let n = 0; n < 12; n++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  assert((await page.evaluate((n) => events.slice(n).filter((e) => e.type === "ask").length, beforeHeld)) <= 1, "one press of a held key");
+  // Opened again it is still the lesson's.
+  await show({ block: "kind: blackjack.table\nplayer: Tc9s\ndealer: 6h", kept: { state: returned } });
   await click("Play from here");
   await frame.getByRole("button", { name: "Stand", exact: true }).waitFor();
   assert.deepEqual([(await kept()).record.decided, (await kept()).size, (await kept()).resets > 0], [0, 2, true]);
