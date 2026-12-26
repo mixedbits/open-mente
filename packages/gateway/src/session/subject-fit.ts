@@ -125,12 +125,13 @@ function scienceSubjectsOf(goalWords: string, own: string): FigureSubject[] {
 
 /**
  * What a tutor is told how to show (each rule goes with every question it answers): what fits its concept, as a lesson
- * on it would have; with no concept, everything but geometry, which its goal decides.
+ * on it would have; with no concept, everything but geometry, which its goal decides. History and writing keep works of
+ * art whatever the concept's words: a learner may well ask to see one. A graph asked for elsewhere is drawn as a figure.
  */
 export function tutorShows(goal: Pick<Goal, "statement" | "language" | "audienceGrade">, concept: Pick<ConceptView, "pack" | "title" | "masteryCriteria"> | null): Pick<SubjectFit, "geometry" | "vectors" | "graphs" | "artworks"> {
   if (!concept) return { geometry: drawsGeometry(goal, null), vectors: true, graphs: true, artworks: true };
   const { geometry, vectors, graphs, artworks } = subjectFit(goal, concept);
-  return { geometry, vectors, graphs, artworks };
+  return { geometry, vectors, graphs, artworks: artworks || concept.pack === "history" || concept.pack === "writing" };
 }
 
 /** Whether a tutor draws geometry figures: its concept is about geometry, or, with no concept, its goal is. */

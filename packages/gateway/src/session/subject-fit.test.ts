@@ -131,6 +131,7 @@ describe("the lesson writer is told only the rules its concept can use (LQ5)", (
     expect(drawsGeometry(goal("Pass the geometry regents"), null)).toBe(true);
     // A tutor is told how to show what fits its concept; without one, as before.
     expect(tutorShows(goal("Get good at chess"), concept("general", "Forks and pins"))).toEqual({ geometry: false, vectors: false, graphs: false, artworks: false });
+    expect(tutorShows(goal("Learn the French Revolution"), concept("history", "The Terror")).artworks).toBe(true);
     expect(tutorShows(goal("Learn calculus"), concept("math", "Limits"))).toMatchObject({ graphs: true, artworks: false });
     expect(tutorShows(goal("Get good at chess"), null)).toEqual({ geometry: false, vectors: true, graphs: true, artworks: true });
   });
