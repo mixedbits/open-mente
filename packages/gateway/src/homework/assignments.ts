@@ -6,8 +6,8 @@ import { StateError, type Store } from "../state/store.ts";
 /**
  * Homework (HW1a, D170): an assignment of a goal, for one of its lessons (a concept) or none, from its material's text
  * (a PDF's, read in the browser, or pasted). Its questions are split out by code from the material's numbering, and
- * the learner corrects the split; each question keeps the learner's working. Nothing is graded here: an uploaded
- * assignment is handed in to the teacher, and no grade comes back (D170).
+ * the learner corrects the split; each question keeps the learner's working. An uploaded
+ * assignment is handed in to the teacher; here its answers get feedback, as they are submitted (HW6, D192).
  */
 
 export const MAX_MATERIAL = 200_000;

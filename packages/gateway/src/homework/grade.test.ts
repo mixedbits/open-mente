@@ -16,11 +16,14 @@ let server: Server;
 let base: string;
 let asked: { system: string; user: string }[];
 let reply: Record<string, unknown>;
+/** What the reviewer of the feedback answers. */
+let review: Record<string, unknown>;
 /** Done while the grader is at work. */
-let meanwhile: () => void;
+let meanwhile: () => unknown;
 beforeEach(async () => {
   asked = [];
   reply = { solution: "2^3 = 8", answer: "eight subsets", score: 0.4, feedback: "You listed the single ones. What about the empty set?" };
+  review = { found: null, feedback: null };
   meanwhile = () => {};
   home = await mkdtemp(join(tmpdir(), "om-hw-grade-"));
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
@@ -29,8 +32,9 @@ beforeEach(async () => {
     streamSimple: (_m: unknown, c: { systemPrompt?: string; messages: { content: unknown }[] }) =>
       (async function* () {
         asked.push({ system: c.systemPrompt ?? "", user: JSON.stringify(c.messages[0]!.content) });
-        meanwhile();
-        yield { type: "text_delta", delta: `\`\`\`json\n${JSON.stringify(reply)}\n\`\`\`` };
+        const isReview = c.systemPrompt?.startsWith("You check the feedback");
+        if (!isReview) await meanwhile();
+        yield { type: "text_delta", delta: `\`\`\`json\n${JSON.stringify(isReview ? review : reply)}\n\`\`\`` };
         yield { type: "done", reason: "stop" };
       })(),
   };
@@ -68,6 +72,40 @@ describe("grading a homework answer (HW6)", () => {
     expect((await (await submit(a, 1, "Three")).json()).grade.feedback).not.toContain("eight subsets");
     reply.score = 1;
     expect((await (await submit(a, 1, "Eight")).json()).grade.feedback).toContain("eight subsets");
+  });
+
+  it("shows the feedback as its reviewer puts it, who is told the result", async () => {
+    const a = homework(goal().id);
+    Object.assign(reply, { answer: 8, feedback: "Not quite: there are 8." });
+    review = { found: "there are 8", feedback: "Not quite. What about the empty set?" };
+    expect((await (await submit(a, 1, "Three")).json()).grade.feedback).toBe("Not quite. What about the empty set?");
+    expect(asked[1]!.user).toContain("The right result: 8");
+    // One that can't be read shows nothing of the feedback, and the score still.
+    review = { found: 5 };
+    expect((await (await submit(a, 1, "Four")).json()).grade).toMatchObject({ score: 0.4, feedback: expect.stringMatching(/^Not all of it is right yet/) });
+  });
+
+  it("finds the result after an equals sign by code, and leaves a yes or no to the reviewer", async () => {
+    const a = homework(goal().id);
+    Object.assign(reply, { answer: "x = 12", feedback: "It should come to 12." });
+    expect((await (await submit(a, 1, "Three")).json()).grade.feedback).not.toContain("12");
+    Object.assign(reply, { answer: "no", feedback: "There is no reason given for the second case." });
+    expect((await (await submit(a, 1, "Three")).json()).grade.feedback).toBe(reply.feedback);
+  });
+
+  it("grades one answer to a question at a time, and leaves the split as it is meanwhile", async () => {
+    const a = homework(goal().id);
+    const q = a.questionList[1]!;
+    let during: number[] = [];
+    meanwhile = async () => {
+      meanwhile = () => {};
+      const patch = await fetch(`${base}/api/assignments/${a.id}`, { method: "PATCH", headers: { "x-openmente-token": TEST_TOKEN, "content-type": "application/json" }, body: JSON.stringify({ questions: [{ label: "2a", prompt: q.prompt, working: q.working, key: q.key }] }) });
+      during = [(await submit(a, 1, "Four")).status, patch.status];
+    };
+    expect((await submit(a, 1, "Three")).status).toBe(200);
+    expect(during).toEqual([409, 409]);
+    expect(getAssignment(store, a.id).questionList[1]!.grade?.answer).toBe("Three");
+    expect((await submit(a, 1, "Four")).status).toBe(200);
   });
 
   it("says when a question can't be graded from its text", async () => {

@@ -27,8 +27,8 @@ export function HomeworkGrade({ assignment, k, working, grade, onGraded }: { ass
         <ActionCost estimate={costs?.grade} />
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
-      {grade && (
-        <div aria-live="polite">
+      <div aria-live="polite">
+        {grade && (<>
           {grade.score === null ? (
             <div className="fit warn">
               <strong>Not graded</strong>
@@ -38,8 +38,8 @@ export function HomeworkGrade({ assignment, k, working, grade, onGraded }: { ass
             <CheckGrade result={{ index: 0, answer: grade.answer, score: grade.score, feedback: grade.feedback, misconception: null }} choice={false} solution={null} rubric={null} />
           )}
           {!busy && grade.answer !== working.trim() && <p className="hint">You have changed your answer since.</p>}
-        </div>
-      )}
+        </>)}
+      </div>
     </>
   );
 }

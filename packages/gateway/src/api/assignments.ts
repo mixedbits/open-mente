@@ -10,7 +10,8 @@ import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
 import { putPage, getPage, putPdf, getPdf, PAGE_BYTES, pageJpeg, addAssignment, AssignmentPatchSchema, deleteAssignment, getAssignment, listAssignments, MAX_MATERIAL, MAX_QUESTIONS, MAX_WORKING, NewAssignmentSchema, saveWorking, updateAssignment } from "../homework/assignments.ts";
 import { answerHomework, askable, homeworkConversation, HomeworkAskSchema, homeworkMessages, homeworkTutorAllowed, NO_HOMEWORK_TUTOR } from "../homework/tutor.ts";
-import { gradable, GradeAskSchema, gradeHomework } from "../homework/grade.ts";
+import { openCheckGuard } from "./practice-ask.ts";
+import { gradable, GradeAskSchema, gradeHomework, isGrading } from "../homework/grade.ts";
 import { graderError } from "./session-context.ts";
 import { sendTurnEvents, StopSchema, tutorTurnsFor } from "./tutor-turns.ts";
 import { addMadeAssignment, handIn, madeView } from "../homework/made.ts";
@@ -94,7 +95,7 @@ export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessa
     if (grade && method === "POST") {
       const id = Number(grade[1]);
       const { key, answer } = GradeAskSchema.parse(await readJsonBody(req, MAX_WORKING * 3 + 1000));
-      gradable(store, id, key);
+      openCheckGuard(store, store.getGoal(gradable(store, id, key).assignment.goalId), false);
       const config = await loadConfig(home);
       if (!config.models.primary || !deps.streamer) throw new HttpError(409, "no_model", "Connect a model first.");
       const llm = { streamer: deps.streamer, config, ...(deps.resolve ? { resolve: deps.resolve } : {}) };
@@ -170,6 +171,7 @@ export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessa
         // A reply under way is kept with the question it was asked about.
         const turns = tutorTurnsFor(store);
         if (patch.questions && getAssignment(store, id).questionList.some((q) => turns.busy(homeworkConversation(id, q.key)))) throw new HttpError(409, "tutor_busy", "The tutor is still answering a question of this assignment. Save the questions once it has.");
+        if (patch.questions && isGrading(store, id)) throw new HttpError(409, "grading", "An answer of this assignment is still being graded. Save the questions once it has been.");
         sendJson(res, 200, { assignment: updateAssignment(store, id, patch) });
         return true;
       } else if (method === "DELETE") {
