@@ -237,7 +237,7 @@ export function seen(game: Session) {
     betting.length ? `Moves (k check, c call, f fold, b bet, r raise to): ${betting.join("; ")}.` : "",
     end ? result + (theirs ? ` The opponent showed ${handOf(deal, state, 1).join(" ")}.` : "") : `Pot ${pot}. The learner is to ${isDraw ? "choose which cards to throw away" : "act"}${can?.call ? `: ${can.call} to call, which needs ${percent(can.call / (pot + can.call))}` : ""}.`,
     game.isTaken && !end ? "They took a decision of this hand back." : "",
-    game.said ? `Said of the last decision: ${game.said}` : "",
+    game.said ? `Said of the ${end ? "last decision" : "decision before this one, whose share is another"}: ${game.said}` : "",
     `${signed(game.won)} chips over ${game.hands} ${game.hands === 1 ? "hand" : "hands"}.`,
     game.past.length ? `Last hands: ${game.past.join(" | ")}` : "",
   ];
