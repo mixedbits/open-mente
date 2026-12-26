@@ -81,6 +81,14 @@ try {
   assert(!(await frame.locator(".bj").innerText()).includes("Net"));
   await show({ block: "kind: blackjack.table\nplayer: 8c8s\ndealer: 6h" });
   const click = (name) => frame.getByRole("button", { name, exact: true }).click();
+  /** Pressed twice, as it asks, once the last move is answered: an answer that comes later takes the question back. */
+  const reset = async () => {
+    await page.waitForTimeout(300);
+    await click("Reset");
+    await page.waitForTimeout(550);
+    await click("Clear score and misses?");
+    await frame.getByRole("button", { name: "Play from here" }).waitFor();
+  };
   await click("Play from here");
   await click("Hints");
   await frame.getByText(/Hint: split\. 16 is the worst/).waitFor();
@@ -169,7 +177,7 @@ try {
   await click("Hit");
   await frame.getByText(/Basic strategy: stand\. The dealer goes over 42% .* Hitting costs about/).waitFor();
   await frame.getByRole("button", { name: "Practice misses (1)" }).waitFor();
-  // The keyboard stays among the buttons, a failed move loses nothing learned, and one still on its way doesn't come back over the lesson.
+  // The keyboard stays among the buttons, and a failed move loses nothing learned.
   const focused = () => frame.evaluate(() => document.activeElement.textContent);
   await frame.getByRole("button", { name: "Hints", exact: true }).press("Enter");
   await frame.locator('[title^="Say the best"][aria-pressed="true"]').waitFor();
@@ -180,7 +188,7 @@ try {
   // "Next hand", or another card when the last one didn't end it.
   await frame.locator(".bj-bar").first().getByRole("button").first().click();
   await frame.getByText("This hand can't be read any more.").waitFor();
-  assert.equal(await frame.getByRole("button", { name: "Return to lesson" }).count(), 1);
+  assert.equal(await frame.getByRole("button", { name: "Reset" }).count(), 1);
   await page.evaluate(() => (window.askBlackjack = realAsk));
   await click("New shoe");
   await frame.getByRole("button", { name: "Practice misses (1)" }).waitFor();
@@ -192,10 +200,13 @@ try {
   assert.equal(await focused(), "Hit");
   await page.evaluate(() => (window.askBlackjack = (data) => new Promise((done) => setTimeout(() => done(realAsk(data)), 300))));
   await click("Stand");
+  await frame.getByRole("button", { name: "Next hand" }).waitFor();
   // The page closes up by and by: the figure's height only ever goes down, and never by much at once.
+  await click("Reset");
+  await page.waitForTimeout(550);
   const from = await page.evaluate(() => events.filter((e) => e.type === "size").at(-1).height);
   const before = await page.evaluate(() => events.length);
-  await click("Return to lesson");
+  await click("Clear score and misses?");
   await page.waitForTimeout(600);
   const heights = [from, ...await page.evaluate((n) => events.slice(n).filter((e) => e.type === "size").map((e) => e.height), before)];
   assert(heights.length > 5 && heights.every((height, i) => !i || height <= heights[i - 1]), "closes up smoothly: " + heights);
@@ -269,13 +280,16 @@ try {
   await show({ block: "kind: blackjack.table\nplayer: Tc6s\ndealer: 6h" });
   await click("Play from here");
   await click("Stand");
-  await click("Return to lesson");
+  await reset();
   await click("Play from here");
   await frame.getByRole("button", { name: "Hit", exact: true }).waitFor();
   assert(await frame.evaluate(() => { const whole = document.querySelector(".bj"); return whole.scrollHeight <= whole.offsetHeight + 1; }));
   await click("Stand");
   await page.setViewportSize({ width: 1280, height: 450 });
-  await frame.getByRole("button", { name: "Return to lesson" }).press("Enter");
+  await page.waitForTimeout(300);
+  await frame.getByRole("button", { name: "Reset" }).press("Enter");
+  await page.waitForTimeout(550);
+  await page.keyboard.press("Enter");
   await page.waitForTimeout(900);
   const at = await frame.locator("button:focus").boundingBox();
   assert(at.y >= 0 && at.y + at.height <= 450, "the focused button is in view: " + JSON.stringify(at));
@@ -321,10 +335,22 @@ try {
   assert.equal(await frame.evaluate(() => held[0]), true);
   assert((await kept()).record.decided > 0);
   await page.keyboard.press("Enter");
-  await frame.getByRole("button", { name: "Reset", exact: true }).waitFor();
-  assert.equal((await kept()).record.decided, 0);
-  assert.equal((await kept()).size, 2);
-  assert.equal(await focused(), "Reset");
+  // The lesson's hand is back, and what is played from it begins at nothing, with the settings as they were.
+  await frame.getByRole("button", { name: "Play from here" }).waitFor();
+  assert.deepEqual((await last()).past.record, { right: 0, decided: 0, owed: {} });
+  assert.equal((await last()).past.decks, 2);
+  const returned = await last();
+  // Enter held down on the button that is there now plays nothing on.
+  const beforeHeld = await page.evaluate(() => events.length);
+  for (let n = 0; n < 12; n++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  assert((await page.evaluate((n) => events.slice(n).filter((e) => e.type === "ask").length, beforeHeld)) <= 1, "one press of a held key");
+  // Opened again it is still the lesson's.
+  await show({ block: "kind: blackjack.table\nplayer: Tc9s\ndealer: 6h", kept: { state: returned } });
+  await click("Play from here");
+  await frame.getByRole("button", { name: "Stand", exact: true }).waitFor();
+  assert.deepEqual([(await kept()).record.decided, (await kept()).size, (await kept()).resets > 0], [0, 2, true]);
   console.log("Exercise generation, answer, offline grading and read-only review passed.");
   console.log("Split, hints, restore, dealer settlement and next hand passed.");
   console.log("Worker, still, replay, narrow dark frame, touch, keyboard, mouse and graded decision passed.");
