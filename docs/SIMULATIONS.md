@@ -28,8 +28,8 @@ Keep the first implementation free of UI and engine dependencies. Exercise it wi
 - The worth bars: they go below zero, which `dataTable` refuses.
 - The save `{ index }`: it is read into the cursor, so older saves open at their step.
 
-**Chess and Go: not migrated.** Their row of buttons goes to the start and the end of a game, which `timeline` can't, and
-takes one line where `timeline` takes two. They also draw everything under the board anew at each step, while `timeline` has to
+**Chess and Go: not migrated.** Their row has a button to the end of a game, where `timeline` has only its slider for
+that, and takes one line where `timeline` takes two. They also draw everything under the board anew at each step, while `timeline` has to
 stay in place to go on playing and to keep the keyboard. Little of their own code would go.
 
 ## Removed

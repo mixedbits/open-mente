@@ -190,6 +190,9 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 - **`started`**: it is the one opened from the goal's page, and not one in a text.
 - **`graded`**: it stands in a question that counts. Give nothing of the answer away.
 
+A slider, a switch, playback through steps and a table that look alike in every plugin are in the [Simulation SDK](../packages/simulation-sdk). Use them where they fit:
+[Blackjack's move to them](SIMULATIONS.md#migrations) says what did and what didn't.
+
 ## Exercises that count
 
 `exercises` in the manifest: `{ "kind": "board", "task": "move", "topics": ["fork", "forks", "rook endgames"] }`, with the task among the kind's `tasks`. For a concept whose title holds one of

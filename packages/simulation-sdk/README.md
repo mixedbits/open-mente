@@ -38,7 +38,8 @@ to exercise the controls in a sealed frame with Playwright Chromium.
 
 ## Sampling
 
-`randomStream(seed)` gives a repeatable stream of draws from an unsigned 32-bit seed. `sample(random, population, count)`
+`randomStream(seed)` gives a repeatable stream of draws from an unsigned 32-bit seed. Pass its
+`snapshot()` back to `randomStream` to go on from there. `sample(random, population, count)`
 from `@openmente/simulation-sdk/math` draws without replacement from a copy. Equal values at different positions can both
 appear.
 
