@@ -3,6 +3,25 @@
 OpenMente writes the lesson. The plugin supplies a table, hand analysis and practice tools for
 the lesson writer and tutor. All calculations run locally with practice chips.
 
+## Play poker
+
+**Play poker** on a poker goal's page opens two-player no-limit Texas Hold’em for practice chips. Blinds are 1 and 2, every
+hand starts with 200 chips each, and the button changes hands each time. The learner folds, checks, calls, or sets a bet with a
+slider or a part of the pot. The hand and the score are kept, and opening the table again goes on with the same hand.
+
+- **The rules** are in `src/holdem.ts`. `scripts/rules.py` plays random hands in PokerKit and here: whose turn it is, what may be
+  bet, the pot and the payout must agree at every step.
+- **The opponent** (`src/opponent.ts`) is given its own two cards and what is on the table, nothing else. It weighs the hands the
+  learner may hold by how they bet, compares its share of the pot with the price, and bluffs now and then. It is a practice
+  partner, not an expert or a solver. `scripts/opponent.ts` plays it against simple players: it beats one that always calls, one
+  that moves at random, one that always bets the pot and one that is always all in.
+- **The coach** says after each decision what the pot odds were, the learner's share against the hands that fit the opponent's
+  betting and against any two cards, and what a call gains or loses on average if nobody bets again. These are estimates. It
+  never names a best move, since that depends on all the betting still to come.
+
+The tutor gets the hand as the learner sees it. Cards not yet seen are kept with the table, so that it can go on, and are never
+in the words or the picture.
+
 ## Replay a recorded hand
 
 ```interactive
@@ -76,7 +95,8 @@ OPENMENTE_PLUGINS="$PWD/plugins/poker/dist" pnpm dev
 ```
 
 `pnpm --filter @openmente/plugin-poker test` checks the worker and lesson grammar.
-With Chromium installed for Playwright, run `node plugins/poker/scripts/browser.mjs` from the root.
+With Chromium installed for Playwright, run `node plugins/poker/scripts/browser.mjs` and
+`node plugins/poker/scripts/play.mjs` from the root.
 
 ## Reproduce the data
 
@@ -93,7 +113,9 @@ From `plugins/poker`, regenerate with a checkout of each repository:
 PYTHONPATH=/path/to/pokerkit python3 scripts/ranks.py
 PYTHONPATH=/path/to/pokerkit python3 scripts/parity.py
 PYTHONPATH=/path/to/pokerkit node scripts/generate.mjs /path/to/poker-solver
+PYTHONPATH=/path/to/pokerkit python3 scripts/rules.py
+node scripts/preflop.ts
 ```
 
 The standalone release includes the exercise data, PokerKit rank tables and license notices, and the
-bundled worker and frame. The full multi-variant rules engine is a later roadmap step.
+bundled worker and frame. Playing the other five variants is a later roadmap step.

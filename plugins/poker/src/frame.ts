@@ -1,6 +1,7 @@
 import { theme } from "./theme.ts";
 import { controlStyles, quantity } from "@openmente/simulation-sdk/controls";
 import { replayTable } from "./lesson-table.ts";
+import { playTable } from "./play-table.ts";
 import { position } from "./position.ts";
 import type { strategy } from "./strategy.ts";
 import { draw, readTable } from "./table.ts";
@@ -10,6 +11,8 @@ interface Shown {
   dark: boolean;
   kept: unknown;
   graded: boolean;
+  started?: boolean;
+  latest?: unknown;
   answer?: { given: string | null; isOpen: boolean } | null;
 }
 declare const openmente: {
@@ -78,6 +81,11 @@ function renderReview(root: HTMLElement, analysis: typeof strategy) {
 
 openmente.onShow((root, shown) => {
   const table = readTable(shown.block);
+  const kept = [shown.kept, shown.latest].find((state) => (state as { game?: unknown } | null)?.game) as { game: unknown } | undefined;
+  if (shown.started) {
+    playTable(root, shown.dark, kept?.game, openmente);
+    return;
+  }
   if (!table.drill) {
     replayTable(root, table.hand, shown.dark, shown.graded, shown.kept, openmente.keep);
     return;

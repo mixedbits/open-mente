@@ -3,7 +3,7 @@ import { randomStream } from "@openmente/simulation-sdk";
 import ranks from "./ranks.json" with { type: "json" };
 import type { Hand } from "./table.ts";
 
-const deck = Object.keys(ranks.primes).flatMap((rank) => Array.from("cdhs", (s) => rank + s));
+export const deck = Object.keys(ranks.primes).flatMap((rank) => Array.from("cdhs", (s) => rank + s));
 const factors = deck.map((card) => ranks.primes[card[0] as keyof typeof ranks.primes]);
 function lookup(table: typeof ranks.high) {
   const bytes = Buffer.from(table.keys, "base64");
@@ -23,7 +23,7 @@ const seven = choose([0, 1, 2, 3, 4, 5, 6], 5);
 const omaha = choose([0, 1, 2, 3], 2).flatMap((pair) => choose([4, 5, 6, 7, 8], 3).map((triple) => pair.concat(triple)));
 const five = [[0, 1, 2, 3, 4]];
 
-function rank(cards: number[], game: Hand["game"]) {
+export function rank(cards: number[], game: Hand["game"]) {
   const deuce = game === "27",
     split = game.endsWith("8");
   const choices = deuce ? five : game.startsWith("omaha") ? omaha : seven;
@@ -54,6 +54,11 @@ function rank(cards: number[], game: Hand["game"]) {
     }
   }
   return { best, qualifying, made, madeLow };
+}
+
+export function categoryAt(best: number, game: string) {
+  const labels = game === "27" ? ranks.draw.labels : ranks.high.labels;
+  return String(labels.find((row) => Number(row[0]) >= Math.abs(best))![1]);
 }
 
 function parse(text: string) {
@@ -111,9 +116,8 @@ export function equity(game: string, hands: string, board: string, dead: string)
       evaluated.forEach(({ best, made, madeLow }, i) => {
         const cards = players[i]!.concat(community);
         const show = (indices: number[]) => indices.map((j) => deck[cards[j]!]).join("");
-        const labels = game === "27" ? ranks.draw.labels : ranks.high.labels;
         showdown.push({
-          category: String(labels.find((row) => Number(row[0]) >= Math.abs(best))![1]),
+          category: categoryAt(best, game),
           cards: show(made),
           ...(madeLow.length ? { low: show(madeLow) } : {}),
         });

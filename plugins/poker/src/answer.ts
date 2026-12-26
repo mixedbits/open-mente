@@ -3,6 +3,7 @@ import { equity, rangeEquity } from "./equity.ts";
 import { tables, inspect, callEv } from "./model.ts";
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
 import { position } from "./position.ts";
+import { practice } from "./practice.ts";
 import { strategy } from "./strategy.ts";
 import { BLOCK, draw, presentation, readTable } from "./table.ts";
 
@@ -111,7 +112,8 @@ export function answer(request: PluginRequest) {
           : null;
       case "ask": {
         const data = request.data as { spot?: unknown; given?: unknown } | null;
-        if (request.kind !== "table" || data?.spot !== KEY) return null;
+        if (request.kind !== "table") return null;
+        if (data?.spot !== KEY) return practice(data);
         const result = grade(data.given);
         return result ? { ...result, strategy } : null;
       }
