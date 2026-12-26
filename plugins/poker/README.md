@@ -33,7 +33,7 @@ goes back to the same step. It isn't offered in a question.
 - **The opponent** (`src/opponent.ts`) is given its own cards and what is on the table, nothing else. It weighs the hands the
   learner may hold by how they bet, compares its share of the pot with the price, and bluffs now and then. It is a practice
   partner, not an expert or a solver. In Hold’em it goes through every hand the learner may hold; in the other games there are
-  too many, so it deals out 500 of them (`src/playout.ts`). In 2–7 it throws cards away by a few plain rules.
+  too many, so it deals out 500 of them (`src/playout.ts`), in 2–7 ones that would have drawn as the learner did. There it throws cards away by a few plain rules.
   `scripts/opponent.ts` plays it against simple players: it wins from one that always calls and one
   that moves at random in all six games, and in Hold’em and Omaha from one that always bets the pot.
 - **The coach** says after each decision what the pot odds were, the learner's share against the hands that fit the opponent's

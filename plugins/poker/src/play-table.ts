@@ -36,7 +36,7 @@ function button(text: string, act: () => void, className = ""): HTMLButtonElemen
   return element;
 }
 
-/** Two-player Hold'em against the plugin's opponent. The worker holds the rules; this draws what it says and sends the moves. */
+/** A table for two against the plugin's opponent. The worker holds the rules; this draws what it says and sends the moves. */
 export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: () => void) {
   root.innerHTML = `<style>
     ${theme(dark)}
@@ -75,12 +75,13 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   // A key held down presses once, and doesn't go on to the next decision.
   controls.addEventListener("keydown", (event) => event.repeat && event.key === "Enter" && event.preventDefault());
   let isBusy = false;
+  let wasPicking = false;
   const leaving = () => (leave ? [button("Return to lesson", leave)] : []);
 
-  /** The buttons are made anew: the keyboard goes on from the main one, never from Fold. */
+  /** The buttons are made anew: the keyboard goes on from the main one, never from Fold, or from the cards to choose, or the list of games it was on. */
   function offer(hadFocus: boolean, ...rows: HTMLElement[]) {
     controls.replaceChildren(...rows);
-    if (hadFocus) controls.querySelector<HTMLElement>(".main")?.focus({ preventScroll: true });
+    if (hadFocus) controls.querySelector<HTMLElement>(wasPicking ? "select" : ".cards button, .main")?.focus({ preventScroll: true });
     // Once it has had this much to say, the coach keeps the room.
     said.style.minHeight = `${said.offsetHeight}px`;
   }
@@ -94,6 +95,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     if (isBusy) return;
     isBusy = true;
     const hadFocus = controls.contains(document.activeElement);
+    wasPicking = document.activeElement instanceof HTMLSelectElement;
     for (const control of controls.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select")) control.disabled = true;
     try {
       const reply = (await app.ask({ action, ...(game ? { state: game } : {}), ...more })) as Reply | null;
@@ -190,7 +192,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     offer(
       hadFocus,
       row("moves", ...moves, raising),
-      ...(raise.min < raise.max ? [row("sizes", slider, button("½ pot", part(0.5)), button("Pot", part(1)), ...(raise.max === all || GAMES[game.deal.game].limit === "no" ? [button("All in", () => set(raise.max))] : []))] : []),
+      ...(raise.min < raise.max ? [row("sizes", slider, button("½ pot", part(0.5)), button("Pot", part(1)), ...(raise.max === all ? [button("All in", () => set(raise.max))] : []))] : []),
       ...quiet,
     );
   }

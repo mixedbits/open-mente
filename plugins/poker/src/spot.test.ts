@@ -73,6 +73,9 @@ test("what the other can't match comes back", () => {
   const { start, streets } = at('kind: poker.table\nseat A 40 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:c B:k"\nstreet flop "B:b98" cards=2c7dJh', 7)!;
   expect(start).toMatchObject({ pot: 42, paid: [0, 38], stacks: [38, 60], toAct: 0 });
   expect(streets.at(-1)!.words).toEqual(["B:b98", "B:u60"]);
+  // All in is what the shorter stack can match.
+  const reply = ask({ action: "from", block: 'kind: poker.table\nseat A 100 AsKd\nseat B 60\nstreet pre "A:p1 B:p2 A:r6 B:c"\nstreet flop "B:k" cards=2c7dJh', step: 7 })!;
+  expect([reply.can!.raise!.max, reply.all]).toEqual([54, 54]);
 });
 test("a hand told to its end, as the lesson writer is shown", () => {
   for (const show of ['"A:w12"', '"A:w12" deal="B:AdAh"', 'A:w12 deal="B:AdAh"']) {

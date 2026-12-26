@@ -52,7 +52,7 @@ function nameOf(hand: readonly string[]): string {
 
 const rise = (at: number, from: number) => 1 / (1 + Math.exp(-14 * (at - from)));
 /** How likely a player is to make this move with a hand that stands there: strong hands bet, some weak ones bluff, middling ones call. */
-function likely(move: string, at: number, size: number, isAgain: boolean): number {
+export function likely(move: string, at: number, size: number, isAgain: boolean): number {
   if (move === "k") return 1 - 0.7 * rise(at, 0.7);
   if (move === "c") return 0.04 + rise(at, 0.3 + 0.15 * Math.min(size, 2)) * (1 - 0.5 * rise(at, 0.92));
   return (isAgain ? 0.2 : 0.45) + rise(at, (isAgain ? 0.75 : 0.55) + 0.1 * Math.min(size, 1.5));

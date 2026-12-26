@@ -4,8 +4,8 @@ import { sample } from "@openmente/simulation-sdk/math";
 import { answer } from "./answer.ts";
 import { deck, equity } from "./equity.ts";
 import { GAMES, isStud, type Game } from "./games.ts";
-import { shares, sharesThrowing } from "./opponent.ts";
-import { toThrow } from "./playout.ts";
+import { likely, shares, sharesThrowing } from "./opponent.ts";
+import { estimate, toThrow } from "./playout.ts";
 import { practice, seen } from "./practice.ts";
 import { cardsIn, handOf, legal, netOf, played, type Deal, type State } from "./rules.ts";
 import { readTable } from "./table.ts";
@@ -114,6 +114,34 @@ test("throwing good cards away costs a share of the pot", () => {
   expect(state).toMatchObject({ isDraw: true, toAct: 0 });
   const view = { seat: 0 as const, hand: handOf(deal, state, 0), thrown: [], state };
   expect(sharesThrowing(view, [5]).any).toBeGreaterThan(sharesThrowing(view, [1, 2, 3]).any + 0.05);
+});
+test("the share against one who stood pat three times is no matter of chance", () => {
+  const own = "2s 4s 5h 8d 9c".split(" ");
+  const deal: Deal = { game: "27", isButton: false, cards: [...own, ...deck.filter((card) => !own.includes(card)).slice(0, 35)], log: "r20 c d d k b10 c d d k b20 c d d k b20".split(" ") };
+  const state = played(deal)!;
+  const found = [1, 2, 3, 4, 5, 6].map((seed) => estimate({ seat: 0, hand: own, thrown: [], state }, likely, undefined, seed).likely);
+  expect(Math.max(...found) - Math.min(...found), found.join(" ")).toBeLessThan(0.12);
+});
+test("a hand told by its ranks keeps its capitals", () => {
+  const own = "Kc Jd 7h 4s 3c".split(" ");
+  const deal: Deal = { game: "27", isButton: true, cards: [...own, ...deck.filter((card) => !own.includes(card)).slice(0, 35)], log: [] };
+  const { made, words } = seen({ deal, game: "27", won: 0, hands: 0, past: [], decisions: [] });
+  expect(made).toBe("K-J-7-4-3");
+  expect(words).toContain("(K-J-7-4-3)");
+});
+test("the longest hand there is can be drawn", () => {
+  // Stud Hi/Lo with both halves shared: the bring-in, four moves on each street, and four awards.
+  const cards = "2c 3d 4c 5d 7c Kc Kd 2d 3c 4d 5c 7d Ks Kh".split(" ");
+  const deal: Deal = { game: "stud8", isButton: true, cards, log: [] };
+  for (let state = played(deal)!; !state.end; state = played(deal)!) {
+    const { raise, call } = legal(state)!;
+    const isLate = state.moves.filter((move) => move.street === state.street).length > 2;
+    deal.log.push(raise && !isLate ? (Math.max(...state.paid) ? "r" : "b") + raise.min : call ? "c" : "k");
+  }
+  const { block, steps } = seen({ deal, game: "stud8", won: 0, hands: 0, past: [], decisions: [] });
+  const table = readTable(block);
+  expect(table.drill ? 0 : table.hand.frames.length).toBe(steps);
+  expect(steps).toBeGreaterThan(33);
 });
 test("in stud the open cards decide who acts", () => {
   const cards = "As Ad 7c 2h 9s Jc 4d Kc Qd 3h 5s 6d Th 8c".split(" ");

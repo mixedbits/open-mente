@@ -161,6 +161,7 @@ try {
       if (moves === (id === "27" ? 1 : 3)) await picture(id);
       const cards = frame.locator(".cards button");
       if (await cards.count()) {
+        assert(!(await frame.evaluate(() => document.activeElement.textContent === "Stand pat")));
         await cards.nth(0).click();
         await cards.nth(4).press("Enter");
         await cards.nth(0).press("Space");

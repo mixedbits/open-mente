@@ -55,6 +55,8 @@ function playOut(game: Game, a: readonly string[], b: readonly string[], board: 
 }
 
 const RIVALS = 500;
+/** Hands dealt in 2–7 to find those: few of them would have drawn as the other did. */
+const DEALT = 20_000;
 const TRIES = 10;
 /** Where each stands among all of them, from 0, the weakest, to 1. */
 export function standing(strengths: readonly number[]): number[] {
@@ -64,15 +66,25 @@ export function standing(strengths: readonly number[]): number[] {
   return places;
 }
 
+/** So many of them, each as often as its weight says. */
+function picked<T>(from: readonly T[], weights: readonly number[], count: number): T[] {
+  const step = weights.reduce((sum, weight) => sum + weight, 0) / count;
+  let [i, upTo] = [0, weights[0]!];
+  return Array.from({ length: count }, (_, n) => {
+    while (upTo < (n + 0.5) * step && i < from.length - 1) upTo += weights[++i]!;
+    return from[i]!;
+  });
+}
+
 /**
  * The share of the pot this hand wins on average, estimated by dealing out hands the other player may hold, in the games with too
  * many to go through: against any of them, and weighed by `likely`, how well each fits what the other did.
  * `throwing`: the places of the cards thrown away now, when that is what is decided.
  */
-export function estimate({ seat, hand, thrown, state }: View, likely: (move: string, at: number, size: number, isAgain: boolean) => number, throwing?: number[]): { any: number; likely: number } {
+export function estimate({ seat, hand, thrown, state }: View, likely: (move: string, at: number, size: number, isAgain: boolean) => number, throwing?: number[], seed = 9173301): { any: number; likely: number } {
   const { game, street, board, up, moves } = state;
   const rival: Seat = seat ? 0 : 1;
-  const { next } = randomStream(9173301);
+  const { next } = randomStream(seed);
   const known = new Set([...hand, ...thrown, ...board, ...up[rival]]);
   const rest = deck.filter((card) => !known.has(card));
   const drawsOf = (who: Seat) => moves.filter((m) => m.seat === who && m.move[0] === "d");
@@ -87,9 +99,9 @@ export function estimate({ seat, hand, thrown, state }: View, likely: (move: str
     };
   };
   const last = Math.min(street, lastStreet(game));
-  const weights: number[] = [];
-  /** Their cards on each street, and the deck that is left with them out. */
-  const rivals = Array.from({ length: RIVALS }, () => {
+  const fit: number[] = [];
+  /** Hands the other may have been dealt: their cards on each street. */
+  const dealt = Array.from({ length: theirDraws.length ? DEALT : RIVALS }, () => {
     const pool = [...rest];
     const draw = dealer(pool);
     const take = (n: number) => Array.from({ length: n }, draw);
@@ -109,9 +121,11 @@ export function estimate({ seat, hand, thrown, state }: View, likely: (move: str
         hands.push(now);
       });
     } else hands = Array.from({ length: last + 1 }, () => []).fill(take(GAMES[game].dealt) as never);
-    weights.push(weight);
+    fit.push(weight);
     return hands;
   });
+  const rivals = theirDraws.length ? picked(dealt, fit, RIVALS) : dealt;
+  const weights = rivals.map(() => 1);
   for (let s = 0; s <= last; s++) {
     const own = moves.filter((m) => m.seat === rival && m.street === s && m.move[0] !== "d");
     if (!own.length) continue;
@@ -131,9 +145,8 @@ export function estimate({ seat, hand, thrown, state }: View, likely: (move: str
     }));
     for (const { move, size, raises } of own) places.forEach((place, i) => (weights[i]! *= likely(move[0]!, place, size, raises > 0)));
   }
-  let [any, fits, all] = [0, 0, 0];
   const left: [number, number] = [3 - drawsOf(seat).length, 3 - theirDraws.length];
-  rivals.forEach((hands, i) => {
+  const wins = (hands: string[][]) => {
     const theirs = hands.at(-1)!;
     const out = new Set([...theirs, ...(isStud(game) ? [] : hands.flat())]);
     const free = rest.filter((card) => !out.has(card));
@@ -143,9 +156,15 @@ export function estimate({ seat, hand, thrown, state }: View, likely: (move: str
       const mine = throwing ? redrawn(hand, throwing, draw) : hand;
       sum += playOut(game, mine, theirs, board, throwing ? [left[0] - 1, left[1]] : left, draw) / 4;
     }
-    any += sum / RIVALS;
-    fits += weights[i]! * sum;
-    all += weights[i]!;
-  });
-  return { any, likely: fits / all };
+    return sum;
+  };
+  const average = (hands: string[][][], weigh: (i: number) => number) => {
+    let [sum, all] = [0, 0];
+    hands.forEach((hand, i) => {
+      sum += weigh(i) * wins(hand);
+      all += weigh(i);
+    });
+    return sum / all;
+  };
+  return { any: average(dealt.slice(0, RIVALS), () => 1), likely: average(rivals, (i) => weights[i]!) };
 }

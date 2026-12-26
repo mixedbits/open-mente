@@ -17,7 +17,7 @@ export interface Spot {
   streets: { words: string[] }[];
 }
 const NAMES = ["pre", "flop", "turn", "river"];
-/** A drawn table has room for 40 steps: from here on each street takes four at most, and the end three. */
+/** A drawn table has room for 40 steps: from here on each street takes four at most, and the end five. */
 export const isLong = (steps: number, streetsLeft: number) => steps + 4 * streetsLeft > 32;
 
 function streetsOf(block: string): { name: string; words: string[] }[] {

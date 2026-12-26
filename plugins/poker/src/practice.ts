@@ -197,7 +197,8 @@ function tableOf(deal: Deal, state: State, spot?: Spot): { block: string; steps:
   return { block: rows.join("\n"), steps: 1 + streets.reduce((sum, moves) => sum + 1 + moves.length, 0) + (shown.length ? 1 + shown.length : 0) };
 }
 
-const small = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+/** Within a sentence. A hand told by its ranks, K-J-7-4-3, stays as it is. */
+const small = (text: string) => (text[1] === "-" ? text : text.charAt(0).toLowerCase() + text.slice(1));
 const drew = (move: string) => (move.length > 1 ? `drew ${move.length - 1}` : "stood pat");
 /** What the learner may know of the table: for the frame to draw, and in words for the tutor. */
 export function seen(game: Session) {
@@ -232,7 +233,7 @@ export function seen(game: Session) {
       ? `Playing on from step ${game.from!.step} of the lesson's hand as ${spot.names[0]} against ${spot.names[1]}, whose cards and those to come are dealt anew. The learner acts ${deal.isButton ? "last" : "first"} after the flop. They have ${holds}`
       : `Playing two-player ${title} for practice chips, ${limit === "fixed" ? "fixed limit" : limit + " limit"}, ${sizes}, ${stack} each at the start of a hand. The learner ${isStud(deal.game) ? "has" : (deal.isButton ? "has the button" : "is in the big blind") + " with"} ${holds}`,
     board.length ? `Board ${board.join(" ")}.` : "",
-    up[1].length ? `The opponent shows ${up[1].join(" ")}.` : "",
+    up[1].length ? `Of these ${up[0].join(" ")} lie open; the opponent shows ${up[1].join(" ")}.` : "",
     betting.length ? `Moves (k check, c call, f fold, b bet, r raise to): ${betting.join("; ")}.` : "",
     end ? result + (theirs ? ` The opponent showed ${handOf(deal, state, 1).join(" ")}.` : "") : `Pot ${pot}. The learner is to ${isDraw ? "choose which cards to throw away" : "act"}${can?.call ? `: ${can.call} to call, which needs ${percent(can.call / (pot + can.call))}` : ""}.`,
     game.isTaken && !end ? "They took a decision of this hand back." : "",
@@ -254,8 +255,8 @@ export function seen(game: Session) {
     pot,
     top: Math.max(...state.paid),
     can,
-    /** What puts all of the learner's chips in. */
-    all: state.paid[0] + state.stacks[0],
+    /** What puts one of the two all in. */
+    all: Math.min(state.paid[0] + state.stacks[0], state.paid[1] + state.stacks[1]),
     result,
     words: words.filter(Boolean).join(" ").slice(0, 2000),
   };
