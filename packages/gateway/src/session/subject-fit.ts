@@ -123,6 +123,16 @@ function scienceSubjectsOf(goalWords: string, own: string): FigureSubject[] {
   return ["science"];
 }
 
+/**
+ * What a tutor is told how to show (each rule goes with every question it answers): what fits its concept, as a lesson
+ * on it would have; with no concept, everything but geometry, which its goal decides.
+ */
+export function tutorShows(goal: Pick<Goal, "statement" | "language" | "audienceGrade">, concept: Pick<ConceptView, "pack" | "title" | "masteryCriteria"> | null): Pick<SubjectFit, "geometry" | "vectors" | "graphs" | "artworks"> {
+  if (!concept) return { geometry: drawsGeometry(goal, null), vectors: true, graphs: true, artworks: true };
+  const { geometry, vectors, graphs, artworks } = subjectFit(goal, concept);
+  return { geometry, vectors, graphs, artworks };
+}
+
 /** Whether a tutor draws geometry figures: its concept is about geometry, or, with no concept, its goal is. */
 export function drawsGeometry(goal: Pick<Goal, "statement" | "language" | "audienceGrade">, concept: Pick<ConceptView, "pack" | "title" | "masteryCriteria"> | null): boolean {
   return subjectFit(goal, concept ?? { pack: "general", title: "", masteryCriteria: "" }).geometry;

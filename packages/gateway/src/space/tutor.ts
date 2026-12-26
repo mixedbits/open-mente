@@ -283,9 +283,9 @@ function selectionSource(store: Store, goal: Goal, selection: { sourceId: number
 interface TutorPrompt {
   copy: TutorCopy;
   passages: Passage[];
-  /** The whole prompt as one text. */
-  user: string;
-  /** The same, as the message is sent: the copies as a block of their own. */
+  /** What comes after the copies. */
+  rest: string;
+  /** The whole prompt as the message is sent: the copies as a block of their own. */
   content: string | { type: "text"; text: string }[];
 }
 
@@ -361,9 +361,8 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
       : ["The learner's question:", question, ...(term ? [`(It is about the words "${flat(term)}", which they selected in the document: take them as the concept they name.)`] : []), ...figureLines(input.question)]),
   ].join("\n");
   // The copies start the prompt, as a block of their own, so it is the same from one question to the next.
-  const user = copy.prefix ? `${copy.prefix}\n\n${rest}` : rest;
   const content = copy.prefix ? [{ type: "text" as const, text: copy.prefix }, { type: "text" as const, text: rest }] : rest;
-  return { copy, passages, user, content };
+  return { copy, passages, rest, content };
 }
 
 /**
@@ -501,7 +500,9 @@ export async function askTutor(
   if (taken === 0) {
     // Nothing usable came through as it streamed (the reply wasn't in the asked-for shape): nothing
     // has been shown, so it is asked for again whole, as before.
-    const whole = await jsonCall(deps, "tutor", "tutor", SYSTEM, prompt.user, ReplySchema, { maxTokens: REPLY_TOKENS });
+    // The copies are read from the cache the first call wrote.
+    const { prefix } = prompt.copy;
+    const whole = await jsonCall(deps, "tutor", "tutor", SYSTEM, prompt.rest, ReplySchema, { maxTokens: REPLY_TOKENS, ...(prefix ? { stablePrefix: prefix } : {}) });
     for (const s of whole.value.sentences) take(s);
     replyText = whole.text;
     stopReason = undefined;

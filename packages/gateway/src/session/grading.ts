@@ -141,7 +141,7 @@ export async function diagnoseMistakes(
 }
 
 /** System prompt for "Ask the tutor" inside a session. */
-export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null, skills: { /** It can offer a worksheet on the concept (math and science lessons). */ worksheet?: boolean; /** It can draw geometry figures (GM1): the concept is about geometry. */ geometry?: boolean } = {}): string {
+export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSummary: string | null, brief: string | null = null, skills: { /** It can offer a worksheet on the concept (math and science lessons). */ worksheet?: boolean; /** It can draw geometry figures (GM1): the concept is about geometry. */ geometry?: boolean; /** Not told how to show these: they don't fit its concept. */ vectors?: boolean; graphs?: boolean; artworks?: boolean } = {}): string {
   const integrity =
     goal.kind === "course" || goal.kind === "exam"
       ? goal.integrity === "no_outside_help"
@@ -158,9 +158,9 @@ export function tutorSystemPrompt(goal: Goal, concept: string | null, lessonSumm
     "If the learner is stuck on a practice problem, give a hint or ask a guiding question rather than the final answer.",
     onTopicRule("that they can study it as a goal of its own (you may offer it as a GOAL line, below)"),
     SUGGEST_GOALS_RULE,
-    SHOW_ARTWORKS_RULE,
-    DRAW_VECTORS_RULE,
-    DRAW_GRAPH_RULE,
+    skills.artworks === false ? null : SHOW_ARTWORKS_RULE,
+    skills.vectors === false ? null : DRAW_VECTORS_RULE,
+    skills.graphs === false ? null : DRAW_GRAPH_RULE,
     // It may draw a figure, also unasked, when a picture helps (SK13, FE4).
     FIGURE_RULE,
     skills.geometry ? GEOMETRY_HELP : null,

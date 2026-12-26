@@ -103,7 +103,7 @@ const more = (reply: Part, input = 0, output = 0, drafts = 1): Part[] => [
   figureLooks(drafts),
 ];
 /** The same for a reply whose usual estimate is worked out elsewhere (a goal's tutor, the advisor). */
-export const withDrawing = (reply: Part): Part[] => more(reply);
+export const withDrawing = (reply: Part, input = 0): Part[] => more(reply, input);
 
 /** A photo of the learner's work, as a picture. */
 const PHOTO_TOKENS = 1600;

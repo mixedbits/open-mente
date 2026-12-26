@@ -40,6 +40,8 @@ let base: string;
 let goal: Goal;
 let prompts: string[];
 let systems: string[];
+/** The first block of each prompt: the part a provider can cache. */
+let starts: string[];
 let replies: unknown[];
 /** Something that happens while the tutor answers. */
 let onReply: (() => void) | undefined;
@@ -57,12 +59,14 @@ beforeEach(async () => {
   store.approvePlan(goal.id, plan.id);
   prompts = [];
   systems = [];
+  starts = [];
   replies = [];
   const streamer: Streamer = {
     streamSimple: (_model: Model, ctx) =>
       (async function* (): AsyncGenerator<StreamEvent> {
         const content = ctx.messages[0]!.content;
         prompts.push(typeof content === "string" ? content : content.map((c) => (c as { text?: string }).text ?? "").join(""));
+        starts.push(typeof content === "string" ? "" : (content[0] as { text: string }).text);
         systems.push(ctx.systemPrompt ?? "");
         // A test can queue the reply's whole text as a string.
         onReply?.();
@@ -94,8 +98,13 @@ describe("the tutor on a goal's page (D94)", () => {
     expect(systems[0]).toContain("the page of the goal it belongs to");
     // What another field shows of the subject is near it (TU3).
     expect(systems[0]).toContain("is on topic when the question is about how it shows or uses this subject");
+    // The roadmap starts the prompt, the same for the next question, whose conversation comes after it.
+    await post(`/api/goals/${goal.slug}/tutor`, { question: "And after that?" });
+    expect(starts[0]).toContain('M1: "Foundations"');
+    expect(starts[1]).toBe(starts[0]);
+    expect(prompts[1]!.slice(starts[1]!.length)).toContain("Why are matrices before eigenvalues?");
     const view = await (await fetch(`${base}/api/goals/${goal.slug}/tutor`)).json();
-    expect(view.messages).toHaveLength(2);
+    expect(view.messages).toHaveLength(4);
     expect(view.ask.model).toBe("ollama/test");
   });
 
@@ -254,9 +263,14 @@ describe("the tutor on a goal's page (D94)", () => {
     const theirs = store.addConcept(other.id, { title: "Vectors and dot products", pack: "math", masteryCriteria: "Add, scale and take dot products" });
     store.addConcept(other.id, { title: "Gradient descent", pack: "math", masteryCriteria: "Run it by hand" });
     store.recordEvidence(theirs, { kind: "explain", score: 0.5, grader: "llm" });
-    replies.push({ reply: "Vectors is taught in your machine learning goal too, so I'd study it once, there.", changes: [{ op: "sameAs", concept: "C1", other: "S1" }] });
+    // Every question carries only the goals' names; the tutor asks for their concepts when it needs them, and the start of the prompt stays the same.
+    replies.push({ needs: "other goals" }, { reply: "Vectors is taught in your machine learning goal too, so I'd study it once, there.", changes: [{ op: "sameAs", concept: "C1", other: "S1" }] });
     const reply = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Can we consolidate my linear algebra courses?" })).json()).messages[1];
-    expect(prompts[0]).toContain('In the goal "Linear algebra for machine learning":\n  S1: "Vectors and dot products"; in progress, 50%\n  S2: "Gradient descent"; not started');
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain('- "Linear algebra for machine learning"');
+    expect(prompts[0]).not.toContain("Vectors and dot products");
+    expect(starts[1]).toBe(starts[0]);
+    expect(prompts[1]).toContain('In the goal "Linear algebra for machine learning":\n  S1: "Vectors and dot products"; in progress, 50%\n  S2: "Gradient descent"; not started');
     expect(reply.proposal.lines).toEqual(['Study "Vectors" once, in "Linear algebra for machine learning", where it is "Vectors and dot products": work done on it here goes there, and it counts here when it is mastered there']);
     expect(store.concepts(goal.id).find((c) => c.title === "Vectors")!.sameAs).toBeUndefined();
     await post(`/api/goals/${goal.slug}/tutor/${reply.id}/apply`);
@@ -272,6 +286,11 @@ describe("the tutor on a goal's page (D94)", () => {
     const foreign = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Remove gradient descent." })).json()).messages[1];
     expect(prompts.at(-1)).toContain('\"S2\" is a concept of another goal');
     expect(foreign.proposal).toBeNull();
+    // Linked without having asked: refused, and shown them for its second try.
+    replies.push({ reply: "Linking.", changes: [{ op: "sameAs", concept: "C2", other: "S2" }] }, { reply: "Linking.", changes: [{ op: "sameAs", concept: "C2", other: "S2" }] });
+    const linked = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Link matrices to gradient descent." })).json()).messages[1];
+    expect(prompts.at(-1)).toContain('S2: "Gradient descent"');
+    expect(linked.proposal.lines).toHaveLength(1);
     replies.push({ reply: "Linking.", changes: [{ op: "sameAs", concept: "C2", other: theirs }] }, { reply: "Linking again.", changes: [{ op: "sameAs", concept: "C2", other: "S9" }] });
     const made = (await (await post(`/api/goals/${goal.slug}/tutor`, { question: "Link matrices to something." })).json()).messages[1];
     expect(made.proposal).toBeNull();

@@ -3,7 +3,7 @@ import { WIDGET_CHARS } from "@openmente/plugin-sdk";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import type { FigureStage } from "../draw/figure-revise.ts";
-import { archiveConversation, archivedConversations, archivedMessages, askGoalTutor, clearGoalMessages, deleteArchived, unarchiveConversation, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
+import { archiveConversation, archivedConversations, archivedMessages, askGoalTutor, clearGoalMessages, deleteArchived, unarchiveConversation, GOAL_TUTOR_CHARS, GOAL_TUTOR_HISTORY, goalMessages, otherGoalNames, otherGoalsForTutor, roadmapForTutor, settleProposal } from "../goal/tutor.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { withFigureOpen } from "../plugins/taking-part.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
@@ -95,16 +95,17 @@ async function handle(deps: GoalTutorDeps, req: IncomingMessage, res: ServerResp
   if (one && method === "GET") {
     const config = await loadConfig(home);
     const model = chainFor(config, "tutor")[0] ?? null;
-    // What goes with every question: the roadmap, the other goals' concepts and the recent turns, at about four characters a token, and the instructions.
-    const ids = new Map<string, string>();
+    // What goes with every question: the roadmap, the other goals' names and the recent turns, at about four characters a token, and the instructions.
     const messages = goalMessages(store, goal.id);
     const history = messages.slice(-GOAL_TUTOR_HISTORY).reduce((chars, m) => chars + m.text.length, 0);
-    const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalsForTutor(store, goal, ids).length + history) / 4);
+    const promptTokens = 1200 + Math.ceil((roadmapForTutor(store, goal).text.length + otherGoalNames(store, goal).length + history) / 4);
+    // Asked for by the tutor when a question needs them, in a second call.
+    const otherConcepts = Math.ceil(otherGoalsForTutor(store, goal, new Map()).length / 4);
     // One question: the roadmap and the recent turns go with it. At its most (FX7): a proposed change the roadmap refuses
     // is asked for once more, and a picture asked for carries the figures help (FE4), and the tutor looks at it (D166).
     const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput: promptTokens };
     const ectx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
-    const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
+    const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply, otherConcepts)))]) : [null, null];
     sendJson(res, 200, { messages, archived: archivedConversations(store, goal.id), ask: model ? { estimate, more, model } : null });
     return true;
   }
