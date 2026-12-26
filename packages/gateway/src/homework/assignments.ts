@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 import { StateError, type Store } from "../state/store.ts";
 
 /**
@@ -31,6 +32,8 @@ export interface AssignmentSummary {
   questions: number;
   /** Its pages kept as pictures (HW1b). */
   pages: number;
+  /** The PDF its text was read from is kept (HW5). */
+  pdf: boolean;
   /** Made by the app (HW3), and when it was handed in. */
   made: boolean;
   handedInAt: string | null;
@@ -146,14 +149,15 @@ export function splitQuestions(material: string): { intro: string; questions: { 
   return { intro: tidy(intro), questions: found };
 }
 
-type Row = { id: number; goal_id: string; concept_id: string | null; title: string; due: string | null; graded: number; intro: string; created_at: string; lesson: string | null; questions: number; pages: number; worked: number; made: number; handed_in_at: string | null };
+type Row = { id: number; goal_id: string; concept_id: string | null; title: string; due: string | null; graded: number; intro: string; created_at: string; lesson: string | null; questions: number; pages: number; pdf: number; worked: number; made: number; handed_in_at: string | null };
 const SELECT = `SELECT a.id, a.made, a.handed_in_at, a.goal_id, a.concept_id, a.title, a.due, a.graded, a.intro, a.created_at, c.title AS lesson,
   (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id) AS questions,
   (SELECT COUNT(*) FROM assignment_questions q WHERE q.assignment_id = a.id AND (TRIM(q.working) != '' OR EXISTS (SELECT 1 FROM attempts t WHERE t.item_id = q.item_id AND t.kind = 'answer'))) AS worked,
-  (SELECT COUNT(*) FROM assignment_files f WHERE f.assignment_id = a.id) AS pages
+  (SELECT COUNT(*) FROM assignment_files f WHERE f.assignment_id = a.id) AS pages,
+  EXISTS (SELECT 1 FROM assignment_pdfs p WHERE p.assignment_id = a.id) AS pdf
   FROM assignments a LEFT JOIN concepts c ON c.id = a.concept_id`;
 
-const summary = (r: Row): AssignmentSummary => ({ id: r.id, title: r.title, due: r.due, graded: !!r.graded, conceptId: r.concept_id, lesson: r.lesson, questions: r.questions, pages: r.pages, worked: r.worked, made: !!r.made, handedInAt: r.handed_in_at, createdAt: r.created_at });
+const summary = (r: Row): AssignmentSummary => ({ id: r.id, title: r.title, due: r.due, graded: !!r.graded, conceptId: r.concept_id, lesson: r.lesson, questions: r.questions, pages: r.pages, pdf: !!r.pdf, worked: r.worked, made: !!r.made, handedInAt: r.handed_in_at, createdAt: r.created_at });
 
 /** A goal's assignments, the soonest due first (those with no date last), or one lesson's. */
 export function listAssignments(store: Store, goalId: string, conceptId: string | null = null): AssignmentSummary[] {
@@ -280,5 +284,20 @@ export function putPage(store: Store, id: number, position: number, jpeg: Buffer
 export function getPage(store: Store, id: number, position: number): Buffer {
   const row = store.db.get<{ data: Uint8Array }>("SELECT data FROM assignment_files WHERE assignment_id = ? AND position = ?", id, position);
   if (!row) throw new StateError("not_found", "That page isn't in the assignment.");
+  return Buffer.from(row.data);
+}
+
+/** Keep the PDF an assignment was read from (HW5), in place of any it had: base64, as a course's is sent. */
+export function putPdf(store: Store, id: number, base64: string): void {
+  if (getAssignment(store, id).made) throw new StateError("conflict", "An assignment the app made has no PDF.");
+  const data = Buffer.from(base64, "base64");
+  if (data.length > MAX_PDF_BYTES) throw new StateError("invalid", "That PDF is over 30 MB.");
+  if (!data.subarray(0, 1024).includes("%PDF-")) throw new StateError("invalid", "That file isn't a PDF.");
+  store.db.run("INSERT OR REPLACE INTO assignment_pdfs (assignment_id, data) VALUES (?, ?)", id, data);
+}
+
+export function getPdf(store: Store, id: number): Buffer {
+  const row = store.db.get<{ data: Uint8Array }>("SELECT data FROM assignment_pdfs WHERE assignment_id = ?", id);
+  if (!row) throw new StateError("not_found", "The assignment's PDF isn't kept.");
   return Buffer.from(row.data);
 }

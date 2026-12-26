@@ -1607,4 +1607,11 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE library_sources ADD COLUMN position INTEGER;
   `,
+  // The PDF an assignment was read from (HW5): the file itself, shown as its pages beside its questions.
+  `
+  CREATE TABLE assignment_pdfs (
+    assignment_id INTEGER PRIMARY KEY REFERENCES assignments(id) ON DELETE CASCADE,
+    data          BLOB NOT NULL
+  );
+  `,
 ];

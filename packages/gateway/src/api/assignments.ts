@@ -8,7 +8,7 @@ import { visionChain } from "../models/vision.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
-import { putPage, getPage, PAGE_BYTES, pageJpeg, addAssignment, AssignmentPatchSchema, deleteAssignment, getAssignment, listAssignments, MAX_MATERIAL, MAX_QUESTIONS, MAX_WORKING, NewAssignmentSchema, saveWorking, updateAssignment } from "../homework/assignments.ts";
+import { putPage, getPage, putPdf, getPdf, PAGE_BYTES, pageJpeg, addAssignment, AssignmentPatchSchema, deleteAssignment, getAssignment, listAssignments, MAX_MATERIAL, MAX_QUESTIONS, MAX_WORKING, NewAssignmentSchema, saveWorking, updateAssignment } from "../homework/assignments.ts";
 import { answerHomework, askable, homeworkConversation, HomeworkAskSchema, homeworkMessages, homeworkTutorAllowed, NO_HOMEWORK_TUTOR } from "../homework/tutor.ts";
 import { sendTurnEvents, StopSchema, tutorTurnsFor } from "./tutor-turns.ts";
 import { addMadeAssignment, handIn, madeView } from "../homework/made.ts";
@@ -16,6 +16,7 @@ import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { conceptsForWorksheet, MakeSchema, NothingMadeError, writeProblems } from "./worksheet-make.ts";
+import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 import { openEventStream } from "./practice-shared.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { friendlyModelError } from "./setup.ts";
@@ -33,6 +34,7 @@ const PATCH_BODY = (MAX_MATERIAL + MAX_QUESTIONS * MAX_WORKING) * 3 + 50_000;
  * (read, change, delete), `/api/assignments/:id/questions/:n/working` (the working on one question). HW1b:
  * `/api/goals/:id/assignments/read` (a page's picture read into text; whether one can be), `/api/assignments/:id/pages` (one more page
  * kept) and `/api/assignments/:id/pages/:n` (one, as its JPEG).
+ * HW5: `/api/assignments/:id/pdf` (the PDF it was read from: kept, and given back to show as its pages).
  * HW2: `/api/assignments/:id/tutor` (each question's conversation and its turn under way), `…/tutor/:key` (ask; the
  * turn is the gateway's, JB1), `…/tutor/:key/stop` and `…/tutor/:key/turns/:n` (follow one).
  */
@@ -41,10 +43,11 @@ export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessa
   const ofGoal = /^\/api\/goals\/([A-Za-z0-9-]+)\/assignments(\/read)?$/.exec(path);
   const one = /^\/api\/assignments\/(\d+)(?:\/questions\/(\d+)\/working)?$/.exec(path);
   const page = /^\/api\/assignments\/(\d+)\/pages(?:\/(\d+))?$/.exec(path);
+  const pdf = /^\/api\/assignments\/(\d+)\/pdf$/.exec(path);
   const tutor = /^\/api\/assignments\/(\d+)\/tutor(?:\/([A-Za-z0-9:_%-]{1,120})(?:\/(stop|turns\/(\d+)))?)?$/.exec(path);
   const make = /^\/api\/goals\/([A-Za-z0-9-]+)\/assignments\/make$/.exec(path);
   const hand = /^\/api\/assignments\/(\d+)\/hand-in$/.exec(path);
-  if (!ofGoal && !one && !page && !tutor && !make && !hand) return false;
+  if (!ofGoal && !one && !page && !pdf && !tutor && !make && !hand) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Homework isn't available.");
   const method = req.method ?? "GET";
@@ -115,6 +118,20 @@ export async function handleAssignments(deps: AssignmentDeps, req: IncomingMessa
         const jpeg = getPage(store, id, Number(page[2]));
         res.writeHead(200, { "content-type": "image/jpeg", "content-length": jpeg.length, /* A deleted assignment's number is given again: never kept. */ "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
         res.end(jpeg);
+        return true;
+      }
+    } else if (pdf) {
+      const id = Number(pdf[1]);
+      if (method === "PUT") {
+        const { data } = z.strictObject({ data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)) }).parse(await readJsonBody(req, Math.ceil(MAX_PDF_BYTES * 1.5)));
+        putPdf(store, id, data);
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+      if (method === "GET") {
+        const bytes = getPdf(store, id);
+        res.writeHead(200, { "content-type": "application/pdf", "content-length": bytes.length, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
+        res.end(bytes);
         return true;
       }
     } else if (one) {

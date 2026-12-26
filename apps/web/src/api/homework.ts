@@ -25,6 +25,8 @@ export interface AssignmentSummary {
   questions: number;
   /** Its pages kept as pictures (HW1b). */
   pages: number;
+  /** The PDF its text was read from is kept (HW5). */
+  pdf: boolean;
   worked: number;
   /** Made by the app (HW3), and when it was handed in. */
   made: boolean;
@@ -86,6 +88,9 @@ export const readAssignmentPage = (slug: string, page: string, signal: AbortSign
 /** Page `position` (from 0) kept with the assignment: the next, or one sent again. */
 export const addAssignmentPage = (id: number, position: number, data: string) => sendAs<{ pages: number }>("POST", `/api/assignments/${id}/pages`, { position, data });
 export const assignmentPageUrl = (id: number, position: number) => withToken(`/api/assignments/${id}/pages/${position}`);
+/** The PDF it was read from (base64), kept with the assignment (HW5). */
+export const keepAssignmentPdf = (id: number, data: string) => sendAs<{ ok: true }>("PUT", `/api/assignments/${id}/pdf`, { data });
+export const assignmentPdfUrl = (id: number) => withToken(`/api/assignments/${id}/pdf`);
 
 /** A message of a question's conversation with the homework tutor (HW2). */
 export interface HomeworkMessage {
