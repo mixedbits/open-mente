@@ -75,8 +75,8 @@ describe("a hand the learner builds", () => {
     // They are seen at the end only.
     expect(block).toMatch(/seat A 100\n[\s\S]*deal="A:JsTs"$/);
     hand.seats[0]!.shown = "-";
-    expect(built(hand).next).toEqual({ does: "winner", seats: [0, 1] });
-    expect(built({ ...hand, won: 1 }).end).toEqual({ A: 98, B: 102 });
+    expect(built(hand).next).toEqual({ does: "winner", seats: [0, 1], chips: 4 });
+    expect(built({ ...hand, won: [1] }).end).toEqual({ A: 98, B: 102 });
   });
 
   test("a move that can't be made isn't, nor what came after it", () => {
@@ -100,6 +100,52 @@ describe("a hand the learner builds", () => {
     expect(out).toBe(5);
     expect(next).toMatchObject({ does: "done", result: "P8 wins 70." });
     expect(end).toEqual({ P0: 1000, P1: 990, P2: 960, P8: 1050 });
+  });
+
+  test("nine players from the first card on", () => {
+    const nine = draft({ seats: seats(...Array.from({ length: 9 }, (_, i): [string, number] => [`P${i}`, 1000])), blinds: [10, 20], ante: 5 });
+    expect(built(nine)).toMatchObject({ out: 1, next: { does: "move", seat: 3 } });
+    expect(built({ ...nine, log: ["r60", "c", "f"] })).toMatchObject({ out: 1, next: { seat: 6 } });
+  });
+
+  test("all in for the ante, or for less than it", () => {
+    const checked = ["c", "k", "=2c7d9h", "k", "k", "=3c", "k", "k", "=Jh", "k", "k"];
+    // B and C put in the blinds and play on; A can win the antes only.
+    expect(built(draft({ seats: seats(["A", 5, "AsAd"], ["B", 100, "KsKd"], ["C", 100, "QsQd"]), ante: 5, log: checked })).end).toEqual({ A: 15, B: 97, C: 93 });
+    expect(built(draft({ seats: seats(["A", 5, "AsAd"], ["B", 100, "KsKd"], ["C", 100, "QsQd"]), ante: 10, log: checked })).end).toEqual({ A: 15, B: 102, C: 88 });
+  });
+
+  test("nobody is asked where there is nothing to decide", () => {
+    const { next } = built(draft({ seats: seats(["A", 3], ["B", 5], ["C", 1000]), blinds: [5, 10], log: ["c"] }));
+    expect(next).toMatchObject({ does: "board" });
+  });
+
+  test("an all-in for less than a raise doesn't let those who acted raise again", () => {
+    const hand = draft({ seats: seats(["A", 1000], ["B", 1000], ["C", 152]), log: ["c", "c", "k", "=2c7d9h", "r100", "r150", "c"] });
+    const { next } = built(hand);
+    expect(next).toMatchObject({ does: "move", seat: 1, call: 50 });
+    expect(next).not.toHaveProperty("raise");
+    // Someone who hadn't acted may.
+    expect(built({ ...hand, log: hand.log.slice(0, -1) }).next).toMatchObject({ seat: 0, raise: { min: 250 } });
+  });
+
+  test("a short big blind is called at the whole blind", () => {
+    const hand = draft({ seats: seats(["A", 1000, "4c5d"], ["B", 1000, "KsKd"], ["C", 5, "AsAd"]), blinds: [10, 20] });
+    expect(built(hand).next).toMatchObject({ seat: 0, call: 20, raise: { min: 40 } });
+    expect(built({ ...hand, log: ["c", "c", "=2h7d9h", "k", "k", "=3c", "k", "k", "=Jh", "k", "k"] }).end).toEqual({ A: 980, B: 1010, C: 15 });
+  });
+
+  test("a fixed-limit street has five bets", () => {
+    const hand = draft({ game: "omaha8", seats: seats(["A", 1000], ["B", 1000]), blinds: [5, 10], log: ["r20", "r30", "r40"] });
+    expect(built(hand).next).toMatchObject({ raise: { min: 50, max: 50 } });
+    expect(built({ ...hand, log: [...hand.log, "r50"] }).next).not.toHaveProperty("raise");
+  });
+
+  test("a winner is told for each pot", () => {
+    const hand = draft({ seats: seats(["A", 10], ["B", 50], ["C", 50]).map((seat) => ({ ...seat, shown: "-" })), log: ["r10", "r50", "c", "=2c7d9h", "=3c", "=Jh"] });
+    expect(built(hand).next).toEqual({ does: "winner", seats: [0, 1, 2], chips: 30 });
+    expect(built({ ...hand, won: [0] }).next).toEqual({ does: "winner", seats: [1, 2], chips: 80 });
+    expect(built({ ...hand, won: [0, 1] }).end).toEqual({ A: 30, B: 80, C: 0 });
   });
 
   test("a long hand still fits, or says that it doesn't", () => {

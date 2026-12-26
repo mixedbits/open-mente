@@ -1,6 +1,6 @@
 import { deck } from "./equity.ts";
 import { GAMES } from "./games.ts";
-import { categoryOf, rankOf } from "./rules.ts";
+import { categoryOf, MOST_BETS, rankOf } from "./rules.ts";
 import { readTable } from "./table.ts";
 
 export const BUILDS = ["holdem", "omaha", "omaha8"] as const;
@@ -17,14 +17,14 @@ export interface Draft {
   isBigAnte?: boolean;
   /** `f`, `k` check, `c` call, `r120` bets or raises to 120 in all on the street, and `=2c7dJh` what comes on the board. */
   log: string[];
-  /** Who won, where nobody showed a hand. */
-  won?: number;
+  /** Who won, where nobody showed a hand: one for each pot asked about. */
+  won?: number[];
 }
 export type Next =
   | { does: "move"; seat: number; call: number; pot: number; raise?: { min: number; max: number; all: number; isBet: boolean } }
   | { does: "board"; street: string; count: number }
   | { does: "show"; seat: number }
-  | { does: "winner"; seats: number[] }
+  | { does: "winner"; seats: number[]; chips: number }
   | { does: "done"; result: string };
 
 export const MOST_PLAYERS = 9;
@@ -61,26 +61,34 @@ export function play({ game, seats, blinds, ante, isBigAnte, log, won }: Draft) 
     put(seat, chips);
     words[0]!.push([seat, `p${chips}`]);
   }
+  const left = () => seats.map((_, i) => i).filter((i) => !folded.has(i));
+  /** What a seat has to match. A big blind too short for the whole blind is still called at the whole, while others can play for it. */
+  const price = (seat: number) => Math.max(...paid, words.length === 1 && left().some((i) => i !== seat && stacks[i]) ? blinds[1] : 0);
   const from = (first: number) => seats.map((_, i) => (first + i) % count).filter((i) => !folded.has(i) && stacks[i]);
   /** Those still to act, in turn. With the others all in, one who owes nothing has nothing to decide. */
   const round = (first: number) => {
     const can = from(first);
-    return can.length > 1 ? can : can.filter((i) => paid[i]! < Math.max(...paid));
+    return can.length > 1 ? can : can.filter((i) => paid[i]! < price(i));
   };
   let least = blinds[1];
+  /** What there was to match when a seat last acted on this street. */
+  const met = new Map<number, number>();
   let waiting = round(bigAt + 1);
   const pot = () => sum(antes) + sum(live);
-  const left = () => seats.map((_, i) => i).filter((i) => !folded.has(i));
   const isDealt = () => board.length === 5 || left().length < 2;
   const raiseOf = (seat: number) => {
-    const top = Math.max(...paid);
+    const top = price(seat);
     const all = paid[seat]! + stacks[seat]!;
     // With the others all in, more would only come back.
     if (all <= top || !left().some((i) => i !== seat && stacks[i])) return undefined;
     const bet = blinds[1] * (words.length > 2 ? 2 : 1);
-    const most = limit === "no" ? all : limit === "pot" ? 2 * top + pot() - paid[seat]! : top + bet;
+    const bets = Math.floor(top / bet);
+    const before = met.get(seat);
+    // Someone all in for less than a raise doesn't let those who have acted raise again.
+    if (limit === "fixed" ? bets >= MOST_BETS || (before !== undefined && bets === Math.floor(before / bet)) : before !== undefined && top - before < least) return undefined;
+    const most = limit === "no" ? all : limit === "pot" ? 2 * top + pot() - paid[seat]! : (bets + 1) * bet;
     const max = Math.min(all, most);
-    return { min: Math.min(max, top + (limit === "fixed" ? bet : least)), max, all, isBet: !top };
+    return { min: Math.min(max, limit === "fixed" ? most : top + least), max, all, isBet: !top };
   };
   /** Once a street is over, what nobody called goes back. */
   const giveBack = () => {
@@ -103,11 +111,14 @@ export function play({ game, seats, blinds, ante, isBigAnte, log, won }: Draft) 
       words.push([]);
       paid = paid.map(() => 0);
       least = blinds[1];
+      met.clear();
       waiting = round(1);
     } else {
       const seat = waiting[0];
       if (seat === undefined) break;
-      const cost = Math.min(stacks[seat]!, Math.max(...paid) - paid[seat]!);
+      const top = Math.max(...paid);
+      const due = price(seat);
+      const cost = Math.min(stacks[seat]!, due - paid[seat]!);
       const street = words.at(-1)!;
       if (move === "f") {
         folded.add(seat);
@@ -115,29 +126,32 @@ export function play({ game, seats, blinds, ante, isBigAnte, log, won }: Draft) 
         waiting = left().length < 2 ? [] : waiting.slice(1);
       } else if (move === "k" || move === "c") {
         if ((move === "c") !== cost > 0) break;
-        street.push([seat, move]);
+        // More than anyone has put in yet, where the big blind was short: the table needs the amount.
+        street.push([seat, paid[seat]! + cost > top ? `${top ? "r" : "b"}${paid[seat]! + cost}` : move]);
         put(seat, cost);
         waiting = waiting.slice(1);
       } else {
         const to = Number(/^r(\d{1,9})$/.exec(move)?.[1]);
         const can = raiseOf(seat);
         if (!can || !(to >= can.min && to <= can.max)) break;
-        const top = Math.max(...paid);
-        least = Math.max(least, to - top);
+        least = Math.max(least, to - due);
         street.push([seat, `${top ? "r" : "b"}${to}`]);
         put(seat, to - paid[seat]!);
         waiting = from(seat + 1).filter((i) => i !== seat);
       }
+      met.set(seat, Math.max(due, paid[seat]!));
+      // The last one with chips, who owes nothing, has nothing to decide.
+      if (waiting.length === 1 && from(0).length === 1 && paid[waiting[0]!]! >= price(waiting[0]!)) waiting = [];
     }
     done++;
   }
 
-  const played = { words, board, stacks, antes, folded, awards: [] as Word[], isShown: false, log: log.slice(0, done) };
+  const played = { words, waiting, board, stacks, antes, folded, awards: [] as Word[], isShown: false, log: log.slice(0, done) };
   const inIt = left();
   if (waiting.length) {
     const seat = waiting[0]!;
     const raise = raiseOf(seat);
-    return { ...played, next: { does: "move", seat, call: Math.min(stacks[seat]!, Math.max(...paid) - paid[seat]!), pot: pot(), ...(raise ? { raise } : {}) } as Next };
+    return { ...played, next: { does: "move", seat, call: Math.min(stacks[seat]!, price(seat) - paid[seat]!), pot: pot(), ...(raise ? { raise } : {}) } as Next };
   }
   giveBack();
   if (!isDealt()) return { ...played, next: { does: "board", street: STREETS[words.length]!, count: words.length === 1 ? 3 : 1 } as Next };
@@ -145,12 +159,15 @@ export function play({ game, seats, blinds, ante, isBigAnte, log, won }: Draft) 
   const unseen = isShown ? inIt.find((i) => !seats[i]!.cards && !seats[i]!.shown) : undefined;
   if (unseen !== undefined) return { ...played, isShown, next: { does: "show", seat: unseen } as Next };
 
-  // A pot for each amount someone is all in for. The antes are in the first.
+  // A pot for each amount someone is all in for. What the big blind paid for everyone is in the first.
+  const own = live.map((n, i) => n + (isBigAnte ? 0 : antes[i]!));
+  const levels = [...new Set(inIt.map((i) => own[i]!))].sort((a, b) => a - b);
   const pots: { chips: number; seats: number[] }[] = [];
   let under = 0;
-  for (const level of [0, ...new Set(inIt.map((i) => live[i]!).sort((a, b) => a - b))]) {
-    const chips = level ? sum(live.map((n) => Math.max(0, Math.min(n, level) - under))) : sum(antes);
-    const those = inIt.filter((i) => live[i]! >= level);
+  for (const [i, level] of levels.entries()) {
+    const upTo = i === levels.length - 1 ? Infinity : level;
+    const chips = sum(own.map((n) => Math.max(0, Math.min(n, upTo) - under))) + (i || !isBigAnte ? 0 : sum(antes));
+    const those = inIt.filter((seat) => own[seat]! >= level);
     if (pots.length && those.length === pots.at(-1)!.seats.length) pots.at(-1)!.chips += chips;
     else if (chips) pots.push({ chips, seats: those });
     under = level;
@@ -158,6 +175,7 @@ export function play({ game, seats, blinds, ante, isBigAnte, log, won }: Draft) 
   const holds = seats.map(({ cards, shown }) => cards ?? (shown === "-" ? undefined : shown));
   const { awards } = played;
   const results: string[] = [];
+  let asked = 0;
   const pay = (verb: string, chips: number, winners: number[]) => {
     // An odd chip goes to the first after the button.
     const order = winners.toSorted((a, b) => (a || count) - (b || count));
@@ -174,8 +192,9 @@ export function play({ game, seats, blinds, ante, isBigAnte, log, won }: Draft) 
     const known = those.filter((i) => holds[i]);
     if (those.length === 1) pay("w", chips, those);
     else if (!known.length) {
-      if (won === undefined || !those.includes(won)) return { ...played, awards: [], isShown, next: { does: "winner", seats: those } as Next };
-      pay("w", chips, [won]);
+      const winner = won?.[asked++];
+      if (winner === undefined || !those.includes(winner)) return { ...played, awards: [], isShown, next: { does: "winner", seats: those, chips } as Next };
+      pay("w", chips, [winner]);
     } else {
       const ranked = known.map((i) => ({ i, ...rankOf(game, cardsIn(holds[i]!), board) }));
       const best = (of: "best" | "qualifying") => {
@@ -187,18 +206,22 @@ export function play({ game, seats, blinds, ante, isBigAnte, log, won }: Draft) 
       if (low.length) pay("l", Math.floor(chips / 2), low);
     }
   }
-  return { ...played, isShown, next: { does: "done", result: results.join(" ") } as Next };
+  return { ...played, isShown, next: { does: "done", result: results.join(" ") || `${seats[inIt[0]!]!.name} wins, with nothing in the pot.` } as Next };
 }
 
 /** The rows of a table for a hand as far as it is played, in as many steps as there is room for. */
 export function rowsOf(draft: Draft): { rows: string[]; out: number } {
   const { game, seats } = draft;
-  const { words, board, awards, antes, isShown, folded } = play(draft);
+  const { words, waiting, board, awards, antes, isShown, folded } = play(draft);
   // Those whose only move was to fold at once. The button stays, for its place.
   const idle = seats.flatMap((_, i) => (i && folded.has(i) && words.flat().filter(([seat]) => seat === i).length === 1 && words[0]!.some(([seat]) => seat === i) ? [i] : []));
-  // First everything; then the antes as chips that are in already; then without those who only folded.
-  for (const [isAnteShown, out] of [[true, []], [false, []], [false, idle]] as [boolean, number[]][]) {
-    const streets = words.map((street, i) => [...(i || !isAnteShown ? [] : antes.flatMap((n, seat): Word[] => (n ? [[seat, `a${n}`]] : []))), ...street].filter(([seat]) => !out.includes(seat)));
+  // A ninth player waits for a place until someone has folded, or has to act.
+  const late = waiting.findLast((i) => i && !words.flat().some(([seat]) => seat === i));
+  // First everything; then the antes as chips that are in already; then without those who only folded, or the last who hasn't acted.
+  for (const [isAnteShown, out] of [[true, []], [false, []], [false, idle], [false, late === undefined ? idle : [...idle, late]]] as [boolean, number[]][]) {
+    // Someone all in for the ante has nothing left to be drawn with but that.
+    const isDrawn = (seat: number) => !out.includes(seat) && (isAnteShown || antes[seat] === seats[seat]!.stack);
+    const streets = words.map((street, i) => [...(i ? [] : antes.flatMap((n, seat): Word[] => (n && isDrawn(seat) ? [[seat, `a${n}`]] : []))), ...street].filter(([seat]) => !out.includes(seat)));
     const isOver = awards.length > 0;
     if (isOver && !isShown) streets.at(-1)!.push(...awards);
     const isShowdown = isOver && isShown;
@@ -206,12 +229,12 @@ export function rowsOf(draft: Draft): { rows: string[]; out: number } {
     if (seats.length - out.length > AT_THE_TABLE || steps > MOST_STEPS) continue;
     const say = (street: readonly Word[]) => (street.length ? ` "${street.map(([seat, word]) => `${seats[seat]!.name}:${word}`).join(" ")}"` : "");
     const shows = seats.flatMap(({ name, cards, shown }, i) => (!cards && shown && shown !== "-" && !folded.has(i) ? [`${name}:${shown}`] : []));
-    const inAlready = isAnteShown ? 0 : sum(antes);
+    const inAlready = sum(antes.filter((_, seat) => !isDrawn(seat)));
     return {
       rows: [
         ...(game === "holdem" ? [] : [`game ${game}`]),
         ...(inAlready ? [`pot ${inAlready}`] : []),
-        ...seats.flatMap(({ name, stack, cards }, i) => (out.includes(i) ? [] : [`seat ${name} ${stack - (isAnteShown ? 0 : antes[i]!)}${cards ? ` ${cards}` : ""}`])),
+        ...seats.flatMap(({ name, stack, cards }, i) => (out.includes(i) ? [] : [`seat ${name} ${stack - (isDrawn(i) ? 0 : antes[i]!)}${cards ? ` ${cards}` : ""}`])),
         ...streets.map((street, i) => `street ${STREETS[i]}${say(street)}${i ? ` cards=${board.slice(i === 1 ? 0 : i + 1, i + 2).join("")}` : ""}`),
         ...(isShowdown ? [`street show${say(awards)}${shows.length ? ` deal="${shows.join(" ")}"` : ""}`] : []),
       ],
@@ -226,7 +249,7 @@ const isChips = (n: unknown, least: number): n is number => Number.isInteger(n) 
 function read(value: unknown): Draft {
   const { title, game, seats, blinds, ante, isBigAnte, log, won } = (value ?? {}) as Draft;
   if (!BUILDS.includes(game) || !Array.isArray(seats) || !Array.isArray(blinds) || !Array.isArray(log) || log.length > 120 || log.some((move) => typeof move !== "string" || move.length > 12)) throw Error("This hand can’t be read any more.");
-  if (seats.length < 2 || seats.length > MOST_PLAYERS) throw Error(`A hand has two to ${MOST_PLAYERS} players.`);
+  if (seats.length < 2 || seats.length > MOST_PLAYERS || !seats.every(Boolean)) throw Error(`A hand has two to ${MOST_PLAYERS} players.`);
   const used = new Set<string>();
   const { dealt } = GAMES[game];
   const cardsOf = (text: unknown, name: string) => {
@@ -250,7 +273,7 @@ function read(value: unknown): Draft {
   });
   if (!isChips(blinds[0], 0) || !isChips(blinds[1], 1) || blinds[0] > blinds[1]) throw Error("The blinds are whole chips, the big one at least as much as the small.");
   if (!isChips(ante, 0)) throw Error("The ante is whole chips, or 0.");
-  return { title: typeof title === "string" ? title.replace(/\s+/g, " ").trim().slice(0, 60) : "", game, seats: people, blinds: [blinds[0], blinds[1]], ante, ...(isBigAnte === true ? { isBigAnte } : {}), log, ...(Number.isInteger(won) ? { won: won as number } : {}) };
+  return { title: typeof title === "string" ? title.replace(/\s+/g, " ").trim().slice(0, 60) : "", game, seats: people, blinds: [blinds[0], blinds[1]], ante, ...(isBigAnte === true ? { isBigAnte } : {}), log, ...(Array.isArray(won) && won.length ? { won: won.filter(Number.isInteger).slice(0, MOST_PLAYERS) } : {}) };
 }
 
 /** What the frame asks for after each thing the learner enters: the hand as far as it can be played, its table, and what comes next. */

@@ -64,7 +64,7 @@ and if nobody showed, for who won.
 
 **Go over it** steps through the finished hand, and the tutor is told the step shown. **Play from here** works as under a lesson's hand.
 The hand is kept after every move, so one that isn't finished can be gone on with, and a finished one changed. The table draws eight
-players and forty steps: players who folded at once are left out if there are more, and a hand that is still too long is refused.
+players and forty steps: players without a bet are left out if there are more, and a move that makes the hand too long is refused.
 No hands come with the plugin.
 
 `node plugins/poker/scripts/recorded.ts <phh-dataset>/data/pluribus` checks the rules against 10,000 published six-player hands

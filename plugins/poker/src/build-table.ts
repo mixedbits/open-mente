@@ -46,8 +46,11 @@ export function buildTable(
   playOn: (block: string, step: number, again: () => void) => void,
 ) {
   let main: HTMLElement;
+  /** Goes up with each page and each wait for an answer: one that comes after the learner has gone elsewhere is dropped. */
+  let turns = 0;
   /** An empty page, with its heading. */
   function page(...elements: HTMLElement[]) {
+    turns++;
     root.innerHTML = `<style>
       ${theme(dark)}
       ${controlStyles}
@@ -85,6 +88,8 @@ export function buildTable(
       .build .deck button[aria-pressed=true]{background:var(--sim-accent);color:var(--sim-on-accent)}
     </style>`;
     main = made("main", "build");
+    // A key held down makes one move, not one for each page it brings.
+    main.addEventListener("keydown", (event) => event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement && event.preventDefault());
     main.append(...elements);
     root.append(main);
   }
@@ -97,6 +102,8 @@ export function buildTable(
 
   const keep = (hand: Kept) => app.record(NAMED + hand.id, { draft: hand.draft, isDone: hand.isDone });
   async function list(from = 0, asked = "") {
+    const turn = ++turns;
+    const mine = main;
     let hands: Kept[] = [];
     let wrong = "";
     try {
@@ -109,6 +116,7 @@ export function buildTable(
     } catch {
       wrong = "Your hands couldn’t be read. Open this again to try once more.";
     }
+    if (turn !== turns || !mine.isConnected) return;
     const first = Math.min(from, Math.max(0, Math.ceil(hands.length / A_PAGE) - 1) * A_PAGE);
     const rows = made("ul");
     for (const hand of hands.slice(first, first + A_PAGE)) {
@@ -117,14 +125,14 @@ export function buildTable(
       const item = made("li");
       const what = made("span");
       what.append(made("strong", "", draft.title || names), made("small", "", `${GAMES[draft.game]?.title ?? ""}${draft.title ? ` · ${names}` : ""}${hand.isDone ? "" : " · not finished"}`));
-      const open = button(hand.isDone ? "Look" : "Go on", () => void send(hand, hand.isDone));
+      const open = button(hand.isDone ? "Look" : "Go on", () => void send(hand, { isLooked: hand.isDone }));
       open.setAttribute("aria-label", `${open.textContent}: ${draft.title || names}`);
       item.append(what, asked === hand.id
-        ? row("", "Remove it for good?", button("Remove", () => (app.record(NAMED + hand.id, null), void list(first))), button("Keep", () => void list(first)))
+        ? row("asked", "Remove it for good?", button("Remove", () => (app.record(NAMED + hand.id, null), void list(first))), button("Keep", () => void list(first)))
         : row("", open, bin(`Remove ${draft.title || names}`, () => void list(first, hand.id))));
       rows.append(item);
     }
-    const turn = (text: string, to: number) => {
+    const leaf = (text: string, to: number) => {
       const element = button(text, () => void list(to));
       element.disabled = to < 0 || to >= hands.length;
       return element;
@@ -134,10 +142,11 @@ export function buildTable(
       made("p", "hint", "Saw a hand on TV? Set up the players, tap in each move as it was played, then go over it step by step and ask the tutor about it."),
       ...(wrong ? [made("p", "wrong", wrong)] : []),
       rows,
-      ...(hands.length > A_PAGE ? [row("", turn("Newer", first - A_PAGE), `${first / A_PAGE + 1} of ${Math.ceil(hands.length / A_PAGE)}`, turn("Older", first + A_PAGE))] : []),
+      ...(hands.length > A_PAGE ? [row("", leaf("Newer", first - A_PAGE), `${first / A_PAGE + 1} of ${Math.ceil(hands.length / A_PAGE)}`, leaf("Older", first + A_PAGE))] : []),
       row("moves", button("New hand", () => setup({ id: Math.random().toString(36).slice(2, 12), at: "", draft: fresh(), isDone: false }), "main"), button("Back to the table", back)),
     );
-    arrive();
+    if (asked) main.querySelector<HTMLElement>(".asked button")?.focus({ preventScroll: true });
+    else arrive();
   }
 
   /** All 52, by suit. Those in play can't be chosen. */
@@ -181,8 +190,8 @@ export function buildTable(
     return element;
   }
 
-  /** The players, what they have, and the blinds. */
-  function setup(hand: Kept, wrong = "") {
+  /** The players, what they have, and the blinds. `lost` moves would go with the changes, and the learner has been told. */
+  function setup(hand: Kept, wrong = "", lost = 0) {
     const { draft } = hand;
     const amounts = { inputMode: "text", placeholder: "40k" } as const;
     // Nothing is no chips. What can't be read is less than that, and refused: the app passes no NaN on.
@@ -192,7 +201,7 @@ export function buildTable(
     let opened = -1;
     const seats = () => {
       const { dealt } = GAMES[draft.game];
-      const used = new Set(draft.seats.flatMap(({ cards }) => cards?.match(/../g) ?? []));
+      const used = new Set([...draft.seats.map(({ cards }) => cards ?? ""), ...draft.log.filter((move) => move[0] === "=").map((move) => move.slice(1))].flatMap((cards) => cards.match(/../g) ?? []));
       players.replaceChildren(
         ...draft.seats.map((seat, i) => {
           const box = made("fieldset");
@@ -264,31 +273,30 @@ export function buildTable(
       players,
       row("", add),
       made("p", "wrong", wrong),
-      row("moves", button(draft.log.length ? "Go on" : "Deal", () => void send(hand), "main"), button("All hands", () => void list())),
+      row("moves", button(draft.log.length ? "Go on" : "Deal", () => void send(hand, { lost }), "main"), button("All hands", () => void list())),
     );
     main.querySelector(".wrong")!.setAttribute("role", "alert");
     if (wrong) main.querySelector(".wrong")!.scrollIntoView({ block: "nearest" });
     else arrive();
   }
 
-  let isBusy = false;
-  /** Has the hand played through as far as it goes, and shows what comes next. */
-  async function send(hand: Kept, isLooked = false) {
-    if (isBusy) return;
-    isBusy = true;
+  /** Has the hand played through as far as it goes, and shows what comes next, or has `refuse` say why it can't be. */
+  async function send(hand: Kept, { isLooked = false, lost = 0, refuse = (why: string) => setup(hand, why) } = {}) {
+    const turn = ++turns;
+    const mine = main;
     let reply: ReturnType<typeof build> | null;
     try {
       reply = (await app.ask({ action: "build", hand: hand.draft })) as typeof reply;
     } catch {
       reply = null;
-    } finally {
-      isBusy = false;
     }
-    if (!main.isConnected) return;
-    if (!reply) return setup(hand, "The table didn’t answer. Try again.");
-    if (!("draft" in reply)) return setup(hand, reply.error);
+    if (turn !== turns || !mine.isConnected) return;
+    if (!reply) return refuse("The table didn’t answer. Try again.");
+    if (!("draft" in reply)) return refuse(reply.error);
+    const gone = hand.draft.log.length - reply.draft!.log.length;
+    if (gone > lost) return setup(hand, `With these changes the last ${gone === 1 ? "move or card" : `${gone} moves and cards`} can’t stand. Go on again to lose them, or All hands to leave the hand as it was.`, gone);
     const now: Kept = { ...hand, draft: reply.draft!, isDone: reply.next!.does === "done" };
-    keep(now);
+    if (!isLooked) keep(now);
     if (isLooked && now.isDone) look(now, reply as Reply);
     else table(now, reply as Reply);
   }
@@ -301,23 +309,24 @@ export function buildTable(
    *  characters, and half the rows would draw another hand: those of a long one are left out. */
   const tell = (block: string, about: string) => {
     const words = `The learner ${about}. It is a real hand they saw, not one they played: any player's decision may be gone over.`;
-    const rows = ` To show it or its start, the figure is these rows, copied: ${block}`;
+    const rows = ` To show it or its start, the figure is these rows, each on a line of its own, without the slashes: ${block.replaceAll("\n", " / ")}`;
     app.say(words.length + rows.length < 2000 ? words + rows : words);
   };
 
-  function table(hand: Kept, reply: Reply) {
+  function table(hand: Kept, reply: Reply, wrong = "") {
     const { draft } = hand;
     const { next, block, used } = reply;
     const shown = handIn(block);
     if (!shown) return;
     const name = (seat: number) => draft.seats[seat]!.name;
-    const step = (change: Partial<Draft>) => void send({ ...hand, draft: { ...draft, ...change } });
+    const step = (change: Partial<Draft>) => void send({ ...hand, draft: { ...draft, ...change } }, { refuse });
+    const refuse = (why: string) => table(hand, reply, why);
     const move = (text: string, sent: string, className = "") => button(text, () => step({ log: [...draft.log, sent] }), className);
     const { status, rows } = asks(next);
     const undo = button("Take back", () => {
       const { won, ...rest } = draft;
       const at = draft.seats.findLastIndex(({ shown }) => shown);
-      if (won !== undefined) return void send({ ...hand, draft: rest });
+      if (won) return void send({ ...hand, draft: won.length > 1 ? { ...rest, won: won.slice(0, -1) } : rest }, { refuse });
       if (at >= 0) return step({ seats: draft.seats.map(({ shown, ...seat }, i) => (i === at || !shown ? seat : { ...seat, shown })) });
       step({ log: draft.log.slice(0, -1) });
     });
@@ -325,8 +334,10 @@ export function buildTable(
     const board = made("div", "board");
     const state = made("p", "state", status);
     state.setAttribute("aria-live", "polite");
-    page(board, state, ...rows, row("quiet", undo, button("Players", () => setup(hand)), button("All hands", () => void list())));
-    if (reply.out) state.after(made("p", "hint", `${reply.out} who folded at once ${reply.out === 1 ? "isn’t" : "aren’t"} drawn, for room.`));
+    const refused = made("p", "wrong", wrong);
+    refused.setAttribute("role", "alert");
+    page(board, state, refused, ...rows, row("quiet", undo, button("Players", () => setup(hand)), button("All hands", () => void list())));
+    if (reply.out) state.after(made("p", "hint", `${reply.out === 1 ? "1 player without a bet isn’t" : `${reply.out} players without a bet aren’t`} drawn, for room.`));
     draw(board, presentation(shown, shown.frames.length - 1, dark).still.svg, true);
     tell(block, next.does === "done" ? "has just set up a hand" : "is setting up a hand, and is not done yet");
     main.querySelector<HTMLElement>(".moves .main,.deck button:enabled")?.focus({ preventScroll: true });
@@ -375,7 +386,7 @@ export function buildTable(
           rows: [deck(dealt, new Set(used), [], (cards) => cards.length === dealt && tell(next.seat, cards.join(""))), row("moves", button("Not shown", () => tell(next.seat, "-")))],
         };
       }
-      if (next.does === "winner") return { status: "Nobody showed. Who won the pot?", rows: [row("moves", ...next.seats.map((seat) => button(name(seat), () => step({ won: seat }))))] };
+      if (next.does === "winner") return { status: `Nobody showed. Who won the pot of ${said(next.chips)}?`, rows: [row("moves", ...next.seats.map((seat) => button(name(seat), () => step({ won: [...(draft.won ?? []), seat] }))))] };
       return { status: next.result, rows: [row("moves", button("Go over it", () => look(hand, reply), "main"))] };
     }
   }

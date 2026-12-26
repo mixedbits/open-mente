@@ -27,7 +27,7 @@ try {
       events.push(data);
       if (data.type === "record") data.data === null ? kept.delete(data.key) : kept.set(data.key, { data: data.data, at: new Date(1.8e12 + 6e4 * events.length).toISOString() });
       if (data.type === "records") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: [...kept].map(([id, each]) => ({ id, ...each })) }, "*");
-      if (data.type === "ask") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: await askPoker(data.data) }, "*");
+      if (data.type === "ask") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: (await new Promise((go) => setTimeout(go, window.slow)), await askPoker(data.data)) }, "*");
     };
   });
   await page.locator("iframe").evaluate((el, x) => new Promise((done) => ((el.onload = () => done(true)), (el.srcdoc = x))), html);
@@ -162,13 +162,30 @@ try {
   await press("Not shown");
   await says("What did P2 have?");
   await press("Not shown");
-  await says("Who won the pot?");
+  await says("Who won the pot of 400?");
   await press("P2");
   await says("P2 wins 400.");
   await press("Players");
   await picture("players-wide");
+  // The board's cards can't be given to a player, and moves are never lost without a word.
+  await frame.getByRole("button", { name: /^Cards of/ }).nth(0).click();
+  assert(await frame.getByRole("button", { name: "2 of clubs" }).isDisabled());
+  await stack.nth(0).fill("100");
+  const logged = () => page.evaluate(() => [...kept.values()].at(-1).data.draft.log.length);
+  const all = await logged();
+  await press("Go on");
+  await frame.getByText("can’t stand").waitFor();
+  assert.equal(await logged(), all);
+  await stack.nth(0).fill("20k");
   await press("Go on");
   await says("P2 wins 400.");
+  // An answer that comes after the learner has gone elsewhere is dropped.
+  await page.evaluate(() => (window.slow = 400));
+  await press("Take back");
+  await press("Players");
+  await page.waitForTimeout(600);
+  await frame.getByRole("heading", { name: "The players" }).waitFor();
+  await page.evaluate(() => (window.slow = 0));
   await press("All hands");
   await press("Remove P1, P2");
   await frame.getByText("Remove it for good?").waitFor();
