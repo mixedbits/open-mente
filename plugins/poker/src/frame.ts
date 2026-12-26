@@ -21,6 +21,8 @@ declare const openmente: {
   keep(state: unknown, words: string): void;
   give(text: string): void;
   ask(data: unknown): Promise<unknown>;
+  record(id: string, data: unknown): void;
+  records(): Promise<{ id: string; at: string; data: unknown }[]>;
 };
 
 function renderReview(root: HTMLElement, analysis: typeof strategy) {
@@ -93,12 +95,12 @@ openmente.onShow((root, shown) => {
     let kept = shown.kept;
     const lesson = () =>
       replayTable(root, hand, shown.dark, shown.graded, kept, openmente.keep, {
-        canFrom: (step) => spotAt(shown.block, hand, step) !== undefined,
+        canFrom: (step) => spotAt(hand, step) !== undefined,
         play: (step) => play({ action: "from", block: shown.block, step }, step),
       });
     const play = (first: Parameters<typeof playTable>[2], step: number) => {
       kept = { step };
-      playTable(root, shown.dark, first, { ask: openmente.ask, keep: (state, words) => openmente.keep({ ...(state as object), step }, words) }, () => {
+      playTable(root, shown.dark, first, { ...openmente, keep: (state, words) => openmente.keep({ ...(state as object), step }, words) }, () => {
         lesson();
         openmente.keep(kept, presentation(hand, step).still.words);
       });

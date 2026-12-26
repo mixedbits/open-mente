@@ -1,6 +1,6 @@
 {
   "name": "@openmente/plugin-poker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -12,8 +12,8 @@
   "dependencies": {
     "@openmente/plugin-sdk": "workspace:*",
     "@openmente/simulation-sdk": "workspace:*",
-    "figurefactory": "github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1",
-    "figurefactory-poker": "github:mixedbits/figure-factory#6188abe0cb3647a92ccb8cef1750c77f17e317f1&path:/packages/poker"
+    "figurefactory": "github:mixedbits/figure-factory#c761df87786b7bbacaab35d873c1d31ae252de50",
+    "figurefactory-poker": "github:mixedbits/figure-factory#c761df87786b7bbacaab35d873c1d31ae252de50&path:/packages/poker"
   },
   "devDependencies": {
     "esbuild": "0.28.1"

@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { deck } from "./equity.ts";
-import { boardAt, GAMES, hasBoard, isStud, lastStreet, type Game } from "./games.ts";
+import { codeOf } from "./code.ts";
+import { boardAt, DEPTHS, GAMES, hasBoard, isStud, lastStreet, PLAIN, sizesOf, TIMES, type Game, type Stakes } from "./games.ts";
 import { decide, shares, sharesThrowing } from "./opponent.ts";
 import type { View } from "./playout.ts";
 import { cardsIn, categoryOf, handOf, legal, netOf, played, thrown, type Deal, type Seat, type State } from "./rules.ts";
@@ -11,6 +12,11 @@ export interface Session {
   deal: Deal;
   /** The game of the next hand. */
   game: Game;
+  /** What the next hand is played for. */
+  stakes?: Stakes;
+  /** The session its hands are kept under, and how many hands were dealt in it. */
+  session: string;
+  dealt: number;
   /** The step of a lesson's hand that is played on from. */
   from?: { block: string; step: number };
   /** A decision of this hand was taken back, so it doesn't count. */
@@ -26,6 +32,9 @@ export interface Session {
 }
 const MOST_PAST = 4;
 const LONGEST_PAST = 240;
+/** With its code after it. */
+const LONGEST_CODED = LONGEST_PAST + 500;
+const MOST_WORDS = 2000;
 const random = () => randomInt(2 ** 32) / 2 ** 32;
 const percent = (share: number) => Math.round(share * 100) + "%";
 const chips = (n: number) => `${n} ${n === 1 ? "chip" : "chips"}`;
@@ -53,9 +62,10 @@ export function coach(view: View, move: string): { said: string; short: string }
   return { said: `Pot odds: ${call} to win ${before.pot}, so a call needs ${percent(need)}. Your share was ${about}. ${worth}`, short: `${short}, call ${call} needs ${percent(need)}.` };
 }
 
-function fresh(game: Game, isButton: boolean): Deal {
-  return { game, isButton, cards: shuffled(deck).slice(0, cardsIn(game)), log: [] };
+function fresh(game: Game, isButton: boolean, stakes?: Stakes): Deal {
+  return { game, isButton, cards: shuffled(deck).slice(0, cardsIn(game)), log: [], ...(stakes ? { stakes } : {}) };
 }
+const newSession = () => randomInt(2 ** 47).toString(36);
 function shuffled(from: readonly string[]): string[] {
   const cards = [...from];
   for (let i = 0; i < cards.length - 1; i++) {
@@ -90,13 +100,13 @@ function goOn(game: Session): Session {
       game.won += net;
       game.hands++;
     }
-    game.past = [...game.past, `${state.game === "holdem" ? "" : GAMES[state.game].title + ", "}${handOf(game.deal, state, 0).join(" ")}${state.board.length ? " on " + state.board.join(" ") : ""}: ${signed(net)}${game.isTaken ? " (a move taken back)" : ""}. ${game.decisions.join(" ")}`.slice(0, LONGEST_PAST).trim()].slice(-MOST_PAST);
+    game.past = [...game.past, `${state.game === "holdem" ? "" : GAMES[state.game].title + ", "}${handOf(game.deal, state, 0).join(" ")}${state.board.length ? " on " + state.board.join(" ") : ""}: ${signed(net)}${game.isTaken ? " (a move taken back)" : ""}. ${game.decisions.join(" ")}`.slice(0, LONGEST_PAST).trim() + (spot ? "" : ` Code ${codeOf(tableOf(game.deal, state).block)}`)].slice(-MOST_PAST);
   }
   return game;
 }
-function begin(deal: Deal, before?: Pick<Session, "from"> & Partial<Session>): Session {
-  const { won = 0, hands = 0, past = [], from } = before ?? {};
-  return goOn({ deal, game: before?.game ?? deal.game, won, hands, past, decisions: [], ...(from ? { from } : {}) });
+function begin(deal: Deal, before?: Partial<Session>): Session {
+  const { won = 0, hands = 0, past = [], from, stakes, session = newSession(), dealt = 0 } = before ?? {};
+  return goOn({ deal, game: before?.game ?? deal.game, won, hands, past, session, dealt: dealt + 1, decisions: [], ...(stakes ? { stakes } : {}), ...(from ? { from } : {}) });
 }
 /** How many of the moves come before the learner's last one; undefined when there is none to take back. */
 function beforeLast({ log, start }: Deal, { moves }: State): number | undefined {
@@ -121,6 +131,12 @@ function takeBack(game: Session, state: State): Session | null {
 }
 
 const isGame = (value: unknown): value is Game => typeof value === "string" && Object.hasOwn(GAMES, value);
+/** The usual sizes are left out. */
+function stakesIn(value: unknown): Stakes | undefined {
+  const { times, depth } = (value ?? {}) as Stakes;
+  if (!TIMES.includes(times as never) || !DEPTHS.includes(depth as never)) throw Error("These stakes can't be played.");
+  return times === PLAIN.times && depth === PLAIN.depth ? undefined : { times, depth };
+}
 const isText = (value: unknown, longest: number) => typeof value === "string" && value.length <= longest;
 const isTexts = (list: unknown, most: number, longest: number): list is string[] => Array.isArray(list) && list.length <= most && list.every((text) => isText(text, longest));
 export function restore(kept: unknown): Session {
@@ -139,25 +155,29 @@ export function restore(kept: unknown): Session {
     !Number.isInteger(s.won) ||
     !Number.isInteger(s.hands) ||
     s.hands < 0 ||
-    !isTexts(s.past, MOST_PAST, LONGEST_PAST) ||
+    !isTexts(s.past, MOST_PAST, LONGEST_CODED) ||
     !isTexts(s.decisions, 40, 80) ||
     (s.said !== undefined && !isText(s.said, 400))
   )
     throw Error("This table can't be read any more.");
   const from = s.from && { block: s.from.block, step: s.from.step };
   const spot = from && readSpot(from.block, from.step);
-  const deal: Deal = { game, isButton, cards, log, ...(spot ? { start: spot.start } : {}) };
+  const [stakes, next] = [s.deal.stakes, s.stakes].map((each) => (each === undefined ? undefined : stakesIn(each)));
+  const deal: Deal = { game, isButton, cards, log, ...(spot ? { start: spot.start } : {}), ...(stakes ? { stakes } : {}) };
   const state = played(deal);
   if (spot && (game !== "holdem" || spot.isButton !== isButton || [...spot.hand, ...spot.start.board].some((card, i) => card !== cards[i < 2 ? i : i + 2]))) throw Error("This table can't be read any more.");
   if (!state || state.toAct === 1) throw Error("This table can't be read any more.");
-  return { deal, game: s.game, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
+  // A table kept before its hands were has no session yet.
+  const isKept = isText(s.session, 12) && /^[a-z0-9]+$/.test(s.session) && Number.isInteger(s.dealt) && s.dealt > 0;
+  return { deal, game: s.game, ...(next ? { stakes: next } : {}), session: isKept ? s.session : newSession(), dealt: isKept ? s.dealt : s.hands + 1, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
 }
 
 const [YOU, THEM] = ["You", "Opponent"] as const;
 /** The hand as the learner sees it, in the writing of a recorded table, and how many steps that has. */
 function tableOf(deal: Deal, state: State, spot?: Spot): { block: string; steps: number } {
   const { game, isButton, cards, start } = deal;
-  const { title, streets: named, stack, forced, dealt } = GAMES[game];
+  const { title, streets: named, dealt } = GAMES[game];
+  const { stack, forced } = sizesOf(game, deal.stakes);
   const names = spot?.names ?? [YOU, THEM];
   const [you, them] = names;
   const hidden = (n: number) => "??".repeat(n);
@@ -183,7 +203,7 @@ function tableOf(deal: Deal, state: State, spot?: Spot): { block: string; steps:
   const show = (seat: Seat) => (isStud(game) ? (seat ? hidden(2) + cards[9] : cards.slice(0, 3).join("")) : seat ? "" : cards.slice(0, dealt).join(""));
   const seats = spot?.seats ?? ([0, 1] as const).map((seat) => ({ id: names[seat]!, stack }));
   const heading = spot ? spot.title : title;
-  const rows = ["kind: poker.table", ...(heading ? [`title: ${heading}`] : []), ...(game === "holdem" ? [] : [`game ${game}`]), ...seats.map(({ id, stack }) => `seat ${id} ${stack} ${id === you ? show(0) : id === them ? show(1) : ""}`.trim())];
+  const rows = ["kind: poker.table", ...(heading ? [`title: ${heading}`] : []), ...(spot ? [] : ["burn true"]), ...(game === "holdem" ? [] : [`game ${game}`]), ...seats.map(({ id, stack }) => `seat ${id} ${stack} ${id === you ? show(0) : id === them ? show(1) : ""}`.trim())];
   let shown: string[] = [];
   if (state.end) {
     const { isShown, won, high, low } = state.end;
@@ -204,7 +224,8 @@ const drew = (move: string) => (move.length > 1 ? `drew ${move.length - 1}` : "s
 export function seen(game: Session) {
   const { deal } = game;
   const state = played(deal)!;
-  const { title, streets, stack, forced, limit } = GAMES[deal.game];
+  const { title, streets, limit } = GAMES[deal.game];
+  const { stack, forced } = sizesOf(deal.game, deal.stakes);
   const hand = handOf(deal, state, 0);
   // Two cards alone say nothing yet.
   const made = categoryOf(deal.game, hand, state.board);
@@ -239,8 +260,12 @@ export function seen(game: Session) {
     game.isTaken && !end ? "They took a decision of this hand back." : "",
     game.said ? `Said of the ${end ? "last decision" : "decision before this one, whose share is another"}: ${game.said}` : "",
     `${signed(game.won)} chips over ${game.hands} ${game.hands === 1 ? "hand" : "hands"}.`,
-    game.past.length ? `Last hands: ${game.past.join(" | ")}` : "",
   ];
+  // The oldest go first where there is no room: a code cut short is none.
+  const said = words.filter(Boolean).join(" ").slice(0, MOST_WORDS);
+  let past = game.past;
+  const last = () => (past.length ? ` Last hands: ${past.join(" | ")}` : "");
+  while (said.length + last().length > MOST_WORDS) past = past.slice(1);
   return {
     block,
     steps,
@@ -258,11 +283,13 @@ export function seen(game: Session) {
     /** What puts one of the two all in. */
     all: Math.min(state.paid[0] + state.stacks[0], state.paid[1] + state.stacks[1]),
     result,
-    words: words.filter(Boolean).join(" ").slice(0, 2000),
+    words: said + last(),
+    /** A hand that is over, for the history. */
+    ...(end && !spot ? { finished: { n: game.dealt, code: codeOf(block), net, decisions: game.decisions.join(" ").slice(0, 300), ...(game.isTaken ? { isTaken: true } : {}) } } : {}),
   };
 }
 
-/** What the frame asks for: a first table, a lesson's hand from a step, one that was kept, the next hand, another game, a decision taken back, or the learner's move and the opponent's answer to it. */
+/** What the frame asks for: a first table, a lesson's hand from a step, one that was kept, the next hand, another game or other stakes, a new session, a decision taken back, or the learner's move and the opponent's answer to it. */
 export function practice(data: unknown) {
   const { action, state, block, step, value } = data as { action?: unknown; state?: unknown; block?: unknown; step?: unknown; value?: unknown };
   if (typeof action !== "string") return null;
@@ -271,19 +298,25 @@ export function practice(data: unknown) {
   const showDealt = (game: Session) => show(game, seen({ ...game, deal: { ...game.deal, log: [] } }).steps - 1);
   if (action === "deal") return showDealt(begin(fresh("holdem", true)));
   if (action === "from") return typeof block === "string" && Number.isInteger(step) ? showDealt(begin(freshFrom(readSpot(block, step as number)), { from: { block, step: step as number } })) : null;
-  const game = restore(state);
+  let game = restore(state);
   const { steps } = seen(game);
   if (action === "resume") return show(game, steps - 1);
   const now = played(game.deal)!;
-  if (action === "game") {
-    if (!isGame(value) || game.from) return null;
-    game.game = value;
+  if (action === "new") return game.from ? null : showDealt(begin(fresh(game.game, !game.deal.isButton, game.stakes), { game: game.game, ...(game.stakes ? { stakes: game.stakes } : {}) }));
+  if (action === "game" || action === "stakes") {
+    if (game.from) return null;
+    if (action === "stakes") {
+      const { stakes: _, ...rest } = game;
+      const stakes = stakesIn(value);
+      game = { ...rest, ...(stakes ? { stakes } : {}) };
+    } else if (isGame(value)) game.game = value;
+    else return null;
     // A hand the learner has done nothing in yet makes way for it.
-    return now.end || beforeLast(game.deal, now) === undefined ? showDealt(begin(fresh(value, !game.deal.isButton), game)) : show(game, steps - 1);
+    return now.end || beforeLast(game.deal, now) === undefined ? showDealt(begin(fresh(game.game, !game.deal.isButton, game.stakes), { ...game, dealt: game.dealt - (now.end ? 0 : 1) })) : show(game, steps - 1);
   }
   if (action === "next") {
     const spot = spotOf(game);
-    return now.end ? showDealt(begin(spot ? freshFrom(spot) : fresh(game.game, !game.deal.isButton), game)) : null;
+    return now.end ? showDealt(begin(spot ? freshFrom(spot) : fresh(game.game, !game.deal.isButton, game.stakes), game)) : null;
   }
   if (action === "back") {
     const before = takeBack(game, now);

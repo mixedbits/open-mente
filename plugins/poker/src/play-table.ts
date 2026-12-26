@@ -1,27 +1,28 @@
 import { controlStyles } from "@openmente/simulation-sdk/controls";
-import { GAMES } from "./games.ts";
+import { DEPTHS, GAMES, isStud, PLAIN, sizesOf, TIMES, type Stakes } from "./games.ts";
+import { history, type Finished, type Session } from "./history.ts";
+import { replayTable } from "./lesson-table.ts";
+import { draw } from "./motion.ts";
 import type { practice } from "./practice.ts";
 import { presentation, readTable } from "./table.ts";
 import { theme } from "./theme.ts";
 
-type Reply = NonNullable<ReturnType<typeof practice>>;
+export type Reply = NonNullable<ReturnType<typeof practice>>;
 interface App {
   ask(data: unknown): Promise<unknown>;
   keep(state: unknown, words: string): void;
+  record(id: string, data: unknown): void;
+  records(): Promise<{ id: string; at: string; data: unknown }[]>;
 }
 const STEP = 650;
-
-/** FigureFactory gives the button to the first seat, which is the learner's, the nearest. Here it goes to whoever has it. */
-export function buttonAt(svg: string, isButton: boolean): string {
-  if (isButton) return svg;
-  const disc = /<circle cx="-80"[^>]*\/><circle cx="-80"[^>]*\/><text x="-80"[^>]*>D<\/text>/;
-  const [found] = disc.exec(svg) ?? [];
-  if (!found) return svg;
-  const [before, after] = svg.split(found) as [string, string];
-  // Both badges are drawn one after the other: the opponent's ends the next group.
-  const end = after.indexOf("</g>", after.indexOf("</g>") + 1);
-  return (before + after.slice(0, end) + found + after.slice(end)).replace("You (dealer)", "You").replace(/Opponent, /, "Opponent (dealer), ");
-}
+const A_PAGE = 5;
+const SUITS: Record<string, string> = { c: "♣", d: "♦", h: "♥", s: "♠" };
+const MOVES: Record<string, string> = { f: "fold", k: "check", c: "call", b: "bet ", r: "raise to " };
+/** The coach's notes are kept short, for the tutor: `turn: r40, share 61%.` Here in words. */
+const inWords = (decisions: string) =>
+  decisions.replace(/\b(\w+): ([fkcbrd])(\d*),/g, (_, street: string, move: string, n: string) =>
+    `${street === "pre" ? "Before the flop" : street[0]!.toUpperCase() + street.slice(1)}: ${move === "d" ? (n ? `draw ${n.length}` : "stand pat") : MOVES[move] + n},`);
+const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`;
 
 function made<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -36,8 +37,11 @@ function button(text: string, act: () => void, className = ""): HTMLButtonElemen
   return element;
 }
 
+/** One for the page, however often the table is drawn: it knows what was kept a moment ago. */
+let past: ReturnType<typeof history> | undefined;
+
 /** A table for two against the plugin's opponent. The worker holds the rules; this draws what it says and sends the moves. */
-export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: () => void) {
+export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: () => void, opened: "" | "stakes" | "hands" = "") {
   root.innerHTML = `<style>
     ${theme(dark)}
     ${controlStyles}
@@ -48,8 +52,8 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     .moves button{flex:1 1 90px;min-height:42px}
     .sizes>*{flex:1 1 60px}
     .sizes input[type=range]{flex:1 1 100%;margin:0}
-    .quiet label{display:flex;align-items:center;gap:6px;font-size:13px}
-    .quiet select{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:4px 6px;max-width:100%}
+    .quiet label,.panel label{display:flex;align-items:center;gap:6px;font-size:13px}
+    .quiet select,.panel select{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:4px 6px;max-width:100%}
     .cards button{flex:1 1 44px;font-size:16px;min-height:46px}
     .cards button[aria-pressed=true]{background:var(--soft);border-color:var(--sim-accent);opacity:.65;text-decoration:line-through}
     .quiet{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
@@ -57,6 +61,21 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     .said{box-sizing:border-box;margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--line)}
     .said:empty{border-color:transparent}
     .aloud{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+    .quiet button[aria-expanded=true]{background:var(--soft)}
+    .panel{border-top:1px solid var(--line);margin-top:10px;padding:10px 0 4px;font-size:13px}
+    .panel:empty{display:none}
+    /* The room kept for the coach isn't left empty above an open panel. */
+    .said:empty:has(+ .panel:not(:empty)){min-height:0!important;margin:0;padding:0;border:0}
+    .panel p{margin:6px 0;opacity:.8}
+    .panel ul{list-style:none;margin:4px 0;padding:0}
+    .panel li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+    .panel li>span:first-child{flex:1 1 0;min-width:0}
+    .panel li small{display:block;opacity:.75}
+    .panel .card{white-space:nowrap;font-weight:600}
+    .panel .red{color:${dark ? "#ff9aa5" : "#b81f3a"}}
+    .panel .sim-controls{justify-content:flex-start;margin:4px 0}
+    .panel .sim-controls button{font-size:13px;font-weight:500}
+    .panel svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;vertical-align:-3px}
     .sim-controls .main,.sim-controls .main:enabled:hover{background:var(--sim-accent);color:var(--sim-on-accent);border-color:transparent}
   </style><main class="play"><div></div></main>`;
   const main = root.querySelector("main")!;
@@ -71,9 +90,15 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   const controls = made("div");
   const said = made("p", "said");
   said.setAttribute("aria-live", "polite");
-  main.append(state, controls, said, aloud);
+  const panel = made("section", "panel");
+  main.append(state, controls, said, panel, aloud);
+  past ??= history(app);
+  const hands = past;
+  let isOpen = opened;
+  /** The session looked at, and how far down its hands; and whether to remove it is being asked. */
+  let looked = { session: "", page: 0, isAsked: false };
   // A key held down presses once, and doesn't go on to the next decision.
-  controls.addEventListener("keydown", (event) => event.repeat && event.key === "Enter" && event.preventDefault());
+  main.addEventListener("keydown", (event) => event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement && event.preventDefault());
   let isBusy = false;
   let wasPicking = false;
   const leaving = () => (leave ? [button("Return to lesson", leave)] : []);
@@ -95,8 +120,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     if (isBusy) return;
     isBusy = true;
     const hadFocus = controls.contains(document.activeElement);
-    wasPicking = document.activeElement instanceof HTMLSelectElement;
-    for (const control of controls.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select")) control.disabled = true;
+    wasPicking = hadFocus && document.activeElement instanceof HTMLSelectElement;
+    const chosen = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+    for (const control of main.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select")) control.disabled = true;
     try {
       const reply = (await app.ask({ action, ...(game ? { state: game } : {}), ...more })) as Reply | null;
       if (!reply) throw Error("This table can't be read any more.");
@@ -105,7 +131,10 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       app.keep({ game: reply.game }, reply.words);
       const news = await show(reply, action === "resume");
       if (!main.isConnected) return;
+      // A hand is kept once it is over, and not when a move of it is taken back. Playing on from a lesson isn't a session.
+      if (!leave && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
       tell(reply, hadFocus);
+      if (chosen) panel.querySelector<HTMLElement>(`[data-key="${chosen}"]`)?.focus({ preventScroll: true });
       aloud.textContent = [...news, status.textContent].join(" ");
     } catch (error) {
       if (!main.isConnected) return;
@@ -125,9 +154,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     said.textContent = reply.game.said ?? "";
     for (let step = isStill ? last : Math.min(reply.from, last); step <= last && main.isConnected; step++) {
       const { view, still } = presentation(table.hand, step, dark);
-      board.innerHTML = leave ? still.svg : buttonAt(still.svg, reply.isButton);
+      const moves = draw(board, still.svg, isStill);
       status.textContent = view.action === view.street ? view.street : view.action.replace(" · ", ": ");
-      if (step < last) await new Promise((resolve) => setTimeout(resolve, STEP));
+      if (step < last) await new Promise((resolve) => setTimeout(resolve, Math.max(STEP, moves + 200)));
     }
     return table.hand.frames.slice(reply.from, reply.steps).flatMap(({ action, actor, street, board: cards }, i, all) =>
       actor === reply.names[1] ? [action.replace(" · ", " ") + "."] : action === street && cards.length > (all[i - 1]?.board.length ?? 0) ? [`${street}: ${cards.join(" ")}.`] : [],
@@ -143,14 +172,138 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     label.append(select);
     return label;
   }
+  const opener = (name: "stakes" | "hands", text: string, game: Reply["game"]) => {
+    const element = button(text, () => {
+      isOpen = isOpen === name ? "" : name;
+      looked = { session: "", page: 0, isAsked: false };
+      for (const each of controls.querySelectorAll("[aria-expanded]")) each.setAttribute("aria-expanded", String(each === element && isOpen === name));
+      void unfold(game);
+    });
+    element.setAttribute("aria-expanded", String(isOpen === name));
+    return element;
+  };
+  async function unfold(game: Reply["game"]) {
+    if (isOpen === "stakes") return panel.replaceChildren(...stakes(game));
+    if (!isOpen) return panel.replaceChildren();
+    try {
+      const sessions = await hands.sessions();
+      if (isOpen === "hands" && main.isConnected) panel.replaceChildren(...handList(sessions, game));
+    } catch {
+      panel.replaceChildren(made("p", "", "Your hands couldn't be read. Open this again to try once more."));
+    }
+  }
+  function choice(label: string, key: string, options: [text: string, value: number][], now: number, chose: (value: number) => void) {
+    const select = made("select");
+    for (const [text, value] of options) select.append(new Option(text, String(value), false, value === now));
+    select.dataset.key = key;
+    select.onchange = () => chose(Number(select.value));
+    const element = made("label", "", label);
+    element.append(select);
+    return element;
+  }
+  function stakes(game: Reply["game"]): HTMLElement[] {
+    const { limit } = GAMES[game.game];
+    const now = game.stakes ?? PLAIN;
+    const depth = limit === "fixed" ? Math.max(1, now.depth) : now.depth;
+    const change = (more: Partial<Stakes>) => void send("stakes", game, { value: { ...now, depth, ...more } });
+    const sizes = TIMES.map((times): [string, number] => {
+      const { forced, bets } = sizesOf(game.game, { times, depth: 1 });
+      return [bets ? `${bets[0]} and ${bets.at(-1)}${isStud(game.game) ? `, antes ${forced[0]}` : `, blinds ${forced.join(" and ")}`}` : forced.join(" and "), times];
+    });
+    const chips = DEPTHS.filter((each) => limit !== "fixed" || each >= 1).map((each): [string, number] => {
+      const { stack, forced, bets } = sizesOf(game.game, { times: now.times, depth: each });
+      return [`${stack} chips, ${stack / (bets?.[0] ?? forced[1])} ${bets ? "small bets" : "big blinds"}`, each];
+    });
+    const isLater = JSON.stringify(game.stakes) !== JSON.stringify(game.deal.stakes);
+    return [
+      row("", choice(limit === "fixed" ? "Bets" : "Blinds", "times", sizes, now.times, (times) => change({ times }))),
+      row("", choice("Each starts with", "depth", chips, depth, (each) => change({ depth: each }))),
+      ...(isLater ? [made("p", "", "These come with the next hand.")] : []),
+      row("", button("New session", () => void send("new", game))),
+      made("p", "", "The count starts again. The hands you played stay under Hands."),
+    ];
+  }
+  function cardsOf(text: string): HTMLElement[] {
+    return (text.match(/../g) ?? []).filter((card) => card !== "??").map((card) => made("span", `card${/[dh]/.test(card[1]!) ? " red" : ""}`, card[0]! + SUITS[card[1]!]! + " "));
+  }
+  function handList(sessions: Session[], game: Reply["game"]): HTMLElement[] {
+    const session = sessions.find(({ id }) => id === (looked.session || game.session)) ?? (looked.session ? sessions[0] : undefined);
+    const again = () => panel.replaceChildren(...handList(sessions, game));
+    const when = (at: string) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const total = (all: Finished[]) => all.reduce((sum, { net, isTaken }) => sum + (isTaken ? 0 : net), 0);
+    const about = ({ id, at, hands: all }: Session) => `${id === game.session ? "This session" : when(at)}, ${all.length} ${all.length === 1 ? "hand" : "hands"}, ${signed(total(all))}`;
+    const options = sessions.map((each, i): [string, number] => [about(each), i]);
+    if (!sessions.some(({ id }) => id === game.session)) options.unshift(["This session, no hands yet", -1]);
+    const pick = choice("Session", "session", options, session ? sessions.indexOf(session) : -1, (i) => {
+      looked = { session: sessions[i]?.id ?? "", page: 0, isAsked: false };
+      again();
+      panel.querySelector<HTMLElement>("[data-key=session]")?.focus({ preventScroll: true });
+    });
+    if (!session) return [row("", pick), made("p", "", "A hand is kept here once it is over.")];
+    const { page } = looked;
+    const list = made("ul");
+    for (const hand of session.hands.slice(page * A_PAGE, (page + 1) * A_PAGE)) {
+      const [id = "", , yours = "", , ...streets] = hand.code.split(";");
+      const board = streets.flatMap((street) => (/^(?:[2-9TJQKA][cdhs])+\//.test(street) ? street.split("/")[0]! : [])).join("");
+      const item = made("li");
+      const what = made("span");
+      what.append(...cardsOf(yours), ...(board ? ["on ", ...cardsOf(board)] : []), made("small", "", `Hand ${hand.n}${id === "holdem" ? "" : ` · ${GAMES[id as keyof typeof GAMES]?.title ?? id}`}${hand.isTaken ? " · a move taken back, not counted" : ""}`));
+      const look = button("Replay", () => replayHand(hand, game));
+      look.setAttribute("aria-label", `Replay hand ${hand.n}`);
+      const play = made("span", "sim-controls");
+      play.append(look);
+      item.append(what, made("strong", "", signed(hand.net)), play);
+      list.append(item);
+    }
+    const pages = Math.ceil(session.hands.length / A_PAGE);
+    const turn = (text: string, to: number) => {
+      const element = button(text, () => {
+        looked.page = to;
+        again();
+        const [same, other] = [text, text === "Newer" ? "Older" : "Newer"].map((name) => panel.querySelector<HTMLButtonElement>(`[data-key=${name}]`));
+        (same!.disabled ? other : same)!.focus({ preventScroll: true });
+      });
+      element.dataset.key = text;
+      element.disabled = to < 0 || to >= pages;
+      return element;
+    };
+    const ask = (isAsked: boolean) => () => {
+      looked.isAsked = isAsked;
+      again();
+      panel.querySelector<HTMLElement>("[data-key=remove]")?.focus({ preventScroll: true });
+    };
+    const bin = button("", ask(true));
+    bin.dataset.key = "remove";
+    bin.setAttribute("aria-label", "Remove this session's hands");
+    bin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+    const keepIt = button("Keep them", ask(false));
+    keepIt.dataset.key = "remove";
+    const acts = looked.isAsked
+      ? [made("span", "", "Remove these hands for good?"), button("Remove", () => void hands.remove(session.id).then(() => {
+        looked = { session: "", page: 0, isAsked: false };
+        return unfold(game);
+      })), keepIt]
+      : [...(pages > 1 ? [turn("Newer", page - 1), made("span", "", `${page + 1} of ${pages}`), turn("Older", page + 1)] : []), bin];
+    return [row("", pick), list, row("", ...acts)];
+  }
+  /** A hand that is over, step by step in the table's place, with what the coach noted. */
+  function replayHand({ n, code, net, decisions }: Finished, game: Reply["game"]) {
+    const table = readTable(`kind: poker.table\ntitle: Hand ${n}, ${signed(net)}\nhand: ${code}`);
+    if (table.drill) return;
+    const { hand } = table;
+    const keep = (_: unknown, words: string) => app.keep({ game }, `The learner looks back at hand ${n} of their practice, ${signed(net)}. Code ${code} The coach noted: ${decisions} The step shown: ${words}`.slice(0, 2000));
+    const back = button("Back to the table", () => playTable(root, dark, { action: "resume", state: game }, app, undefined, "hands"));
+    replayTable(root, hand, dark, false, undefined, keep, undefined, [...(decisions ? [made("p", "", `What the coach noted. ${inWords(decisions)}`)] : []), row("", back)]);
+    keep(undefined, presentation(hand, 0).still.words);
+    back.focus({ preventScroll: true });
+  }
   /** In 2–7: which cards go. */
   function throws(cards: string[], news: string, game: Reply["game"]) {
     status.textContent = `${news ? news + " " : ""}Which cards do you throw away?`;
     const chosen = new Set<number>();
     const draw = button("Stand pat", () => void send("d" + [...chosen].sort().join(""), game), "main");
-    const suits: Record<string, string> = { c: "♣", d: "♦", h: "♥", s: "♠" };
     const places = cards.map((card, i) => {
-      const element = button(card[0]! + suits[card[1]!]!, () => {
+      const element = button(card[0]! + SUITS[card[1]!]!, () => {
         if (!chosen.delete(i + 1)) chosen.add(i + 1);
         element.setAttribute("aria-pressed", String(chosen.has(i + 1)));
         draw.textContent = chosen.size ? `Draw ${chosen.size}` : "Stand pat";
@@ -163,8 +316,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
 
   function tell(reply: Reply, hadFocus: boolean) {
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
-    tally.textContent = game.hands ? `${game.won > 0 ? "+" : game.won < 0 ? "−" : ""}${Math.abs(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
-    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game)]))];
+    tally.textContent = game.hands ? `${signed(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
+    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), opener("stakes", "Stakes", game), opener("hands", "Hands", game)]))];
+    void unfold(game);
     if (throwing) return offer(hadFocus, ...throws(throwing, news, game), ...quiet);
     if (!can) {
       status.textContent = result;
@@ -179,7 +333,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     let to = raise.min;
     const raising = button("", () => void send((top ? "r" : "b") + to, game));
     const slider = made("input");
-    Object.assign(slider, { type: "range", min: String(raise.min), max: String(raise.max), step: "1" });
+    Object.assign(slider, { type: "range", min: String(raise.min), max: String(raise.max), step: String(sizesOf(game.deal.game, game.deal.stakes).forced[0]) });
     slider.setAttribute("aria-label", top ? "Raise to" : "Bet");
     const set = (chips: number) => {
       to = Math.min(raise.max, Math.max(raise.min, chips));

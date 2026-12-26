@@ -1,5 +1,5 @@
 import { categoryAt, deck, rank } from "./equity.ts";
-import { boardAt, GAMES, hasBoard, isStud, lastStreet, type Game } from "./games.ts";
+import { boardAt, GAMES, hasBoard, isStud, lastStreet, sizesOf, type Game, type Stakes } from "./games.ts";
 
 /** Two players' hand of one of the six games, from the deal with the same stacks, or on from a hand in a lesson. */
 export interface Deal {
@@ -12,6 +12,8 @@ export interface Deal {
   log: string[];
   /** Where a hand from a lesson is played on from; without it, a new hand. */
   start?: Start;
+  /** What it is played for; the usual sizes without it. */
+  stakes?: Stakes;
 }
 export interface Start {
   street: number;
@@ -43,6 +45,7 @@ export interface Move {
 /** What both players see. */
 export interface State {
   game: Game;
+  stakes?: Stakes;
   street: number;
   board: string[];
   /** Each player's cards that lie open, in stud. */
@@ -70,9 +73,10 @@ const RANKS = "23456789TJQKA";
 /** A bet and four raises on one street of a fixed-limit game, as at the World Series of Poker. */
 const MOST_BETS = 5;
 
-export function legal({ game, toAct, isDraw, stacks, paid, least, street, raises, pot }: State): Legal | undefined {
+export function legal({ game, stakes, toAct, isDraw, stacks, paid, least, street, raises, pot }: State): Legal | undefined {
   if (toAct === undefined || isDraw) return undefined;
-  const { limit, bets } = GAMES[game];
+  const { limit } = GAMES[game];
+  const { bets } = sizesOf(game, stakes);
   const top = Math.max(...paid);
   const call = Math.min(stacks[toAct], top - paid[toAct]);
   const rival = other(toAct);
@@ -107,8 +111,8 @@ const bringsIn = ([[you], [them]]: State["up"]): Seat => (height(you!) < height(
 
 /** Plays a deal through; undefined when a move in it couldn't be made. */
 export function played(deal: Deal): State | undefined {
-  const { game, isButton, cards, log, start } = deal;
-  const { stack, forced, bets } = GAMES[game];
+  const { game, isButton, cards, log, start, stakes } = deal;
+  const { stack, forced, bets } = sizesOf(game, stakes);
   const button: Seat = isButton ? 0 : 1;
   const last = lastStreet(game);
   const upAt = (street: number): State["up"] => (isStud(game) ? [cards.slice(2, 3 + Math.min(street, 3)), cards.slice(9, 10 + Math.min(street, 3))] : [[], []]);
@@ -125,6 +129,7 @@ export function played(deal: Deal): State | undefined {
     const ante = isStud(game) ? forced[0] : 0;
     s = { game, street: 0, board: [], up, stacks: [stack - ante - paid[0], stack - ante - paid[1]], paid, pot: 2 * ante + paid[0] + paid[1], toAct: isStud(game) ? other(first) : first, isDraw: false, moves: [], least: forced[1], raises: 0 };
   }
+  if (stakes) s.stakes = stakes;
   // The bring-in is a move: once it is called, the street is over.
   let acted = start?.acted ?? (isStud(game) ? 1 : 0);
   const pay = (seat: Seat, to: number) => {
@@ -239,6 +244,6 @@ export function categoryOf(game: Game, hand: readonly string[], board: readonly 
   return high + (madeLow.length ? ` and a low, ${ranks(madeLow.map((i) => all[i]!), "A23456789")}` : "");
 }
 /** What the learner has won or lost in a hand that is over. */
-export const netOf = (s: State, stack = GAMES[s.game].stack) => s.stacks[0] + s.end!.won[0] - stack;
+export const netOf = (s: State, stack = sizesOf(s.game, s.stakes).stack) => s.stacks[0] + s.end!.won[0] - stack;
 /** How many cards a deal takes. */
 export const cardsIn = (game: Game) => (isStud(game) ? 14 : game === "27" ? 40 : 2 * GAMES[game].dealt + 5);

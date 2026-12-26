@@ -25,11 +25,8 @@ test("a hand read back from any of its steps stands as it did when it was played
   for (let i = 0; i < 150; i++) {
     const deal: Deal = { game: "holdem", isButton: i % 2 === 0, cards: sample(next, deck, 9), log: [] };
     for (let state = played(deal)!; !state.end && deal.log.length < 20; state = played(deal)!) {
-      const { block, steps } = seen({ deal, game: "holdem", won: 0, hands: 0, past: [], decisions: [] });
-      // The seat with the button comes first in a recorded hand.
-      const rows = block.split("\n");
-      const ordered = (deal.isButton ? rows : [...rows.slice(0, 2), rows[3]!, rows[2]!, ...rows.slice(4)]).join("\n");
-      const { start, isButton, hand } = readSpot(ordered, steps - 1);
+      const { block, steps } = seen({ deal, game: "holdem", session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [] });
+      const { start, isButton, hand } = readSpot(block, steps - 1);
       const again = played({ game: "holdem", isButton, cards: deal.cards, log: [], start })!;
       expect({ again, isButton, hand }).toEqual({ again: state, isButton: deal.isButton, hand: deal.cards.slice(0, 2) });
       const move = some(state);
@@ -52,7 +49,7 @@ street turn "C:b50 A:f" cards=9h`;
 const at = (block: string, step: number) => {
   const table = readTable(block);
   if (table.drill) throw Error();
-  return spotAt(block, table.hand, step);
+  return spotAt(table.hand, step);
 };
 test("with a third player out, the two left play on, for the whole pot", () => {
   // Three are in until B folds.

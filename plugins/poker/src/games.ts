@@ -24,6 +24,23 @@ export const GAMES: Record<Game, Kind> = {
   stud8: { title: "Seven-Card Stud Hi/Lo", streets: STUD, dealt: 3, limit: "fixed", stack: 500, forced: [2, 4], bets: [10, 10, 20, 20, 20] },
   "27": { title: "2–7 Triple Draw", streets: ["deal", "draw1", "draw2", "draw3"], dealt: 5, limit: "fixed", stack: 500, forced: [5, 10], bets: [10, 10, 20, 20] },
 };
+/** How large a game is played: `times` its usual blinds, antes and bets, and `depth` times its usual chips for those. */
+export interface Stakes {
+  times: number;
+  depth: number;
+}
+export const PLAIN: Stakes = { times: 1, depth: 1 };
+export const TIMES = [1, 2, 5, 10, 25, 50] as const;
+export const DEPTHS = [0.2, 0.5, 1, 2, 5] as const;
+/** Whole multiples keep a pot in quarters even; fewer chips than usual would leave a fixed-limit hand all in. */
+export function sizesOf(game: Game, { times, depth }: Stakes = PLAIN) {
+  const { limit, stack, forced, bets } = GAMES[game];
+  return {
+    stack: Math.round(stack * times * (limit === "fixed" ? Math.max(1, depth) : depth)),
+    forced: [forced[0] * times, forced[1] * times] as const,
+    ...(bets ? { bets: bets.map((bet) => bet * times) } : {}),
+  };
+}
 export const isStud = (game: Game) => game === "stud" || game === "stud8";
 /** Cards on the board at each street, in the games that have one. */
 export const boardAt = (street: number) => [0, 3, 4, 5][street]!;

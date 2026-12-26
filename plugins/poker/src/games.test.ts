@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { randomStream } from "@openmente/simulation-sdk";
 import { sample } from "@openmente/simulation-sdk/math";
 import { answer } from "./answer.ts";
+import { codeOf } from "./code.ts";
 import { deck, equity } from "./equity.ts";
 import { GAMES, isStud, type Game } from "./games.ts";
 import { likely, shares, sharesThrowing } from "./opponent.ts";
@@ -32,13 +33,14 @@ test.each(games)("%s: any hand can be drawn at any step, with its chips and card
   for (let i = 0; i < 60; i++) {
     const deal: Deal = { game, isButton: i % 2 === 0, cards: sample(next, deck, cardsIn(game)), log: [] };
     for (let state = played(deal)!; ; state = played(deal)!) {
-      const session = { deal, game, won: 0, hands: 0, past: [], decisions: [] };
+      const session = { deal, game, session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [] };
       const { block, steps, words, result, pot } = seen(session);
       const table = readTable(block);
       if (table.drill) throw Error();
       // The learner here raises without end, and the table has room for 40 steps.
       const { frames } = table.hand;
       expect(frames, block).toHaveLength(steps);
+      expect(readTable(`kind: poker.table\ntitle: ${GAMES[game].title}\nhand: ${codeOf(block)}`)).toEqual(table);
       const last = frames.at(-1)!;
       expect(last.pot).toBe(result ? 0 : pot);
       if (result) expect(last.seats[0]!.stack - GAMES[game].stack).toBe(netOf(state));
@@ -125,7 +127,7 @@ test("the share against one who stood pat three times is no matter of chance", (
 test("a hand told by its ranks keeps its capitals", () => {
   const own = "Kc Jd 7h 4s 3c".split(" ");
   const deal: Deal = { game: "27", isButton: true, cards: [...own, ...deck.filter((card) => !own.includes(card)).slice(0, 35)], log: [] };
-  const { made, words } = seen({ deal, game: "27", won: 0, hands: 0, past: [], decisions: [] });
+  const { made, words } = seen({ deal, game: "27", session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [] });
   expect(made).toBe("K-J-7-4-3");
   expect(words).toContain("(K-J-7-4-3)");
 });
@@ -138,7 +140,7 @@ test("the longest hand there is can be drawn", () => {
     const isLate = state.moves.filter((move) => move.street === state.street).length > 2;
     deal.log.push(raise && !isLate ? (Math.max(...state.paid) ? "r" : "b") + raise.min : call ? "c" : "k");
   }
-  const { block, steps } = seen({ deal, game: "stud8", won: 0, hands: 0, past: [], decisions: [] });
+  const { block, steps } = seen({ deal, game: "stud8", session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [] });
   const table = readTable(block);
   expect(table.drill ? 0 : table.hand.frames.length).toBe(steps);
   expect(steps).toBeGreaterThan(33);
