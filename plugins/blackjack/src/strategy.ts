@@ -11,7 +11,7 @@ export function count(frame: Frame) {
 
 const ranks = Array.from("A23456789TJQK");
 
-/** What each move open to the player comes to on average, in units of the first bet, the one to make first. Draws are independent, from a shoe with the `trueCount`: for each one more, a deck has half a card more of the tens and aces and half a card less of 2 to 6. */
+/** What each move open to the player comes to on average, in units of the first bet, the most first. Draws are independent, from a shoe with the `trueCount`: for each one more, a deck has half a card more of the tens and aces and half a card less of 2 to 6. */
 export function returns(f: Frame, trueCount = 0): { action: string; value: number }[] {
   const hand = f.hands.find((h) => !h.done);
   if (!hand) return [];
@@ -88,19 +88,34 @@ export function returns(f: Frame, trueCount = 0): { action: string; value: numbe
     split,
     surrender: () => -0.5,
   };
-  const all = actions(f)
+  return actions(f)
     .map((action) => ({ action, value: worth[action]!() }))
     .sort((a, b) => b.value - a.value);
-  // An ace and a two against a five: doubling and hitting come within half a hundredth of a bet of each other, and the charts, which know the cards held, say double.
-  const { value, soft } = total(cards);
-  if (up[0] === "5" && soft && value === 13 && all[1]?.action === "double") all.unshift(...all.splice(1, 1));
-  return all;
 }
 
-/** Basic strategy: the move that comes to most, or moves when they come to the same. */
-export function strategy(f: Frame) {
-  const all = returns(f);
-  return all.filter((c) => Math.abs(all[0]!.value - c.value) < 1e-9).map((c) => c.action);
+/**
+ * Basic strategy: the tables of "Optimal Blackjack Strategy" (people.tamu.edu/~phoward/m442/strategy21.pdf), followed in every square.
+ * It never surrenders, and in a few squares `returns` puts another move a little ahead: the coach says so. A pair is split before anything else,
+ * so its double of a soft 12, two aces, against a 5 never comes up.
+ */
+export function strategy(f: Frame): string[] {
+  const hand = f.hands.find((h) => !h.done);
+  if (!hand) return [];
+  const can = actions(f);
+  const up = total([f.dealer[0]!]).value;
+  const isFrom = (low: number, high: number) => up >= low && up <= high;
+  const { value, soft } = total(hand.cards);
+  if (can.includes("split")) {
+    const pair = hand.cards[0]![0]!;
+    const isSplit = "A8".includes(pair) || (pair === "9" && (isFrom(2, 6) || isFrom(8, 9))) || (pair === "7" && isFrom(2, 8)) || ("236".includes(pair) && isFrom(2, 7)) || (pair === "4" && up === 5);
+    if (isSplit) return ["split"];
+  }
+  const isDouble = soft
+    ? (value === 17 && isFrom(3, 6)) || (value === 18 && isFrom(4, 6)) || (value >= 13 && value <= 16 && isFrom(5, 6))
+    : (value === 9 && isFrom(2, 6)) || (value === 10 && isFrom(2, 9)) || (value === 11 && isFrom(2, 10));
+  if (isDouble && can.includes("double")) return ["double"];
+  const standsFrom = soft ? (isFrom(9, 10) ? 19 : 18) : isFrom(2, 3) ? 13 : isFrom(4, 6) ? 12 : 17;
+  return [value >= standsFrom ? "stand" : "hit"];
 }
 
 /** The dealer's cards, as a chart has them. */
@@ -108,13 +123,13 @@ export const UPS = Array.from("23456789TA");
 let known: { row: string; moves: string[] }[] | undefined;
 /** The whole of basic strategy: a row for each kind of two cards, a move for each of the dealer's. D is double or else hit, Ds double or else stand. */
 export function chart() {
-  const letters: Record<string, string> = { hit: "H", stand: "S", split: "P", surrender: "R" };
+  const letters: Record<string, string> = { hit: "H", stand: "S", split: "P" };
   const row = (name: string, cards: string) => ({
     row: name,
     moves: UPS.map((up) => {
-      const all = returns({ dealer: [up + "h"], hands: [{ cards: [cards[0] + "c", cards[1] + "d"], bet: 1, done: false, surrendered: false }], action: "" });
-      const best = all[0]!.action;
-      return letters[best] ?? (all.find((each) => each.action === "hit" || each.action === "stand")!.action === "hit" ? "D" : "Ds");
+      const best = strategy({ dealer: [up + "h"], hands: [{ cards: [cards[0] + "c", cards[1] + "d"], bet: 1, done: false, surrendered: false }], action: "" })[0]!;
+      // Only a soft 18 stands when it can't be doubled.
+      return letters[best] ?? (cards === "A7" ? "Ds" : "D");
     }),
   });
   return (known ??= [

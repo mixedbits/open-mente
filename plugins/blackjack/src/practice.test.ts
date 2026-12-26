@@ -118,7 +118,7 @@ test("each hand finished is told as what best play gives, what was given away an
   let { game } = practice({ action: "branch", block: "kind: blackjack.table\ndealer: Th\nplayer: Tc6s\nbet: 50" });
   game = practice({ action: "stand", state: game }).game;
   expect(game.playing).toBeUndefined();
-  expect(game.past).toEqual([expect.stringMatching(/^hard 16 v T, bet 50, net -?50: average -25, given away 2(\.\d)? \(stand for surrender\), luck -?[\d.]+$/)]);
+  expect(game.past).toEqual([expect.stringMatching(/^hard 16 v T, bet 50, net -?50: average -26\.9, given away 0\.1 \(stand for hit\), luck -?[\d.]+$/)]);
   let decisions = 0;
   for (let n = 0; n < 400; n++) {
     const frame = table(game.block).frames.at(-1)!;
@@ -145,11 +145,11 @@ test("a hand is told with what it was judged by, its first bet and what was done
     return (state as { past: string[] }).past.at(-1);
   };
   expect(last(start("dealer: 6d\nplayer: 5s6c"), "double")).toMatch(/^hard 11 v 6, bet 10, doubled, net -?\d+: average 6\.\d, given away 0, luck/);
-  // Nines are split only by one who knows more than the six rules, and that is no luck.
+  // Nines are split only by one who knows more than the five rules, and that is no luck.
   const nines = start("dealer: 6d\nplayer: 9s9c", "simple");
   expect(last(nines, "stand")).toMatch(/average 2\.8 by the simple rules, given away 0,/);
   expect(practice({ action: "split", state: nines }).game.playing!.average).toBeCloseTo(4.5, 0);
-  expect(last(start("dealer: Th\nplayer: Tc6s", "count"), "surrender")).toMatch(/ by the count, given away 0, luck 0$/);
+  expect(last(start("dealer: Th\nplayer: Tc6s", "count"), "surrender")).toMatch(/ by the count, given away 0, next to nothing \(surrender for (hit|stand)\), luck 0$/);
   // The other hand's result isn't luck of this one's.
   expect(last(start("dealer: 6d\nplayer: 8h8s\nmoves: p3sKh s"), "stand")).toMatch(/^hard 18 v 6, bet 10, split, net -?\d+: taken up after a split, given away 0$/);
 });

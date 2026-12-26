@@ -23,7 +23,7 @@ Use T for ten and c, d, h or s for suit. Examples of moves are `h4h` (hit), `s` 
 `p3sKh` (split and deal one replacement to each hand) and `r` (surrender).
 After `/`, give the dealer's hole card and any additional draws. Up to 40 steps fit in a recording.
 
-The table has the rules most casinos of the United States start from, so its strategy is the chart learners meet elsewhere. Six decks. With an ace or a ten up, the dealer looks for
+The table has the rules most casinos of the United States start from, and its strategy is that of [Optimal Blackjack Strategy](https://people.tamu.edu/~phoward/m442/strategy21.pdf), a paper at Texas A&M University. Six decks. With an ace or a ten up, the dealer looks for
 blackjack before anyone plays, and with one the hand is over: write it `moves: s / Kc`. Dealer stands on all 17s. Surrender of the first two cards costs half the original bet.
 A natural pays 3:2 unless both sides have blackjack. Other wins pay even money.
 Double on two cards, including after a split. Split an equal-rank pair once and play the left hand first.
@@ -47,7 +47,7 @@ by the plugin's own code, at once and for no tokens.
 | --- | --- |
 | `src/rules.ts`, `src/table.ts` | What may be done at the table, a hand as it is written, and drawing it |
 | `src/visuals.ts` | The chart and the bars |
-| `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. `chart.test.ts` holds it to the published chart |
+| `src/strategy.ts` | What each move is worth on average, and the Hi-Lo count. and the paper's strategy. `chart.test.ts` holds it to the paper's tables |
 | `src/levels.ts` | The simple rules, the plays and bets by the count. `levels.test.ts` works out what the rules cost, and that each play changes where the plugin's own sums say, within one |
 | `src/coach.ts` | A move judged, with the reason and its cost; what the learner misses, and the next hand to practice; how much of a result was the moves and how much luck; what the tutor is told |
 | `src/practice.ts` | The shoe and the hand being played |
@@ -62,11 +62,11 @@ strategy, why, and what it gave away. The dealer's hole card is set aside at the
 
 - **Practice misses** deals the kinds of hand the learner got wrong until each is right twice, and among them others worth practicing.
 - After a move, bars show what each move that was open comes to on average, in chips.
-- **Chart** opens the whole of basic strategy, worked out by the plugin's own code, with this hand outlined and a dot on those still missed. It fills the window in an app that lets a figure be large (after 0.6.0), and the figure before that. Opened before a move it is help, like a hint.
+- **Chart** opens the whole of basic strategy, the paper's tables in one, with this hand outlined and a dot on those still missed. It fills the window in an app that lets a figure be large (after 0.6.0), and the figure before that. Opened before a move it is help, like a hint.
 - **Strategy** sets what moves are judged by:
-  - **Simple**: six rules to begin with, which give away about half a bet in a hundred. A verdict names the rule, and what basic strategy will say later where it differs.
+  - **Simple**: five rules to begin with, which give away about half a bet in a hundred. A verdict names the rule, and what basic strategy will say later where it differs.
   - **Basic**: the chart.
-  - **Count**: the chart, changed at 21 kinds of hand by the true count (the Illustrious 18 without insurance and the Fab 4 surrenders), and a bet that goes up with it. The table shows how many decks are left; the learner keeps the count. A verdict tells the count, and practice deals those hands with a count near where the move changes.
+  - **Count**: the chart, changed at 16 kinds of hand by the true count (the Illustrious 18, without insurance and without 9 against a 2, which the paper always doubles), and a bet that goes up with it. The table shows how many decks are left; the learner keeps the count. A verdict tells the count, and practice deals those hands with a count near where the move changes.
 - **Hints** says the best move first. A move made with a hint, or after asking the tutor, isn't counted in the learner's share.
 - **Ask me the count** asks for the shoe's running count after each hand. A shoe is changed when fewer than 52 cards are left.
 - The bet is for the next hand. Chips won and lost, the share and the misses go on from table to table.

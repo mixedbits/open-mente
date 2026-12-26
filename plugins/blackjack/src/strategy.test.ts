@@ -10,7 +10,7 @@ test.each([
   ["9s9h", "7h", "stand"],
   ["8s8d", "6h", "split"],
   ["5s6d", "6h", "double"],
-  ["Ks6d", "Th", "surrender"],
+  ["Ks6d", "Th", "hit"],
   ["Ks6d", "7h", "hit"],
   ["As7d", "6h", "double"],
   ["As7d", "9h", "hit"],

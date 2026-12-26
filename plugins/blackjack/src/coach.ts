@@ -58,13 +58,16 @@ export function reason(f: Frame): string {
   const { cards } = playing(f)!;
   const { value, soft } = total(cards);
   const up = f.dealer[0]![0]!;
-  const best = returns(f)[0]!;
+  const [action] = strategy(f);
+  const all = returns(f);
+  const most = all[0]!;
+  const ahead = most.value - all.find((each) => each.action === action)!.value;
+  if (ahead > 1e-9)
+    return "That is the strategy's rule here. By this table's own sums " + DOING[most.action]!.toLowerCase() + " comes to a little more: " + (ahead < 0.01 ? "less than 0.01" : ahead.toFixed(2)) + " of a bet on average.";
   const over = percent(RANKS.filter((r) => total([...cards, r]).value > 21).length / 13);
   const theirs = percent(dealerBusts(up));
   const pair = cards[0]![0]!;
-  switch (best.action) {
-    case "surrender":
-      return "Every way of playing " + value + " against " + withArticle(up) + " loses more than half the bet on average, and surrender loses exactly half.";
+  switch (action) {
     case "split":
       if (pair === "A") return "Each ace begins a hand with 11, and together they are only 12.";
       if (pair === "8") return "16 is the worst total there is, and an 8 is a fair start to a hand.";
@@ -88,11 +91,11 @@ export function judge(f: Frame, action: string, how = BASIC): Verdict {
   const all = advice(f, how);
   const best = all[0]!;
   const made = all.find((c) => c.action === action)!;
-  const basic = returns(f)[0]!;
+  const [basic] = strategy(f);
   // One who plays by the few rules and knows better isn't wrong.
-  const isRight = made.action === best.action || (how.level === "simple" && made.action === basic.action);
+  const isRight = made.action === best.action || (how.level === "simple" && made.action === basic);
   let why = said(f, how)?.why ?? reason(f);
-  if (how.level === "simple" && best.action !== basic.action) why += " Later, basic strategy says " + basic.action + " here. " + reason(f);
+  if (how.level === "simple" && best.action !== basic) why += " Later, basic strategy says " + basic + " here. " + reason(f);
   return { action, best: best.action, isRight, cost: isRight ? 0 : Math.max(0, best.value - made.value), spot: spotOf(f), why, how };
 }
 
@@ -100,8 +103,9 @@ export function judge(f: Frame, action: string, how = BASIC): Verdict {
 export function say(v: Verdict, bet: number): string {
   if (v.isRight) return "Right. " + v.why;
   const chips = v.cost * bet;
-  const cost = chips < 0.1 ? "next to nothing" : "about " + chips.toFixed(1) + " chips on average";
-  return (v.how.level === "simple" ? "The simple rules: " : v.how.level === "count" ? "By the count: " : "Basic strategy: ") + v.best + ". " + v.why + " " + DOING[v.action] + " costs " + cost + ".";
+  // Where the sums put it ahead of the strategy's move, it costs nothing.
+  const cost = !v.cost ? "" : chips < 0.1 ? "next to nothing" : "about " + chips.toFixed(1) + " chips on average";
+  return (v.how.level === "simple" ? "The simple rules: " : v.how.level === "count" ? "By the count: " : "Basic strategy: ") + v.best + ". " + v.why + (cost && " " + DOING[v.action] + " costs " + cost + ".");
 }
 
 /** Whether a hand of this kind can be dealt for practice and asks the same: one that came from a split may not. */
@@ -182,8 +186,8 @@ export interface Playing {
 export function play(before: Playing | undefined, f: Frame, v: Verdict, bet: number): Playing {
   const all = advice(f, v.how);
   const { spot, average, gave, missed } = before ?? { spot: v.spot, average: f.hands.length > 1 ? null : all[0]!.value * bet, gave: 0, missed: [] };
-  // Better than the few rules know: no luck.
-  const gain = v.isRight ? Math.max(0, all.find((c) => c.action === v.action)!.value - all[0]!.value) * bet : 0;
+  // Better than what the learner goes by knows: no luck.
+  const gain = Math.max(0, all.find((c) => c.action === v.action)!.value - all[0]!.value) * bet;
   return { spot, average: average === null ? null : average + gain, gave: gave + v.cost * bet, missed: v.isRight ? missed : [...missed, v.action + " for " + v.best].slice(-3), ...(v.how.level ? { level: v.how.level } : {}) };
 }
 /** A finished hand in a line: its result is the average, less what was given away, and the rest is luck. */

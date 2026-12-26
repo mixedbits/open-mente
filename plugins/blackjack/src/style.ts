@@ -42,7 +42,7 @@ export const STYLE = `
 .bj button.move:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
 .bj .play button.main { background: #0f7a5f; border-color: #0f7a5f; color: #fff; }
 .bj .play input { height: 46px; }
-.play .bj-said { min-height: 4.6em; }
+.play .bj-said { min-height: 0; }
 .play .bj-said .right, .play .bj-said .wrong { padding: 8px 12px; border-radius: 0 10px 10px 0; background: color-mix(in srgb, #16a34a 12%, transparent); }
 .play .bj-said .wrong { background: color-mix(in srgb, #d97706 14%, transparent); }
 .play .quiet:empty { display: none; }
@@ -76,7 +76,6 @@ export const STYLE = `
 .bj-chart .s { --move: #94a3b8; }
 .bj-chart .d, .bj-chart .ds { --move: #2563eb; }
 .bj-chart .p { --move: #d97706; }
-.bj-chart .r { --move: #dc2626; }
 .bj-chart .here { outline: 2px solid currentColor; font-weight: 700; }
 .bj-chart .missed::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .bj-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }

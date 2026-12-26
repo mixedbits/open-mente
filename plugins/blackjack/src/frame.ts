@@ -278,8 +278,6 @@ class Practice {
     if ((this.#quiz || game.level === "count") && isNewShoe && !game.drill && !this.#counted) said.push(made("p", "", "A new shoe: the count starts from zero with this hand."));
     if (this.#counted) said.push(made("p", "", this.#counted));
     this.#below.said.replaceChildren(...said);
-    // Once it has had this much to say it keeps the room, so that what is under it stays where it is.
-    this.#below.said.style.minHeight = this.#below.said.offsetHeight + "px";
 
     if (!isOver) this.#below.act(...allowed.map((move) => button(capital(move), () => void this.send(move), "move")));
     else if (this.#quiz && !this.#isCounted && !game.drill) this.#below.act(...this.#asksCount(running));
@@ -361,7 +359,7 @@ class Practice {
     const levels = made("div", "bj-bets");
     levels.setAttribute("role", "group");
     levels.setAttribute("aria-label", "Strategy");
-    levels.append(made("span", "", "Strategy"), ...([["Simple", "simple", "Six rules to begin with"], ["Basic", undefined, "The best move for every hand"], ["Count", "count", "Basic strategy, changed by the true count, and bets by it"]] as const).map(([text, level, says]) =>
+    levels.append(made("span", "", "Strategy"), ...([["Simple", "simple", "Five rules to begin with"], ["Basic", undefined, "The best move for every hand"], ["Count", "count", "Basic strategy, changed by the true count, and bets by it"]] as const).map(([text, level, says]) =>
       toggle(text, game.level === level, says, () => void this.send("level", { value: level }))));
     const missed = Object.keys(game.record.owed).length;
     this.#below.settings.replaceChildren(

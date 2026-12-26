@@ -1,5 +1,5 @@
 import { actions, total, type Frame } from "./rules.ts";
-import { returns } from "./strategy.ts";
+import { returns, strategy } from "./strategy.ts";
 
 /** What a learner goes by: a beginner's few rules, basic strategy when there is none, or basic strategy changed by the count. */
 export type Level = "simple" | "count";
@@ -11,10 +11,9 @@ export interface How {
 }
 
 const isIn = (cards: string, card: string) => cards.includes(card[0]!);
-/** Six rules that give away under half a bet in a hundred against basic strategy (`levels.test.ts` works it out). The first that fits is the one. */
+/** Five rules that give away under half a bet in a hundred against basic strategy (`levels.test.ts` works it out). The first that fits is the one. */
 const SIMPLE: { rule: string; move: (value: number, soft: boolean, up: string, first: string | false) => string | false }[] = [
   { rule: "Split aces and eights, and no other pair.", move: (_value, _soft, _up, pair) => pair !== false && isIn("A8", pair) && "split" },
-  { rule: "Surrender 16 against a 9, a ten or an ace.", move: (value, soft, up) => value === 16 && !soft && isIn("9TJQKA", up) && "surrender" },
   { rule: "Double 11, and 10 unless the dealer has a ten or an ace.", move: (value, soft, up) => !soft && (value === 11 || (value === 10 && !isIn("TJQKA", up))) && "double" },
   { rule: "With an ace that counts 11, hit up to 17 and stand from 18.", move: (value, soft) => soft && (value < 18 ? "hit" : "stand") },
   { rule: "Hit 11 or less, and stand on 17 or more.", move: (value) => (value <= 11 ? "hit" : value >= 17 && "stand") },
@@ -23,28 +22,27 @@ const SIMPLE: { rule: string; move: (value: number, soft: boolean, up: string, f
 export const SIMPLE_RULES = SIMPLE.map(({ rule }) => rule);
 
 /**
- * Where the count changes basic strategy: the Illustrious 18 without insurance, which this table hasn't, and the Fab 4 surrenders,
- * for a dealer who stands on soft 17. From the true count `from` the first move is right, under it the second.
+ * Where the count changes basic strategy: the Illustrious 18, for a dealer who stands on soft 17, without insurance, which this table
+ * hasn't, and without 9 against a 2, which basic strategy here doubles at any count. From the true count `from` the first move is right, under it the second.
  */
 export const PLAYS = ([
-  ["14", "T", "surrender", "hit", 3], ["15", "T", "surrender", "hit", 0], ["15", "9", "surrender", "hit", 2], ["15", "A", "surrender", "hit", 1],
   ["16", "T", "stand", "hit", 0], ["16", "9", "stand", "hit", 5], ["15", "T", "stand", "hit", 4],
   ["13", "2", "stand", "hit", -1], ["13", "3", "stand", "hit", -2],
   ["12", "2", "stand", "hit", 3], ["12", "3", "stand", "hit", 2], ["12", "4", "stand", "hit", 0], ["12", "5", "stand", "hit", -2], ["12", "6", "stand", "hit", -1],
-  ["11", "A", "double", "hit", 1], ["10", "T", "double", "hit", 4], ["10", "A", "double", "hit", 4], ["9", "2", "double", "hit", 1], ["9", "7", "double", "hit", 3],
+  ["11", "A", "double", "hit", 1], ["10", "T", "double", "hit", 4], ["10", "A", "double", "hit", 4], ["9", "7", "double", "hit", 3],
   ["T,T", "5", "split", "stand", 5], ["T,T", "6", "split", "stand", 4],
 ] as const).map(([hand, up, above, below, from]) => ({
   hand, up, above, below, from,
-  /** The kind of hand it is dealt as for practice. 15 and 16 are given up on two cards: they are played when a card was drawn. */
-  spot: (hand === "T,T" ? hand : "hard " + hand + (above === "stand" && Number(hand) > 14 ? "+" : "")) + " v " + up,
+  /** The kind of hand it is dealt as for practice. */
+  spot: (hand === "T,T" ? hand : "hard " + hand) + " v " + up,
 }));
 type Play = (typeof PLAYS)[number];
 /** A 16 against a ten is hit at zero itself: every other play begins at its number. */
 const isAboveZero = ({ hand, from }: Play) => hand === "16" && from === 0;
 const startOf = (play: Play) => (isAboveZero(play) ? "above 0" : "from " + signed(play.from));
-/** A play in a line, as a list has it: "drawn 15 v 10: stand from +4, else hit". */
+/** A play in a line, as a list has it: "15 v 10: stand from +4, else hit". */
 export const inLine = (play: Play) =>
-  `${play.spot.includes("+") ? "drawn " : ""}${play.hand.replaceAll("T", "10")} v ${play.up.replace("T", "10")}: ${play.above} ${startOf(play)}, else ${play.below}`;
+  `${play.hand.replaceAll("T", "10")} v ${play.up.replace("T", "10")}: ${play.above} ${startOf(play)}, else ${play.below}`;
 
 const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
 export const trueCount = ({ running, decks }: How) => running / decks;
@@ -63,12 +61,10 @@ export function playAt(f: Frame): Play | undefined {
   const { cards } = f.hands.find((h) => !h.done)!;
   const { value, soft } = total(cards);
   const rank = (card: string) => (isIn("TJQK", card) ? "T" : card[0]!);
-  // Two fives are played as a 10. Two sevens are a 14 where the count decides a 14: against a ten they aren't split.
-  const isPair = can.includes("split") && !isIn("57", cards[0]!);
+  // Two fives are played as a 10.
+  const isPair = can.includes("split") && !isIn("5", cards[0]!);
   const hand = isPair ? rank(cards[0]!) + "," + rank(cards[1]!) : String(value);
-  const play = soft ? undefined : PLAYS.find((p) => p.hand === hand && p.up === rank(f.dealer[0]!) && can.includes(p.above));
-  // What is given up at any count isn't played.
-  return play && play.above !== "surrender" && returns(f)[0]!.action === "surrender" ? undefined : play;
+  return soft ? undefined : PLAYS.find((p) => p.hand === hand && p.up === rank(f.dealer[0]!) && can.includes(p.above));
 }
 
 /** What the learner's level says to do and why, where it isn't for basic strategy to say. */
@@ -94,7 +90,7 @@ export function said(f: Frame, how: How): { move: string; why: string } | undefi
 /** Each move with what it is worth, the one to make at the learner's level first. */
 export function advice(f: Frame, how: How) {
   const all = returns(f, how.level === "count" ? trueCount(how) : 0);
-  const right = said(f, how)?.move ?? returns(f)[0]?.action;
+  const right = said(f, how)?.move ?? strategy(f)[0];
   return all.sort((a, b) => Number(b.action === right) - Number(a.action === right));
 }
 
