@@ -807,6 +807,17 @@ Parked 2026-12-18 (not needed for personal use): reading a saved page as the bro
 - 📋 **PG5 Subject packs in repositories of their own:** they call models, the checker and the museums. Measure first what moving one out (visual art) would save and cost. The graph tool stays: it has its own tab, routes and tables.
 - 📋 **PG6 Plugins others wrote:** only when someone wants to write one. Needs a real sandbox for a plugin's process, and an adversarial review.
 
+**Data structures and algorithms** (`plugins/algorithms`; Joel, 2026-12-25). The rules are exact, so the plugin runs the algorithm itself: a model names one and its input in a short row (`sort quick 5 2 9 1 7`), and never works out a step. No engine to bundle. A FigureFactory add-on draws, as for Poker.
+
+- 📋 **ALG1 Algorithms, the runs and their pictures** (like CH1). A step-by-step run, always right, in lessons and tutor replies: arrays and sorting (insertion, merge, quick), binary search, binary search trees and heaps, and graph search (breadth-first, depth-first, Dijkstra). Every run is tested against a plain reference on random inputs, with ties, empty inputs and duplicates. A block has a size limit, so a run can't grow without end.
+- 📋 **ALG2 Algorithms, you make the next move** (like CH3a). The learner picks the swap, the next node or the side to search; the plugin says whether the algorithm would, and where it went another way. Moves that are as good are accepted (ties). The tutor is told the state the learner sees, not the steps to come.
+- 📋 **ALG3 Algorithms, questions** (contract 3). Made from fresh inputs and graded by code, with no model: the array after two passes, the heap after a removal, the order nodes are visited in, an input that makes this quicksort slow. The app asks a plugin for questions only on concepts whose subject has no practice of its own, and programming and math have theirs: first decide how a plugin’s questions come beside those.
+- 📋 **ALG4 Algorithms, what it costs and when it breaks.** Two runs side by side on one input with their operations counted, and as the input grows; a base case left out, or Dijkstra with a negative edge, and the learner finds the input that shows it.
+- 📋 **ALG5 Algorithms, more of them.** Linked lists, stacks and queues, hash tables, balanced trees, tables of dynamic programming.
+- 📋 **ALG6 Algorithms, your own code** (only after a decision). The learner's Python drives the same pictures. A plugin can't use the app's Python sandbox today, so this needs a change to the contract, and a review of its safety.
+
+Not planned: a library of animations only to watch, and a bank of contest problems.
+
 **Simulation SDK track**
 
 Build an optional TypeScript library in `packages/simulation-sdk` alongside the [Plugin SDK](packages/plugin-sdk). Keep the core dependency-free, deterministic and usable offline. OpenMente writes lessons and hosts plugins. Each plugin owns its subject rules, engine and grading decisions. Use poker, statistics and physics to test the design against decisions, repeated trials and continuous motion.
