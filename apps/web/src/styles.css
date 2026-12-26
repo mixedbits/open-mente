@@ -1922,7 +1922,7 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .model-choice-list { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 260px; max-width: min(420px, 90vw); max-height: 320px; overflow: auto; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
 .model-choice-list ul { margin: 0; padding: 0; list-style: none; }
 /* With a search field: the field stays put, and the size stays the same, while the list under it is narrowed. */
-.model-choice-list.searches { display: flex; flex-direction: column; gap: 4px; width: min(420px, 75vw); height: 320px; overflow: hidden; }
+.model-choice-list.searches { display: flex; flex-direction: column; gap: 4px; height: 320px; overflow: hidden; }
 .model-choice-list.searches input { flex: none; width: 100%; font-size: 13px; outline-offset: 0; }
 .model-choice-list.searches ul { flex: 1; min-height: 0; overflow: auto; }
 .model-choice-list.searches .hint { flex: 1; margin: 0; padding: 6px 10px; }

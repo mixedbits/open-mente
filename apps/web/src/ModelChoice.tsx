@@ -17,6 +17,15 @@ export function findModels<M extends { ref: string; label: string }>(models: rea
   });
 }
 
+/** The room for a list that ends at the picker's right edge: to the window's left edge, or that of whatever would cut it off. */
+function roomFor(box: HTMLElement): number {
+  let left = 0;
+  for (let el = box.parentElement; el && el !== document.body; el = el.parentElement) {
+    if (getComputedStyle(el).overflowX !== "visible") left = Math.max(left, el.getBoundingClientRect().left);
+  }
+  return box.getBoundingClientRect().right - left - 8;
+}
+
 const JOB: Record<api.Role, string> = { planner: "Planner", tutor: "Tutor", grader: "Grader", drill: "Drill" };
 
 /**
@@ -34,6 +43,7 @@ export function ModelChoice({ role, onChanged, disabled = false, compact = false
   const [roles, setRoles] = useState<Awaited<ReturnType<typeof api.getRoles>> | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [room, setRoom] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLSpanElement | null>(null);
@@ -101,11 +111,11 @@ export function ModelChoice({ role, onChanged, disabled = false, compact = false
         box.current?.querySelector<HTMLButtonElement>("button")?.focus();
       }}
     >
-      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} aria-label={`${JOB[role]} model: ${shortName(current)}. Change it`} disabled={saving || disabled} title={`${JOB[role]} model${role === "tutor" ? ", used by every tutor and your advisor" : ""}: ${current}. Change it here or on the Model page.`} onClick={() => { setQuery(""); setOpen((o) => !o); }}>
+      <button type="button" className="btn ghost small" aria-haspopup="true" aria-expanded={open} aria-label={`${JOB[role]} model: ${shortName(current)}. Change it`} disabled={saving || disabled} title={`${JOB[role]} model${role === "tutor" ? ", used by every tutor and your advisor" : ""}: ${current}. Change it here or on the Model page.`} onClick={() => { setQuery(""); if (box.current) setRoom(roomFor(box.current)); setOpen((o) => !o); }}>
         {compact ? "" : `${JOB[role]} model: `}<code>{shortName(current)}</code> ▾
       </button>
       {open && (
-        <div className={searches ? "model-choice-list searches" : "model-choice-list"}>
+        <div className={searches ? "model-choice-list searches" : "model-choice-list"} style={searches ? { width: room } : undefined}>
           {searches && (
             <input
               type="search"
@@ -119,7 +129,7 @@ export function ModelChoice({ role, onChanged, disabled = false, compact = false
                 box.current?.querySelector("ul")?.scrollTo(0, 0);
               }}
               onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                 // Enter takes the first one found, and doesn't send the form around the picker.
                 e.preventDefault();
                 if (query.trim() && found[0]) void pick(found[0].ref);
