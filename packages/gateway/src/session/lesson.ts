@@ -73,13 +73,14 @@ export async function generateLesson(
 
 /**
  * The figures the writer drew (FE4), each put at the top of its section as a figure block, at most
- * `LESSON_FIGURES_MOST` a lesson. Each is looked at once (`lookAtFigure`, D166): its picture, the engine's notes and the
+ * `LESSON_FIGURES_MOST` a lesson. Each that needs it is looked at once (`lookAtFigure`, D166, D193): its picture, the engine's notes and the
  * subject's drawing guidance shown to the model, whose fix is kept only when the engine draws it without a must-fix note.
  */
 async function placeDrawnFigures(deps: LlmDeps, goal: Goal, concept: ConceptView, lesson: Lesson): Promise<Lesson> {
   // The looks are recorded against the lesson's goal and session: a build runs in their usage scope (prepare.ts).
   const guidance = subjectFigureGuidance(subjectFit(goal, concept).figureSubjects);
   let placed = 0;
+  let looks = 0;
   let fixed = 0;
   const sections: Lesson["sections"] = [];
   for (const { figure, ...section } of lesson.sections) {
@@ -91,10 +92,11 @@ async function placeDrawnFigures(deps: LlmDeps, goal: Goal, concept: ConceptView
     const request = `A figure for the section "${section.heading}" of a lesson on ${concept.title}`;
     const look = { ...tutorFigureLook(deps, request, {}, undefined, guidance), most: LESSON_LOOKS_PER_FIGURE };
     const looked = await lookAtFigure(figure, look);
+    looks += looked.looks;
     if (looked.spec !== figure) fixed++;
     sections.push({ ...section, body: `\`\`\`figure\n${looked.spec}\n\`\`\`\n\n${section.body}` });
   }
-  if (placed) recordCodeStep("Look at the drawn figures", `${placed} looked at, ${fixed} redrawn.`);
+  if (placed) recordCodeStep("Look at the drawn figures", `${placed} drawn, ${looks} looked at, ${fixed} fixed.`);
   return { ...lesson, sections };
 }
 

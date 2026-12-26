@@ -148,7 +148,7 @@ async function lookOnce(spec: string, result: RenderResult, look: FigureLook, se
     return null;
   }
   const fixed = fixIn(reply, script);
-  if (!fixed || fixed.length > FIGURE_CHARS || fixed === spec) return null;
+  if (!fixed || fixed.length > FIGURE_CHARS || fixed === spec || fixed === script) return null;
   const again = verdict(fixed);
   if (!again || worthRetrying(again)) return null;
   return fixed;

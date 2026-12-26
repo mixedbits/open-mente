@@ -1000,7 +1000,7 @@ fflate 0.8.4
   Text: [123]
   By: Arjun Barrett
 
-figurefactory 0.2.0
+figurefactory 0.3.0
   License: Apache-2.0
   Source: https://github.com/mixedbits/figure-factory#readme
   Text: [4] [124]

@@ -6,7 +6,7 @@ The packages in the desktop app, and the libraries inside Bun and the math check
 
 ## FigureFactory
 
-- Source: https://github.com/mixedbits/figure-factory (tag `v0.2.0`)
+- Source: https://github.com/mixedbits/figure-factory (commit `cc62ada`, after `v0.3.0`)
 - License: Apache License 2.0
 - Used for: drawing the `figure` blocks the tutors write (FE4, D163)
 

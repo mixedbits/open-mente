@@ -60,7 +60,10 @@ const KINDS_OF: Readonly<Record<FigureSubject, readonly string[] | null>> = {
   science: null,
 };
 
-/** The figures help for these subject groups: whole with none, or when one of them may draw anything. */
+/**
+ * The figures help for a lesson in these subject groups: whole with none, or when one of them may draw anything. (A
+ * tutor's turn always has it whole: a learner who asks for a picture may ask for any kind.)
+ */
 function helpForSubjects(subjects: readonly FigureSubject[]): string {
   const kinds = subjects.map((subject) => KINDS_OF[subject]);
   if (!kinds.length || kinds.includes(null)) return FIGURES_HELP;
@@ -137,9 +140,9 @@ export function asksForLessonFigures(system: string): boolean {
 export const LESSON_FIGURE_RULE_TOKENS = Math.ceil(lessonFigureText(FIGURES_HELP).length / 4) + SUBJECT_GUIDANCE_TOKENS;
 
 /** What a turn that asks for a picture carries after the learner's words. */
-function figureNote(placement: string, help = FIGURES_HELP): string {
+function figureNote(placement: string): string {
   const where = placement ? `\n${placement}` : "";
-  return `\n\n(If a picture would help answer this, you can draw one: a fenced block whose language is "figure", on lines of its own, holding one FigureScript drawing.\n${help}\nUse the fence label "figure" in your reply, even when examples use "figurescript".${where})`;
+  return `\n\n(If a picture would help answer this, you can draw one: a fenced block whose language is "figure", on lines of its own, holding one FigureScript drawing.\n${FIGURES_HELP}\nUse the fence label "figure" in your reply, even when examples use "figurescript".${where})`;
 }
 
 /**
@@ -149,9 +152,8 @@ function figureNote(placement: string, help = FIGURES_HELP): string {
 export function figureHelpFor(asked: string, placement = "", subjects: readonly FigureSubject[] = []): string {
   if (!asksToDraw(asked)) return "";
   const guidance = subjectFigureGuidance(subjects);
-  const note = figureNote(placement, helpForSubjects(subjects));
-  if (!guidance) return note;
-  return `${note}\n\n(How figures are drawn in this subject:\n${guidance})`;
+  if (!guidance) return figureNote(placement);
+  return `${figureNote(placement)}\n\n(How figures are drawn in this subject:\n${guidance})`;
 }
 
 /**

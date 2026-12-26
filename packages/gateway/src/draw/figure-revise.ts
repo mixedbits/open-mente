@@ -112,11 +112,15 @@ function blockIn(reply: string): string | null {
   return candidate.length > FIGURE_CHARS ? null : candidate;
 }
 
-/** A figure as FigureScript, whose lines a fix can name: as written, or put into it from JSON. Null for JSON that can't be read. */
+/**
+ * A figure as FigureScript, whose lines a fix can name: as the engine writes it, without what it ignored (a line left
+ * with a warning would have the whole fix refused). One it refuses is as written, for the line at fault to be fixed;
+ * null for JSON that can't be read.
+ */
 export function scriptOf(spec: string): string | null {
-  if (!spec.trimStart().startsWith("{")) return spec;
   const read = formatSpec(spec);
-  return read.ok ? read.text : null;
+  if (read.ok) return read.text;
+  return spec.trimStart().startsWith("{") ? null : spec;
 }
 
 /** The figure a reply fixes `script` to: its changed lines put in (`editLines`), or the whole figure when it wrote that. */

@@ -91,6 +91,18 @@ describe("a look at a figure", () => {
     }
   });
 
+  it("fixed by a line in a script the engine warned about, which is shown without what it ignored; the same line again is no fix", async () => {
+    const warned = 'bar "Boiling points"\nx ["Water","Ethanol"]\nseries C [78,100] note=approx';
+    const { look, sent } = stubLook(true, fenced('2+: yLabel "Boiling point"'), "FINE");
+    const { spec } = await lookAtFigure(warned, look);
+    expect(wordsOf(sent[0]!.content)).toContain("3: series C [78,100]\n");
+    expect(wordsOf(sent[0]!.content)).toMatch(/What the engine noted:\n.*note/);
+    expect(spec).toContain('yLabel "Boiling point"');
+    const written = "illustration\nellipse water [20,20,9,9] id=a label=Sea";
+    const same = stubLook(true, fenced(numberLines(formatted(written)).split("\n")[1]!));
+    expect(await lookAtFigure(written, same.look)).toEqual({ spec: written, looks: 1 });
+  });
+
   it("not made for a figure the engine laid out itself without a note; made for one with a note, or a plot", async () => {
     const { look, sent } = stubLook(true);
     expect(await lookAtFigure(FLOW, look)).toEqual({ spec: FLOW, looks: 0 });

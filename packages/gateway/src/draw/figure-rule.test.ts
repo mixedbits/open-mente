@@ -43,7 +43,7 @@ describe("the figures help in a turn", () => {
   });
 });
 
-describe("the figures help for a subject", () => {
+describe("the figures help in a subject's lessons", () => {
   const SUBJECTS = ["chemistry", "biochemistry", "biology", "physics", "earth-science", "system-design"] as const;
   it("has the kinds its recipe names, and is shorter than the whole; general science, or no subject, has it whole", () => {
     for (const subject of SUBJECTS) {
@@ -53,7 +53,8 @@ describe("the figures help for a subject", () => {
       for (const kind of HELP_KINDS.filter((k) => recipe.includes(`\`${k}\``))) expect(headings.toLowerCase(), `${subject}: ${kind}`).toContain(kind);
       expect(rule).not.toContain(FIGURES_HELP);
       expect(rule.length).toBeLessThan(lessonFigureRule(["science"])!.length + recipe.length);
-      expect(figureHelpFor("draw it", "", [subject]).length).toBeLessThan(figureHelpFor("draw it").length + recipe.length);
+      // A learner may ask for any kind.
+      expect(figureHelpFor("draw it in 3D", "", [subject])).toContain(FIGURES_HELP);
     }
     expect(lessonFigureRule(["science"])).toContain(FIGURES_HELP);
     expect(lessonFigureRule(["biology", "science"])).toContain(FIGURES_HELP);
