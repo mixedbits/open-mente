@@ -103,6 +103,38 @@ try {
   await page.evaluate(() => (window.askGo = askGoOnce));
   console.log("a count that can't be had: again, and played on from");
 
+  // A long game looked back at: dragged through in one go, by keyboard, and gone when the game is closed.
+  const lines = [3, 5, 7, 9, 11, 13].flatMap((up) => Array.from("ABCDEFGHJKLMNOPQRST", (file) => file + up));
+  const long = { setup: "kind: go.board\nsize: 19", moves: lines, match: { ...game.match, id: `go-${"c".repeat(24)}`, end: { how: "resigned" } } };
+  await show({ started: true, kept: { state: { ...long, at: 10 } } });
+  await says(/^Move 10:/);
+  const seek = frame.getByRole("slider", { name: "Move of the game" });
+  assert.equal(await seek.inputValue(), "10");
+  const box = await seek.boundingBox();
+  await page.mouse.move(box.x + 8 + (10 / lines.length) * (box.width - 16), box.y + box.height / 2);
+  await page.mouse.down();
+  for (const part of [0.3, 0.5, 0.7, 0.9]) await page.mouse.move(box.x + part * box.width, box.y + box.height / 2);
+  const dragged = Number(await seek.inputValue());
+  await page.mouse.up();
+  assert(dragged > lines.length * 0.85 && dragged < lines.length * 0.95, `dragged to ${dragged}`);
+  await says(new RegExp(`^Move ${dragged}:`));
+  await page.waitForFunction((at) => events.filter((event) => event.type === "keep").at(-1).state.at === at, dragged);
+  assert.equal(await frame.locator(".go-points button[aria-label*=stone]").count(), dragged);
+  await seek.press("ArrowLeft");
+  await says(new RegExp(`^Move ${dragged - 1}:`));
+  assert.equal(await frame.evaluate(() => document.activeElement.className), "go-seek");
+  await press("Play it on");
+  await page.waitForFunction((at) => events.filter((event) => event.type === "keep").at(-1).state.at === at, dragged);
+  await seek.press("Home");
+  await says("The start of the game.");
+  await press("Next");
+  assert.equal(await seek.inputValue(), "1");
+  assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+  if (process.env.PICTURE) await page.screenshot({ path: process.env.PICTURE });
+  await press("Close this game");
+  await seek.waitFor({ state: "hidden" });
+  console.log("looking back: the slider dragged, by keyboard, kept, and in step with the buttons");
+
   const [problem] = await host.call("go", { method: "exercises", kind: "board", task: "point", topics: ["atari"], count: 1, difficulty: 1, avoid: [] });
   await show({ block: problem.block, graded: true, answer: { given: null, isOpen: true } });
   await says("Put your stone on the board.");
