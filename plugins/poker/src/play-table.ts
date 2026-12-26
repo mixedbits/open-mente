@@ -37,11 +37,11 @@ function button(text: string, act: () => void, className = ""): HTMLButtonElemen
   return element;
 }
 
-/** One for the page, however often the table is drawn: it knows what was kept a moment ago. */
+/** One for the page, however often the table is drawn: its changes wait for each other. */
 let past: ReturnType<typeof history> | undefined;
 
 /** A table for two against the plugin's opponent. The worker holds the rules; this draws what it says and sends the moves. */
-export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: () => void, opened: "" | "stakes" | "hands" = "") {
+export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: () => void, opened?: { session: string; page: number }) {
   root.innerHTML = `<style>
     ${theme(dark)}
     ${controlStyles}
@@ -94,9 +94,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   main.append(state, controls, said, panel, aloud);
   past ??= history(app);
   const hands = past;
-  let isOpen = opened;
+  let isOpen: "" | "stakes" | "hands" = opened ? "hands" : "";
   /** The session looked at, and how far down its hands; and whether to remove it is being asked. */
-  let looked = { session: "", page: 0, isAsked: false };
+  let looked = { session: "", page: 0, ...opened, isAsked: false };
   // A key held down presses once, and doesn't go on to the next decision.
   main.addEventListener("keydown", (event) => event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement && event.preventDefault());
   let isBusy = false;
@@ -129,12 +129,14 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       // Drawn anew meanwhile, from what was kept before: that hand is the one that counts.
       if (!main.isConnected) return;
       app.keep({ game: reply.game }, reply.words);
+      // A hand is kept once it is over, before it is played out, and not when a move of it is taken back. Playing on from a lesson isn't a session.
+      if (!leave && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
       const news = await show(reply, action === "resume");
       if (!main.isConnected) return;
-      // A hand is kept once it is over, and not when a move of it is taken back. Playing on from a lesson isn't a session.
-      if (!leave && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
       tell(reply, hadFocus);
       if (chosen) panel.querySelector<HTMLElement>(`[data-key="${chosen}"]`)?.focus({ preventScroll: true });
+      // Back from a replay, whose button is gone.
+      if (opened && action === "resume") controls.querySelector<HTMLElement>("[aria-expanded=true]")?.focus({ preventScroll: true });
       aloud.textContent = [...news, status.textContent].join(" ");
     } catch (error) {
       if (!main.isConnected) return;
@@ -215,11 +217,13 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       return [`${stack} chips, ${stack / (bets?.[0] ?? forced[1])} ${bets ? "small bets" : "big blinds"}`, each];
     });
     const isLater = JSON.stringify(game.stakes) !== JSON.stringify(game.deal.stakes);
+    const anew = button("New session", () => void send("new", game));
+    anew.dataset.key = "new";
     return [
       row("", choice(limit === "fixed" ? "Bets" : "Blinds", "times", sizes, now.times, (times) => change({ times }))),
       row("", choice("Each starts with", "depth", chips, depth, (each) => change({ depth: each }))),
       ...(isLater ? [made("p", "", "These come with the next hand.")] : []),
-      row("", button("New session", () => void send("new", game))),
+      row("", anew),
       made("p", "", "The count starts again. The hands you played stay under Hands."),
     ];
   }
@@ -282,7 +286,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       ? [made("span", "", "Remove these hands for good?"), button("Remove", () => void hands.remove(session.id).then(() => {
         looked = { session: "", page: 0, isAsked: false };
         return unfold(game);
-      })), keepIt]
+      }).then(() => panel.querySelector<HTMLElement>("[data-key=session]")?.focus({ preventScroll: true }), () => panel.replaceChildren(made("p", "", "These hands couldn't be removed. Open this again to try once more.")))), keepIt]
       : [...(pages > 1 ? [turn("Newer", page - 1), made("span", "", `${page + 1} of ${pages}`), turn("Older", page + 1)] : []), bin];
     return [row("", pick), list, row("", ...acts)];
   }
@@ -292,7 +296,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     if (table.drill) return;
     const { hand } = table;
     const keep = (_: unknown, words: string) => app.keep({ game }, `The learner looks back at hand ${n} of their practice, ${signed(net)}. Code ${code} The coach noted: ${decisions} The step shown: ${words}`.slice(0, 2000));
-    const back = button("Back to the table", () => playTable(root, dark, { action: "resume", state: game }, app, undefined, "hands"));
+    const back = button("Back to the table", () => playTable(root, dark, { action: "resume", state: game }, app, undefined, { session: looked.session, page: looked.page }));
     replayTable(root, hand, dark, false, undefined, keep, undefined, [...(decisions ? [made("p", "", `What the coach noted. ${inWords(decisions)}`)] : []), row("", back)]);
     keep(undefined, presentation(hand, 0).still.words);
     back.focus({ preventScroll: true });
@@ -338,9 +342,11 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const set = (chips: number) => {
       to = Math.min(raise.max, Math.max(raise.min, chips));
       slider.value = String(to);
+      slider.setAttribute("aria-valuetext", `${to} chips`);
       raising.textContent = to === all ? `All in, ${to}` : `${top ? "Raise to" : "Bet"} ${to}`;
     };
-    slider.oninput = () => set(slider.valueAsNumber);
+    // The last step may fall short of the most that can be bet: the end of the slider is all of it.
+    slider.oninput = () => set(slider.valueAsNumber + Number(slider.step) > raise.max ? raise.max : slider.valueAsNumber);
     const part = (share: number) => () => set(top + Math.round(share * (pot + call)));
     set(raise.min);
     offer(

@@ -251,6 +251,8 @@ try {
   await picture("replay");
   await frame.getByRole("button", { name: "Back to the table" }).click();
   await list.first().waitFor();
+  const focused = (text) => frame.waitForFunction((text) => (document.activeElement.textContent || "").startsWith(text), text, { timeout: 5000 });
+  await focused("Hands");
   // A hand taken back leaves the list until it is over again.
   const kept5 = await session();
   await press("Take back");
@@ -269,6 +271,7 @@ try {
   await picture("stakes");
   const { session: old } = (await saves()).at(-1).state.game;
   save = await press("New session");
+  await focused("New session");
   assert.notEqual(save.state.game.session, old);
   assert.deepEqual([save.state.game.hands, save.state.game.stakes], [0, { times: 25, depth: 0.2 }]);
   await open("Hands");
@@ -278,6 +281,7 @@ try {
   await frame.getByRole("button", { name: "Remove this session's hands" }).click();
   await frame.getByRole("button", { name: "Remove", exact: true }).click();
   await page.waitForFunction((old) => ![...kept.keys()].some((id) => id.startsWith(old)), old);
+  await focused("This session");
   // A hand the tutor gives by its code is drawn whole, with its burned cards.
   await show({ block: "kind: poker.table\ntitle: Queen-four\nhand: holdem;200;4cQc;-;/Op1.Yp2.Oc.Yk;KhJcAh/Ob3.Yc;Kc/Yk.Ok;8c/Yb10.Of.Yu10.Yw10", started: false });
   await frame.getByRole("slider", { name: "Hand step" }).press("End");
@@ -292,10 +296,26 @@ try {
   await frame.getByRole("button", { name: /^Call|Check/ }).click();
   await frame.locator(".state").filter({ hasText: /You: (Calls|Checks)/ }).waitFor();
   await ready();
+  // The end of the slider is every chip, and a hand is kept before it is played out.
+  while (!(await has("All in"))) await press(/^(?:Call|Check|Next hand)/);
+  await frame.locator(".sizes input").press("End");
+  await frame.getByRole("button", { name: /^All in, \d+$/ }).waitFor();
+  const records = () => page.evaluate(() => events.filter((e) => e.type === "record").length);
+  const recorded = await records();
+  await frame.getByRole("button", { name: /^All in, \d+$/ }).click();
+  await page.waitForFunction((n) => events.filter((e) => e.type === "record").length > n, recorded);
+  assert.equal(await has("Next hand"), 0);
+  await ready();
+  // Folded cards go to the pot, which is above the learner's.
+  await show({ block: 'kind: poker.table\nseat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:f"', started: false });
+  await frame.locator("svg[aria-label*='As Kd']").waitFor();
+  for (let i = 0; i < 4; i++) await frame.getByRole("slider", { name: "Hand step" }).press("ArrowRight");
+  const folded = await frame.evaluate(() => document.getAnimations().flatMap((one) => one.effect.getKeyframes()).map(({ transform }) => /^translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(0\.6\)/.exec(transform)).find(Boolean)?.slice(1).map(Number));
+  assert(folded && Math.abs(folded[0]) < 40 && folded[1] < 0, `folded cards go by ${folded}`);
   // A street is dealt a card at a time, and what didn't change stays where it is.
   await show({ block: "kind: poker.table\nhand: holdem;200;4cQc;-;/Op1.Yp2.Oc.Yk;KhJcAh/Ob3.Yc", started: false });
   const steps = frame.getByRole("slider", { name: "Hand step" });
-  await steps.waitFor();
+  await frame.locator("svg[aria-label*='4c Qc']").waitFor();
   for (let i = 0; i < 6; i++) await steps.press("ArrowRight");
   const moving = await frame.evaluate(() => document.getAnimations().filter((one) => one.playState === "running").map((one) => one.effect.target.dataset.k));
   for (const part of ["board0", "board1", "board2", "burn", "seat1bet"]) assert(moving.includes(part), `${part} in ${moving}`);

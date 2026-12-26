@@ -34,8 +34,8 @@ A fixed-limit street has a bet and four raises at most. In games with blinds the
 **Take back** returns to the last decision with the same cards; a hand with a decision taken back isn't counted in the score.
 
 **Play from here**, under a recorded Hold’em hand in a lesson or a reply, plays on from the step that is shown. It needs two
-players left in the hand, one of them to act, the learner's cards known (the player to act, or else the other), and the seats listed
-from the button on. The
+players left in the hand, one of them to act, the learner's cards known (the player to act, or else the other), no `pot` row, and the seats
+listed from the button on. The
 opponent's cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
 goes back to the same step. It isn't offered in a question.
 

@@ -32,7 +32,8 @@ function streetsOf(block: string): { name: string; words: string[] }[] {
 /** Two players left in a Hold'em hand, one of them to act, and the learner's cards known: otherwise undefined. */
 export function spotAt(hand: Hand, index: number): Spot | undefined {
   const frame = hand.frames[index];
-  if (!frame || hand.game !== "holdem") return undefined;
+  // Chips that were in the pot from the start have no moves behind them to go by.
+  if (!frame || hand.game !== "holdem" || hand.frames[0]!.pot) return undefined;
   const left = frame.seats.filter((seat) => !seat.folded);
   const all = streetsOf(hand.block);
   const steps = [undefined, ...all.flatMap(({ name, words }, street) => [undefined, ...words].map((word) => ({ name, street, word })))];

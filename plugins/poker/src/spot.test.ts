@@ -144,3 +144,8 @@ test("a decision taken back: the same cards from there, and the hand doesn't cou
   expect(again.result).toContain("It isn't counted");
   expect(ask({ action: "next", state: again.game })!.game.isTaken).toBeUndefined();
 });
+test("a table that begins with chips in the pot isn't played on from", () => {
+  const block = 'kind: poker.table\nseat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2"';
+  expect(at(block, 3)).toBeDefined();
+  expect(at(block.replace("\n", "\npot 40\n"), 3)).toBeUndefined();
+});

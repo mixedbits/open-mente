@@ -73,6 +73,7 @@ export function draw(board: HTMLElement, svg: string, isStill: boolean): number 
     } else if (name.endsWith("cards")) {
       const isFold = part.textContent === "Folded";
       if (isFold) {
+        part.before(old);
         leave(old, part, [{ transform: "none", opacity: 1 }, { transform: towards(old, heart, 0.6), opacity: 0 }], 380);
         move(part, [{ opacity: 0 }, { opacity: 1 }], 250, 250);
       } else move(part, [{ transform: "scaleX(.05)", opacity: 0.4 }, { transform: "none", opacity: 1 }], start, 320);

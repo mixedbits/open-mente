@@ -24,18 +24,14 @@ const isFinished = (hand: unknown): hand is Finished => {
 /** The hands played, by session, as the app keeps them. Each change reads what is there first: another page may have added to it. */
 export function history(app: Records) {
   const chunkOf = (id: string, n: number) => `${id}-${Math.floor((n - 1) / A_RECORD)}`;
-  // What was written here is newer than what the app may answer: it can be asked before it has kept it.
-  const written = new Map<string, { id: string; at: string; hands: Finished[] }>();
-  const write = (id: string, hands: Finished[]) => {
-    written.set(id, { id, at: new Date().toISOString(), hands });
-    app.record(id, hands.length ? { hands } : null);
-  };
+  const write = (id: string, hands: Finished[]) => app.record(id, hands.length ? { hands } : null);
+  // The app answers once what was written before is kept.
   const read = async () => {
     const found = (await app.records()).flatMap(({ id, at, data }) => {
       const hands = (data as { hands?: unknown } | null)?.hands;
-      return !written.has(id) && /^[a-z0-9]{1,12}-\d+$/.test(id) && Array.isArray(hands) ? [{ id, at, hands: hands.filter(isFinished) }] : [];
+      return /^[a-z0-9]{1,12}-\d+$/.test(id) && Array.isArray(hands) ? [{ id, at, hands: hands.filter(isFinished) }] : [];
     });
-    return [...[...written.values()].filter(({ hands }) => hands.length), ...found].toSorted((a, b) => b.at.localeCompare(a.at));
+    return found.toSorted((a, b) => b.at.localeCompare(a.at));
   };
   // One change after another, so that none is lost.
   let last: Promise<unknown> = Promise.resolve();

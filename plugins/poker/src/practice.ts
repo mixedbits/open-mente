@@ -36,6 +36,11 @@ const LONGEST_PAST = 240;
 const LONGEST_CODED = LONGEST_PAST + 500;
 const MOST_WORDS = 2000;
 const random = () => randomInt(2 ** 32) / 2 ** 32;
+/** The coach's notes on a hand, as many whole ones as there is room for. */
+const notesOf = (decisions: string[]) => {
+  const all = decisions.join(" ");
+  return all.length <= 300 ? all : all.slice(0, all.lastIndexOf(". ", 295) + 1) + " …";
+};
 const percent = (share: number) => Math.round(share * 100) + "%";
 const chips = (n: number) => `${n} ${n === 1 ? "chip" : "chips"}`;
 
@@ -285,7 +290,7 @@ export function seen(game: Session) {
     result,
     words: said + last(),
     /** A hand that is over, for the history. */
-    ...(end && !spot ? { finished: { n: game.dealt, code: codeOf(block), net, decisions: game.decisions.join(" ").slice(0, 300), ...(game.isTaken ? { isTaken: true } : {}) } } : {}),
+    ...(end && !spot ? { finished: { n: game.dealt, code: codeOf(block), net, decisions: notesOf(game.decisions), ...(game.isTaken ? { isTaken: true } : {}) } } : {}),
   };
 }
 
