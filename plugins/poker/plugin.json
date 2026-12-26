@@ -15,8 +15,8 @@
       "holdem",
       "hold em"
     ],
-    "about": "Replay poker hands across six variants. Explore hand rankings, drawing odds, split pots and the expected value of calling.",
-    "guidance": "Use practice chips. In questions stop at the decision, omit hidden cards and never include future actions. For Hold’em compare position, ranges, stack depth and how each street changes draws. Omaha uses exactly two hole and three board cards. In Stud account for exposed dead cards. Hi/Lo splits only with a qualifying five distinct ranks through eight, ace low. For 2–7 aces are high and straights and flushes count against a low. Compare discard choices by marking replacements ?? and discards dead. Use equity for showdown shares, label estimates, and state opponent assumptions. Equity alone cannot establish an optimal action. Recorded tables check chip accounting, not betting order, side pots or winner eligibility. Use call-ev only for a closing call with a single contestable pot.",
+    "about": "Play two-player Hold’em against a practice opponent and see what each call was worth. Replay poker hands across six variants. Explore hand rankings, drawing odds, split pots and the expected value of calling.",
+    "guidance": "Use practice chips. In questions stop at the decision, omit hidden cards and never include future actions. For Hold’em compare position, ranges, stack depth and how each street changes draws. Omaha uses exactly two hole and three board cards. In Stud account for exposed dead cards. Hi/Lo splits only with a qualifying five distinct ranks through eight, ace low. For 2–7 aces are high and straights and flushes count against a low. Compare discard choices by marking replacements ?? and discards dead. Use equity for showdown shares, label estimates, and state opponent assumptions. Equity alone cannot establish an optimal action. Recorded tables check chip accounting, not betting order, side pots or winner eligibility. Use call-ev only for a closing call with a single contestable pot. In a practice hand go by its words: shares are estimates, so never call a move best.",
     "kinds": [
       {
         "name": "table",
@@ -28,6 +28,10 @@
         "asking": "For optional river pot odds practice use kind: poker.table and spot: river-call-v1 alone on separate lines. The learner chooses call or fold and gives break-even equity before the range appears."
       }
     ],
+    "start": {
+      "label": "Play poker",
+      "block": "kind: poker.table\ntitle: Poker practice\nseat You 200\nseat Opponent 200\nstreet pre \"You:p1 Opponent:p2\""
+    },
     "exercises": {
       "kind": "table",
       "task": "river-decision",
