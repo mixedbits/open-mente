@@ -17,8 +17,8 @@ narrows the hands each player may hold by the moves they made. Its first lines s
 `NOTICE` has the licenses of what else is in the programs. Those for Intel and AMD need a processor with AVX2, as most since 2015 have. Where there is no program, or it doesn’t
 run, the plugin goes on without a solver. `./build.sh /path/to/GTOpen` builds all four from a Mac.
 
-**The Mac one is signed only for the computer it was built on.** Before a version of the plugin is published with it, it has to be signed by MixedBits, LLC and
-accepted by Apple (notarized), as chess’s engine is. The one for Windows isn’t signed.
+**The Mac one here is signed** by MixedBits, LLC and accepted by Apple (notarized). `build.sh` replaces it with one signed only for the computer it was built on: before a version of
+the plugin is published, that has to be signed and accepted too. The one for Windows isn’t signed.
 
 **Tried on:** a Mac; Linux on ARM; Linux on Intel, translated on a Mac; and Windows only as far as Wine goes: the program answers there, but it hasn’t been started from the
 plugin on a real Windows computer. OpenMente itself is for Macs so far.
