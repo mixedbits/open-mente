@@ -238,6 +238,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D189 | 2026-12-24 | Blackjack is taught by the rules most casinos start from, and its verdicts are worked out by code (BJ4a) | Asked for: a rule set of what is valid, but a smart system that is efficient with tokens. The plugin's table let nobody look for blackjack and gave surrender before it was known, so 19 of 330 cells of its chart would be wrong at a usual table. Now: six decks, the dealer looks and stands on soft 17, double after a split, late surrender, one split, no insurance. What each move is worth is computed from those rules for draws out of six decks without the dealer's card, and agrees with the published chart in 329 cells; an ace and a two against a five, where the two best moves are 0.004 of a bet apart, is set to the chart's. A model is never asked which move is right. **Not done**: a dealer who hits soft 17, common too, which needs FigureFactory's table to play it |
 | D190 | 2026-12-25 | A plugin that is added is off until the learner turns it on in Settings → Plugins (PG4e; changes PG4c and PG4d) | Asked for: "plugins should be turned off by default", "in the plugin screen people have to opt-in". Adding one had turned it on for every goal about its subject. Now adding only downloads it, from a goal's page too, which says where to turn it on. Turned on, it is on for those goals as before. Plugins that were here already stay as they were, and so does one that is updated. |
 | D191 | 2026-12-25 | Blackjack’s basic strategy is that of “Optimal Blackjack Strategy”, a paper at Texas A&M University, in every square, and surrender is never recommended (BJ4k; changes D189) | Asked for: “build the chart and strategy based on the above”, and of three ways to do it, “follow the paper exactly”. It agrees with the chart there was in 268 of 280 squares. In the other 12 the plugin’s sums put another move ahead, by at most 0.04 of a bet: surrender in four, which the paper doesn’t have, and eight more such as splitting sixes against a 7. There the paper’s move is the right one, in the chart, hints, the coach and questions that count, and the coach and the tutor say what the sums say. Surrender stays open to the player, as the table’s rules have it. The simple rules lose their surrender, and the count its four surrenders and its 9 against a 2, which the paper doubles at any count |
+| D192 | 2026-12-25 | An uploaded assignment's answers are graded as they are submitted, without the solution (HW6; changes D170, where nothing was) | Asked for: to answer homework "like a check-in or a practice", and "yes grade it". §11 allows feedback on the learner's own work, so the score and where the answer goes wrong are shown, and the feedback is checked for the result before it is, and nothing where the course allows no outside help. It isn't evidence: the tutor may have helped, and no key was proved. |
 
 ## 4. Architecture
 
@@ -2569,6 +2570,15 @@ page, or **Open** on the queue's note, so nothing changes under a learner readin
     uses (`PdfPages`). An assignment with a PDF or pictures of its pages has two tabs, **Assignment**
     and **Questions**, each left where it was; it opens on the first until a question is worked. A PDF
     with no text in it is taken as HW1b's pages.
+  - *As built (HW6):* **Submit** under each question of an uploaded assignment has the grader's model
+    grade the answer (`homework/grade.ts`), as often as the learner likes. There is no key, so the
+    model works the question out first; that isn't shown or kept. Its feedback says what goes wrong
+    without the right value: unless the answer is right, a second call, told the result, takes out
+    what gives it away, and code looks once more (`answerHeld`); feedback that can't be checked is
+    replaced by a general line. One answer to a question is graded at a time. A question that goes by a figure not in its text is said not to be graded. The last
+    grade is kept with its question (`assignment_questions.grade`) until what it asks is changed. It
+    is no evidence, and it is noted in the journal. The homework tutor still doesn't say whether a
+    final answer is right.
 - **The homework tutor (HW2)** follows §11 for graded work, at its strictest, whether the assignment
   is graded or not:
   - **Never:** the answer, a final result, a full solution, the next step written for the learner, or

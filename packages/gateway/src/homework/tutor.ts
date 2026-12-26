@@ -70,7 +70,7 @@ const DRILL_NOTE = "\n\n(The lines starting with > just above are from an earlie
 const lines = (text: string) => text.split("\n").map((l) => `> ${l}`).join("\n");
 
 /** What the tutor and the reply's reviewer are both told of the assignment: this question whole, and the others, so an answer to one of them is known too. */
-function assignmentText(a: Assignment, at: number): string {
+export function assignmentText(a: Assignment, at: number): string {
   const others = a.questionList.flatMap((q, i) => (i === at ? [] : [`- ${q.label}. ${clip(q.prompt.replace(/\s+/g, " "), 1200)}`]));
   return [
     `The assignment: "${a.title}".`,
@@ -83,7 +83,7 @@ function assignmentText(a: Assignment, at: number): string {
 }
 
 /** The lesson's ideas, for the tutor to point back to: the latest lesson built on the assignment's concept. */
-function keyIdeasOf(store: Store, conceptId: string | null): string | null {
+export function keyIdeasOf(store: Store, conceptId: string | null): string | null {
   if (!conceptId) return null;
   const row = store.db.get<{ ideas: string | null }>(
     "SELECT json_extract(assets, '$.lesson.keyIdeas') AS ideas FROM sessions WHERE json_extract(blueprint, '$.focus.conceptId') = ? AND json_extract(assets, '$.lesson') IS NOT NULL ORDER BY created_at DESC LIMIT 1",

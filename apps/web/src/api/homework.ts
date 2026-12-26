@@ -14,6 +14,12 @@ export interface AssignmentQuestion {
   /** While correcting the split: the questions joined into this one, whose conversations go with it. */
   also?: string[];
 }
+/** An answer as it was graded (HW6); `score` null: the question can't be graded from its text. */
+export interface HomeworkGrade {
+  answer: string;
+  score: number | null;
+  feedback: string;
+}
 export interface AssignmentSummary {
   id: number;
   title: string;
@@ -36,7 +42,7 @@ export interface AssignmentSummary {
 export interface Assignment extends AssignmentSummary {
   goalId: string;
   intro: string;
-  questionList: (AssignmentQuestion & { itemId?: string | null })[];
+  questionList: (AssignmentQuestion & { itemId?: string | null; grade?: HomeworkGrade | null })[];
   /** Of one the app made: its problems, in its questions' order. */
   items?: (PracticeItem | null)[];
   /** The age band they are laid out for. */
@@ -76,6 +82,8 @@ export async function makeAssignment(slug: string, body: { conceptIds: string[];
 export const updateAssignment = (id: number, patch: { title?: string; due?: string | null; intro?: string; questions?: AssignmentQuestion[] }) =>
   sendAs<{ assignment: Assignment }>("PATCH", `/api/assignments/${id}`, patch).then((r) => r.assignment);
 export const saveWorking = (id: number, position: number, working: string) => sendAs<{ ok: true }>("PUT", `/api/assignments/${id}/questions/${position}/working`, { working });
+/** Grade the answer to one question, and keep it (HW6). */
+export const gradeHomework = (id: number, key: string, answer: string) => sendAs<{ grade: HomeworkGrade }>("POST", `/api/assignments/${id}/grade`, { key, answer }).then((r) => r.grade);
 export const deleteAssignment = (id: number) => sendAs<{ ok: true }>("DELETE", `/api/assignments/${id}`, {});
 
 /** The most pages an assignment keeps, and how long one may be as base64 (HW1b). */
