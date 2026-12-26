@@ -41,6 +41,12 @@ export interface JsonCallOpts {
   stablePrefix?: string;
 }
 
+/**
+ * A lesson, written or guided, is long JSON. Thinking counts against the output limit, so the model thinks briefly
+ * and the limit leaves room to spare; only the tokens used are paid for.
+ */
+export const LESSON_CALL = { maxTokens: 48_000, effort: "low" } as const;
+
 export async function jsonCall<S extends z.ZodType>(
   deps: LlmDeps,
   role: Role,
