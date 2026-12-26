@@ -11,6 +11,8 @@ export function replayTable(
   graded: boolean,
   kept: unknown,
   save: (state: unknown, words: string) => void,
+  /** The step can be played on from, and doing so. */
+  playOn?: { canFrom(step: number): boolean; play(step: number): void },
 ) {
   const cursor = replay(hand.frames.length, graded ? { step: hand.frames.length - 1 } : kept);
   root.innerHTML = `<style>
@@ -45,7 +47,18 @@ export function replayTable(
       details.element,
     );
   }
+  const onward = document.createElement("button");
+  onward.type = "button";
+  onward.textContent = "Play from here";
+  onward.onclick = () => playOn!.play(cursor.index);
+  if (details && playOn) {
+    const row = document.createElement("div");
+    row.className = "sim-controls";
+    row.append(onward);
+    root.querySelector("main")!.append(row);
+  }
   function update(keep: boolean) {
+    onward.disabled = !playOn?.canFrom(cursor.index);
     const { view, still } = presentation(hand, cursor.index, dark);
     board.innerHTML = still.svg;
     message.querySelector("small")!.textContent = view.street;

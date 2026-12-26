@@ -4,7 +4,8 @@ import { replayTable } from "./lesson-table.ts";
 import { playTable } from "./play-table.ts";
 import { position } from "./position.ts";
 import type { strategy } from "./strategy.ts";
-import { draw, readTable } from "./table.ts";
+import { spotAt } from "./spot.ts";
+import { draw, presentation, readTable } from "./table.ts";
 
 interface Shown {
   block: string;
@@ -81,13 +82,30 @@ function renderReview(root: HTMLElement, analysis: typeof strategy) {
 
 openmente.onShow((root, shown) => {
   const table = readTable(shown.block);
-  const kept = [shown.kept, shown.latest].find((state) => (state as { game?: unknown } | null)?.game) as { game: unknown } | undefined;
+  const gameIn = (state: unknown) => (state as { game?: { from?: unknown } } | null)?.game;
   if (shown.started) {
-    playTable(root, shown.dark, kept?.game, openmente);
+    const game = [shown.kept, shown.latest].map(gameIn).find((game) => game && !game.from);
+    playTable(root, shown.dark, game ? { action: "resume", state: game } : { action: "deal" }, openmente);
     return;
   }
   if (!table.drill) {
-    replayTable(root, table.hand, shown.dark, shown.graded, shown.kept, openmente.keep);
+    const { hand } = table;
+    let kept = shown.kept;
+    const lesson = () =>
+      replayTable(root, hand, shown.dark, shown.graded, kept, openmente.keep, {
+        canFrom: (step) => spotAt(shown.block, hand, step) !== undefined,
+        play: (step) => play({ action: "from", block: shown.block, step }, step),
+      });
+    const play = (first: Parameters<typeof playTable>[2], step: number) => {
+      kept = { step };
+      playTable(root, shown.dark, first, { ask: openmente.ask, keep: (state, words) => openmente.keep({ ...(state as object), step }, words) }, () => {
+        lesson();
+        openmente.keep(kept, presentation(hand, step).still.words);
+      });
+    };
+    const game = shown.graded ? undefined : (gameIn(shown.kept) as { from?: { step?: unknown } } | undefined);
+    if (typeof game?.from?.step === "number") play({ action: "resume", state: game }, game.from.step);
+    else lesson();
     return;
   }
   root.innerHTML = `<style>

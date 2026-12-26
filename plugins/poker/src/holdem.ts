@@ -1,6 +1,6 @@
 import { categoryAt, deck, rank } from "./equity.ts";
 
-/** Two-player no-limit Texas Hold'em, as practiced: each hand begins with the same stacks, so nobody is ever all in for less. */
+/** Two-player no-limit Texas Hold'em, from the deal with the same stacks, or on from a hand in a lesson. */
 export const STACK = 200;
 const [SMALL, BIG] = [1, 2];
 export const STREETS = ["pre", "flop", "turn", "river"] as const;
@@ -14,6 +14,24 @@ export interface Deal {
   cards: string[];
   /** Every move so far, in order: k, c, f, or what is bet or raised to in all on the street, b8 or r24. */
   log: string[];
+  /** Where a hand from a lesson is played on from; without it, a new hand. */
+  start?: Start;
+}
+export interface Start {
+  street: number;
+  board: string[];
+  stacks: [number, number];
+  paid: [number, number];
+  pot: number;
+  toAct: Seat;
+  least: number;
+  big: number;
+  /** Moves of the two, and raises of anyone's, on this street so far. */
+  acted: number;
+  raises: number;
+  moves: Move[];
+  /** The learner's chips at the start of the hand. */
+  stack: number;
 }
 /** Seat 0 is the learner, seat 1 the opponent. */
 export type Seat = 0 | 1;
@@ -21,6 +39,10 @@ export interface Move {
   seat: Seat;
   street: number;
   move: string;
+  /** What it cost beside the pot: a raise over the bet before it, or a call. */
+  size: number;
+  /** Bets and raises before it on the street. */
+  raises: number;
 }
 export interface State {
   street: number;
@@ -46,16 +68,20 @@ export function legal({ toAct, stacks, paid, least }: State): Legal | undefined 
   if (toAct === undefined) return undefined;
   const top = Math.max(...paid);
   const call = Math.min(stacks[toAct], top - paid[toAct]);
-  const max = paid[toAct] + stacks[toAct];
-  return { call, ...(stacks[other(toAct)] && max > top ? { raise: { min: Math.min(max, top + least), max } } : {}) };
+  const rival = other(toAct);
+  // No more than the other can match.
+  const max = Math.min(paid[toAct] + stacks[toAct], paid[rival] + stacks[rival]);
+  return { call, ...(stacks[rival] && max > top ? { raise: { min: Math.min(max, top + least), max } } : {}) };
 }
 
 /** Plays a deal through; undefined when a move in it couldn't be made. */
-export function played({ isButton, cards, log }: Deal): State | undefined {
+export function played({ isButton, cards, log, start }: Deal): State | undefined {
   const button: Seat = isButton ? 0 : 1;
   const blinds: [number, number] = isButton ? [SMALL, BIG] : [BIG, SMALL];
-  const s: State = { street: 0, board: [], stacks: [STACK - blinds[0], STACK - blinds[1]], paid: blinds, pot: SMALL + BIG, toAct: button, moves: [], least: BIG };
-  let acted = 0;
+  const { street, board, stacks, pot, toAct, moves, least } = start ?? {};
+  const s: State = start ? structuredClone({ street, board, stacks, paid: start.paid, pot, toAct, moves, least } as State) : { street: 0, board: [], stacks: [STACK - blinds[0], STACK - blinds[1]], paid: blinds, pot: SMALL + BIG, toAct: button, moves: [], least: BIG };
+  let acted = start?.acted ?? 0;
+  let raises = start?.raises ?? 0;
   const pay = (seat: Seat, to: number) => {
     const chips = to - s.paid[seat];
     s.stacks[seat] -= chips;
@@ -66,7 +92,8 @@ export function played({ isButton, cards, log }: Deal): State | undefined {
     const seat = s.toAct;
     const can = legal(s);
     if (seat === undefined || !can) return undefined;
-    s.moves.push({ seat, street: s.street, move });
+    const made: Move = { seat, street: s.street, move, size: can.call / s.pot, raises };
+    s.moves.push(made);
     acted++;
     if (move === "f") {
       if (!can.call) return undefined;
@@ -80,28 +107,33 @@ export function played({ isButton, cards, log }: Deal): State | undefined {
       if ((move === "c") !== can.call > 0) return undefined;
       pay(seat, s.paid[seat] + can.call);
     } else {
-      const [, kind, amount] = /^([br])(\d{1,3})$/.exec(move) ?? [];
+      const [, kind, amount] = /^([br])(\d{1,9})$/.exec(move) ?? [];
       const to = Number(amount);
       const top = Math.max(...s.paid);
       if (!can.raise || (kind === "b") !== (top === 0) || to < can.raise.min || to > can.raise.max) return undefined;
       s.least = Math.max(s.least, to - top);
+      made.size = (to - top) / (s.pot + can.call);
+      raises++;
       pay(seat, to);
     }
     s.toAct = other(seat);
-    if (acted < 2 || s.paid[0] !== s.paid[1]) continue;
+    // With one all in and the bets even, nobody has anything left to decide.
+    if (s.paid[0] !== s.paid[1] || (acted < 2 && s.stacks[0] && s.stacks[1])) continue;
     // The street is over. With someone all in, the rest of the board comes at once.
-    const isLast = s.street === 3 || !s.stacks[0];
+    const isLast = s.street === 3 || !s.stacks[0] || !s.stacks[1];
     s.street = isLast ? 3 : s.street + 1;
     s.board = cards.slice(4, 4 + BOARD[s.street]!);
     if (isLast) {
       s.toAct = undefined;
       const [you, them] = [0, 2].map((at) => scoreOf(cards.slice(at, at + 2), s.board)) as [number, number];
-      s.end = { isShown: true, won: you === them ? [s.pot / 2, s.pot / 2] : you > them ? [s.pot, 0] : [0, s.pot] };
+      // An odd chip goes to the first after the button.
+      const [half, rest] = [Math.floor(s.pot / 2), Math.ceil(s.pot / 2)];
+      s.end = { isShown: true, won: you === them ? (isButton ? [half, rest] : [rest, half]) : you > them ? [s.pot, 0] : [0, s.pot] };
       continue;
     }
-    acted = 0;
+    acted = raises = 0;
     s.paid = [0, 0];
-    s.least = BIG;
+    s.least = start?.big ?? BIG;
     s.toAct = other(button);
   }
   return s;
@@ -114,4 +146,4 @@ export function scoreOf(hand: readonly string[], board: readonly string[]): numb
 /** What those five make, such as One pair. */
 export const categoryOf = (hand: readonly string[], board: readonly string[]) => categoryAt(scoreOf(hand, board), "holdem");
 /** What the learner has won or lost in a hand that is over. */
-export const netOf = (s: State) => s.stacks[0] + s.end!.won[0] - STACK;
+export const netOf = (s: State, stack = STACK) => s.stacks[0] + s.end!.won[0] - stack;

@@ -9,6 +9,14 @@ the lesson writer and tutor. All calculations run locally with practice chips.
 hand starts with 200 chips each, and the button changes hands each time. The learner folds, checks, calls, or sets a bet with a
 slider or a part of the pot. The hand and the score are kept, and opening the table again goes on with the same hand.
 
+**Take back** returns to the last decision with the same cards; a hand with a decision taken back isn't counted in the score.
+
+**Play from here**, under a recorded Hold’em hand in a lesson or a reply, plays on from the step that is shown. It needs two
+players left in the hand, one of them to act, the learner's cards known (the player to act, or else the other), and the seats listed
+from the button on. The
+opponent's cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
+goes back to the same step. It isn't offered in a question.
+
 - **The rules** are in `src/holdem.ts`. `scripts/rules.py` plays random hands in PokerKit and here: whose turn it is, what may be
   bet, the pot and the payout must agree at every step.
 - **The opponent** (`src/opponent.ts`) is given its own two cards and what is on the table, nothing else. It weighs the hands the
