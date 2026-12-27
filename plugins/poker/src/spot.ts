@@ -1,4 +1,3 @@
-import { deck } from "./equity.ts";
 import { GAMES, hasBoard, isStud, lastStreet, type Game } from "./games.ts";
 import type { Move, Seat, Start } from "./rules.ts";
 import { readTable, type Hand } from "./table.ts";
@@ -137,8 +136,9 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
       : frame.seats.filter((seat) => seat !== opponent).flatMap((seat) => seat.cards)
     ).filter((card) => card !== "??"),
   ];
-  // A draw game needs enough unseen cards for the hidden hand and every remaining draw.
-  if (draw && deck.filter((card) => !shown.includes(card)).length < 5 + 10 * (lastStreet(game) - street)) return undefined;
+  // A draw game needs enough unseen cards for the hidden hand and every remaining draw. (Counted, not looked up in the
+  // deck: that comes with the ranking tables, which the figure's page can't load.)
+  if (draw && 52 - new Set(shown).size < 5 + 10 * (lastStreet(game) - street)) return undefined;
   return {
     game,
     start: {
