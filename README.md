@@ -116,7 +116,7 @@ A model can talk about chess, but it can't be trusted to know which moves are le
 - **[Go](plugins/go).** Play KataGo at a person's rank, from 20 kyu to 9 dan, on 9×9, 13×13 or 19×19, with a head start if you want one. Practice is over 500 problems.
 - **[Blackjack](plugins/blackjack).** Every move is judged at once, with the reason and what it cost, and you can practice the hands you miss until you get them right. Go from simple rules to basic strategy to counting cards.
 - **[Poker](plugins/poker).** Play six games, from Texas Hold'em to 2–7 Triple Draw, against a practice opponent. See the odds behind each call, replay your hands, or build one you saw and go over it.
-- **[Algorithms and data structures](plugins/algorithms).** Step through sorting, searching, hashing, two pointers and sliding windows with the Python beside each step, or make the moves yourself and be told at once whether the algorithm would.
+- **[Algorithms and data structures](plugins/algorithms).** Step through sorting, searching, hashing, two pointers, sliding windows, lists, stacks, queues, trees and graphs with the Python beside each step, or make the moves yourself and be told at once whether the algorithm would.
 
 The chess and Go opponents need a Mac with Apple silicon; elsewhere, their boards and practice still work.
 
