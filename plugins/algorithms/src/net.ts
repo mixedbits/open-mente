@@ -82,7 +82,7 @@ function drawTree({ as, name, nodes, links }: Net, most: number, levels: number,
 function drawGraph({ name, nodes, links }: Net, y: number, width: number, c: Colors) {
   const radius = 17;
   const hasNotes = nodes.some(({ note }) => note);
-  const [wide, high] = [Math.min(width, 440) - (hasNotes ? 100 : 44), 170];
+  const [wide, high] = [Math.min(width, 440) - (hasNotes ? 100 : 44), 190];
   const above = hasNotes ? 46 : 34;
   const points = nodes.map(({ x, y: down }) => ({ x: width / 2 + (x - 0.5) * wide, y: y + above + down * high }));
   const lines = links.map(({ from, to, isOneWay }) => {
@@ -100,17 +100,25 @@ function drawGraph({ name, nodes, links }: Net, y: number, width: number, c: Col
     const { from: a, to: b } = lines[i]!;
     svg += `<g data-k="e:${from}-${to}">${isOneWay ? arrow(a, b, color) : `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${color}" stroke-width="1.8"/>`}</g>`;
   });
-  // Each weight on its edge, where it is farthest from the other edges and weights.
-  const placed: Point[] = [];
+  // Each weight on its edge, or beside one that is too short, where it covers no node, arrowhead or other weight and is far from other edges.
+  const placed: Box[] = [];
   links.forEach(({ weight, mark }, i) => {
     if (weight === undefined) return;
-    const on = ({ from, to }: (typeof lines)[number], share: number) => ({ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share });
-    const shares = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];
-    const room = (at: Point) => Math.min(24, ...placed.map((other) => Math.hypot(other.x - at.x, other.y - at.y) / 1.5), ...lines.flatMap((line, k) => (k === i ? [] : [apart(at, line.from, line.to)])));
-    const at = shares.map((share) => on(lines[i]!, share)).reduce((best, each) => (room(each) > room(best) + 1 ? each : best));
-    placed.push(at);
-    const half = 4 + 3.6 * String(weight).length;
-    svg += `<rect x="${at.x - half}" y="${at.y - 8}" width="${2 * half}" height="16" rx="5" fill="${c.stage}"/>${text(at.x, at.y + 4, 12, mark === "lit" ? c.accent : c.text, weight, 'text-anchor="middle" font-weight="600"')}`;
+    const { from: a, to: b } = lines[i]!;
+    const [wideHalf, highHalf] = [4 + 3.6 * String(weight).length, 8];
+    const far = Math.hypot(b.x - a.x, b.y - a.y);
+    const [dx, dy] = [(b.x - a.x) / far, (b.y - a.y) / far];
+    const beside = wideHalf * Math.abs(dy) + highHalf * Math.abs(dx) + 2;
+    const others = [...placed, ...points.map(({ x, y: down }) => ({ x, y: down, wideHalf: radius, highHalf: radius }))];
+    const [best] = [0, 1, -1].flatMap((side) => [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82].map((share) => {
+      const box = { x: a.x + (b.x - a.x) * share - dy * side * beside, y: a.y + (b.y - a.y) * share + dx * side * beside, wideHalf, highHalf };
+      const covers = others.reduce((sum, other) => sum + covered(box, other), 0) + (side ? 0 : covered(box, { x: b.x - dx * 4, y: b.y - dy * 4, wideHalf: 4, highHalf: 4 }));
+      const room = Math.min(16, ...lines.flatMap((line, k) => (k === i ? [] : [apart(box, line.from, line.to)])));
+      return { box, score: room - (covers ? 100 + covers : 0) - (side ? 12 : 0) - Math.abs(share - 0.5) };
+    })).sort((one, other) => other.score - one.score);
+    const { box } = best!;
+    placed.push(box);
+    svg += `<rect data-w="${weight}" x="${box.x - wideHalf}" y="${box.y - highHalf}" width="${2 * wideHalf}" height="${2 * highHalf}" rx="5" fill="${c.stage}"/>${text(box.x, box.y + 4, 12, mark === "lit" ? c.accent : c.text, weight, 'text-anchor="middle" font-weight="600"')}`;
   });
   nodes.forEach((node, i) => {
     const at = points[i]!;
@@ -120,10 +128,13 @@ function drawGraph({ name, nodes, links }: Net, y: number, width: number, c: Col
     const [x, down] = [node.x - 0.5, node.y - 0.5];
     const far = Math.hypot(x, down) || 1;
     const side = Math.abs(x / far) < 0.3 ? "middle" : x < 0 ? "end" : "start";
-    svg += `<g data-k="h:${node.id}">${text(at.x + (x / far) * (radius + 5), at.y + (down / far) * (radius + 10) + 4, 13, c.accent, node.note, `text-anchor="${side}" font-weight="700"`)}</g>`;
+    svg += `<g data-k="h:${node.id}">${text(at.x + (x / far) * (radius + 5), at.y + (down / far) * (radius + 10) + 4, Math.min(13, 44 / node.note.length), c.accent, node.note, `text-anchor="${side}" font-weight="700"`)}</g>`;
   });
   return { svg, height: above + high + (hasNotes ? 40 : 28) };
 }
+interface Box extends Point { wideHalf: number; highHalf: number }
+/** How much of one box is under another. */
+const covered = (one: Box, other: Box) => Math.max(0, one.wideHalf + other.wideHalf - Math.abs(one.x - other.x)) * Math.max(0, one.highHalf + other.highHalf - Math.abs(one.y - other.y));
 /** How far a point is from a line between two others. */
 function apart(at: Point, from: Point, to: Point): number {
   const [dx, dy] = [to.x - from.x, to.y - from.y];
@@ -145,8 +156,8 @@ export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
   const names = Object.entries(at).map(([each, id]) => `, ${each} = ${said(id)}`).join("");
   if (as === "graph") {
     const edges = links.map(({ from, to, isOneWay, weight }) => `${said(from)}${isOneWay ? ">" : "-"}${said(to)}${weight === undefined ? "" : ` ${weight}`}`).join(", ");
-    const taken = nodes.filter(({ mark, note }) => note && mark === "done").map(({ value }) => value).join(" ");
-    return `${name}: ${edges}${nodes.some(({ note }) => note) ? `; distances ${nodes.map(({ value, note }) => `${value} ${note}`).join(", ")}` : ""}${taken ? `; taken before: ${taken}` : ""}.`;
+    const taken = nodes.filter(({ isTaken }) => isTaken).map(({ value }) => value).join(" ");
+    return `${name}: ${edges}${nodes.some(({ note }) => note) ? `; distances ${nodes.map(({ value, note }) => `${value} ${note}`).join(", ")}` : ""}${taken ? `; taken: ${taken}` : ""}.`;
   }
   if (as === "chain") {
     const isOut = (id: number) => node(id)!.mark === "dim";

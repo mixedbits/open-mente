@@ -98,21 +98,19 @@ const CHAIN_MOST = 6;
 
 const NODES_MOST = 8;
 const EDGES_MOST = 14;
-/** Nodes by name, and edges between them: `A-B`, `A>B` for one way, with a weight as `A>B:4`. */
+/** Edges between nodes: `A-B`, `A>B` for one way, with a weight as `A>B:4`. */
 function graph(text: string, start: string | undefined, least: number) {
-  const names = new Map<string, true>();
+  const names = new Set<string>();
   const edges: Edge[] = [];
   for (const word of words(text)) {
-    const [, from, way, to, weight] = /^([a-z0-9]{1,3})(?:(->|-|>)([a-z0-9]{1,3})(?::(.+))?)?$/i.exec(word) ?? wrong(`"${word.slice(0, 20)}" isn't an edge such as A-B, A>B (one way) or A-B:4 (with its weight).`);
-    names.set(from!, true);
-    if (!to) continue;
-    names.set(to, true);
+    const [, from, way, to, weight] = /^([a-z0-9]{1,3})(->|-|>)([a-z0-9]{1,3})(?::(.+))?$/i.exec(word) ?? wrong(`"${word.slice(0, 20)}" isn't an edge such as A-B, A>B (one way) or A-B:4 (with its weight).`);
+    names.add(from!).add(to!);
     if (from === to) wrong(`${word} joins ${from} to itself.`);
     const isOneWay = way !== "-";
     if (edges.some((edge) => (edge.from === from && edge.to === to) || (edge.from === to && edge.to === from && !(isOneWay && edge.isOneWay)))) wrong(`There are two edges from ${from} to ${to}.`);
-    edges.push({ from: from!, to, isOneWay, weight: weight === undefined ? 1 : whole(weight, "Each weight of this run", least, 99) });
+    edges.push({ from: from!, to: to!, isOneWay, weight: weight === undefined ? 1 : whole(weight, "Each weight of this run", least, 99) });
   }
-  const nodes = [...names.keys()];
+  const nodes = [...names];
   if (!edges.length || nodes.length > NODES_MOST || edges.length > EDGES_MOST) wrong(`input needs 1 to ${EDGES_MOST} edges between ${NODES_MOST} nodes at most, not ${edges.length} between ${nodes.length}.`);
   const first = start || nodes[0]!;
   if (!names.has(first)) wrong(`start is ${first.slice(0, 20)}, which isn't a node of input.`);

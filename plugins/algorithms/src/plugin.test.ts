@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { answer, trace } from "./answer.ts";
 import { NAMES, readBlock } from "./block.ts";
-import { picture } from "./picture.ts";
+import { picture, stateOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
 
 const { manifest } = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url), "utf8"));
@@ -30,6 +30,7 @@ describe("a figure's rows", () => {
     ["run: bfs\ninput: A-B\nstart: C", /start is C/],
     ["run: dfs\ninput: A-A", /to itself/],
     ["run: bfs\ninput: AB, C--D", /isn't an edge/],
+    ["run: dijkstra\ninput: A-B 4 B-C 2", /"4" isn't an edge/],
     ["run: bfs\ninput: A-B B-C C-D D-E E-F F-G G-H H-I", /not 8 between 9/],
     ["run: bellman-ford\ninput: A-B B-C C-D D-E E-F F-G G-H", /not 14/],
     ["run: brackets\ninput: (a)", /1 to 14 brackets/],
@@ -77,6 +78,21 @@ describe("what a model and a page are given", () => {
     const { nodes } = runOf(readBlock("run: bfs\ninput: A-B C-D E-F B-C D-E F-A")).steps[0]!.net!;
     const far = (one: string, other: string) => { const [a, b] = [one, other].map((name) => nodes.find(({ value }) => value === name)!); return Math.hypot(a!.x - b!.x, a!.y - b!.y); };
     for (const [one, other] of ["AB", "BC", "CD", "DE", "EF", "FA"]) expect(far(one!, other!)).toBeCloseTo(0.5);
+  });
+
+  it("a graph's weights cover neither each other nor a node", () => {
+    for (const block of ["run: bellman-ford\ninput: A>B:-10 B>C:-20 C>D:-30 D>E:-10 E>F:-10 F>G:-10 G>H:-10", "run: bellman-ford\ninput: S>A:12 A>S:-12 S>B:-20 B>A:-3 B>D:9 D>B:44 A>C:15 C>D:-22", "run: dijkstra\ninput: A-B:14 A-C:12 B-C:11 B-D:15 C-D:8 C-E:10 D-E:21 D-F:16 E-F:13"]) for (const width of [240, 300, 480]) {
+      const asked = readBlock(block);
+      const svg = picture(asked, runOf(asked), 0, width, false);
+      const boxes = [...svg.matchAll(/<rect data-w="[^"]+" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g), ...[...svg.matchAll(/cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)].map(([, x, y, r]) => [0, +x! - +r! + 4, +y! - +r! + 4, 2 * +r! - 8, 2 * +r! - 8])].map(([, x, y, wide, high]) => ({ x: +x!, y: +y!, wide: +wide!, high: +high! }));
+      boxes.forEach((a, i) => boxes.slice(0, i).forEach((b) => expect(a.x < b.x + b.wide && b.x < a.x + a.wide && a.y < b.y + b.high && b.y < a.y + a.high, `${block} at ${width}`).toBe(false)));
+    }
+  });
+
+  it("what Dijkstra has taken is told, also while it is looked at again", () => {
+    expect(trace("run: dijkstra\ninput: A-B")).toContain("Result: A 0, B 1");
+    const run = runOf(readBlock("run: dijkstra\ninput: A-B:0 A-C:0 B-C:0"));
+    expect(stateOf(run, run.steps.findLastIndex(({ say }) => say.endsWith("of A? No.")))).toContain("taken: A B C.");
   });
 
   it("a trace of a structure has it at its end", () => {

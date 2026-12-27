@@ -60,7 +60,7 @@ function drawer(graph: Graph, isWeighted: boolean) {
     const isOn = (edge: Graph["edges"][number], from: string | undefined, to: string) => (edge.from === from && edge.to === to) || (!edge.isOneWay && edge.to === from && edge.from === to);
     return {
       as: "graph", name: "graph",
-      nodes: spots.map((spot) => ({ ...spot, mark: lit.includes(spot.value) ? "lit" : isDone.has(spot.value) ? "done" : undefined, ...(dist ? { note: said(dist.get(spot.value)!) } : {}) })),
+      nodes: spots.map((spot) => ({ ...spot, mark: lit.includes(spot.value) ? "lit" : isDone.has(spot.value) ? "done" : undefined, ...(dist ? { note: said(dist.get(spot.value)!), isTaken: isDone.has(spot.value) } : {}) })),
       links: graph.edges.map((edge) => {
         const mark: Mark | undefined = looked && isOn(edge, looked.from, looked.to) ? "lit" : [...ledBy].some(([to, from]) => isOn(edge, from, to)) ? "done" : undefined;
         return { from: graph.nodes.indexOf(edge.from), to: graph.nodes.indexOf(edge.to), mark, ...(edge.isOneWay ? { isOneWay: true } : {}), ...(isWeighted ? { weight: edge.weight } : {}) };
@@ -224,6 +224,6 @@ export function bellmanFord(graph: Graph): Run {
       return { steps: r.steps, decisions: r.decisions, result: distances(dist), todo };
     }
   }
-  show("cycle", `Pass ${graph.nodes.length}, as many as there are nodes, and it still changed something. Some cycle adds up to less than 0: going round it again is always shorter, so there is no shortest way.`);
+  show("cycle", `Pass ${graph.nodes.length}, as many as there are nodes, and it still changed something. Some cycle adds up to less than 0: going round it again is always shorter, so the nodes it leads to have no shortest way.`);
   return { steps: r.steps, decisions: r.decisions, result: "None", todo };
 }

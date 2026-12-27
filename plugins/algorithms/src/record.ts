@@ -26,8 +26,8 @@ export interface Lists {
 export interface Net {
   as: "chain" | "tree" | "heap" | "graph";
   name: string;
-  /** `id` stays with a node wherever it goes. In a chain `x` is its place; in the others `y` is its level, and `x` its place from the left in a tree, a share of the width in a heap. In a graph both are shares of the room. */
-  nodes: { id: number; value: number | string; x: number; y: number; mark?: Mark | undefined; note?: string }[];
+  /** `id` stays with a node wherever it goes. In a chain `x` is its place; in the others `y` is its level, and `x` its place from the left in a tree, a share of the width in a heap. In a graph both are shares of the room, and `isTaken` says what Dijkstra is done choosing, lit or not. */
+  nodes: { id: number; value: number | string; x: number; y: number; mark?: Mark | undefined; note?: string; isTaken?: boolean }[];
   /** `to` is null for a link to None, which stands at that side of a chain. */
   links: { from: number; to: number | null; side?: "left" | "right"; isOneWay?: boolean; weight?: number; mark?: Mark | undefined }[];
   /** The code's names for nodes; null for one that is None. */
