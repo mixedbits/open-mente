@@ -15,7 +15,9 @@ export type Asked =
   | { run: "reverse-list"; a: number[] }
   | { run: "brackets"; s: string }
   | { run: "queue"; operations: Taking[]; size: number }
-  | { run: "heap"; operations: Taking[] };
+  | { run: "heap"; operations: Taking[] }
+  | { run: "bfs" | "dfs" | "dijkstra" | "bellman-ford"; nodes: string[]; edges: Edge[]; start: string };
+export interface Edge { from: string; to: string; weight: number; isOneWay: boolean }
 
 export const NAMES: Record<Algorithm, string> = {
   insertion: "Insertion sort",
@@ -38,9 +40,13 @@ export const NAMES: Record<Algorithm, string> = {
   bst: "Binary search tree",
   avl: "AVL tree",
   heap: "Heap",
+  bfs: "Breadth-first search",
+  dfs: "Depth-first search",
+  dijkstra: "Dijkstra's shortest paths",
+  "bellman-ford": "Bellman-Ford shortest paths",
 };
 /** Other names a writer may use. */
-const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining", "binary-search-tree": "bst", "avl-tree": "avl", "binary-heap": "heap", "min-heap": "heap", stack: "brackets", "ring-buffer": "queue" };
+const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining", "binary-search-tree": "bst", "avl-tree": "avl", "binary-heap": "heap", "min-heap": "heap", stack: "brackets", "ring-buffer": "queue", "breadth-first-search": "bfs", "depth-first-search": "dfs", "breadth-first": "bfs", "depth-first": "dfs" };
 
 const SORTED_MOST = 12;
 const MOST = 16;
@@ -90,11 +96,34 @@ const KEYED = ["put", "get", "delete"] as const;
 /** A chain is drawn on one line. */
 const CHAIN_MOST = 6;
 
+const NODES_MOST = 8;
+const EDGES_MOST = 14;
+/** Nodes by name, and edges between them: `A-B`, `A>B` for one way, with a weight as `A>B:4`. */
+function graph(text: string, start: string | undefined, least: number) {
+  const names = new Map<string, true>();
+  const edges: Edge[] = [];
+  for (const word of words(text)) {
+    const [, from, way, to, weight] = /^([a-z0-9]{1,3})(?:(->|-|>)([a-z0-9]{1,3})(?::(.+))?)?$/i.exec(word) ?? wrong(`"${word.slice(0, 20)}" isn't an edge such as A-B, A>B (one way) or A-B:4 (with its weight).`);
+    names.set(from!, true);
+    if (!to) continue;
+    names.set(to, true);
+    if (from === to) wrong(`${word} joins ${from} to itself.`);
+    const isOneWay = way !== "-";
+    if (edges.some((edge) => (edge.from === from && edge.to === to) || (edge.from === to && edge.to === from && !(isOneWay && edge.isOneWay)))) wrong(`There are two edges from ${from} to ${to}.`);
+    edges.push({ from: from!, to, isOneWay, weight: weight === undefined ? 1 : whole(weight, "Each weight of this run", least, 99) });
+  }
+  const nodes = [...names.keys()];
+  if (!edges.length || nodes.length > NODES_MOST || edges.length > EDGES_MOST) wrong(`input needs 1 to ${EDGES_MOST} edges between ${NODES_MOST} nodes at most, not ${edges.length} between ${nodes.length}.`);
+  const first = start || nodes[0]!;
+  if (!names.has(first)) wrong(`start is ${first.slice(0, 20)}, which isn't a node of input.`);
+  return { nodes: nodes.sort((a, b) => a.localeCompare(b, "en", { numeric: true })), edges, start: first };
+}
+
 export function readBlock(block: string): Asked {
   const rows = new Map<string, string>();
   for (const line of block.trim().split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const [, name, value] = /^\s*(kind|title|run|input|target|size|mode)\s*:\s*(.*?)\s*$/i.exec(line) ?? wrong(`This row isn't one of run, input, target, size or mode: "${line.trim().slice(0, 40)}".`);
+    const [, name, value] = /^\s*(kind|title|run|input|target|size|start|mode)\s*:\s*(.*?)\s*$/i.exec(line) ?? wrong(`This row isn't one of run, input, target, size, start or mode: "${line.trim().slice(0, 40)}".`);
     if (rows.has(name!.toLowerCase())) wrong(`${name} is there twice.`);
     rows.set(name!.toLowerCase(), value!);
   }
@@ -148,6 +177,15 @@ export function readBlock(block: string): Asked {
     case "brackets": {
       const s = row("input").replace(/["'\s]/g, "");
       return /^[()[\]{}]{1,14}$/.test(s) ? { run, s } : wrong("input must be 1 to 14 brackets: ( ) [ ] { }.");
+    }
+    case "bfs":
+    case "dfs":
+    case "dijkstra":
+      return { run, ...graph(row("input"), rows.get("start"), 0) };
+    case "bellman-ford": {
+      const read = graph(row("input"), rows.get("start"), -99);
+      const count = read.edges.reduce((sum, { isOneWay }) => sum + (isOneWay ? 1 : 2), 0);
+      return count > SORTED_MOST ? wrong(`bellman-ford takes ${SORTED_MOST} edges at most, and one such as A-B counts as two: not ${count}.`) : { run, ...read };
     }
     default:
       return wrong(`There is no run "${run.slice(0, 30)}". There are: ${Object.keys(NAMES).join(", ")}.`);

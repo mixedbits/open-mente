@@ -24,6 +24,14 @@ describe("a figure's rows", () => {
     ["run: heap\ninput: 1 pop pop 2", /pop when the heap is empty/],
     ["run: avl\ninput: 1 delete 1", /can only put: not "delete"/],
     ["run: linked-list\ninput: 1 2 3 4 5 6 7", /At most 6 keys/],
+    ["run: bfs\ninput: A-B B-A", /two edges from B to A/],
+    ["run: bfs\ninput: A-B A>B", /two edges from A to B/],
+    ["run: dijkstra\ninput: A-B:-1", /from 0 to 99, not "-1"/],
+    ["run: bfs\ninput: A-B\nstart: C", /start is C/],
+    ["run: dfs\ninput: A-A", /to itself/],
+    ["run: bfs\ninput: AB, C--D", /isn't an edge/],
+    ["run: bfs\ninput: A-B B-C C-D D-E E-F F-G G-H H-I", /not 8 between 9/],
+    ["run: bellman-ford\ninput: A-B B-C C-D D-E E-F F-G G-H", /not 14/],
     ["run: brackets\ninput: (a)", /1 to 14 brackets/],
     ["run: constructor\ninput: 1 2", /There is no run/],
     ["run: quick", /input: is missing/],
@@ -63,6 +71,12 @@ describe("what a model and a page are given", () => {
     const first = (block: string) => (answer({ id: 1, method: "still", kind: "run", description: { block } }) as { words: string }).words;
     expect(first("run: window-sum\nsize: 3\ninput: 2 1 5")).not.toContain("8");
     for (const run of ["hash-chaining", "hash-probing"]) expect(first(`run: ${run}\nsize: 7\ninput: 24`)).not.toMatch(/slot 3/i);
+  });
+
+  it("a graph's edges cross only where they must", () => {
+    const { nodes } = runOf(readBlock("run: bfs\ninput: A-B C-D E-F B-C D-E F-A")).steps[0]!.net!;
+    const far = (one: string, other: string) => { const [a, b] = [one, other].map((name) => nodes.find(({ value }) => value === name)!); return Math.hypot(a!.x - b!.x, a!.y - b!.y); };
+    for (const [one, other] of ["AB", "BC", "CD", "DE", "EF", "FA"]) expect(far(one!, other!)).toBeCloseTo(0.5);
   });
 
   it("a trace of a structure has it at its end", () => {
@@ -116,7 +130,7 @@ describe("what a model and a page are given", () => {
   });
 
   it("no node or number of a tree is cut off at the sides", () => {
-    for (const block of ["run: avl\ninput: 500 250 750 100 300 600 800 50 150 875 200 400", "run: bst\ninput: 101 102 103 104 105 106 107 108 109 110 111 112", "run: heap\ninput: 112 111 110 109 108 107 106 105 104 103 102 101"]) for (const width of [240, 300, 480]) {
+    for (const block of ["run: avl\ninput: 500 250 750 100 300 600 800 50 150 875 200 400", "run: bst\ninput: 101 102 103 104 105 106 107 108 109 110 111 112", "run: heap\ninput: 112 111 110 109 108 107 106 105 104 103 102 101", "run: dijkstra\ninput: a1-b22:99 b22-c33:99 c33-d44:99 d44>e55:99 e55>d44:1 e55-f66:9 f66-g77 g77-h88 h88-a1"]) for (const width of [240, 300, 480]) {
       const asked = readBlock(block);
       const run = runOf(asked);
       run.steps.forEach((_, i) => {

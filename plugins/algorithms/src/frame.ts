@@ -83,7 +83,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     mark(tasks, step.doing);
   };
 
-  const rows = block.split(/\r?\n/).map((row) => row.trim()).filter((row) => /^(run|input|target|size)\s*:/i.test(row)).join(", ");
+  const rows = block.split(/\r?\n/).map((row) => row.trim()).filter((row) => /^(run|input|target|size|start)\s*:/i.test(row)).join(", ");
   const own = block === shown.block ? {} : { block };
   const keep = (words: string) => openmente.keep({ ...own, mode: isPlay ? "play" : "watch", ...cursor.snapshot(), furthest, turn }, `An algorithms.run figure (${rows}). ${words}`);
 

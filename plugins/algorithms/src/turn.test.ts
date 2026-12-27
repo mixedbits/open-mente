@@ -12,7 +12,7 @@ const chance = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>>
 const algorithms = Object.keys(NAMES) as Algorithm[];
 
 /** What the run does after each decision, read off its steps: apart from how the decision was worked out. */
-function whatHappens(name: Algorithm, { steps }: Run, at: number): string {
+function whatHappens(name: Algorithm, { steps }: Run, at: number, ask: string): string {
   const lines = namedLines(name);
   const after = steps.slice(at + 1);
   const next = (...named: string[]) => after.find(({ line }) => named.some((each) => lines.get(each) === line))!;
@@ -69,10 +69,34 @@ function whatHappens(name: Algorithm, { steps }: Run, at: number): string {
       return step.line === lines.get("full") ? "Nowhere: it is full" : step.line === lines.get("empty") ? "None: it is empty" : `r0:${step.rows[0]!.marks.indexOf("lit")}`;
     }
   }
-  // The rest are nodes: what is done with the one operation the decision is in, or comes before.
+  const lit = ({ net }: Run["steps"][number], mark = "lit") => net!.nodes.find((node) => node.mark === mark)!.id;
+  const named = (value: unknown) => `n:${steps[0]!.net!.nodes.find((node) => node.value === value)!.id}`;
+  const last = (cells: (string | number | null)[]) => cells.findLast((cell) => cell !== null);
+  switch (name) {
+    case "bfs": {
+      if (ask.includes("taken")) return `n:${lit(next("take"))}`;
+      const step = next("add", "take", "done");
+      return step.line === lines.get("add") ? named(last(step.rows[0]!.cells)) : "None: no more join";
+    }
+    case "dfs": {
+      const step = after.find(({ line }) => line === lines.get("visit"));
+      return step ? named(last(step.rows[1]!.cells)) : "None: it is over";
+    }
+    case "dijkstra": {
+      if (ask.includes("taken")) return next("nearest", "cut").line === lines.get("cut") ? "None: no path leads to the rest" : `n:${lit(next("nearest"))}`;
+      const to = / to (\w+)\./.exec(ask)![1];
+      const step = after[after[1]?.line === lines.get("better") ? 1 : 0]!;
+      return step.net!.nodes.find(({ value }) => value === to)!.note!;
+    }
+    case "bellman-ford": {
+      const step = next("better", "pass", "done", "cycle");
+      const old = steps[at]!.net!.nodes;
+      return step.line === lines.get("better") ? `n:${step.net!.nodes.find(({ note }, i) => note !== old[i]!.note)!.id}` : "None: nothing more changes in this pass";
+    }
+  }
+  // The rest are nodes too: what is done with the one operation the decision is in, or comes before.
   const same = after.filter(({ doing }) => doing === after[0]!.doing);
   const isAt = (step: Run["steps"][number], ...named: string[]) => named.some((each) => lines.get(each) === step.line);
-  const lit = ({ net }: Run["steps"][number], mark = "lit") => net!.nodes.find((node) => node.mark === mark)!.id;
   switch (name) {
     case "linked-list": {
       if (isAt(after[0]!, "unlink")) return `n:${after[0]!.net!.at!["before"]}`;
@@ -109,6 +133,7 @@ describe.each(algorithms)("making the moves of %s", (name) => {
     : name === "heap" ? `run: heap\ninput: ${some(8, 5).join(" ")} pop`
     : name === "reverse-list" ? `run: reverse-list\ninput: ${some(6, 9).join(" ")}`
     : name === "brackets" ? `run: brackets\ninput: ${some(8, 5).map((i) => "()[]{}"[i]).join("")}`
+    : /^(bfs|dfs|dijkstra|bellman-ford)$/.test(name) ? `run: ${name}\ninput: S>${"ABCD"[Math.floor(chance() * 4)]} ${["A-B", "A-C", "B-C", "B-D", "C>D"].filter(() => chance() < 0.6).map((edge) => `${edge}:${Math.floor(chance() * 4) - (name === "bellman-ford" ? 1 : 0)}`).join(" ")}`
     : name.startsWith("hash")
     ? `run: ${name}\nsize: ${2 + Math.floor(chance() * 3)}\ninput: ${some(12, 9).map((key) => `${["", "", "get ", "delete "][Math.floor(chance() * 4)]}${key}`).join(" ")}`
     : /^(binary|pair|window|longest)/.test(name) ? freshBlock(name, chance) : `run: ${name}\ninput: ${some(10, 3).join(" ")}`;
@@ -118,7 +143,7 @@ describe.each(algorithms)("making the moves of %s", (name) => {
     let asked = 0;
     for (const run of runs) for (const decision of run.decisions) {
       asked++;
-      expect(decision.right, `${decision.ask} at step ${decision.at + 1} of ${run.steps[0]!.rows[0]?.cells.join(" ")}`).toBe(whatHappens(name, run, decision.at));
+      expect(decision.right, `${decision.ask} at step ${decision.at + 1} of ${run.steps[0]!.rows[0]?.cells.join(" ")}`).toBe(whatHappens(name, run, decision.at, decision.ask));
       expect(decision.fine ?? []).not.toContain(decision.right);
       expect(!decision.fine || decision.note).toBeTruthy();
       expect(decision.options ? decision.options.includes(decision.right) || decision.pick : decision.pick).toBeTruthy();
