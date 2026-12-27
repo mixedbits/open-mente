@@ -22,10 +22,21 @@ input: 5 2 9 1 7
 | `longest-unique` | `input`: up to 16 letters or digits |
 | `hash-chaining`, `hash-probing` | `size`: 2 to 11 slots; `input`: up to 12 of `24`, `get 24`, `delete 24` |
 
-[`scripts/figures.txt`](scripts/figures.txt) has one of each.
+[`scripts/figures.txt`](scripts/figures.txt) has one of each. `mode: play` opens a figure with the learner making the moves.
+
+## Your move
+
+Under **Your move** the run stops wherever something is decided: the learner taps the place a value goes, the pair that swaps next, the
+bucket, or the place a search looks at next. A wrong move is answered with what decides it, not with the answer, and can be tried again.
+**Show me** gives the answer, and isn't counted as theirs. A move that is as good as the code's is taken, with why the code makes another (equal values, two middles).
+Then the run goes on by itself to the next decision. **New numbers** makes another input.
+
+**Practice algorithms** on a goal's page opens it with every algorithm to choose from.
+
+## What is given away
 
 - **Where it starts is all that is given away.** The picture that is kept, and a figure in a question that counts, stay at the first step.
-- **The tutor** is told the step the learner is at, and that they haven't seen the ones after it. The `trace` tool gives a model the whole run when it needs it; the app holds it back while a graded question is open.
+- **The tutor** is told the step the learner is at, and that they haven't seen the ones after it. While they make the moves it is told what they are asked and what they tried, and not the answer. The `trace` tool gives a model the whole run when it needs it; the app holds it back while a graded question is open.
 - **A block that can't be run** (binary search on numbers out of order) is sent back to the model with the reason.
 
 | File | |
@@ -33,10 +44,11 @@ input: 5 2 9 1 7
 | `src/block.ts` | A figure's rows |
 | `src/code.ts` | The Python that is shown, its lines named |
 | `src/runs.ts` | Each algorithm, recorded a step at a time |
+| `src/turn.ts`, `src/fresh.ts` | The learner's moves judged; new inputs |
 | `src/picture.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
 | `src/motion.ts` | One step to the next: a value goes from where it was to where it is |
 | `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
 
-`code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
+`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
 To check the built plugin: `node packages/gateway/scripts/conform.ts plugins/algorithms/dist plugins/algorithms/scripts/figures.txt`.

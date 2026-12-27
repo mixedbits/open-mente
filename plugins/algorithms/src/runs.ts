@@ -35,7 +35,25 @@ export interface Step {
   /** Which of the run's `todo` this step is part of. */
   doing?: number;
 }
+/** A place where the learner can say what comes next. */
+export interface Decision {
+  /** The step it is asked at: what the picture shows then says nothing of the answer. */
+  at: number;
+  ask: string;
+  /** What is tapped to answer: a cell of a row, or one of the lists. */
+  pick?: "r0" | "r2" | "l";
+  /** What else, or instead, can be said. */
+  options?: string[];
+  /** A cell (`r0:3`), a list (`l3`) or an option. */
+  right: string;
+  /** Moves that are as good, though the code makes another; and why it does. */
+  fine?: string[];
+  note?: string;
+  /** What decides it, for who got it wrong: not the answer. */
+  rule: string;
+}
 export interface Run {
+  decisions: Decision[];
   steps: Step[];
   /** What the code gives back; for a hash table, what each `get` did. */
   result: string;
@@ -63,6 +81,7 @@ const swapped = (i: number, j: number): Moves => (i === j ? {} : { [`r0:${i}`]: 
 class Recorder {
   doing: number | undefined;
   readonly steps: Step[] = [];
+  readonly decisions: Decision[] = [];
   readonly counts: Record<string, number>;
   readonly #lines: Map<string, number>;
   constructor(run: Asked["run"], ...counted: string[]) {
@@ -71,6 +90,10 @@ class Recorder {
   }
   count(name: string, by = 1) {
     this.counts[name]! += by;
+  }
+  /** Asked at the step recorded last. */
+  decide(decision: Omit<Decision, "at">) {
+    this.decisions.push({ at: this.steps.length - 1, ...decision });
   }
   step(line: string, say: string, rows: Row[], { lists, moved }: { lists?: Lists; moved?: Moves } = {}) {
     const at = this.#lines.get(line);
@@ -93,6 +116,10 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
     for (let i = 1; i < a.length; i++) {
       const x = a[i]!;
       r.step("take", `Take x = ${x} out of place ${i}.`, show(x, { lit: only(i), done: between(0, i) }, { i }), { moved: { "r1:0": `r0:${i}` } });
+      const to = a.slice(0, i).filter((each) => each <= x).length;
+      const equal = a.slice(0, i).filter((each) => each === x).length;
+      r.decide({ ask: `Where does x = ${x} go? Tap its place.`, pick: "r0", right: `r0:${to}`, rule: "Each value before it that is more than x moves one place right. x goes where that stops.",
+        ...(equal ? { fine: Array.from({ length: equal }, (_, k) => `r0:${to - 1 - k}`), note: "Just as sorted, but the code puts x after its equals, so they keep their order." } : {}) });
       let j = i;
       while (j > 0) {
         r.count(COMPARED);
@@ -118,6 +145,10 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
       let low = i;
       const done = between(0, i);
       r.step("first", `Place ${i} is next. The smallest seen so far is ${a[low]}.`, [bars(row("a", a, { lit: only(i), done }, { i, low }))]);
+      const least = Math.min(...a.slice(i));
+      const equals = a.flatMap((x, k) => (k >= i && x === least ? [`r0:${k}`] : []));
+      r.decide({ ask: `Which value is swapped into place ${i}? Tap it.`, pick: "r0", right: equals[0]!, rule: `It is the smallest of those from place ${i} on.`,
+        ...(equals.length > 1 ? { fine: equals.slice(1), note: "Just as small, but the code keeps the first one it finds." } : {}) });
       for (let j = i + 1; j < a.length; j++) {
         r.count(COMPARED);
         const isLess = a[j]! < a[low]!;
@@ -140,6 +171,13 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
     for (let end = a.length - 1; end > 0; end--) {
       let swaps = 0;
       const done = (i: number) => i > end;
+      const NONE = "None: the pass is over";
+      const askFrom = (from: number) => {
+        if (from >= end) return;
+        const next = a.findIndex((x, k) => k >= from && k < end && x > a[k + 1]!);
+        r.decide({ ask: `${from ? "Which pair swaps next in this pass" : `A pass begins, up to place ${end}. Which pair swaps first`}? Tap its left value.`, pick: "r0", options: [NONE], right: next < 0 ? NONE : `r0:${next}`, rule: `From place ${from} on, a pair swaps when its left value is more than its right one.` });
+      };
+      askFrom(0);
       for (let j = 0; j < end; j++) {
         r.count(COMPARED);
         const isMore = a[j]! > a[j + 1]!;
@@ -149,6 +187,7 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
         r.count(WRITTEN, 2);
         swaps++;
         r.step("swap", `${a[j]} and ${a[j + 1]} have swapped.`, [bars(row("a", a, { lit: only(j, j + 1), done }, { j, end }))], { moved: swapped(j, j + 1) });
+        askFrom(j + 1);
       }
       r.step("pass", swaps ? `The pass is over: ${times(swaps, "swap")}, and ${a[end]} is in its place.` : "A pass with no swaps: everything is in order, so it stops.", [bars(row("a", a, { done: swaps ? (i) => i >= end : all }, { end }))]);
       if (!swaps) break;
@@ -171,11 +210,13 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
       let [i, j] = [lo, mid];
       r.step("halves", `Both halves are sorted: ${a.slice(lo, mid).join(" ")} and ${a.slice(mid, hi).join(" ")}. Merge them.`, show(out, [i, j], { i, j }));
       while (i < mid && j < hi) {
+        r.decide({ ask: "Which value goes to out next? Tap it in a.", pick: "r0", right: `r0:${a[i]! <= a[j]! ? i : j}`, rule: "It is the smaller of the two at the front of the halves, at i and j.",
+          ...(a[i] === a[j] ? { fine: [`r0:${j}`], note: "Equal, but the code takes the left one, so equal values keep their order." } : {}) });
         r.count(COMPARED);
         const isLeft = a[i]! <= a[j]!;
         r.step("compare", `Is ${a[i]} at most ${a[j]}? ${isLeft ? (a[i] === a[j] ? "Yes, they are equal: the left one goes first, so equal values keep their order." : "Yes: the left one goes next.") : "No: the right one goes next."}`, show(out, [i, j], { i, j }));
         out.push(isLeft ? a[i++]! : a[j++]!);
-        r.step(isLeft ? "left" : "right", `${out.at(-1)} goes to out.`, show(out, [isLeft ? i - 1 : j - 1], isLeft ? { i: i - 1, j } : { i, j: j - 1 }), { moved: { [`r1:${out.length - 1}`]: `r0:${isLeft ? i - 1 : j - 1}` } });
+        r.step(isLeft ? "left" : "right", `${out.at(-1)} goes to out.`, show(out, [isLeft ? i - 1 : j - 1], { ...(i < mid ? { i } : {}), ...(j < hi ? { j } : {}) }), { moved: { [`r1:${out.length - 1}`]: `r0:${isLeft ? i - 1 : j - 1}` } });
       }
       const rest = [...a.slice(i, mid), ...a.slice(j, hi)];
       const moved = Object.fromEntries(rest.map((_, k) => [`r1:${out.length + k}`, `r0:${(i < mid ? i : j) + k}`]));
@@ -200,6 +241,13 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
       const dim = (i: number) => i < lo || i > hi;
       r.step("pivot", `Places ${lo} to ${hi}: the last value, ${pivot}, is the pivot.`, [bars(row("a", a, { lit: only(hi), done, dim }, { lo, hi }))]);
       let i = lo;
+      const NONE = "None: the pivot goes in";
+      const askFrom = (from: number) => {
+        if (from >= hi) return;
+        const next = a.findIndex((x, k) => k >= from && k < hi && x < pivot);
+        r.decide({ ask: `Which value goes to the left side next, to place ${i}? Tap it.`, pick: "r0", options: [NONE], right: next < 0 ? NONE : `r0:${next}`, rule: `From place ${from} on, it is the first value less than the pivot, ${pivot}. One that is equal stays.` });
+      };
+      askFrom(lo);
       for (let j = lo; j < hi; j++) {
         r.count(COMPARED);
         const isLess = a[j]! < pivot;
@@ -209,6 +257,7 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
         r.count(WRITTEN, 2);
         r.step("swap", i === j ? `${a[i]} is on the left side already: it is swapped with itself, and i moves on.` : `${a[i]} swaps with ${a[j]}, and i moves on.`, [bars(row("a", a, { lit: only(i, j), done, dim }, { i, j, hi }))], { moved: swapped(i, j) });
         i++;
+        askFrom(j + 1);
       }
       [a[i], a[hi]] = [a[hi]!, a[i]!];
       r.count(WRITTEN, 2);
@@ -242,6 +291,10 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
     r.step("out", "Now each value's place can be read off its count. From the last one back, so equal values keep their order.", show({}));
     for (let i = a.length - 1; i >= 0; i--) {
       const x = a[i]!;
+      const less = a.filter((each) => each < x).length;
+      const others = a.flatMap((each, k) => (each === x && k < i ? [k] : [])).map((_, k) => `r2:${less + k}`);
+      r.decide({ ask: `The ${x} at place ${i} of a is next. Where in out does it go? Tap the place.`, pick: "r2", right: `r2:${count[x]! - 1}`, rule: `count[${x}] says in how many places from the start this ${x} and all that go before it stand. It takes the last of those.`,
+        ...(others.length ? { fine: others, note: "Just as sorted, but the code goes from the last one back, so equal values keep their order." } : {}) });
       const place = --count[x]!;
       out[place] = x;
       r.count("Writes to count");
@@ -262,6 +315,7 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
       r.step("empty", `The ${digits} digit: ten empty buckets.`, [row("a", now)], { lists: { name: "buckets", lists } });
       now.forEach((x, i) => {
         const digit = Math.floor(x / place) % 10;
+        r.decide({ ask: `Which bucket does ${x} go in? Tap it.`, pick: "l", right: `l${digit}`, rule: `This pass goes by the ${digits} digit${place > 1 ? ", which is 0 when the number has none" : ""}.` });
         lists[digit]!.push(x);
         r.count("Put in buckets");
         r.step("drop", `The ${digits} digit of ${x} is ${digit}: it goes in bucket ${digit}.`, [row("a", now, { lit: only(i), dim: (k) => k < i })], { lists: { name: "buckets", lists, lit: { list: digit, item: lists[digit]!.length - 1 } }, moved: { [`l${digit}:${lists[digit]!.length - 1}`]: `r0:${i}` } });
@@ -282,11 +336,14 @@ function binarySearch(a: number[], target: number): Run {
   r.step("start", `Look for ${target}. It can be anywhere from place ${lo} to ${hi}.`, [row("a", a, {}, { lo, hi })]);
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
+    r.decide({ ask: "Which place does it look at next? Tap it.", pick: "r0", right: `r0:${mid}`, rule: `It is the middle of what is left: halfway from ${lo} to ${hi}.`,
+      ...((hi - lo) % 2 ? { fine: [`r0:${mid + 1}`], note: "Just as near the middle, but the code rounds down." } : {}) });
     r.count("Values looked at");
     r.step("middle", `The middle of ${lo} and ${hi} is ${mid}. a[${mid}] is ${a[mid]}.`, [row("a", a, { lit: only(mid), dim }, { lo, mid, hi })]);
+    r.decide({ ask: `The target is ${target}, and a[${mid}] is ${a[mid]}. What does the code do?`, options: ["hi moves below mid", "Found: it stops", "lo moves above mid"], right: a[mid] === target ? "Found: it stops" : a[mid]! < target ? "lo moves above mid" : "hi moves below mid", rule: "If the two are equal, it is found. If not, the values are sorted, so the target can only be on one side of mid: the other side is left out." });
     if (a[mid] === target) {
       r.step("found", `${target} is at place ${mid}.`, [row("a", a, { done: only(mid), dim }, { mid })]);
-      return { steps: r.steps, result: String(mid), todo };
+      return { steps: r.steps, decisions: r.decisions, result: String(mid), todo };
     }
     const isLess = a[mid]! < target;
     if (isLess) lo = mid + 1;
@@ -295,7 +352,7 @@ function binarySearch(a: number[], target: number): Run {
     r.step(isLess ? "right" : "left", `${a[mid]} is ${isLess ? "less" : "more"} than ${target}, so it and everything ${isLess ? "before" : "after"} it is out. ${left ? `${times(left, "value")} left.` : "Nothing is left."}`, [row("a", a, { dim }, left ? { lo, hi } : {})]);
   }
   r.step("none", `${target} isn't there: the answer is -1.`, [row("a", a, { dim: all })]);
-  return { steps: r.steps, result: "-1", todo };
+  return { steps: r.steps, decisions: r.decisions, result: "-1", todo };
 }
 
 function pairSum(a: number[], target: number): Run {
@@ -306,11 +363,12 @@ function pairSum(a: number[], target: number): Run {
   r.step("start", `Find two values that add up to ${target}: start with the smallest and the largest.`, [row("a", a, { lit: only(i, j) }, { i, j })]);
   while (i < j) {
     const total = a[i]! + a[j]!;
+    r.decide({ ask: `The target is ${target}. What happens with ${a[i]} and ${a[j]}?`, options: ["i moves up", "That is the pair", "j moves down"], right: total === target ? "That is the pair" : total < target ? "i moves up" : "j moves down", rule: "Add the two. A sum that is too small needs a larger value, and one that is too large a smaller value." });
     r.count("Sums");
     r.step("add", `${a[i]} + ${a[j]} = ${total}, ${total === target ? "which is it." : `${total < target ? "less" : "more"} than ${target}.`}`, [row("a", a, { lit: only(i, j), dim }, { i, j })]);
     if (total === target) {
       r.step("found", `The pair is at places ${i} and ${j}.`, [row("a", a, { done: only(i, j), dim }, { i, j })]);
-      return { steps: r.steps, result: `${i} ${j}`, todo };
+      return { steps: r.steps, decisions: r.decisions, result: `${i} ${j}`, todo };
     }
     if (total < target) {
       r.step("up", `${a[i]} is too small even with the largest one left, so i moves up.`, [row("a", a, { lit: only(++i, j), dim }, { i, j })]);
@@ -319,7 +377,7 @@ function pairSum(a: number[], target: number): Run {
     }
   }
   r.step("none", `The pointers have met: no two values add up to ${target}.`, [row("a", a, { dim: all })]);
-  return { steps: r.steps, result: "None", todo };
+  return { steps: r.steps, decisions: r.decisions, result: "None", todo };
 }
 
 function windowSum(a: number[], size: number): Run {
@@ -333,6 +391,7 @@ function windowSum(a: number[], size: number): Run {
   for (let end = size; end < a.length; end++) {
     const [old, before] = [a[end - size]!, total];
     total += a[end]! - old;
+    r.decide({ ask: `The window slides one place, to end at ${end}. What is its sum now?`, options: choices(total, before + a[end]!, before - old, before), right: String(total), rule: "One value comes in and one goes out: add the first and take away the second." });
     r.count("Additions and subtractions", 2);
     show(end, "slide", `${a[end]} comes in and ${old} goes out: ${before} + ${bracketed(a[end]!)} − ${bracketed(old)} = ${total}. ${total > best ? "" : `Not more than ${best}.`}`.trim());
     if (total > best) {
@@ -341,7 +400,13 @@ function windowSum(a: number[], size: number): Run {
     }
   }
   r.step("done", `The best sum is ${best}, from place ${from} to ${from + size - 1}.`, [row("a", a, { done: between(from, from + size) })]);
-  return { steps: r.steps, result: String(best), todo: [`size ${size}`] };
+  return { steps: r.steps, decisions: r.decisions, result: String(best), todo: [`size ${size}`] };
+}
+/** The right number among three wrong ones, in order of size. */
+function choices(right: number, ...others: number[]): string[] {
+  const all = new Set([right, ...others]);
+  for (let off = 1; all.size < 4; off++) all.add(right + off);
+  return [...all].sort((x, y) => x - y).map(String);
 }
 const bracketed = (n: number) => (n < 0 ? `(${n})` : String(n));
 
@@ -352,6 +417,10 @@ function longestUnique(s: string): Run {
   const show = (line: string, say: string, end: number) => r.step(line, say, [row("s", [...s], { lit: between(start, end + 1) }, { start, end })]);
   r.step("start", "The window grows to the right. When a letter comes that is in it already, its left end jumps past that one.", [row("s", [...s])]);
   [...s].forEach((ch, end) => {
+    if (end) {
+      const seen = last.get(ch) ?? -1;
+      r.decide({ ask: `The next letter is ${ch}, at place ${end}. Where does the window start then? Tap the place.`, pick: "r0", right: `r0:${seen >= start ? seen + 1 : start}`, rule: `It goes on starting at ${start}, unless ${ch} is in the window already. Then it starts just after that one.` });
+    }
     r.count("Letters read");
     const before = last.get(ch) ?? -1;
     if (before >= start) {
@@ -364,7 +433,7 @@ function longestUnique(s: string): Run {
     show("measure", `The window is ${s.slice(start, end + 1)}, ${length} long. The best so far is ${best}.`, end);
   });
   r.step("done", `The longest part with no letter twice is ${best} long: ${s.slice(from, from + best)}.`, [row("s", [...s], { done: between(from, from + best) })]);
-  return { steps: r.steps, result: String(best) };
+  return { steps: r.steps, decisions: r.decisions, result: String(best) };
 }
 
 const toDo = (operations: Operation[], size: number) => `An empty table with ${size} slots. To do: ${operations.map(({ does, key }) => `${does} ${key}`).join(", ")}.`;
@@ -380,6 +449,7 @@ function chaining({ operations, size }: Extract<Asked, { size: number; operation
     r.doing = doing;
     const list = key % size;
     const chain = table[list]!;
+    r.decide({ ask: `Next: ${does} ${key}. Which slot does it go to? Tap it.`, pick: "l", right: `l${list}`, rule: `The slot is what is left when ${key} is divided by ${size}, the number of slots.` });
     show("slot", `${saidOf(does, key)}: ${key} % ${size} = ${list}, so it belongs in slot ${list}.`, { list });
     let item = -1;
     for (let i = 0; i < chain.length && item < 0; i++) {
@@ -403,10 +473,20 @@ function chaining({ operations, size }: Extract<Asked, { size: number; operation
       show("remove", `${key} is taken out of the chain.`, { list }, Object.fromEntries(chain.slice(item).map((_, k) => [`l${list}:${item + k}`, `l${list}:${item + k + 1}`])));
     } else show("delete", `${key} isn't in the table: nothing changes.`, { list });
   }
-  return { steps: r.steps, result: got.join(" "), todo: operations.map(({ does, key }) => `${does} ${key}`) };
+  return { steps: r.steps, decisions: r.decisions, result: got.join(" "), todo: operations.map(({ does, key }) => `${does} ${key}`) };
 }
 
 const GONE = "gone";
+const FULL = "Nowhere: it is full";
+/** The slot an operation ends at, worked out before it is run. */
+function whereItEnds(table: (number | string | null)[], does: Operation["does"], key: number): Omit<Decision, "at"> {
+  const slots = table.map((_, step) => (key + step) % table.length);
+  const stop = slots.find((i) => table[i] === null || table[i] === key);
+  const rule = `Start at ${key} % ${table.length} and go right, round the end, until the key or an empty slot. A slot whose key was deleted doesn't end the search. After every slot was looked at, it stops at the last`;
+  if (does !== "put") return { ask: `Next: ${does} ${key}. At which slot does the search end? Tap it.`, pick: "r0", right: `r0:${stop ?? slots.at(-1)}`, rule: `${rule}.` };
+  const free = stop !== undefined && table[stop] === key ? stop : slots.find((i) => table[i] === null || table[i] === GONE);
+  return { ask: `Next: put ${key}. Which slot is it in afterwards? Tap it.`, pick: "r0", options: [FULL], right: free === undefined ? FULL : `r0:${free}`, rule: `${rule}. A new key then takes the first slot that was empty or "gone", if there was one.` };
+}
 function probing({ operations, size }: Extract<Asked, { size: number; operations: unknown }>): Run {
   const r = new Recorder("hash-probing", "Slots looked at");
   const table: (number | string | null)[] = Array(size).fill(null);
@@ -419,6 +499,7 @@ function probing({ operations, size }: Extract<Asked, { size: number; operations
     let at: number | null = null;
     let i = key % size;
     let isOver = false;
+    r.decide(whereItEnds(table, does, key));
     for (let step = 0; step < size && !isOver; step++) {
       i = (key + step) % size;
       r.count("Slots looked at");
@@ -454,7 +535,7 @@ function probing({ operations, size }: Extract<Asked, { size: number; operations
       show("remove", `Slot ${at} is marked "gone", not empty: an empty slot would end later searches too soon.`, at);
     } else show("delete", `${key} isn't in the table: nothing changes.`);
   }
-  return { steps: r.steps, result: got.join(" "), todo: operations.map(({ does, key }) => `${does} ${key}`) };
+  return { steps: r.steps, decisions: r.decisions, result: got.join(" "), todo: operations.map(({ does, key }) => `${does} ${key}`) };
 }
 
 export function runOf(asked: Asked): Run {
@@ -473,7 +554,7 @@ export function runOf(asked: Asked): Run {
       return probing(asked);
     default: {
       const { r, out } = SORTS[asked.run]([...asked.a]);
-      return { steps: r.steps, result: out.join(" ") };
+      return { steps: r.steps, decisions: r.decisions, result: out.join(" ") };
     }
   }
 }

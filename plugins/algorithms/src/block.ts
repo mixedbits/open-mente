@@ -72,10 +72,11 @@ export function readBlock(block: string): Asked {
   const rows = new Map<string, string>();
   for (const line of block.trim().split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const [, name, value] = /^\s*(kind|title|run|input|target|size)\s*:\s*(.*?)\s*$/i.exec(line) ?? wrong(`This row isn't one of run, input, target or size: "${line.trim().slice(0, 40)}".`);
+    const [, name, value] = /^\s*(kind|title|run|input|target|size|mode)\s*:\s*(.*?)\s*$/i.exec(line) ?? wrong(`This row isn't one of run, input, target, size or mode: "${line.trim().slice(0, 40)}".`);
     if (rows.has(name!.toLowerCase())) wrong(`${name} is there twice.`);
     rows.set(name!.toLowerCase(), value!);
   }
+  if (!/^(play|watch)?$/i.test(rows.get("mode") ?? "")) wrong("mode can only be play, for the learner to make the moves.");
   const row = (name: string) => rows.get(name) || wrong(`The row ${name}: is missing.`);
   const named = row("run").toLowerCase().replace(/[\s_]+/g, "-").replace(/-sort$/, "");
   const run = Object.hasOwn(ALSO, named) ? ALSO[named]! : named;
@@ -108,3 +109,5 @@ export function readBlock(block: string): Asked {
       return wrong(`There is no run "${run.slice(0, 30)}". There are: ${Object.keys(NAMES).join(", ")}.`);
   }
 }
+/** Whether a figure opens with the learner making the moves. */
+export const isPlayed = (block: string) => /^[ \t]*mode[ \t]*:[ \t]*play[ \t]*$/im.test(block);
