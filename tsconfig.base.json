@@ -10,6 +10,8 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
+    // Plugins pin FigureFactory each at its own commit, and several commits say the same version: they aren't one package.
+    "deduplicatePackages": false,
     "isolatedModules": true
   }
 }
