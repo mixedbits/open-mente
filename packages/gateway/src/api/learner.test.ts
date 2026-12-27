@@ -61,6 +61,7 @@ describe("learner API", () => {
   it("validates profile input", async () => {
     expect((await send("PUT", "/api/profile", { ...PROFILE, timezone: "Mars/Olympus" })).status).toBe(400);
     expect((await send("PUT", "/api/profile", { ...PROFILE, language: "not a language!" })).status).toBe(400);
+    expect((await send("PUT", "/api/profile", { ...PROFILE, language: "es" })).status).toBe(400); // not taught in yet
     expect((await send("PUT", "/api/profile", { ...PROFILE, slots: [{ weekday: 9, start: "25:00", minutes: 1 }] })).status).toBe(400);
   });
 

@@ -20,7 +20,7 @@ const store = new Store(statePath(home));
 if (!store.getProfile()) {
   store.saveProfile({
     name: "Demo learner",
-    language: "en",
+    language: "en-US",
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     slots: [
       { weekday: 2, start: "19:00", minutes: 90 },
@@ -40,7 +40,7 @@ const goal = store.createGoal({
   targetLevel: "proficient",
   targetNote: "read ML papers' linear algebra without stalling",
   mode: "strict",
-  language: "en",
+  language: "en-US",
 });
 
 const c = (title: string, masteryCriteria: string) => store.addConcept(goal.id, { title, pack: "math", masteryCriteria });

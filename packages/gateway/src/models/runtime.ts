@@ -8,6 +8,7 @@ import { keepAliveValue, resolveProvider, type ProviderInfo, type ThinkingLevel 
 import { parseModelRef } from "./refs.ts";
 import { heldBack, streamAnthropic } from "./live.ts";
 import { isPdfRefusal, pdfSupport, type AttachedPdf } from "./pdf.ts";
+import { withLanguage } from "../learner/language.ts";
 import { currentUsageScope, recordModelCall } from "../usage/scope.ts";
 import { outputFor } from "./output.ts";
 import { recordModelStep } from "./build-record.ts";
@@ -42,6 +43,10 @@ export function overHttp<T extends SimpleStreamOptions>(options: T): T & { trans
   return { ...options, transport: "sse" };
 }
 
+/**
+ * Where every model call leaves the app, so where each is told the learner's language (`withLanguage`). A build's record
+ * is of the prompt before that: one used again is told the language of that day, once.
+ */
 export function createStreamer(): Streamer {
   const registry = createApiRegistry();
   registerBuiltInApiProviders(registry);
@@ -50,8 +55,8 @@ export function createStreamer(): Streamer {
     streamSimple: (model, context, { live, stablePrefix, ...options } = {}) =>
       // Text to be read as it is written: Claude's is held back by the library, so it is asked for directly.
       live && heldBack(model)
-        ? streamAnthropic(model, context, { ...options, ...(stablePrefix ? { stablePrefix } : {}), ...(options.reasoning === "high" ? { effort: "high" } : {}) })
-        : (runtime.streamSimple(model, context, overHttp(options)) as unknown as AsyncIterable<StreamEvent>),
+        ? streamAnthropic(model, withLanguage(context), { ...options, ...(stablePrefix ? { stablePrefix } : {}), ...(options.reasoning === "high" ? { effort: "high" } : {}) })
+        : (runtime.streamSimple(model, withLanguage(context), overHttp(options)) as unknown as AsyncIterable<StreamEvent>),
   };
 }
 

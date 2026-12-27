@@ -31,6 +31,7 @@ import { UsageLedger } from "./usage/ledger.ts";
 import { ArtLibrary } from "./art/library.ts";
 import { Assessments } from "./assessment/assessments.ts";
 import { OpenRouterPrices } from "./usage/prices.ts";
+import { setLanguageStore } from "./learner/language.ts";
 import { setUsageRecorder } from "./usage/scope.ts";
 import { budgetStatus } from "./usage/budget.ts";
 import { notifyLine, Reminders } from "./session/reminders.ts";
@@ -89,6 +90,7 @@ store.recomputeAllMastery();
 // Text no record of how something was made uses any more (PX1): one whose lesson or roadmap went another way.
 forgetUnusedTexts(store.db);
 const streamer = createStreamer();
+setLanguageStore(store);
 // Every model call is recorded and priced (DESIGN §13). OpenRouter prices are read live, once a day.
 const openrouterPrices = new OpenRouterPrices();
 const ledger = new UsageLedger(store.db, { config: () => loadConfig(home), openrouter: openrouterPrices });

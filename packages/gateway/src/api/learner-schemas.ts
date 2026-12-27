@@ -1,17 +1,11 @@
 import { z } from "zod";
+import { LANGUAGES } from "../learner/language.ts";
 import { ALL_GRADES } from "../state/store.ts";
 
 const isTimeZone = (tz: string) => {
   try {
     new Intl.DateTimeFormat("en", { timeZone: tz });
     return true;
-  } catch {
-    return false;
-  }
-};
-const isLanguageTag = (tag: string) => {
-  try {
-    return Intl.getCanonicalLocales(tag).length === 1;
   } catch {
     return false;
   }
@@ -30,7 +24,7 @@ export const ProfileSchema = z.strictObject({
   grade: z.enum(ALL_GRADES).nullish(),
   /** What the person in charge wants the planner and the writers to know about this learner; left out: kept as it is. */
   about: z.string().trim().max(ABOUT_MAX).nullish().transform((v) => (v === undefined ? undefined : v || null)),
-  language: z.string().refine(isLanguageTag, "Unknown language code."),
+  language: z.enum(LANGUAGES),
   timezone: z.string().refine(isTimeZone, "Unknown time zone."),
   slots: z
     .array(
@@ -57,7 +51,7 @@ const GoalFields = {
     integrity: z.enum(["feedback", "no_outside_help"]).optional(),
     /** The grade this goal is taught at, when it isn't the learner's (D100); null: the learner's. */
     grade: z.enum(ALL_GRADES).nullish(),
-    language: z.string().refine(isLanguageTag, "Unknown language code.").optional(),
+    language: z.enum(LANGUAGES).optional(),
     /** Course syllabus or exam spec, pasted as text. */
     sourceText: z.string().trim().max(60_000).optional().nullable(),
 };
