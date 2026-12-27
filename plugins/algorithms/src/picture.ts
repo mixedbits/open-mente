@@ -9,7 +9,7 @@ const BARS = 58;
 interface Room { width: number; deepest: number; least: number; most: number }
 
 /** Cells side by side, going on below where they don't fit; under each its place, and the code's names for it. */
-function drawRow(row: Row, r: number, y: number, { width, deepest, least, most }: Room, c: Colors): { svg: string; height: number } {
+export function drawRow(row: Row, r: number, y: number, { width, deepest, least, most }: Room, c: Colors): { svg: string; height: number } {
   const room = row.room ?? row.cells.length;
   const fit = Math.min(room, Math.floor(width / 28));
   const cell = Math.min(50, Math.floor(width / fit));
@@ -51,7 +51,7 @@ function drawLists({ name, lists, lit }: Lists, y: number, width: number, most: 
 }
 
 /** A table with its heads at the left and above. Every cell has its place from the start. */
-function drawGrid({ name, down, across, cells, marks }: Grid, y: number, width: number, c: Colors): { svg: string; height: number } {
+export function drawGrid({ name, down, across, cells, marks }: Grid, y: number, width: number, c: Colors): { svg: string; height: number } {
   const [head, high] = [26, 30];
   const cell = Math.min(42, Math.floor((width - head) / across.length));
   const left = Math.floor((width - head - cell * across.length) / 2) + head;

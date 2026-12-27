@@ -9,6 +9,8 @@ import { isInterview, readInterview } from "./interview.ts";
 import { showInterview } from "./interviewFrame.ts";
 import { highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
+import { canWrite, codesIn } from "./own.ts";
+import { showOwn } from "./ownFrame.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
 import type { Decision, Step } from "./record.ts";
 import { hasAsk, questionIn } from "./questions.ts";
@@ -21,9 +23,13 @@ declare const openmente: {
   give(text: string): void;
   keep(state: unknown, words: string): void;
   onShow(draw: (root: HTMLElement, shown: Shown) => void): void;
+  /** Runs Python in the app's sandbox. Apps before 0.8.2 don't have it. */
+  python?(code: string): Promise<unknown>;
 };
 /** What is kept: the block when it isn't the figure's own, with what a chart was opened from (`back`), and how far the learner is in watching it and in making its moves. */
-interface Kept { block?: unknown; mode?: unknown; step?: unknown; furthest?: unknown; turn?: unknown; n?: unknown; order?: unknown; back?: unknown; growth?: unknown; practice?: unknown }
+interface Kept { block?: unknown; mode?: unknown; step?: unknown; furthest?: unknown; turn?: unknown; n?: unknown; order?: unknown; back?: unknown; growth?: unknown; practice?: unknown; codes?: unknown; isRun?: unknown }
+/** What stays, whatever the learner looks at meanwhile: how far they are in interview practice, and the code they wrote. */
+const staying = ({ practice, codes }: Kept): Kept => ({ ...(practice ? { practice } : {}), ...(codes ? { codes } : {}) });
 
 function made<K extends keyof HTMLElementTagNameMap>(tag: K, text: string): HTMLElementTagNameMap[K] {
   return Object.assign(document.createElement(tag), { textContent: text });
@@ -33,8 +39,44 @@ function button(text: string, act: () => void): HTMLButtonElement {
 }
 const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+type Again = (block: string, kept: Kept, focus?: string) => void;
+const MODES = { watch: "Watch", play: "Your move", own: "Your code" };
+/** What stands above a run: how to go through it, and what else there is. `here` is where the learner is now. */
+function fillBar(bar: HTMLElement, { shown, block, kept, again, mode, hasMoves, here }: { shown: Shown; block: string; kept: Kept; again: Again; mode: keyof typeof MODES; hasMoves: boolean; here: () => Kept }): void {
+  const asked = readBlock(block);
+  const can = { watch: true, play: hasMoves, own: Boolean(openmente.python) && canWrite(asked.run) };
+  if (can.play || can.own) {
+    const modes = Object.assign(document.createElement("div"), { className: "modes" });
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-label", "How to go through it");
+    for (const to of ["watch", "play", "own"] as const) {
+      if (!can[to]) continue;
+      const each = button(MODES[to], () => to !== mode && again(block, { ...here(), mode: to }, MODES[to]));
+      each.setAttribute("aria-pressed", String(to === mode));
+      modes.append(each);
+    }
+    bar.append(modes);
+  }
+  if (shown.started) {
+    const which = document.createElement("select");
+    which.setAttribute("aria-label", "Algorithm");
+    which.append(...Object.entries(NAMES).map(([run, name]) => Object.assign(made("option", name), { value: run, selected: run === asked.run })));
+    which.onchange = () => again(freshBlock(which.value as Algorithm), { mode });
+    bar.append(which);
+  }
+  if (shown.started || mode === "own") bar.append(button("New numbers", () => again(otherBlock(asked), { mode })));
+  if (shown.started) bar.append(button("Interview", () => again("kind: algorithms.interview", { back: { ...here(), mode } })));
+  const growth = growthBlock(asked.run);
+  if (growth) {
+    const each = button("Growth", () => again(growth, { ...(kept.growth as Kept | undefined), back: { ...here(), mode } }, BACK));
+    each.title = "How its work grows";
+    bar.append(each);
+  }
+  bar.hidden = !bar.childElementCount;
+}
+
 /** Draws one run, to watch or to work through. `again` puts another in its place. */
-function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: (block: string, kept: Kept, focus?: string) => void): { close(): void; remember(): void } {
+function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: Again): { close(): void; remember(): void } {
   const { dark } = shown;
   // One that asks something stays at its start wherever it is shown, also when it was answered.
   const graded = shown.graded || hasAsk(block);
@@ -92,8 +134,8 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
   };
 
   const rows = block.split(/\r?\n/).map((row) => row.trim()).filter((row) => /^(run|input|target|size|start)\s*:/i.test(row)).join(", ");
-  const own = { ...(block === shown.block ? {} : { block }), ...(kept.practice ? { practice: kept.practice } : {}) };
-  const keep = (words: string) => openmente.keep({ ...own, mode: isPlay ? "play" : "watch", ...cursor.snapshot(), furthest, turn }, `An algorithms.run figure (${rows}). ${words}`);
+  const own = block === shown.block ? {} : { block };
+  const keep = (words: string) => openmente.keep({ ...own, ...staying(kept), mode: isPlay ? "play" : "watch", ...cursor.snapshot(), furthest, turn }, `An algorithms.run figure (${rows}). ${words}`);
 
   const { element: playing, measure, draw: drawTurn, stop, keepTurn } = panel();
   /** Room for the longest of what will be said and counted, so that what is pressed stays where it is. In a question, only for what is seen. */
@@ -210,35 +252,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
 
   const keepStep = () => keep(`The learner is at step ${cursor.index + 1} of ${steps.length}, and has seen ${furthest + 1 === steps.length ? "them all" : `none after step ${furthest + 1}`}. ${wordsOf(run, cursor.index)}`);
   if (!graded) {
-    const bar = find(".bar");
-    if (decisions.length) {
-      const modes = Object.assign(document.createElement("div"), { className: "modes" });
-      modes.setAttribute("role", "group");
-      modes.setAttribute("aria-label", "How to go through it");
-      for (const [mode, text] of [["watch", "Watch"], ["play", "Your move"]] as const) {
-        const each = button(text, () => (mode === "play") !== isPlay && again(block, { ...cursor.snapshot(), furthest, turn, mode }));
-        each.setAttribute("aria-pressed", String((mode === "play") === isPlay));
-        modes.append(each);
-      }
-      bar.append(modes);
-    }
-    if (shown.started) {
-      const which = document.createElement("select");
-      which.setAttribute("aria-label", "Algorithm");
-      which.append(...Object.entries(NAMES).map(([run, name]) => Object.assign(made("option", name), { value: run, selected: run === asked.run })));
-      const mode = isPlay ? "play" : "watch";
-      which.onchange = () => again(freshBlock(which.value as Algorithm), { mode });
-      bar.append(which, button("New numbers", () => again(otherBlock(asked), { mode })));
-    }
-    const here = () => ({ ...own, ...cursor.snapshot(), furthest, turn, mode: isPlay ? "play" : "watch" });
-    if (shown.started) bar.append(button("Interview", () => again("kind: algorithms.interview", { back: here() })));
-    const growth = growthBlock(asked.run);
-    if (growth) {
-      const each = button("Growth", () => again(growth, { ...(kept.growth as Kept | undefined), back: here() }, BACK));
-      each.title = "How its work grows";
-      bar.append(each);
-    }
-    bar.hidden = !bar.childElementCount;
+    fillBar(find(".bar"), { shown, block, kept, again, mode: isPlay ? "play" : "watch", hasMoves: decisions.length > 0, here: () => ({ ...own, ...cursor.snapshot(), furthest, turn }) });
     if (isPlay) say.after(playing);
     else {
       say.after(timeline("Step", cursor, () => {
@@ -346,13 +360,26 @@ openmente.onShow((root, shown) => {
     now?.close();
     const again = (next: string, nextKept: Kept, focus?: string) => {
       const pressed = focus ?? document.activeElement!.textContent;
-      // How far the learner is in interview practice stays, whatever they look at meanwhile.
-      open(next, { ...(from.practice ? { practice: from.practice } : {}), ...nextKept });
+      open(next, { ...staying(from), ...nextKept });
       now!.remember();
       // What was pressed is there again, and the keyboard stays on it; or else it goes to what is asked.
       ([...root.querySelectorAll<HTMLElement>(".bar button, select")].find((each) => each.textContent === pressed) ?? root.querySelector<HTMLElement>(".ask") ?? root.querySelector<HTMLElement>(".bar button"))?.focus({ preventScroll: true });
     };
     if (!isGrowth(block) && !isInterview(block)) {
+      const asked = readBlock(block);
+      if (from.mode === "own" && openmente.python && canWrite(asked.run)) {
+        const { step, furthest, turn } = from;
+        const own = { ...(block === shown.block ? {} : { block }), step, furthest, turn };
+        now = showOwn(root, {
+          dark: shown.dark, block, codes: codesIn(from.codes), python: openmente.python,
+          isRun: from.isRun === true,
+          edited: (codes) => (from.codes = codes),
+          keep: (words) => openmente.keep({ ...own, ...staying(from), mode: "own" }, words),
+          fillBar: (bar) => fillBar(bar, { shown, block, kept: from, again, mode: "own", hasMoves: runOf(asked).decisions.length > 0, here: () => own }),
+          watch: (next) => again(next, { mode: "own", isRun: true }, "Your code"),
+        });
+        return;
+      }
       now = show(root, shown, block, from, again);
       return;
     }
@@ -362,14 +389,14 @@ openmente.onShow((root, shown) => {
       let practice = from.practice;
       now = showInterview(root, {
         dark: shown.dark, graded: shown.graded, kept: practice,
-        keep: (state, words) => openmente.keep({ ...own, practice: (practice = state), ...(back ? { back } : {}) }, words),
+        keep: (state, words) => openmente.keep({ ...own, ...staying(from), practice: (practice = state), ...(back ? { back } : {}) }, words),
         back: back ? () => again(keptBlock(back) ?? shown.block, { ...back, practice }, "Interview") : undefined,
       });
       return;
     }
     now = showGrowth(root, {
       dark: shown.dark, graded: shown.graded, block, kept: from,
-      keep: (state, words) => openmente.keep({ ...own, ...(from.practice ? { practice: from.practice } : {}), ...state, ...(back ? { back } : {}) }, `An algorithms.growth chart. ${words}`),
+      keep: (state, words) => openmente.keep({ ...own, ...staying(from), ...state, ...(back ? { back } : {}) }, `An algorithms.growth chart. ${words}`),
       back: back ? (growth) => again(keptBlock(back) ?? shown.block, { ...back, growth }, "Growth") : undefined,
     });
   };
