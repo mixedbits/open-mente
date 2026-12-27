@@ -4,9 +4,9 @@ import { ApiError, call, send } from "./http.ts";
 /** How a plugin's figure is shown now; null when the text isn't one. */
 export const getWidget = (block: string) => call<{ widget: WidgetView | null }>("/api/widget", { block }).then((r) => r.widget);
 
-/** What a figure asks its plugin; the answer is in the plugin's own form. */
 /** Runs Python for a figure, in the checker's sandbox. */
 export const runWidgetPython = (block: string, code: string) => call<{ answer: unknown }>("/api/widget/python", { block, data: code }).then((r) => r.answer);
+/** What a figure asks its plugin; the answer is in the plugin's own form. */
 export const askWidget = (block: string, data: unknown) => call<{ answer: unknown }>("/api/widget/ask", { block, data }).then((r) => r.answer);
 /** What a plugin's figures keep for good: all of it, and one record kept, or removed with null. */
 export const widgetRecords = (block: string) => call<{ records: unknown[] }>("/api/widget/records", { block, data: null }).then((r) => r.records);

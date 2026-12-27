@@ -196,3 +196,6 @@ runs: fib fib-memo
 kind: algorithms.growth
 title: search
 runs: binary-search
+
+kind: algorithms.interview
+title: practice

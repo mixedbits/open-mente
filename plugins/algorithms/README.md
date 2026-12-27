@@ -67,6 +67,15 @@ The learner moves n with the slider or on the chart, and reads each count, the c
 
 **Growth** on a run opens its chart, set beside another algorithm where one counts the same, and leads back to the step it was opened from.
 
+## Interview practice
+
+`kind: algorithms.interview`, with no rows, or **Interview** beside the algorithms under **Practice algorithms**. Rounds of six cards, of two kinds, mixed so that what comes next gives nothing away:
+
+- **Name it.** A problem in a few sentences: which pattern fits, and then what it costs. A wrong one is answered with what in the problem points to the right one. 25 problems, written for this plugin.
+- **Break it.** Python that is wrong for some inputs, or slow: type an input that shows it. The plugin works out what the code gives and what it should give, so any input that breaks it counts, not only the one we know of. 16 pieces of code.
+
+Cards not met yet come first, then those that took help. It is for practice: it isn't graded, and says nothing in a question that is.
+
 ## Questions that count
 
 For a concept whose title names one of its topics, the plugin sets practice, checkpoint questions and one question of the lesson's check, and grades them: a list after two passes of a sort, a heap after a pop, the order nodes are visited in, how many calls are made. There is
@@ -89,11 +98,13 @@ A question is a figure with a row `ask`, which only the plugin writes. It is kep
 | `src/runs.ts`, `src/structures.ts`, `src/trees.ts`, `src/graphs.ts`, `src/tables.ts`, `src/calls.ts` | Each algorithm, recorded a step at a time |
 | `src/turn.ts`, `src/fresh.ts` | The learner's moves judged; new inputs |
 | `src/growth.ts`, `src/growthFrame.ts` | How the work grows: its rows, its counts, the chart; and that figure on the page |
+| `src/problems.ts`, `src/flaws.ts` | Interview practice: the problems; the code to break, with what it does |
+| `src/interview.ts`, `src/interviewFrame.ts` | A round of cards, and how it is shown |
 | `src/questions.ts` | Questions that count: their topics, how each is read off its run, and graded |
 | `src/picture.ts`, `src/net.ts`, `src/tiles.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
 | `src/motion.ts` | One step to the next: a value goes from where it was to where it is |
 | `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
 
-`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own, and `growth.test.ts` most counts of the charts. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
+`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own, and `growth.test.ts` most counts of the charts. `interview.test.ts` needs `python3` too: it holds what is said of each piece of code that gives wrong answers to what the Python does. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
 To check the built plugin: `node packages/gateway/scripts/conform.ts plugins/algorithms/dist plugins/algorithms/scripts/figures.txt`.
