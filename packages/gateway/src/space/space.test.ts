@@ -1289,6 +1289,14 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect(found).toBe(1);
     expect(message.sentences![0]).toMatchObject({ quote, sourceId });
     expect(tokensOf(prompts.at(-1)!)).toBeLessThan(WHOLE_UNASKED_TOKENS);
+    // Passages kept with an answer, all of them another document's, don't crowd its own out.
+    replies.push({ sentences: [{ text: "Otters steer barges.", passage: null, quote: null }] });
+    const crowded = (await askTutor(llm, store, goal, { question: "And?", reading: { sourceId } })).reply;
+    const row = JSON.parse(store.db.get<{ data: string }>("SELECT data FROM space_messages WHERE id = ?", crowded.id)!.data);
+    const passages = Array.from({ length: 6 }, (_, i) => ({ id: 999, title: "Another", where: null, passage: `Another document's passage ${i}` }));
+    store.db.run("UPDATE space_messages SET data = ? WHERE id = ?", JSON.stringify({ ...row, passages }), crowded.id);
+    replies.push({ sources: [{ sentence: 1, passage: 7, quote }] });
+    expect((await citeReply(llm, store, goal, crowded.id, sourceId)).found).toBe(1);
     // An answer that shares no word with the document: nothing to quote from, so no call.
     replies.push({ sentences: [{ text: "Zzyzx qwopfgh.", passage: null, quote: null }] });
     await post(`/api/goals/${slug}/space/reads`, { sourceId, whole: true });
@@ -1308,7 +1316,7 @@ describe("the tutor reads the whole copy (RT1)", () => {
     expect((await post(`/api/goals/${slug}/space/material`, { title: "Rivers", text: long })).status).toBeLessThan(300);
     const llm = { streamer: testStreamer, config: await loadConfig(home), resolve: async () => ({ provider: resolveProvider("anthropic")!, modelId: "claude-opus-5-5", apiKey: "k" }) };
     const alone = (await ask(slug, open)).ask;
-    expect(alone).toMatchObject({ reads: "whole", leftOut: 1 });
+    expect(alone).toMatchObject({ reads: "whole", leftOut: 1, choice: { others: true } });
     expect(alone.choice.tokens).toBeGreaterThan(WHOLE_UNASKED_TOKENS);
     replies.push({ sentences: [{ text: "Fine.", passage: null, quote: null }] });
     await askTutor(llm, store, goal, { question: "Compare attention with sediment and sand", reading: { sourceId: open } });

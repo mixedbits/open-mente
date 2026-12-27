@@ -176,8 +176,8 @@ export interface SpaceAsk {
   model: string;
   local: boolean;
   reads: "whole" | "parts";
-  /** The documents are long, and are sent whole or not as the learner chooses (RT9): about how many tokens they are whole. */
-  choice?: { tokens: number } | null;
+  /** The documents are long, and are sent whole or not as the learner chooses (RT9): about how many tokens they are whole; `others`: the open one goes whole either way, and the choice is about the space's others. */
+  choice?: { tokens: number; others: boolean } | null;
   /** How many other documents would be sent too, if the learner chose so, when the open one is sent whole without them. */
   leftOut?: number;
   cached: { tokens: number; until: string } | null;

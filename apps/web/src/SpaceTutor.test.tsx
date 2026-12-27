@@ -21,18 +21,23 @@ describe("the line on what the tutor reads", () => {
   });
 
   it("offers to read a long document whole, or in parts again, and no choice where there is none", () => {
-    const parts = renderToStaticMarkup(<CopyReads ask={{ reads: "parts", cached: null, choice: { tokens: 74_000 } }} onChoose={() => {}} />);
+    const parts = renderToStaticMarkup(<CopyReads ask={{ reads: "parts", cached: null, choice: { tokens: 74_000, others: false } }} onChoose={() => {}} />);
     expect(parts).toContain(">Read the whole document</button>");
     expect(parts).toContain("about 74,000 tokens");
     expect(parts).not.toContain("too long");
-    expect(renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: { tokens: 74_000 } }} onChoose={() => {}} />)).toContain(">Read only the parts</button>");
+    expect(renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: { tokens: 74_000, others: false } }} onChoose={() => {}} />)).toContain(">Read only the parts</button>");
     expect(renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: null }} onChoose={() => {}} />)).not.toContain("<button");
   });
 
   it("offers to read the space's other documents too, when a short one goes without them", () => {
-    const html = renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: { tokens: 21_000 }, leftOut: 1 }} onChoose={() => {}} />);
+    const html = renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: { tokens: 21_000, others: true }, leftOut: 1 }} onChoose={() => {}} />);
     expect(html).toContain(">Read the others too</button>");
     expect(html).toContain("about 21,000 tokens");
+    // Sent now: back to this one alone, which still goes whole. A scan has the choice too.
+    expect(renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: { tokens: 21_000, others: true }, leftOut: 0 }} onChoose={() => {}} />)).toContain(">Read only this document</button>");
+    const scan = renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: { tokens: 21_000, others: true }, leftOut: 1 }} scan onChoose={() => {}} />);
+    expect(scan).toContain("Sees the page on screen");
+    expect(scan).toContain(">Read the others too</button>");
   });
 
   it("says nothing of the cache when the copy isn't in it", () => {

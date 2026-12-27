@@ -776,7 +776,7 @@ export function SpaceTutor({
         />
       )}
       {/* Above the box too: the cache's note comes and goes after a reply (TI1). */}
-      {who && ask && (current?.scanPages ? <p className="hint copy-reads" title="A scan has no text. Each question sends a picture of the page you're on, if the tutor's model can see pictures.">Sees the page on screen</p> : <CopyReads ask={ask} onChoose={current ? chooseReads : undefined} />)}
+      {who && ask && <CopyReads ask={ask} scan={!!current?.scanPages} onChoose={current ? chooseReads : undefined} />}
       <form
         className="tutor-ask"
         onSubmit={(e) => {
@@ -1100,28 +1100,41 @@ export function cachedText(cached: SpaceAsk["cached"]): string | null {
 }
 
 /** The panel's line on what the tutor reads of the document open (RT1), and whether the copy is cached. */
-export function CopyReads({ ask, onChoose }: { ask: Pick<SpaceAsk, "reads" | "cached" | "choice" | "leftOut">; /** A long document can be read whole or in parts (RT9). */ onChoose?: ((whole: boolean) => void) | undefined }) {
-  const whole = ask.reads === "whole";
-  // Short, and sent whole, but without the space's others: the choice is to send those too.
-  const others = whole && !!ask.leftOut;
-  const all = whole && !others;
-  const title = whole
-    ? `Each question sends this copy whole, with its map, and the space's other copies while they ${others ? "are short" : "fit"}.`
-    : `This copy is ${ask.choice ? "long" : "too long to send whole"}: each question sends its map, the section you're reading, the sections you name and the passages your words pick.`;
-  const cached = whole ? cachedText(ask.cached) : null;
+export function CopyReads({ ask, scan = false, onChoose }: { ask: Pick<SpaceAsk, "reads" | "cached" | "choice" | "leftOut">; /** The document open is a scan (PD2): its page on screen is what is sent. */ scan?: boolean; /** Long documents can be read whole or not (RT9). */ onChoose?: ((whole: boolean) => void) | undefined }) {
+  const cached = !scan && ask.reads === "whole" ? cachedText(ask.cached) : null;
+  const { text, title } = readsText(ask, scan);
   return (
     <p className="hint copy-reads" title={title}>
-      {whole ? "Reads the whole copy" : "Reads the parts you ask about"}
+      {text}
       {cached && ` · ${cached}`}
       {ask.choice && onChoose && (
         <>
           {" · "}
-          <button type="button" className="link" title={all ? "Costs less: each question sends only the parts it needs." : `For questions about all of ${others ? "them" : "it"}. Each question then sends about ${ask.choice.tokens.toLocaleString("en-US")} tokens; its cost is shown beside Ask.`} onClick={() => onChoose(!all)}>
-            {all ? "Read only the parts" : others ? "Read the others too" : "Read the whole document"}
-          </button>
+          <ReadsChoice choice={ask.choice} all={ask.reads === "whole" && !ask.leftOut} onChoose={onChoose} />
         </>
       )}
     </p>
+  );
+}
+
+/** What the tutor reads of the document open, and more on hover. */
+function readsText(ask: Pick<SpaceAsk, "reads" | "choice" | "leftOut">, scan: boolean): { text: string; title: string } {
+  if (scan) return { text: "Sees the page on screen", title: "A scan has no text. Each question sends a picture of the page you're on, if the tutor's model can see pictures." };
+  if (ask.reads === "whole") return { text: "Reads the whole copy", title: `Each question sends this copy whole, with its map, and the space's other copies while they ${ask.leftOut ? "are short" : "fit"}.` };
+  return { text: "Reads the parts you ask about", title: `This copy is ${ask.choice ? "long" : "too long to send whole"}: each question sends its map, the section you're reading, the sections you name and the passages your words pick.` };
+}
+
+/** Send long documents whole with each question, or not (RT9): the one open or, when it is short, the space's others. `all`: they are sent now. */
+function ReadsChoice({ choice, all, onChoose }: { choice: NonNullable<SpaceAsk["choice"]>; all: boolean; onChoose: (whole: boolean) => void }) {
+  const less = choice.others ? "Read only this document" : "Read only the parts";
+  const more = choice.others ? "Read the others too" : "Read the whole document";
+  const title = all
+    ? `Costs less: each question sends only ${choice.others ? "this document, and passages of the others that your words pick" : "the parts it needs"}.`
+    : `For questions about all of ${choice.others ? "them" : "it"}. Each question then sends about ${choice.tokens.toLocaleString("en-US")} tokens; its cost is shown beside Ask.`;
+  return (
+    <button type="button" className="link" title={title} onClick={() => onChoose(!all)}>
+      {all ? less : more}
+    </button>
   );
 }
 

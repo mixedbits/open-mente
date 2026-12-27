@@ -956,13 +956,14 @@ export async function citeReply(
   return { message: message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", messageId)!), found };
 }
 
-/** The passages closest to an answer's sentences, from the copies not sent whole: each sentence's closest, then its next, while there is room beside those `kept`. */
+/** The passages closest to an answer's sentences, from the copies not sent whole: each sentence's closest, then its next, while there is room beside those `kept`, and a few always (those kept may all be another document's). */
 function passagesOfAnswer(store: Store, goal: Goal, sentences: TutorSentence[], copy: TutorCopy, kept: Passage[]): Passage[] {
   const close = sentences.map((s) => passagesFor(store, goal.id, s.text, Infinity).filter((p) => !copy.whole.includes(p.id)).slice(0, PASSAGES));
+  const room = Math.max(PASSAGES - kept.length, PASSAGES / 2);
   const picked: Passage[] = [];
   for (let rank = 0; rank < PASSAGES; rank++) {
     for (const p of close.map((c) => c[rank])) {
-      if (!p || picked.length + kept.length >= PASSAGES || [...kept, ...picked].some((x) => x.passage === p.passage)) continue;
+      if (!p || picked.length >= room || [...kept, ...picked].some((x) => x.passage === p.passage)) continue;
       picked.push(p);
     }
   }

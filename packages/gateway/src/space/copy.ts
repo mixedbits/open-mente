@@ -102,8 +102,8 @@ export interface TutorCopy {
   whole: number[];
   /** "parts": how much of the sections being read and named may go with the question, in tokens. */
   sectionsTokens: number;
-  /** The copies are long and could be sent whole or not, as the learner chooses (RT9): about how many tokens they are whole. Null when there is no choice. */
-  choice: { tokens: number } | null;
+  /** The copies are long and could be sent whole or not, as the learner chooses (RT9): about how many tokens they are whole; `others`: the open one is short and goes whole either way, so the choice is about the space's others. Null when there is no choice. */
+  choice: { tokens: number; others: boolean } | null;
   /** The titles of the other copies that would go too, if the learner chose the whole, when the open one is sent whole without them. */
   leftOut: string[];
 }
@@ -251,10 +251,10 @@ export function tutorCopy(store: Store, goalId: string, openId: number | null, l
   if (!open) return { reads: "parts", open: null, prefix: "", passages: [], whole: [], sectionsTokens: 0, choice: null, leftOut: [] };
   const all = wholeCopies(copies, open, limitTokens);
   if (!allowWhole || all.tokens > limitTokens) return partsOf(open, limitTokens, null);
-  const choice = all.tokens > WHOLE_UNASKED_TOKENS ? { tokens: all.tokens } : null;
-  const sent = choice && !open.chosenWhole ? wholeCopies(copies, open, WHOLE_UNASKED_TOKENS) : all;
-  if (sent !== all && sent.tokens > WHOLE_UNASKED_TOKENS) return partsOf(open, limitTokens, choice);
-  const { prefix, passages, whole } = sent;
+  const unasked = wholeCopies(copies, open, WHOLE_UNASKED_TOKENS);
+  const choice = all.tokens > WHOLE_UNASKED_TOKENS ? { tokens: all.tokens, others: unasked.tokens <= WHOLE_UNASKED_TOKENS } : null;
+  if (choice && !choice.others && !open.chosenWhole) return partsOf(open, limitTokens, choice);
+  const { prefix, passages, whole } = choice && !open.chosenWhole ? unasked : all;
   const leftOut = copies.filter((c) => all.whole.includes(c.id) && !whole.includes(c.id)).map((c) => c.title);
   return { reads: "whole", open, prefix, passages, whole, sectionsTokens: 0, choice, leftOut };
 }
