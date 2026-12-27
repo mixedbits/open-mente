@@ -20,7 +20,7 @@ export interface VerifierOptions {
   startTimeoutMs?: number;
 }
 
-type CheckerFn = "om_check" | "om_grade" | "om_run_code" | "om_check_quantity" | "om_grade_quantity" | "om_balance" | "om_grade_balance";
+type CheckerFn = "om_check" | "om_grade" | "om_run_code" | "om_python" | "om_check_quantity" | "om_grade_quantity" | "om_balance" | "om_grade_balance";
 
 /** One line from the checker: a job's value, a Python error, or a job it stopped (out of time, or a trap). */
 interface Answer {

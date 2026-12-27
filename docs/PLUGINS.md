@@ -176,13 +176,14 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 | `onShow(draw)` | `draw(root, { kind, block, dark, graded, started, answer, kept, latest })` draws into `root`. When it throws, the figure's picture stays |
 | `give(text)` | In an exercise of the plugin's own: the learner's answer, in words they can read (`Nf3`). Again at each change, and `""` when it is taken back |
 | `ask(data)` | A promise of the worker's answer to `ask`. It rejects with the app's words to show the learner: it is refused, or the worker failed |
+| `python(code)` | From an app after 0.8.1, so see that `openmente.python` is there. Runs Python where it reaches nothing, code the learner typed too: a promise of what it leaves in `result` (plain JSON, 60,000 characters), within 3 seconds. The code: 30,000 characters. One run at a time in the whole app, and another is refused meanwhile: run them one after another, or in one. Give a whole number over 2^53 as text. It rejects with the app's words, or with Python's own last line. A fresh start each time. Never run a learner's code in the worker |
 | `keep(state, words)` | Keeps this figure as it is now: there as `kept` when it is shown again, and as `latest` in the plugin's other figures. `words` is what the tutor is told: 2,000 characters, and over 4,000 nothing is kept |
 | `record(id, data)`, `records()` | Keeps something for good, or removes it with `null`; a promise of all there are, the last kept first. An `id` is letters, digits, `-` and `_`, at most 40 |
 | `onTutor(hear)` | For the figure in `start`: called with `"asked"` when the learner asks the tutor something with it open, and `"answered"` when that was answered. What they do next isn't all their own |
 | `enlarge(ended)` | From the OpenMente after 0.6.0, so call it as `openmente.enlarge?.(…)`. The figure is shown large, over the page, until `enlarge(null)`. `ended` is called when the learner closes it from outside. Without it a `<dialog>` of the figure's own has the figure's room |
 | `tell(data)`, `onTold(hear)` | What one figure says, the plugin's other figures on the page hear. They hear `null` when one of them is gone |
 
-`ask`, `keep`, `record` and `records` need `"asks": true` on the kind.
+`ask`, `python`, `keep`, `record` and `records` need `"asks": true` on the kind.
 
 - **Keep at every change.** The app closes when it closes. Never let something new take the place of what the learner finished.
 - **Everything by keyboard too,** at 300 pixels wide, and in the dark (`dark`).
@@ -231,7 +232,7 @@ one question of its lesson's check. A programming concept has coding problems of
 - **Asking.** `asking`, on the kind, tells tutors and the writers of lessons how a figure asks something that counts for nothing. Those who write practice, checks and exams aren't told. A lesson's writer is, and writes that lesson's own check too: so say in it that it is never for a graded question, and heed `graded` in the figure's page, which is what holds.
 - **While a graded question is open** that the plugin could answer:
   - a tutor gets no facts, no checks and no tool that `givesAnswer`; guidance, figures and other tools stay. A lesson the learner asks for meanwhile gets no facts and no such tool, and is still checked.
-  - `ask` is refused, with the reason. A lesson left at its check holds back that lesson's own figures only.
+  - `ask` and `python` are refused, with the reason. A lesson left at its check holds back that lesson's own figures only.
   - The figure in `start` goes on working, and the tutor is told of it: it is about no question. But not in help with the graded work itself.
 
 ## Its manifest

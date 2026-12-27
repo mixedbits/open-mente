@@ -60,6 +60,7 @@ _FUNCTIONS = {
     "om_check": checks.om_check,
     "om_grade": checks.om_grade,
     "om_run_code": checks.om_run_code,
+    "om_python": checks.om_python,
     "om_check_quantity": science.om_check_quantity,
     "om_grade_quantity": science.om_grade_quantity,
     "om_balance": science.om_balance,

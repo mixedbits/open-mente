@@ -1,6 +1,6 @@
 import { pluginName, readWidget, widgetNote, type Widget, type WidgetView } from "@openmente/plugin-sdk";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { askWidget, getWidget, keepWidget, recordWidget, widgetRecords } from "./api.ts";
+import { askWidget, getWidget, keepWidget, recordWidget, runWidgetPython, widgetRecords } from "./api.ts";
 
 /**
  * A plugin's figure in a text. When its plugin is off, gone or can't draw it, what stands here is the picture kept of
@@ -28,11 +28,12 @@ const HEIGHT = { least: 40, most: 1600 };
 const MOST_GIVEN = 2000;
 
 /** What a frame said, if it is something a frame may say: how high it is, that it couldn't draw, or what it asks or keeps. */
-export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { keep: unknown; words: string } | { tell: unknown } | { large: boolean } | { give: string } | { records: number } | { record: string; data: unknown } | "failed" | null {
-  const { om, type, height, id, key, data: asked, state, words, text, on } = (data ?? {}) as Record<string, unknown>;
+export function readFrameMessage(data: unknown): { height: number } | { ask: number; data: unknown } | { python: number; code: string } | { keep: unknown; words: string } | { tell: unknown } | { large: boolean } | { give: string } | { records: number } | { record: string; data: unknown } | "failed" | null {
+  const { om, type, height, id, key, data: asked, state, words, text, on, code } = (data ?? {}) as Record<string, unknown>;
   if (om !== "widget") return null;
   if (type === "failed") return "failed";
   if (type === "ask" && typeof id === "number") return { ask: id, data: asked ?? null };
+  if (type === "python" && typeof id === "number" && typeof code === "string") return { python: id, code };
   if (type === "records" && typeof id === "number") return { records: id };
   if (type === "record" && typeof key === "string") return { record: key, data: asked ?? null };
   if (type === "give" && typeof text === "string" && text.length <= MOST_GIVEN) return { give: text };
@@ -126,7 +127,7 @@ function PluginFrame({ block, view, height, onHeight, onKept, onStuck }: { block
       } else if ("tell" in said) {
         for (const [other, plugin] of frames) if (plugin === view.plugin && other !== event.source) other.postMessage({ om: "widget", type: "told", data: said.tell }, "*");
       } else {
-        const [id, answered] = "ask" in said ? [said.ask, askWidget(block, said.data)] : [said.records, keeping.current.then(() => widgetRecords(block))];
+        const [id, answered] = "ask" in said ? [said.ask, askWidget(block, said.data)] : "python" in said ? [said.python, runWidgetPython(block, said.code)] : [said.records, keeping.current.then(() => widgetRecords(block))];
         const answer = (more: object) => frame.current?.contentWindow?.postMessage({ om: "widget", type: "answer", id, ...more }, "*");
         answered.then((found) => answer({ answer: found }), (error: Error) => answer({ error: error.message }));
       }
