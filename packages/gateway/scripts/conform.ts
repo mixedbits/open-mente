@@ -127,10 +127,14 @@ async function onThePage(page: Page, figures: string[], set: Exercise[]): Promis
     asking++;
     return call({ method: "ask", kind, data }).then((answer) => ({ answer }), (error: Error) => (errors.push(`what it asks fails: ${error.message}`), { error: error.message })).finally(() => asking--);
   });
+  let isRunning = false;
   await page.exposeFunction("runIt", async (code: string) => {
     if (isGraded) return { error: "This waits until you have answered." };
+    // As in the app: one at a time.
+    if (isRunning) return { error: "Other code is still running. Try again in a moment." };
+    isRunning = true;
     asking++;
-    return python.call<Data>("om_python", [code], 3000).then((answer) => ({ answer }), (error: Error) => ({ error: error.message })).finally(() => asking--);
+    return python.call<Data>("om_python", [code], 3000).then((answer) => ({ answer }), (error: Error) => ({ error: error.message })).finally(() => ((isRunning = false), asking--));
   });
   /** Shows a figure in a new frame, as a page opened again does, and gives what is wrong with it. */
   const show = async (block: string, more: Record<string, unknown> = {}): Promise<string> => {

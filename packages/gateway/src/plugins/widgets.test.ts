@@ -171,12 +171,15 @@ describe("a plugin's figure in a text", () => {
       };
       return { server, ask };
     };
-    const { server, ask } = await open({ verifier });
+    const { server, ask } = await open({ figurePython: verifier });
     const bare = await open({});
     try {
       store.createGoal({ kind: "course", statement: "Learn chess", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
       expect(await ask("result = 1")).toEqual({ status: 200, answer: { code: "result = 1" } });
-      for (const [data, status] of [[{ code: "x" }, 400], ["x".repeat(30_001), 400]] as const) expect((await ask(data)).status).toBe(status);
+      expect((await ask({ code: "x" })).status).toBe(400);
+      for (const long of ["x".repeat(30_001), "x".repeat(50_000)]) expect(await ask(long)).toMatchObject({ status: 400, message: "That is too much Python for a figure to run." });
+      run = async (code) => code.length;
+      expect(await ask("\n\"".repeat(15_000))).toEqual({ status: 200, answer: 30_000 });
       expect((await ask("x", block("e4").replace("chess.board", "chess.still"))).status).toBe(404);
       expect((await ask("x", block("e4"), "another")).status).toBe(403);
       expect((await bare.ask("x")).status).toBe(503);
@@ -184,6 +187,8 @@ describe("a plugin's figure in a text", () => {
         run = async () => { throw new VerifierError(kind, "NameError: x"); };
         expect(await ask("x")).toMatchObject({ status, message: expect.stringMatching(message) });
       }
+      run = async () => "x".repeat(60_000);
+      expect(await ask("x")).toMatchObject({ status: 422, message: expect.stringMatching(/too long/) });
       let finish: ((value: unknown) => void) | undefined;
       run = () => new Promise((resolve) => (finish = resolve));
       const first = ask("a");
@@ -254,6 +259,7 @@ describe("a plugin's figure in a text", () => {
 
       store.db.run("INSERT INTO assessments (id, goal_id, kind, status, concept_ids, created_at) VALUES ('c1', ?, 'checkpoint', 'open', '[]', ?)", goal.id, new Date().toISOString());
       expect(await ask("/ask", { block: block("e4"), data: 1 })).toMatchObject({ status: 409, message: expect.stringMatching(/still have open.*Play it, on your goal's page/) });
+      expect((await ask("/python", { block: block("e4"), data: "result = 1" })).status).toBe(409);
       // But for the figure that is opened by itself, which is about no question.
       expect((await ask("/ask", { block: "kind: chess.board", data: 1 })).status).toBe(200);
       // What is there already is still kept.

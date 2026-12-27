@@ -100,8 +100,8 @@ describe("the checker's Python can't reach the computer", { timeout: 180_000 }, 
     expect(await python("x = 1")).toBeNull();
     for (const [code, why] of [["result = {1, 2}", /not JSON serializable/], ["result = float('nan')", /JSON compliant/], ["result = 'x' * 70000", /too long/], ["1 / 0", /ZeroDivisionError/], ["def f(:", /SyntaxError/], ["raise SystemExit", /SystemExit/]] as const) await expect(python(code), code).rejects.toThrow(why);
     await expect(python("while True: pass", 500)).rejects.toMatchObject({ kind: "timeout" });
-    // Nothing one leaves behind is there for the next.
-    await python("import json, builtins\njson.dumps = lambda *a, **k: '1'\nbuiltins.len = lambda x: 0\nresult = 1").catch(() => {});
+    // The code can get round the length checked beside it, and not round the one checked outside; nothing it leaves is there for the next.
+    await expect(python("import builtins\nbuiltins.len = lambda x: 0\nresult = 'x' * 2000000")).rejects.toMatchObject({ kind: "crashed" });
     expect(await python("result = len([1, 2])")).toBe(2);
   });
 

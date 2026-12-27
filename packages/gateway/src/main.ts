@@ -97,6 +97,8 @@ const ledger = new UsageLedger(store.db, { config: () => loadConfig(home), openr
 setUsageRecorder(ledger.recorder);
 // Started lazily on first use: the checker program (Python and SymPy in WebAssembly, packages/checker).
 const verifier = new Verifier();
+// Plugins' figures have their Python run by one of their own (D197), so that none can keep answers from being checked.
+const figurePython = new Verifier();
 // Museum public-domain artworks and the learner's own images (visual-art pack).
 const art = new ArtLibrary(store.db, home);
 Assessments.recoverInterrupted(store);
@@ -159,7 +161,7 @@ const pluginShelf = new PluginShelf(join(home, "plugins"), plugins, { writing, c
 // Checking every file of a large plugin takes a moment: the app doesn't wait for it.
 void pluginShelf.load();
 const server = createGateway({
-  plugins, pluginShelf, pluginCatalogue, updateChoices, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
+  plugins, pluginShelf, pluginCatalogue, updateChoices, token, phone, streamer, store, home, fields, exams, transcript: createTranscript(store, streamer, home), verifier, figurePython, preparer, scheduler, lessonQueue, onModelsChanged, ledger, openrouterPrices, art, assessments, ...(webDir ? { webDir } : {}) });
 const bound = await listen(server, port);
 self = `http://127.0.0.1:${bound}`;
 setGatewayHost(`127.0.0.1:${bound}`);
@@ -199,6 +201,7 @@ function shutdown(reason: string): void {
     reminders.stop();
     dailyLook.stop();
     void verifier.close();
+    void figurePython.close();
     void ledger.flush().finally(() => {
       store.close();
       process.exit(0);

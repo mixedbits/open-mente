@@ -31,10 +31,11 @@ function partsOf({ guidance, facts, checks, tools, kinds, exercises }: PluginMan
   ];
 }
 
-/** The longest Python a figure may have run, in characters, and how long it may take. Answers are checked by the same program, one job at a time. */
+/** The longest Python a figure may have run, and the longest it may leave, in characters; and how long it may take. */
 const MOST_PYTHON = 30_000;
+const MOST_RESULT = 60_000;
 const PYTHON_TIME = 3000;
-/** One figure's at a time, so that none can keep the checker from everything else. */
+/** One figure's at a time. */
 let isRunningPython = false;
 
 /** Runs a figure's Python in the checker's sandbox, where it reaches nothing (D197). What goes wrong is told in words for the learner. */
@@ -44,11 +45,14 @@ async function runPython(verifier: Pick<Verifier, "call"> | undefined, code: Dat
   if (isRunningPython) throw new HttpError(409, "python_busy", "Other code is still running. Try again in a moment.");
   isRunningPython = true;
   try {
-    return await verifier.call<Data>("om_python", [code], PYTHON_TIME);
+    const result = await verifier.call<Data>("om_python", [code], PYTHON_TIME);
+    // The code can get round what the sandbox checks of it.
+    if (JSON.stringify(result).length > MOST_RESULT) throw new HttpError(422, "python_failed", "The code left a result that is too long.");
+    return result;
   } catch (error) {
     if (!(error instanceof VerifierError)) throw error;
     if (error.kind === "timeout") throw new HttpError(422, "python_stopped", `The code was stopped: it ran for more than ${PYTHON_TIME / 1000} seconds.`);
-    if (error.kind === "crashed") throw new HttpError(422, "python_stopped", "The code was stopped: it used too much memory, or went too deep.");
+    if (error.kind === "crashed") throw new HttpError(422, "python_stopped", "The code was stopped: it used too much memory, went too deep, or left something that can't be read.");
     if (error.kind === "unavailable") throw new HttpError(503, "python_unavailable", "Python can't be run just now.");
     throw new HttpError(422, "python_failed", error.message.slice(0, 500));
   } finally {
@@ -117,7 +121,7 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     return true;
   }
   if (path.startsWith("/api/widget/") && req.method === "POST") {
-    const { block, data, words, id: record } = z.strictObject({ id: z.string().regex(/^[\w-]{1,40}$/).optional(), block: z.string().max(WIDGET_CHARS), data: z.custom<Data>((value) => value !== undefined && validData(value) && JSON.stringify(value).length <= MOST_LEFT), words: z.string().max(4000).default("") })
+    const { block, data, words, id: record } = z.strictObject({ id: z.string().regex(/^[\w-]{1,40}$/).optional(), block: z.string().max(WIDGET_CHARS), data: z.custom<Data>((value) => (path === "/api/widget/python" && typeof value === "string") || value !== undefined && validData(value) && JSON.stringify(value).length <= MOST_LEFT), words: z.string().max(4000).default("") })
       .parse(await readJsonBody(req, 4 * (WIDGET_CHARS + MOST_LEFT + 4000) + 100));
     const widget = readWidget(block);
     const manifest = widget && host.list().find((plugin) => plugin.id === widget.plugin);
