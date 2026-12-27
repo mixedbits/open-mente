@@ -49,6 +49,9 @@ export type ReviewedPlugin = {
 const WORKER_TIMEOUT = 2000;
 /** What a figure asks may take longer: the learner made a move and waits for the answer, and no model does. */
 const ASK_TIMEOUT = 6000;
+// Explicit, learner-triggered analysis from a standalone figure. Keep
+// the other three workers available for interactive calls.
+const ANALYSIS_TIMEOUT = 120_000;
 /** The largest program a frame is given, in bytes. */
 export const MOST_FRAME = 2 * 1024 * 1024;
 const MAX_WORKERS = 4;
@@ -69,6 +72,7 @@ interface Waiter {
 export class PluginHost {
   #plugins = new Map<string, ReviewedPlugin>();
   #running = 0;
+  #analyzing = false;
   #waiting: Waiter[] = [];
   #failed = new Map<string, { times: number; at: number }>();
   #next = 1;
@@ -152,19 +156,28 @@ export class PluginHost {
     if (Buffer.byteLength(input) > PLUGIN_MESSAGE_BYTES) throw new Error("Plugin request is too large.");
     signal?.throwIfAborted();
     // Several lessons may be written at once: a call waits its turn rather than go without.
-    await this.#turn(urgent, signal);
+    const extended = operation.method === "ask" && operation.extended === true;
+    if (extended && this.#analyzing) throw new Error("An analysis is already running.");
+    if (extended) this.#analyzing = true;
+    try {
+      await this.#turn(urgent, signal);
+    } catch (error) {
+      if (extended) this.#analyzing = false;
+      throw error;
+    }
     try {
       signal?.throwIfAborted();
       await plugin.verify?.();
       if (this.#plugins.get(pluginId) !== plugin) throw new Error("Plugin changed before it could run.");
       signal?.throwIfAborted();
-      const reply = await workerReply(plugin.worker, id, input, operation.method === "ask" ? ASK_TIMEOUT : WORKER_TIMEOUT, signal);
+      const reply = await workerReply(plugin.worker, id, input, extended ? ANALYSIS_TIMEOUT : operation.method === "ask" ? ASK_TIMEOUT : WORKER_TIMEOUT, signal);
       this.#failed.delete(pluginId);
       return reply;
     } catch (error) {
       if (!signal?.aborted) this.#failed.set(pluginId, { times: (this.#failed.get(pluginId)?.times ?? 0) + 1, at: Date.now() });
       throw error;
     } finally {
+      if (extended) this.#analyzing = false;
       const next = this.#waiting.shift();
       if (next) next.start();
       else this.#running--;

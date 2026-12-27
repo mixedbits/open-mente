@@ -72,7 +72,7 @@ function isTorn({ moves, pot }: Solved): boolean {
 }
 
 /** Good play there, or nothing: with no solver for this computer, no decision there, or no good answer within `time` milliseconds. */
-export function solve(question: Question, time: number): Promise<Solved | undefined> {
+export function solve(question: Question, time: number, riverBets = false): Promise<Solved | undefined> {
   const ready = prepared(question);
   if (ready && ready.off <= FAR && !isTorn(ready)) return Promise.resolve(ready);
   const here = files();
@@ -81,7 +81,7 @@ export function solve(question: Question, time: number): Promise<Solved | undefi
     let solver: ChildProcessByStdio<Writable, Readable, null>;
     try {
       // It looks for its data from where it is started.
-      solver = spawn(here.program, [], { cwd: here.folder, env: {}, stdio: ["pipe", "pipe", "ignore"] });
+      solver = spawn(here.program, [], { cwd: here.folder, env: riverBets ? { RAYON_NUM_THREADS: "4" } : {}, stdio: ["pipe", "pipe", "ignore"] });
     } catch {
       return resolve(undefined);
     }
@@ -103,6 +103,6 @@ export function solve(question: Question, time: number): Promise<Solved | undefi
         done();
       }
     });
-    solver.stdin.end(JSON.stringify({ ...question, seconds: (time / 1000) * PART }));
+    solver.stdin.end(JSON.stringify({ ...question, river_bets: riverBets, seconds: (time / 1000) * PART }));
   });
 }

@@ -121,7 +121,7 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     return true;
   }
   if (path.startsWith("/api/widget/") && req.method === "POST") {
-    const { block, data, words, id: record } = z.strictObject({ id: z.string().regex(/^[\w-]{1,40}$/).optional(), block: z.string().max(WIDGET_CHARS), data: z.custom<Data>((value) => (path === "/api/widget/python" && typeof value === "string") || value !== undefined && validData(value) && JSON.stringify(value).length <= MOST_LEFT), words: z.string().max(4000).default("") })
+    const { block, data, words, id: record, extended } = z.strictObject({ extended: z.literal(true).optional(), id: z.string().regex(/^[\w-]{1,40}$/).optional(), block: z.string().max(WIDGET_CHARS), data: z.custom<Data>((value) => (path === "/api/widget/python" && typeof value === "string") || value !== undefined && validData(value) && JSON.stringify(value).length <= MOST_LEFT), words: z.string().max(4000).default("") })
       .parse(await readJsonBody(req, 4 * (WIDGET_CHARS + MOST_LEFT + 4000) + 100));
     const widget = readWidget(block);
     const manifest = widget && host.list().find((plugin) => plugin.id === widget.plugin);
@@ -151,7 +151,8 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
       sendJson(res, 200, { answer: await runPython(verifier, data) });
       return true;
     }
-    const answer = await host.call(manifest.id, { method: "ask", kind: widget!.kind, data }, undefined, true).catch(() => {
+    if (extended && block !== start?.block) throw new HttpError(403, "not_standalone", "Open the plugin from its goal for longer analysis.");
+    const answer = await host.call(manifest.id, { method: "ask", kind: widget!.kind, data, ...(extended ? { extended } : {}) }, undefined, true).catch(() => {
       throw new HttpError(502, "plugin_failed", host.resting(manifest.id) ? `The ${manifest.title} plugin failed several times in a row, so it is left alone for five minutes. Try again after that.` : `The ${manifest.title} plugin didn't answer. Try again.`);
     });
     sendJson(res, 200, { answer });

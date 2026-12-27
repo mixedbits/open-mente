@@ -17,11 +17,13 @@ narrows the hands each player may hold by the moves they made. Its first lines s
 `NOTICE` has the licenses of what else is in the programs. Those for Intel and AMD need a processor with AVX2, as most since 2015 have. Where there is no program, or it doesn’t
 run, the plugin goes on without a solver. `./build.sh /path/to/GTOpen` builds all four from a Mac.
 
-**The Mac one here is signed** by MixedBits, LLC and accepted by Apple (notarized). `build.sh` replaces it with one signed only for the computer it was built on: before a version of
-the plugin is published, that has to be signed and accepted too. The one for Windows isn’t signed.
+**Release status.** The Mac executable rebuilt for river betting has an ad hoc
+signature for local testing. Sign and notarize it through the release process
+before publishing the plugin. Windows remains unsigned.
 
-**Tried on:** a Mac; Linux on ARM; Linux on Intel, translated on a Mac; and Windows only as far as Wine goes: the program answers there, but it hasn’t been started from the
-plugin on a real Windows computer. OpenMente itself is for Macs so far.
+**Platform checks.** This revision was exercised on Apple silicon. The previous
+revision was also tested on ARM Linux, translated Intel Linux and under Wine.
+Check the rebuilt binaries on those platforms before release.
 
 ## How good it is
 
@@ -59,3 +61,9 @@ requires the same board ranks, suit relationships, action sequence and stack
 depth. It scales chip EV with the blinds. A different spot, an absent hand or
 an unreliable mix goes through the ordinary solver. The tutor distinguishes a
 prepared answer from a flop that checks down the river.
+
+The native bridge also accepts `river_bets: true` for an explicit extended flop
+solve. It keeps the 75% pot river bet and omits raises on later streets. The
+plugin limits this to four solver threads and 110 seconds, leaving ten seconds
+for startup and transport. Reproduce the browser check from the project root
+with `CHECK_DEEP=1 node plugins/poker/scripts/builder.mjs`.

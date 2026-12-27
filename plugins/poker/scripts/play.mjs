@@ -28,6 +28,14 @@ try {
     window.when = {};
     onmessage = async ({ data, source }) => {
       events.push(data);
+      if (data.type === "ask" && data.extended) {
+        window.late = () => source.postMessage({ om: "widget", type: "answer", id: data.id, answer: "obsolete analysis" }, "*");
+        return;
+      }
+      if (data.type === "keep" && window.late) {
+        window.late();
+        delete window.late;
+      }
       if (data.type === "record") kept.set(data.key, data.data) && (data.data === null ? kept.delete(data.key) : (when[data.key] = new Date(1.8e12 + 6e4 * kept.size).toISOString()));
       if (data.type === "records") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: [...kept].map(([id, data]) => ({ id, at: when[id], data })).reverse() }, "*");
       if (data.type === "ask") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: await askPoker(data.data) }, "*");
@@ -334,6 +342,17 @@ try {
   if (process.env.PICTURE) for (const at of [150, 300, 300, 300]) (await page.waitForTimeout(at), await picture(`street-${(globalThis.nth = (globalThis.nth ?? 0) + 1)}`));
   await page.waitForTimeout(1500);
   assert.equal(await frame.evaluate(() => document.querySelectorAll("svg [data-k]").length), 17);
+  assert.deepEqual(errors, []);
+  // An old solve completes immediately after saving the next action,
+  // while the previous controls would still be on screen during playback.
+  const flop = structuredClone(opening.state);
+  flop.game.deal.log = ["c", "k", "k"];
+  await show({ kept: { state: flop } });
+  await frame.getByRole("button", {name:"Include river bets"}).click();
+  await page.waitForFunction(() => Boolean(window.late));
+  await press("Check");
+  assert.equal((await saves()).some(e => e.words.includes("obsolete analysis")), false);
+  assert((await saves()).at(-1).state.game.deal.log.length > 3);
   assert.deepEqual(errors, []);
   console.log(`Played ${ended} hands, ${shown} shown down: hidden cards, chips, button, slider, keyboard, 300 pixels, resumed, all in, no answer, junk, taken back, the other five games, on from a lesson, history, replay, stakes, sessions, a hand by its code, a street dealt.`);
 } finally {

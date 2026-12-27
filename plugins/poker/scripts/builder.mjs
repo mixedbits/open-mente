@@ -19,7 +19,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setContent('<iframe width="300" height="1380" sandbox="allow-scripts" style="border:0"></iframe>');
-  await page.exposeFunction("askPoker", (data) => host.call("poker", { method: "ask", kind: "table", data }));
+  await page.exposeFunction("askPoker", (data, extended) => host.call("poker", { method: "ask", kind: "table", data, ...(extended ? { extended } : {}) }));
   await page.evaluate(() => {
     window.events = [];
     window.kept = new Map();
@@ -27,7 +27,7 @@ try {
       events.push(data);
       if (data.type === "record") data.data === null ? kept.delete(data.key) : kept.set(data.key, { data: data.data, at: new Date(1.8e12 + 6e4 * events.length).toISOString() });
       if (data.type === "records") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: [...kept].map(([id, each]) => ({ id, ...each })) }, "*");
-      if (data.type === "ask") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: (await new Promise((go) => setTimeout(go, window.slow)), await askPoker(data.data)) }, "*");
+      if (data.type === "ask") source.postMessage({ om: "widget", type: "answer", id: data.id, answer: (await new Promise((go) => setTimeout(go, window.slow)), await askPoker(data.data, data.extended)) }, "*");
     };
   });
   await page.locator("iframe").evaluate((el, x) => new Promise((done) => ((el.onload = () => done(true)), (el.srcdoc = x))), html);
@@ -85,6 +85,12 @@ try {
   await picture("flop");
   await cards("Queen of spades", "Ten of hearts", "8 of diamonds");
   await says("Seidel to act");
+  if (process.env.CHECK_DEEP) {
+    await press("Include river bets");
+    await frame.getByText(/Includes river betting/).waitFor({ timeout: 121000 });
+    assert.match(await words(), /Includes river betting/);
+    await fits();
+  }
   await press("Check");
   await says("Chan to act");
   const amount = frame.locator(".moves input");

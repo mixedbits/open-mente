@@ -1,3 +1,4 @@
+import { deepControl } from "./deep.ts";
 import { background } from "./background.ts";
 import { controlStyles } from "@openmente/simulation-sdk/controls";
 import type { build, Built, Draft, Next } from "./build.ts";
@@ -41,7 +42,7 @@ const fresh = (): Draft => ({ title: "", game: "holdem", seats: ["P1", "P2"].map
 export function buildTable(
   root: HTMLElement,
   dark: boolean,
-  app: Pick<App, "ask" | "record" | "records"> & { say(words: string): void },
+  app: Pick<App, "ask" | "analyze" | "record" | "records"> & { say(words: string): void },
   back: () => void,
   /** Plays on from a step of the hand; `again` comes back to it. */
   playOn: (block: string, step: number, again: () => void) => void,
@@ -315,6 +316,10 @@ export function buildTable(
     const save = (text: string) => app.say(text.length + rows.length < 2000 ? text + rows : text);
     save(words);
     analyze(main, block, step, words, save);
+    if (step === -1) {
+      const deep = deepControl(app.analyze, block, words, save, () => analyze(main, "", -1, "", () => {}));
+      if (deep) main.append(deep);
+    }
   };
 
   function table(hand: Kept, reply: Reply, wrong = "") {

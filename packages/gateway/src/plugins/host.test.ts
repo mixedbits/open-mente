@@ -13,6 +13,16 @@ const manifest: PluginManifest = {
 };
 const worker = fileURLToPath(new URL("./test-worker.mjs", import.meta.url));
 describe("the plugin boundary", () => {
+  it("allows one extended analysis without blocking ordinary calls", async () => {
+    const kind = "fixture-plane";
+    const host = new PluginHost([{ manifest: { ...manifest, contract: 3, kinds: [{ ...manifest.kinds![0]!, asks: true }] }, worker }]);
+    const job = { method: "ask", kind, extended: true, data: "long" } as const;
+    const running = host.call("fixture", job);
+    await expect(host.call("fixture", job)).rejects.toThrow("already running");
+    expect(await host.call("fixture", { method: "ask", kind, data: "short" })).toBe(false);
+    expect(await running).toBe(true);
+    expect(await host.call("fixture", { ...job, data: "short" })).toBe(true);
+  }, 12000);
   it("runs a reviewed worker outside the gateway and passes only the request", async () => {
     const host = new PluginHost([{ manifest, worker }]);
     const result = await host.call("fixture", { method: "facts", place: "lesson", subject: "geometry", text: "" });
