@@ -82,7 +82,7 @@ export function replayTable(
   update(false);
   if (talk && !graded) {
     const hear = (told: Parameters<Parameters<Talker["onTold"]>[0]>[0]): void => {
-      if (!root.isConnected) return;
+      if (!board.isConnected) return;
       if (told && "who" in told) talk.tell({ live: at, by: ME });
       else if (told && "show" in told && told.at === at) {
         pointed = told.show;

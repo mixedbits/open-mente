@@ -19,14 +19,14 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setContent('<iframe width="300" height="900" sandbox="allow-scripts"></iframe><iframe width="300" height="900" sandbox="allow-scripts"></iframe>');
+  await page.setContent('<iframe width="300" height="900" sandbox="allow-scripts"></iframe><iframe width="300" height="900" sandbox="allow-scripts"></iframe><iframe width="300" height="900" sandbox="allow-scripts"></iframe>');
   await page.exposeFunction("askPoker", (data) => host.call("poker", { method: "ask", kind: "table", data }));
   await page.evaluate(() => {
     window.events = [];
     window.kept = new Map();
     window.when = {};
     const frames = () => [...document.querySelectorAll("iframe")].map((el) => el.contentWindow);
-    const name = (source) => (source === frames()[0] ? "a" : source === frames()[1] ? "b" : "?");
+    const name = (source) => { const all = frames(); const at = all.indexOf(source); return at < 0 ? "?" : "abc"[at]; };
     onmessage = async ({ data, source }) => {
       events.push({ frame: name(source), ...data });
       if (data.type === "tell") {
@@ -43,6 +43,7 @@ try {
   const show = (index, data) => page.evaluate(({ index, data }) => document.querySelectorAll("iframe")[index].contentWindow.postMessage({ om: "widget", type: "show", kind: "table", ...data }, "*"), { index, data });
   const live = frame(0);
   const reply = frame(1);
+  const plain = frame(2);
   await show(0, { block: manifest.start.block, started: true, dark: true });
   await live.locator(".moves button:enabled").first().waitFor();
   const words = await page.evaluate(() => [...events].reverse().find((e) => e.frame === "a" && e.type === "keep").words);
@@ -62,8 +63,12 @@ try {
   // A marked table about another position shows its own rings.
   const otherCard = card === "2c" ? "3c" : "2c";
   const other = block.replace(/^hand: ([^;]+;\d+;)[2-9TJQKA][cdhs]/m, (_, head) => `hand: ${head}${otherCard}`);
+  await show(2, { block: other });
+  await plain.locator("svg").waitFor();
   await show(1, { block: `${other}\nmark: You ${otherCard} pot` });
   await reply.locator(`svg[aria-label*="Marked: You ${otherCard} pot"]`).waitFor();
+  // A plain reply table does not become the "open" table that another reply points at.
+  assert.doesNotMatch(await plain.locator("svg").getAttribute("aria-label"), /Marked:/);
   assert.deepEqual(errors, []);
   console.log("Pointed at the open table and showed the reply table on request.");
 } finally {

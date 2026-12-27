@@ -8,7 +8,7 @@ import type { strategy } from "./strategy.ts";
 import { spotAt } from "./spot.ts";
 import { draw, presentation, readTable } from "./table.ts";
 import { button, made, row } from "./dom.ts";
-import { marked, standingOf, type Told, type Talker } from "./pointing.ts";
+import { marked, standingOf, type Told } from "./pointing.ts";
 
 interface Shown {
   block: string;
@@ -50,6 +50,7 @@ class Talk {
     this.#at = standingOf(hand);
     this.#marks = marked(hand);
     this.#own.hidden = true;
+    this.#talk.hidden = true;
     this.#talk.innerHTML = `<style>${theme(dark)}.poker-talk{padding-top:12px}.poker-hint{margin:0 0 10px;font-weight:600}.poker-talk .sim-controls{display:flex;gap:8px;flex-wrap:wrap}.poker-talk button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 11px;background:var(--soft);color:var(--sim-accent);font-weight:600;min-height:38px;cursor:pointer}</style>`;
     const hint = this.#where;
     this.#talk.append(hint, row("moves", button("Show again", () => this.#point()), button("Show table", () => this.#unfold())));
@@ -73,6 +74,7 @@ class Talk {
   #look(): void {
     if (!this.#isSettled && this.#isLive) {
       this.#isSettled = true;
+      this.#talk.hidden = false;
       this.#point();
     }
     this.#where.textContent = this.#isLive ? `Shown on your board: ${this.#marks.join(", ")}.` : `Not on your board now: ${this.#marks.join(", ")}.`;
@@ -177,15 +179,15 @@ openmente.onShow((root, shown) => {
     let kept = shown.kept;
     const pointing = !shown.graded && !shown.answer && marked(hand).length > 0;
     const stage = pointing ? document.createElement("div") : root;
-    const talker: Talker = { tell: (data) => openmente.tell(data), onTold: (hear) => openmente.onTold(hear) };
     const lesson = () =>
       replayTable(stage, hand, shown.dark, shown.graded, kept, openmente.keep, {
         canFrom: (step) => spotAt(hand, step) !== undefined,
         play: (step) => play({ action: "from", block: shown.block, step }, step),
-      }, [], talker);
+      }, []);
     const play = (first: Parameters<typeof playTable>[2], step: number) => {
       kept = { step };
-      playTable(stage, shown.dark, first, { ...openmente, keep: (state, words) => openmente.keep({ ...(state as object), step }, words) }, {
+      const { tell: _tell, onTold: _onTold, ...plain } = openmente;
+      playTable(stage, shown.dark, first, { ...plain, keep: (state, words) => openmente.keep({ ...(state as object), step }, words) }, {
         text: "Return to lesson",
         act: () => {
           lesson();

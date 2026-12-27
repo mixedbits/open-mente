@@ -153,7 +153,7 @@ seat B 80
 street turn B:b20 cards=2c7dJhQs
 ```
 
-A hand from the practice table has a code of about 40 tokens, which the tutor is told once the hand is over. A table is drawn from it alone,
+A hand from the practice table has a code of about 40 tokens. The tutor is told the open hand's block each turn, and a finished hand's code in the history; a table is drawn from it alone,
 so the hand isn't written out again (`src/code.ts`). It shows the opponent's cards only if the hand did:
 
 ```interactive
