@@ -57,7 +57,7 @@ export function editor(code: string, { edited, run }: { edited(): void; run(): v
       if (from === to && !shiftKey) return type(" ".repeat(4 - (before.length % 4)));
       // All the lines that are chosen.
       const lines = value.slice(start, to).split("\n");
-      const moved = lines.map((line) => (shiftKey ? line.replace(/^ {1,4}/, "") : line && `    ${line}`));
+      const moved = lines.map((line) => (shiftKey ? line.replace(/^(\t| {1,4})/, "") : line && `    ${line}`));
       if (moved.join() === lines.join()) return;
       area.setSelectionRange(start, to);
       type(moved.join("\n"));
@@ -66,15 +66,24 @@ export function editor(code: string, { edited, run }: { edited(): void; run(): v
       else area.setSelectionRange(start, end);
     } else if (key === "Enter" && !shiftKey) {
       event.preventDefault();
-      const indent = /^ */.exec(before)![0].length;
+      const indent = /^[ \t]*/.exec(before)![0];
       const line = before.replace(/#.*/, "").trim();
-      type(`\n${" ".repeat(line.endsWith(":") ? indent + 4 : /^(return|break|continue|pass|raise)\b/.test(line) ? Math.max(0, indent - 4) : indent)}`);
-    } else if (key === "Backspace" && from === to && /^ +$/.test(before)) {
+      type(`\n${line.endsWith(":") ? indent + (indent.includes("\t") ? "\t" : "    ") : /^(return|break|continue|pass|raise)\b/.test(line) ? indent.replace(/(\t| {1,4})$/, "") : indent}`);
+    } else if (key === "Backspace" && !event.altKey && !event.metaKey && !event.ctrlKey && from === to && /^ +$/.test(before)) {
       event.preventDefault();
       area.setSelectionRange(from - (before.length % 4 || 4), from);
       type("");
     }
   };
   color();
-  return { element, area, mark, set: (code: string) => { area.value = code; area.dispatchEvent(new Event("input")); } };
+  return { element, area, mark, 
+    /** Puts other code in its place, which they can undo. */
+    set(code: string) {
+      const had = document.activeElement as HTMLElement | null;
+      area.focus({ preventScroll: true });
+      area.select();
+      type(code);
+      had?.focus({ preventScroll: true });
+    },
+  };
 }

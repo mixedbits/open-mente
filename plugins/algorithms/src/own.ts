@@ -25,7 +25,7 @@ const OWN: Partial<Record<Algorithm, [start: string, does: string]>> = {
   lcs: ["lcs(s, t)", "Give back the longest word whose letters stand in s and in t, in the same order."],
   "subset-sum": ["subset_sum(values, target)", "Give back True when some of the values add up to target, each used once at most, and False when none do."],
   fib: ["fib(n)", "fib(0) is 0, fib(1) is 1, and each one after is the sum of the two before it."],
-  "fib-memo": ["fib(n)", "fib(0) is 0, fib(1) is 1, and each one after is the sum of the two before it. Work out each of them only once."],
+  "fib-memo": ["fib(n)", "fib(0) is 0, fib(1) is 1, and each one after is the sum of the two before it. Try to work out each of them only once: only the result is checked."],
   subsets: ["subsets(s)", "Give back a list of all the subsets of the letters of s, as words. The empty one counts too."],
   permutations: ["permutations(s)", "Give back a list of the letters of s in every order, as words."],
   queens: ["queens(n)", "Put a queen in each row of an n by n board, so that none attacks another. Give back their columns as a list, or None."],
@@ -50,7 +50,7 @@ export function argsFor(asked: Asked): unknown[] {
 const EDGES: Partial<Record<Algorithm, string[]>> = {
   "binary-search": ["input: 4\ntarget: 4", "input: 1 3 5\ntarget: 5", "input: 1 3 5\ntarget: 1", "input: 1 3\ntarget: 9"],
   "pair-sum": ["input: 1 2\ntarget: 3", "input: 4 6\ntarget: 8", "input: 1 2 9\ntarget: 4"],
-  "window-sum": ["size: 1\ninput: -5", "size: 2\ninput: -4 -2 -7", "size: 3\ninput: 1 2 3", "size: 2\ninput: 1 2 9 8"],
+  "window-sum": ["size: 1\ninput: -5", "size: 2\ninput: -4 -2 -7", "size: 3\ninput: 1 2 3", "size: 2\ninput: 1 2 9 8", "size: 2\ninput: 1 -5 3"],
   "longest-unique": ["input: a", "input: abba", "input: aaa", "input: abcd"],
   brackets: ["input: (", "input: )", "input: ([)]", "input: ()[]"],
   coins: ["input: 5\ntarget: 5", "input: 2 4\ntarget: 7", "input: 1 3 4\ntarget: 6"],
@@ -58,54 +58,61 @@ const EDGES: Partial<Record<Algorithm, string[]>> = {
   lis: ["input: 3", "input: 3 3 3", "input: 9 7 5", "input: 1 9 2 3"],
   lcs: ["input: A B", "input: AB AB", "input: ABBA BAB"],
   "subset-sum": ["input: 5\ntarget: 5", "input: 3\ntarget: 6", "input: 3 3\ntarget: 6", "input: 2 4\ntarget: 5"],
-  fib: ["input: 2", "input: 3", "input: 4", "input: 5"],
-  "fib-memo": ["input: 2", "input: 3", "input: 4", "input: 5", "input: 6"],
+  fib: ["input: 0", "input: 1", "input: 2", "input: 3", "input: 4", "input: 5"],
+  "fib-memo": ["input: 0", "input: 1", "input: 2", "input: 3", "input: 4", "input: 5", "input: 6"],
   subsets: ["input: a", "input: ab"],
   permutations: ["input: a", "input: ab"],
   queens: ["input: 2", "input: 3", "input: 4", "input: 5"],
 };
 const sortEdges = ["input: 7", "input: 2 1", "input: 2 2 1 2", "input: 5 4 3 2 1", "input: 1 2 3"];
+/** The first two numbers of fib are too little to draw, though not to try. */
+const canWatch = (block: string) => !/^run: fib.*\ninput: [01]$/.test(block);
+const argsIn = (block: string) => (canWatch(block) ? argsFor(readBlock(block)) : [Number(block.at(-1))]);
 /** The input the figure stands at, then others the code is held to: blocks, so that each can be watched too. */
 export function casesFor(run: Algorithm, block: string): string[] {
   const edges = EDGES[run] ?? [...sortEdges, ...(["counting", "radix"].includes(run) ? ["input: 0 9 0"] : ["input: 3 -4 0 -9"])];
   const fresh = edges.length > 3 && /fib|queens/.test(run) ? [] : Array.from({ length: 5 }, () => freshBlock(run));
-  return [block, ...edges.map((rows) => `run: ${run}\n${rows}`), ...fresh];
+  const isShown = (other: string) => JSON.stringify(argsIn(other)) === JSON.stringify(argsIn(block));
+  return [block, ...[...edges.map((rows) => `run: ${run}\n${rows}`), ...fresh].filter((other) => !isShown(other))];
 }
 export function pythonFor(run: Algorithm, code: string, cases: string[]): string {
   const known = codeOf(run === "fib-memo" ? "fib" : run).join("\n");
-  const given = { kind: run, name: nameIn(run), code, known, cases: cases.map((block) => argsFor(readBlock(block))) };
-  return `${HARNESS}\nresult = run(json.loads(${JSON.stringify(JSON.stringify(given))}))`;
+  const given = { kind: run, name: nameIn(run), code, known, cases: cases.map(argsIn) };
+  // Words, numbers and lists are the same in JSON and in Python.
+  return `${HARNESS}\nresult = run(${JSON.stringify(given)})`;
 }
 
 export type Cell = number | string | null;
 export type Shown = number | string | { row: Cell[] } | { grid: Cell[][] };
-interface Ended { end: "done" | "error" | "long" | "syntax" | "missing"; error?: string; line?: number | null; gave?: string; should?: string; right?: boolean }
+interface Ended { end: "done" | "error" | "long" | "syntax" | "missing"; error?: string; line?: number | null; verb?: "leaves"; gave?: string; should?: string; right?: boolean }
 /** What the harness gives back. */
 export interface Told extends Ended {
   others?: { tried: number; bad?: Ended & { at: number } } | null;
   printed?: string;
-  steps?: [line: number, frame: number, news: Record<string, Shown | null>, note?: ["call"] | ["error" | "return", string]][];
+  steps?: [line: number, frame: number, news: Record<string, Shown | null>, note?: ["on"] | ["call", ...string[]] | ["error" | "return" | "yield", string]][];
   frames?: [name: string, depth: number][];
   isCut?: boolean;
   looks?: Record<string, [list: string, name: string, more: number][]>;
+  /** By line, the first and last line of what is done when it is true. */
+  conditions?: Record<string, [number, number]>;
 }
 
 /** What came of it, in words; `bad` is the case to look at, when it is another than the one shown. */
 export function outcomeOf(run: Algorithm, told: Told, cases: string[]): { isRight: boolean; say: string; bad?: string } {
   const name = nameIn(run);
-  const went = ({ end, error, line, gave, should }: Ended) =>
+  const went = ({ end, error, line, verb, gave, should }: Ended) =>
     end === "error" ? (/^RecursionError/.test(error!) ? "it calls itself more than 200 times deep, so it probably never ends." : `it stops${line ? ` at line ${line}` : ""} with ${error!.replace(/\.$/, "")}.`)
-    : end === "long" ? "it goes on for 20,000 lines, so it probably never ends."
-    : `it gives ${gave}, and should give ${should}.${gave === "None" ? " Is a return missing?" : ""}`;
+    : end === "long" ? "it goes on for more than 100,000 lines, so it may never end."
+    : `it ${verb ?? "gives"} ${gave}, and should ${verb ? "leave" : "give"} ${should}.${gave === "None" ? " Is a return missing?" : ""}`;
   const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
   if (told.end === "syntax") return { isRight: false, say: `Python can't read this${told.line ? `: line ${told.line}` : ""}. ${told.error}` };
   if (told.end === "missing") return { isRight: false, say: `There is no function ${name}. Keep its name, so that it can be called.` };
   // It went wrong before the function was called.
   if (!told.steps || !told.right) return { isRight: false, say: capital(went(told)) };
   const bad = told.others?.bad;
-  if (!bad) return { isRight: true, say: `Right: it gives ${told.gave}. It is right for ${told.others!.tried} other inputs too.` };
+  if (!bad) return { isRight: true, say: `Right: it ${told.verb ?? "gives"} ${told.gave}. It is right for ${told.others!.tried} other inputs too.` };
   const input = cases[bad.at]!.split("\n").slice(1).map((row) => row.replace(/^input: /, "")).join(", ");
-  return { isRight: false, say: `Right for this input. For ${input}, ${went(bad)}`, bad: cases[bad.at]! };
+  return { isRight: false, say: `Right for this input. For ${input}, ${went(bad)}`, ...(canWatch(cases[bad.at]!) ? { bad: cases[bad.at]! } : {}) };
 }
 
 export interface OwnStep {
@@ -130,9 +137,8 @@ const listed = (cells: Cell[]) => cells.map((each) => each ?? "None").join(" ") 
 const inWords = (value: Shown): string => (isRow(value) ? `[${value.row.map((each) => each ?? "None").join(", ")}]` : isGrid(value) ? `[${value.grid.map((row) => `[${row.map((each) => each ?? "None").join(", ")}]`).join(", ")}]` : String(value));
 
 /** The steps to draw, from what was written down. */
-export function ownRun(run: Algorithm, code: string, told: Told): OwnRun {
-  const { steps = [], frames = [], looks = {} } = told;
-  const lines = code.split("\n");
+export function ownRun(run: Algorithm, told: Told): OwnRun {
+  const { steps = [], frames = [], looks = {}, conditions = {} } = told;
   const pairs = Object.values(looks).flat();
   const first = OWN[run]![0].slice(OWN[run]![0].indexOf("(") + 1, -1).split(", ")[0]!;
   const slots: Slot[] = [];
@@ -173,8 +179,8 @@ export function ownRun(run: Algorithm, code: string, told: Told): OwnRun {
       const changed = isNews && isRow(old) && slot.name in news ? value.row.flatMap((each, i) => (old.row[i] !== each ? [i] : [])) : [];
       const [a, b] = changed;
       if (changed.length === 2 && isRow(old) && old.row[a!] === value.row[b!] && old.row[b!] === value.row[a!]) Object.assign(moved, { [`r${s}:${a}`]: `r${s}:${b}`, [`r${s}:${b}`]: `r${s}:${a}` });
-      // What the line looks at, when it changes nothing here.
-      const looked = changed.length ? [] : (looks[line] ?? []).flatMap(([list, name, more]) => (list === slot.name && typeof now[name] === "number" ? [(now[name] as number) + more] : []));
+      // Where the line looked, with the names as they were, when it changes nothing here.
+      const looked = changed.length ? [] : (looks[line] ?? []).flatMap(([list, name, more]) => (list === slot.name && typeof before[name] === "number" ? [(before[name] as number) + more] : []));
       const at = Object.fromEntries(pairs.flatMap(([list, name]) => { const place = now[name]; return list === slot.name && typeof place === "number" && place >= 0 && place < value.row.length ? [[name, place]] : []; }));
       slot.deepest = Math.max(slot.deepest, ...Object.values(at).map((place, _, places) => places.filter((each) => each === place).length));
       return { name: slot.name, cells: value.row, marks: value.row.map((_, i) => (changed.includes(i) || looked.includes(i) ? "lit" : undefined)), at, room: slot.across, hasBars: slot.hasBars };
@@ -188,17 +194,16 @@ export function ownRun(run: Algorithm, code: string, told: Told): OwnRun {
       } else if (isRow(value) && isRow(old) && value.row.length === old.row.length + 1 && old.row.every((each, i) => each === value.row[i])) said.push(`${name} gets ${value.row.at(-1) ?? "None"} at its end.`);
       else said.push(isGrid(value) ? `${name} changes.` : isRow(value) ? `${name} is now ${listed(value.row)}.` : `${name} is now ${value}.`);
     }
-    if (note?.[0] === "call") said.push(`${index ? "Calls " : ""}${fn}(${Object.entries(now).map(([name, value]) => `${name} = ${inWords(value)}`).join(", ")})${index ? "" : " is called"}.`);
+    if (note?.[0] === "call") said.push(`${index ? "Calls " : ""}${fn}(${note.slice(1).filter((name) => name in now).map((name) => `${name} = ${inWords(now[name]!)}`).join(", ")})${index ? "" : " is called"}.`);
+    if (note?.[0] === "on") said.push(`${fn} goes on.`);
+    if (note?.[0] === "yield") said.push(`${fn} yields ${note[1]}.`);
     if (note?.[0] === "return") said.push(`${fn} gives back ${note[1]}.`);
     if (note?.[0] === "error") said.push(`This stops with ${note[1].replace(/\.$/, "")}.`);
-    const text = lines[line - 1] ?? "";
     const next = steps[index + 1];
-    if (!said.length && next && /^\s*(if|elif|while)\b.*:\s*(#.*)?$/.test(text)) {
-      const indent = (each: string) => each.length - each.trimStart().length;
-      said.push(next[0] > line && indent(lines[next[0] - 1] ?? "") > indent(text) ? "That is true." : "That is false.");
-    }
+    const body = conditions[line];
+    if (!said.length && next && body) said.push(next[0] >= body[0] && next[0] <= body[1] ? "That is true." : "That is false.");
     const names = Object.entries(now).filter(([name]) => !slots.some((slot, s) => slot.name === name && drawn[s])).map(([name, value]) => ({ name, value: inWords(value), isNew: isNews && name in news }));
-    return { line: line - 1, say: said.join(" ") || "Nothing changes.", drawn, names, calls, moved };
+    return { line: line - 1, say: said.join(" ") || "Nothing shown here changes.", drawn, names, calls, moved };
   });
   return { steps: all, slots, most: { calls: Math.max(1, ...all.map(({ calls }) => calls)) } };
 }

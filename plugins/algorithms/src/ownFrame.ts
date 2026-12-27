@@ -67,7 +67,7 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
     window.clearTimeout(timer);
     timer = undefined;
     const code = write.area.value;
-    keep(`The learner writes ${name} in Python themselves, for ${NAMES[run]}, and runs it on ${JSON.stringify(args).slice(1, -1)}. Their code:\n${code.length > 1300 ? `${code.slice(0, 1300)}…` : code}\n${outcome} Help them find what is wrong with a hint or a question: don't write it for them unless they ask.`);
+    keep(`The learner writes ${name} in Python themselves, for ${NAMES[run]}, and runs it on ${JSON.stringify(args).slice(1, -1)}. Their code, with ⏎ where a line ends: ${(code.length > 1300 ? `${code.slice(0, 1300)}…` : code).replaceAll("\n", "⏎")} That was their code. ${outcome} Help them find what is wrong with a hint or a question: don't write it for them unless they ask.`);
   };
   const talk = (text: string, as: "" | "bad" | "plain" = "", ...more: HTMLElement[]) => {
     const said = made("p", text, as);
@@ -85,8 +85,8 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
   let before = stub;
   const write = editor(codes.find(([each]) => each === run)?.[1] ?? stub, {
     edited() {
-      codes = withCode(codes, run, write.area.value);
-      edited(codes);
+      // What they had stays kept until there is something else to keep.
+      if (write.area.value !== stub) edited((codes = withCode(codes, run, write.area.value)));
       outcome = "They changed it since it last ran.";
       if (now) talk("The code has changed since it ran.", "plain");
       find(".run").classList.toggle("old", Boolean(now));
@@ -106,7 +106,7 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
   /** The run that is drawn, once there is one. */
   let now: OwnRun | null = null;
   /** Before it runs there is its input to see. */
-  const input: OwnRun = ownRun(run, stub, { end: "done", frames: [[name, 1]], steps: [[1, 0, Object.fromEntries(stub.slice(stub.indexOf("(") + 1, stub.indexOf(")")).split(", ").map((each, i) => { const value = args[i]; return [each, (Array.isArray(value) ? { row: value } : typeof value === "string" ? { row: [...value] } : value) as Shown]; })), ["call"]]] });
+  const input: OwnRun = ownRun(run, { end: "done", frames: [[name, 1]], steps: [[1, 0, Object.fromEntries(stub.slice(stub.indexOf("(") + 1, stub.indexOf(")")).split(", ").map((each, i) => { const value = args[i]; return [each, (Array.isArray(value) ? { row: value } : typeof value === "string" ? { row: [...value] } : value) as Shown]; })), ["call", ...stub.slice(stub.indexOf("(") + 1, stub.indexOf(")")).split(", ")]]] });
   let cursor = replay(1, null);
   let drawn = -1;
   const fill = ({ names: all, calls }: OwnStep) => {
@@ -162,7 +162,7 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
     if (!told) return remember();
     const { isRight, say: said, bad } = outcomeOf(run, told, cases);
     outcome = `They ran it. ${said}`;
-    now = told.steps?.length ? ownRun(run, code, told) : null;
+    now = told.steps?.length ? ownRun(run, told) : null;
     talk(`${said}${told.isCut ? ` The first ${now!.steps.length} steps are shown.` : ""}`, isRight ? "" : "bad", ...(bad ? [button("Watch that one", () => watch(bad), "link")] : []));
     find(".run").classList.remove("old");
     cursor = replay(now?.steps.length ?? 1, null);
@@ -174,6 +174,7 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
     // Typed on while it ran: what is shown is of the code before.
     if (write.area.value !== code) {
       find(".run").classList.add("old");
+      outcome += " They changed it since.";
       write.mark();
     } else write.mark(now || !told.line ? undefined : told.line - 1);
     redraw();
