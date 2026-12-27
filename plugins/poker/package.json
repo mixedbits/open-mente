@@ -12,8 +12,8 @@
   "dependencies": {
     "@openmente/plugin-sdk": "workspace:*",
     "@openmente/simulation-sdk": "workspace:*",
-    "figurefactory": "github:mixedbits/figure-factory#0415af0181730cef4672758c7b7b51844e40a696",
-    "figurefactory-poker": "github:mixedbits/figure-factory#0415af0181730cef4672758c7b7b51844e40a696&path:/packages/poker"
+    "figurefactory": "github:mixedbits/figure-factory#2efff7ad5bd726f24caa469b03cb74da15427849",
+    "figurefactory-poker": "github:mixedbits/figure-factory#2efff7ad5bd726f24caa469b03cb74da15427849&path:/packages/poker"
   },
   "devDependencies": {
     "esbuild": "0.28.1"

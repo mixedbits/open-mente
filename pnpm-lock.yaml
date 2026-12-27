@@ -443,11 +443,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/simulation-sdk
       figurefactory:
-        specifier: github:mixedbits/figure-factory#0415af0181730cef4672758c7b7b51844e40a696
-        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696
+        specifier: github:mixedbits/figure-factory#2efff7ad5bd726f24caa469b03cb74da15427849
+        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849
       figurefactory-poker:
-        specifier: github:mixedbits/figure-factory#0415af0181730cef4672758c7b7b51844e40a696&path:/packages/poker
-        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696#path:/packages/poker(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696)
+        specifier: github:mixedbits/figure-factory#2efff7ad5bd726f24caa469b03cb74da15427849&path:/packages/poker
+        version: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849#path:/packages/poker(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849)
     devDependencies:
       esbuild:
         specifier: 0.28.1
@@ -1614,15 +1614,15 @@ packages:
     peerDependencies:
       figurefactory: 0.3.0
 
-  figurefactory-poker@https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696#path:/packages/poker:
-    resolution: {gitHosted: true, integrity: sha512-b1x9TGaEyIcuTQEYWFU/5qSZ3MIDGgMFbGOhmZACvaWGjWTM69Qv7UkJBtMdpUbVP8wZRR1v4LVNebqbvZOtwQ==, path: /packages/poker, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696}
+  figurefactory-poker@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849#path:/packages/poker:
+    resolution: {gitHosted: true, integrity: sha512-82Ykkr3hTHaQaU2aEo4rrmhdBqS96g3ArKr4sinNJFLUZC4DWdh10i+rPSDf0T0Z+UW/HXKnqvEXRyEI9hyC5w==, path: /packages/poker, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849}
     version: 0.3.0
     engines: {node: '>=24.11'}
     peerDependencies:
       figurefactory: 0.3.0
 
-  figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696:
-    resolution: {gitHosted: true, integrity: sha512-b1x9TGaEyIcuTQEYWFU/5qSZ3MIDGgMFbGOhmZACvaWGjWTM69Qv7UkJBtMdpUbVP8wZRR1v4LVNebqbvZOtwQ==, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696}
+  figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849:
+    resolution: {gitHosted: true, integrity: sha512-82Ykkr3hTHaQaU2aEo4rrmhdBqS96g3ArKr4sinNJFLUZC4DWdh10i+rPSDf0T0Z+UW/HXKnqvEXRyEI9hyC5w==, tarball: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849}
     version: 0.3.0
     engines: {node: '>=24.11'}
 
@@ -3051,11 +3051,11 @@ snapshots:
     dependencies:
       figurefactory: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8
 
-  figurefactory-poker@https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696#path:/packages/poker(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696):
+  figurefactory-poker@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849#path:/packages/poker(figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849):
     dependencies:
-      figurefactory: https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696
+      figurefactory: https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849
 
-  figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/0415af0181730cef4672758c7b7b51844e40a696: {}
+  figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2efff7ad5bd726f24caa469b03cb74da15427849: {}
 
   figurefactory@https://codeload.github.com/mixedbits/figure-factory/tar.gz/2faf52a8d1ca0a9ba80dab53da52c4fa37a9e1e8: {}
 

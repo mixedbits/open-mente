@@ -268,6 +268,7 @@ test("every table shows its burned cards, face down and only in the picture, unl
   const river = hand + "\nstreet turn cards=Qs\nstreet river cards=3d";
   const shown = last(river);
   const hidden = last(river.replace("seat A", "burn false\nseat A"));
+  expect(last(river.replace("seat A", "Burn false\nseat A"))).toEqual(hidden);
   expect(shown.still.svg).toMatch(/aria-label="[^"]*3 burned/);
   expect(hidden.still.svg).not.toMatch(/burned|Burn/);
   // Not in what the tutor and the tools are told.
