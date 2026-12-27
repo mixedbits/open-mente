@@ -98,15 +98,27 @@ describe("what a model and a page are given", () => {
 
   it("a figure is as high at each of its steps, at any width", () => {
     for (const figure of figures) for (const width of [240, 480]) {
-      const run = runOf(readBlock(figure));
-      const heights = new Set(run.steps.map((_, i) => /viewBox="([^"]+)"/.exec(picture(run, i, width, false))![1]));
+      const asked = readBlock(figure);
+      const run = runOf(asked);
+      const heights = new Set(run.steps.map((_, i) => /viewBox="([^"]+)"/.exec(picture(asked, run, i, width, false))![1]));
       expect(heights.size, figure).toBe(1);
-      expect(picture(run, 1, width, true)).not.toMatch(/NaN|undefined|Infinity/);
+      expect(picture(asked, run, 1, width, true)).not.toMatch(/NaN|undefined|Infinity/);
     }
   });
 
   it("a trace fits as the app measures it", () => {
     expect(JSON.stringify(trace("run: bubble\ninput: 784 705 766 143 665 458 409 4 5 9 2 2")).length).toBeLessThan(2400);
+  });
+
+  it("the room it takes at its start says nothing of how it goes on", () => {
+    const start = (block: string) => { const asked = readBlock(block); return picture(asked, runOf(asked), 0, 260, false); };
+    const outline = (block: string) => start(block).replace(/>[^<]*<\/text>/g, ">");
+    for (const [one, other] of [
+      ["run: pair-sum\ninput: 1 3 5 7\ntarget: 8", "run: pair-sum\ninput: 1 3 5 7\ntarget: 99"],
+      ["run: binary-search\ninput: 1 3 5 7 9 11 13\ntarget: 7", "run: binary-search\ninput: 1 3 5 7 9 11 13\ntarget: 9"],
+      ["run: hash-chaining\nsize: 7\ninput: 1 2 3 4 5 6 8 9 10 11", "run: hash-chaining\nsize: 7\ninput: 7 14 21 28 35 42 49 56 63 70"],
+      ["run: radix\ninput: 100 200 300 400 500 600 700 800 900", "run: radix\ninput: 111 222 333 444 555 666 777 888 999"],
+    ]) expect(outline(one!)).toBe(outline(other!));
   });
 
   it("the manifest is within the app's limits", () => {

@@ -5,7 +5,7 @@ import { codeOf } from "./code.ts";
 import { codeStyle, highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
-import { runOf } from "./runs.ts";
+import { runOf, type Step } from "./runs.ts";
 import { colors, type Colors } from "./theme.ts";
 
 declare const openmente: {
@@ -18,14 +18,14 @@ const style = (c: Colors, dark: boolean) => `
     box-sizing:border-box;width:100%;max-width:920px;margin:auto;padding:14px;border:1px solid ${c.line};border-radius:14px;
     background:${c.surface};color:${c.text};color-scheme:${dark ? "dark" : "light"};
     font:14px/1.5 ui-sans-serif,system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:flex-start}
-  header{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+  header{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;justify-content:space-between;gap:6px 12px}
   h1{font-size:15px;font-weight:650;line-height:1.4;margin:0}
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;font-size:12px;font-variant-numeric:tabular-nums}
   .chips>*{border:1px solid ${c.line};border-radius:20px;padding:1px 9px;color:${c.muted}}
   .chips b{color:${c.text};font-weight:650}
   .todo{margin-bottom:10px}
   .todo[hidden]{display:none}
-  .todo [aria-current]{background:${c.lit};border-color:${c.litEdge};color:${c.text};font-weight:600}
+  .todo [aria-current]{background:${c.lit};border-color:${c.litEdge};color:${c.text}}
   .run{flex:1 1 320px;min-width:0}
   .stage{background:${c.stage};border:1px solid ${c.line};border-radius:10px;padding:10px}
   svg{display:block;width:100%;height:auto}
@@ -69,29 +69,32 @@ openmente.onShow((root, { block, dark, graded, kept }) => {
   const board = find(".stage>div");
   const say = find(".say");
   let drawn = -1;
+  const count = ({ counts }: Step) => find(".counts").replaceChildren(...Object.entries(counts).map(([name, n]) => {
+    const chip = made("span", `${name} `);
+    chip.append(made("b", String(n)));
+    return chip;
+  }));
   const show = () => {
     const step = steps[cursor.index]!;
     // One step on is played out; a jump is just drawn.
     const isNext = cursor.index === drawn + 1 && drawn >= 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    draw(board, picture(run, cursor.index, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark), isNext ? (step.moved ?? {}) : null);
+    draw(board, picture(asked, run, cursor.index, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark), isNext ? (step.moved ?? {}) : null);
     drawn = cursor.index;
     board.firstElementChild!.setAttribute("role", "img");
     board.firstElementChild!.setAttribute("aria-label", stateOf(run, cursor.index));
     say.textContent = step.say;
-    find(".counts").replaceChildren(...Object.entries(step.counts).map(([name, n]) => {
-      const chip = made("span", `${name} `);
-      chip.append(made("b", String(n)));
-      return chip;
-    }));
+    count(step);
     mark(lines, step.line);
     mark(tasks, step.doing);
   };
-  /** Room for the longest of what will be said, so that the buttons under it stay where they are. */
+  /** Room for the longest of what will be said and counted, so that the buttons under it stay where they are. In a question, only for what is seen. */
   const makeRoom = () => {
-    const now = say.textContent;
-    say.style.minHeight = "";
-    say.style.minHeight = `${Math.max(...(graded ? steps.slice(0, 1) : steps).map((step) => ((say.textContent = step.say), say.offsetHeight)))}px`;
-    say.textContent = now;
+    const seen = graded ? steps.slice(0, 1) : steps;
+    const header = find("header");
+    header.style.minHeight = say.style.minHeight = "";
+    count(seen.at(-1)!);
+    header.style.minHeight = `${header.offsetHeight}px`;
+    say.style.minHeight = `${Math.max(...seen.map((step) => ((say.textContent = step.say), say.offsetHeight)))}px`;
   };
   if (!graded) {
     const rows = block.split(/\r?\n/).map((row) => row.trim()).filter((row) => /^(run|input|target|size)\s*:/i.test(row)).join(", ");

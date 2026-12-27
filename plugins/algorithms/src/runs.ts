@@ -42,6 +42,10 @@ export interface Run {
   /** What it was asked to do, when that isn't in the picture: a target, or a hash table's operations. */
   todo?: string[];
 }
+/** The most of the code's names that can stand at one place, whatever the input: its room is kept from the start, and tells nothing of the run. */
+export const NAMES_AT_ONE: Record<Asked["run"], number> = {
+  insertion: 2, selection: 2, bubble: 1, merge: 1, quick: 2, counting: 0, radix: 0, "binary-search": 3, "pair-sum": 2, "window-sum": 1, "longest-unique": 2, "hash-chaining": 0, "hash-probing": 1,
+};
 
 type Marked = Partial<Record<Mark, (i: number) => boolean>>;
 const only = (...places: number[]) => (i: number) => places.includes(i);
@@ -370,7 +374,7 @@ function chaining({ operations, size }: Extract<Asked, { size: number; operation
   const r = new Recorder("hash-chaining", "Keys compared");
   const table = Array.from({ length: size }, (): number[] => []);
   const got: string[] = [];
-  const show = (line: string, say: string, lit: Lists["lit"]) => r.step(line, say, [], { lists: { name: "table", lists: table, ...(lit ? { lit } : {}) } });
+  const show = (line: string, say: string, lit: Lists["lit"], moved: Moves = {}) => r.step(line, say, [], { lists: { name: "table", lists: table, ...(lit ? { lit } : {}) }, moved });
   show("start", toDo(operations, size), undefined);
   for (const [doing, { does, key }] of operations.entries()) {
     r.doing = doing;
@@ -396,7 +400,7 @@ function chaining({ operations, size }: Extract<Asked, { size: number; operation
       }
     } else if (isThere) {
       chain.splice(item, 1);
-      show("remove", `${key} is taken out of the chain.`, { list });
+      show("remove", `${key} is taken out of the chain.`, { list }, Object.fromEntries(chain.slice(item).map((_, k) => [`l${list}:${item + k}`, `l${list}:${item + k + 1}`])));
     } else show("delete", `${key} isn't in the table: nothing changes.`, { list });
   }
   return { steps: r.steps, result: got.join(" "), todo: operations.map(({ does, key }) => `${does} ${key}`) };

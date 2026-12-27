@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { NAMES, readBlock, type Asked } from "./block.ts";
 import { codeOf, namedLines, type Algorithm } from "./code.ts";
-import { runOf } from "./runs.ts";
+import { NAMES_AT_ONE, runOf } from "./runs.ts";
 
 /** The same numbers each time. */
 let seed = 7;
@@ -75,6 +75,10 @@ describe.each(algorithms)("%s, against the Python shown beside it", (name) => {
       if (name === "hash-chaining") expect(steps.at(-1)!.lists!.lists).toEqual(real.seen![0]);
       else if (real.seen) expect(isWithin(withoutRepeats(steps.map(({ rows }) => rows[0]!.cells)), withoutRepeats(real.seen)), `the pictures of ${about}`).toBe(true);
     });
+  });
+  it("never has more names at one place than there is room for", () => {
+    const most = Math.max(...cases.flatMap((asked) => runOf(asked).steps.flatMap(({ rows }) => rows.flatMap(({ at = {} }, r) => Object.values(at).map((place, _, all) => (r ? 99 : all.filter((each) => each === place).length))))), 0);
+    expect(most).toBe(NAMES_AT_ONE[name]);
   });
   it("has a step at every line that is named", () => {
     const shown = new Set(cases.flatMap((asked) => runOf(asked).steps.map(({ line }) => line)));
