@@ -51,9 +51,10 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
  */
 export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = {
   plan: { input: 2500, output: 9000, cacheRead: 0 },
-  lesson: { input: 1500, output: 5000, cacheRead: 0 },
-  practice: { input: 1500, output: 5000, cacheRead: 0 },
-  grade: { input: 900, output: 600, cacheRead: 0 },
+  /** Input: about what a typical call sent in real use by 2026-12-27, as for practice and grade. The figures rules are added where a lesson draws. */
+  lesson: { input: 4500, output: 5000, cacheRead: 0 },
+  practice: { input: 2700, output: 5000, cacheRead: 0 },
+  grade: { input: 1200, output: 600, cacheRead: 0 },
   diagnose: { input: 700, output: 400, cacheRead: 0 },
   answer_check: { input: 900, output: 500, cacheRead: 0 },
   integrity: { input: 1200, output: 300, cacheRead: 0 },

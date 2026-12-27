@@ -43,6 +43,7 @@ export const skillPack: Pack<SkillItem> = {
   schema: SkillItemSchema,
   system: SYSTEM,
   needsVerifier: false,
+  noSpares: true,
   minutesPerItem: 15,
   userPrompt: ({ goal, concept, count, difficulty, avoid }) =>
     [
