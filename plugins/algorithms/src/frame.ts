@@ -114,7 +114,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     let timer: number | undefined;
 
     const place = (turn: Turn) => (turn.at < decisions.length ? decisions[turn.at]!.at : steps.length - 1);
-    const score = () => `${turn.first} of ${decisions.length} right at the first try.`;
+    const score = (first = turn.first) => `${first} of ${decisions.length} right at the first try.`;
     const keepTurn = () => {
       const decision = decisions[turn.at];
       keep(`${decision
@@ -188,15 +188,12 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     const measure = () => {
       const now = [ask.textContent, said.textContent];
       ask.style.minHeight = reply.style.minHeight = options.style.minHeight = "";
-      const most = (element: HTMLElement, fills: (() => unknown)[]) => {
-        element.style.minHeight = `${Math.max(...fills.map((fill) => (fill(), element.offsetHeight)))}px`;
+      const most = (element: HTMLElement, fill: (decision: Decision | undefined) => void) => {
+        element.style.minHeight = `${Math.max(...[...decisions, undefined].map((decision) => (fill(decision), element.offsetHeight)))}px`;
       };
-      const all = [...decisions, undefined];
-      most(ask, all.map((decision) => () => (ask.textContent = decision?.ask ?? "All done")));
-      most(options, all.map((decision) => () => options.replaceChildren(...choicesOf(decision))));
-      // (Each is measured: the one with the most letters may take fewer lines.)
-      const replies = decisions.flatMap((decision, at) => [given(run, { ...turn, at }).said, `Right. ${decision.note ?? ""}`, `Not that one. ${decision.rule}`]);
-      most(reply, ["", ...new Set(replies)].map((text) => () => (said.textContent = text)));
+      most(ask, (decision) => (ask.textContent = decision?.ask ?? `All done: ${score(decisions.length)}`));
+      most(options, (decision) => options.replaceChildren(...choicesOf(decision)));
+      most(reply, (decision) => (said.textContent = decision ? [given(run, { ...turn, at: decisions.indexOf(decision) }).said, `Right. ${decision.note ?? ""}`, `Not that one. ${decision.rule}`].reduce((one, other) => (other.length > one.length ? other : one)) : ""));
       [ask.textContent, said.textContent] = now as [string, string];
     };
     return { element, measure, draw: drawTurn, keepTurn, stop: () => window.clearTimeout(timer) };
