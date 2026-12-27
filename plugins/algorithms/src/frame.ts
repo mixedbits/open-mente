@@ -6,7 +6,8 @@ import { freshBlock } from "./fresh.ts";
 import { highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
-import { runOf, type Decision, type Step } from "./runs.ts";
+import type { Decision, Step } from "./record.ts";
+import { runOf } from "./runs.ts";
 import { style } from "./style.ts";
 import { given, moved, nameOf, newTurn, turnIn, type Turn } from "./turn.ts";
 
@@ -62,17 +63,23 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     chip.append(made("b", String(n)));
     return chip;
   }));
+  /** Long code scrolls in its own box, and the page stays where it is. */
+  const showLine = ({ offsetTop, offsetHeight }: HTMLElement, isSmooth: boolean) => {
+    const box = find("pre");
+    if (offsetTop < box.scrollTop + offsetHeight || offsetTop + 2 * offsetHeight > box.scrollTop + box.clientHeight) box.scrollTo({ top: offsetTop - box.clientHeight / 2, behavior: isSmooth ? "smooth" : "auto" });
+  };
   const drawStep = (index: number) => {
     const step = steps[index]!;
     // One step on is played out; a jump is just drawn.
     const isNext = index === drawn + 1 && drawn >= 0 && !isStill();
-    draw(board, picture(asked, run, index, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark), isNext ? (step.moved ?? {}) : null);
+    draw(board, picture(asked, run, index, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark, graded), isNext ? (step.moved ?? {}) : null);
     drawn = index;
     board.firstElementChild!.setAttribute("role", "img");
     board.firstElementChild!.setAttribute("aria-label", stateOf(run, index));
     say.textContent = step.say;
     count(step);
     mark(lines, step.line);
+    showLine(lines[step.line]!, isNext);
     mark(tasks, step.doing);
   };
 
@@ -111,7 +118,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     const keepTurn = () => {
       const decision = decisions[turn.at];
       keep(`${decision
-        ? `The learner is making the moves, at ${turn.at + 1} of ${decisions.length}, ${turn.first} right at the first try. They are asked: ${decision.ask}${turn.tried.length ? ` They tried ${turn.tried.map((each) => nameOf(run, each)).join(", ")}: wrong.` : ""} Don't tell them the answer unless they ask for it: help them find it.`
+        ? `The learner is making the moves, at ${turn.at + 1} of ${decisions.length}, ${turn.first} right at the first try. They are asked: ${decision.ask}${turn.tried.length ? ` They tried ${turn.tried.map((each) => nameOf(run, each, decision.at)).join(", ")}: wrong.` : ""} Don't tell them the answer unless they ask for it: help them find it.`
         : `The learner has gone through all the moves: ${score()} The others took more tries, or they asked to be shown.`} ${wordsOf(run, place(turn))}`);
     };
     const act = (result: { turn: Turn; said: string }) => {
@@ -136,7 +143,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
       };
       on();
     };
-    /** Buttons over the cells or lists that can be tapped. */
+    /** Buttons over the cells, lists or nodes that can be tapped. */
     const cover = (keys: string[], row?: Decision["pick"]) => {
       board.querySelectorAll("button").forEach((each) => each.remove());
       const svg = board.querySelector("svg")!;
@@ -147,16 +154,16 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
         const { x, y, width: wide, height: high } = tile ?? slot;
         const tap = button("", () => act(moved(run, turn, key)));
         const [r, at] = key.slice(1).split(":").map(Number);
-        const value = row === "l" ? steps[drawn]!.lists!.lists[r!]!.join(" ") : steps[drawn]!.rows[r!]!.cells[at!];
+        const value = row === "n" ? undefined : row === "l" ? steps[drawn]!.lists!.lists[r!]!.join(" ") : steps[drawn]!.rows[r!]!.cells[at!];
         const isTried = turn.tried.includes(key);
-        tap.setAttribute("aria-label", `${nameOf(run, key)}: ${value === null || value === "" ? "empty" : value}${isTried ? ", not this one" : ""}`);
+        tap.setAttribute("aria-label", `${nameOf(run, key, drawn)}${value === undefined ? "" : `: ${value === null || value === "" ? "empty" : value}`}${isTried ? ", not this one" : ""}`);
         tap.disabled = isTried;
         const share = (n: number, of: number) => `${(100 * n) / of}%`;
         Object.assign(tap.style, { left: share(x, width), top: share(y, height), width: share(wide, width), height: share(high, height) });
         board.append(tap);
       }
     };
-    const keysFor = (pick: NonNullable<Decision["pick"]>) => [...board.querySelectorAll<SVGElement>("[data-s]")].map((each) => each.dataset["s"]!).filter((key) => (pick === "l" ? /^l\d+$/.test(key) : key.startsWith(`${pick}:`)));
+    const keysFor = (pick: NonNullable<Decision["pick"]>) => [...board.querySelectorAll<SVGElement>("[data-s]")].map((each) => each.dataset["s"]!).filter((key) => (pick === "l" ? /^l\d+$/.test(key) : key.startsWith(`${pick}:`) && !steps[drawn]!.net?.nodes.some(({ id, mark }) => mark === "dim" && key === `n:${id}`)));
     const choicesOf = (decision: Decision | undefined): HTMLButtonElement[] => {
       if (!decision) return [button("Start over", restart), ...(shown.started ? [] : [button("New numbers", () => again(freshBlock(asked.run), { mode: "play" }))])];
       const said = (decision.options ?? []).map((option) => Object.assign(button(option, () => act(moved(run, turn, option))), { disabled: turn.tried.includes(option) }));

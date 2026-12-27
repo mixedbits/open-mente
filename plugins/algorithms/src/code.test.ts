@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { NAMES, readBlock, type Asked } from "./block.ts";
 import { codeOf, namedLines, type Algorithm } from "./code.ts";
+import { freshBlock } from "./fresh.ts";
+import type { Net } from "./record.ts";
 import { NAMES_AT_ONE, runOf } from "./runs.ts";
 
 /** The same numbers each time. */
@@ -26,13 +28,21 @@ const make: Record<Algorithm, () => string> = {
   "longest-unique": () => `input: ${some(16, 0, 4).map((i) => "abcde"[i]).join("")}`,
   "hash-chaining": () => hashed(),
   "hash-probing": () => hashed(),
+  "linked-list": () => { const all = words(["", "", "get ", "delete ", "delete "], 5).split(" "); return `input: ${all.slice(0, 11).join(" ")}`.replace(/ (get|delete)$/, ""); },
+  "reverse-list": () => `input: ${some(6, 0, 9).join(" ")}`,
+  brackets: () => below(2) ? freshBlock("brackets", () => below(1000) / 1000).split("input: ")[1]!.replace(/^/, "input: ") : `input: ${some(5, 0, 5).map((i) => "()[]{}"[i]).join("")}`,
+  queue: () => `size: ${2 + below(3)}\ninput: ${some(12, 0, 99).map((key) => (below(5) < 2 ? "pop" : key)).join(" ")}`,
+  bst: () => below(2) ? `input: ${words(["", "", "get ", "delete "], 9)}` : freshBlock("bst", () => below(1000) / 1000).replace(/^.*\n/, ""),
+  avl: () => `input: ${some(12, 0, 30).join(" ")}`,
+  heap: () => { let left = 0; return `input: ${some(12, 0, 12).map((key) => (left && below(5) < 2 ? (left--, "pop") : (left++, key))).join(" ")}`; },
 };
+const words = (does: string[], to: number) => some(12, 0, to).map((key) => `${does[below(does.length)]}${key}`).join(" ");
 const hashed = () => `size: ${2 + below(6)}\ninput: ${some(12, 0, 14).map((key) => `${["", "put ", "get ", "delete "][below(4)]}${key}`).join(" ")}`;
 
 const algorithms = Object.keys(NAMES) as Algorithm[];
 const runs = (n: Algorithm) => Array.from({ length: 60 }, () => readBlock(`run: ${n}\n${make[n]()}`));
 
-interface Ran { result: string; lines: number[]; seen: unknown[] | null; writes: number | null; compared: number }
+interface Ran { result: string; lines: number[]; seen: unknown[] | null; writes: number | null; compared: number; after: unknown[] | null }
 function python(cases: Asked[]): Ran[] {
   const { stdout, stderr, status } = spawnSync("python3", ["-I", fileURLToPath(new URL("check.py", import.meta.url))], { input: JSON.stringify(cases.map((asked) => ({ asked, code: codeOf(asked.run).join("\n") }))), encoding: "utf8", maxBuffer: 1e8 });
   if (status !== 0) throw new Error(stderr || "python3 is needed for this test");
@@ -44,6 +54,17 @@ function isWithin(part: unknown[], whole: unknown[]): boolean {
   const wanted = part.map((each) => JSON.stringify(each));
   for (const each of whole) if (JSON.stringify(each) === wanted[at]) at++;
   return at === wanted.length;
+}
+/** What a picture of nodes shows, as check.py tells it. */
+function shapeOf({ as, nodes, links, at }: Net): unknown {
+  const to = (id: number) => links.filter(({ from }) => from === id).map((link) => nodes.find((node) => node.id === link.to));
+  if (as === "chain") {
+    const keys: unknown[] = [];
+    for (let node = nodes.find(({ id }) => id === at!["head"]); node; node = to(node.id)[0]) keys.push(node.value);
+    return keys;
+  }
+  const under = (node: Net["nodes"][number] | undefined): unknown => node ? [node.value, under(to(node.id).find((each) => each!.x < node.x)), under(to(node.id).find((each) => each!.x > node.x)), node.note ? Number(node.note) : null] : null;
+  return under(nodes.find(({ y }) => y === 0));
 }
 const withoutRepeats = (all: unknown[]) => all.filter((each, i) => i === 0 || JSON.stringify(each) !== JSON.stringify(all[i - 1]));
 
@@ -62,7 +83,8 @@ describe.each(algorithms)("%s, against the Python shown beside it", (name) => {
       if ((name === "quick" && steps.length > 1) || name === "bubble") lines.pop();
       expect(isWithin(lines, real.lines), `the lines of ${about}`).toBe(true);
       const counts = steps.at(-1)!.counts;
-      if (real.writes !== null) expect([counts["Comparisons"], counts["Writes to a"]], about).toEqual([real.compared, real.writes]);
+      if (name === "heap") expect(counts["Comparisons"], about).toBe(real.compared);
+      else if (real.writes !== null) expect([counts["Comparisons"], counts["Writes to a"]], about).toEqual([real.compared, real.writes]);
       const often = (line: string) => real.lines.filter((each) => each === namedLines(name).get(line)).length;
       if (name === "binary-search") expect(counts["Values looked at"]).toBe(often("middle"));
       if (name === "pair-sum") expect(counts["Sums"]).toBe(often("add"));
@@ -71,9 +93,18 @@ describe.each(algorithms)("%s, against the Python shown beside it", (name) => {
       if (name === "window-sum") expect(counts["Additions and subtractions"]).toBe((asked as { size: number }).size - 1 + 2 * often("slide"));
       if (name === "radix") expect(counts["Put in buckets"]).toBe(often("drop"));
       if (name === "counting") expect(counts["Writes to out"]).toBe(often("place"));
+      const together = (...named: string[]) => named.reduce((sum, line) => sum + often(line), 0);
+      if (name === "linked-list") expect(counts["Nodes looked at"], about).toBe(together("compare", "check"));
+      if (name === "reverse-list") expect(counts["Links turned"]).toBe(often("turn"));
+      if (name === "brackets") expect(counts["Brackets read"]).toBe(together("push", "pop", "wrong"));
+      if (name === "queue") expect([counts["Put in"], counts["Taken out"]], about).toEqual([often("add"), often("take")]);
+      if (name === "bst" || name === "avl") expect(counts["Keys looked at"], about).toBe(often("compare"));
+      if (name === "avl") expect(counts["Rotations"], about).toBe(together("left", "right"));
+      if (name === "heap") expect(counts["Swaps"], about).toBe(together("rise", "sink"));
+      if (real.after) expect(real.after.map((_, k) => shapeOf(steps.findLast(({ doing }) => doing === k)!.net!)), `what each operation leaves of ${about}`).toEqual(real.after);
       // Each picture is of a state the code was in.
       if (name === "hash-chaining") expect(steps.at(-1)!.lists!.lists).toEqual(real.seen![0]);
-      else if (real.seen) expect(isWithin(withoutRepeats(steps.map(({ rows }) => rows[0]!.cells)), withoutRepeats(real.seen)), `the pictures of ${about}`).toBe(true);
+      else if (real.seen) expect(isWithin(withoutRepeats(steps.map(({ rows }) => (name === "heap" ? rows[0]!.cells.filter((cell) => cell !== null) : rows[0]!.cells))), withoutRepeats(real.seen)), `the pictures of ${about}`).toBe(true);
     });
   });
   it("never has more names at one place than there is room for", () => {

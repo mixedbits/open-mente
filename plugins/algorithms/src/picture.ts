@@ -1,25 +1,11 @@
 import type { Asked } from "./block.ts";
-import { NAMES_AT_ONE, type Lists, type Mark, type Row, type Run } from "./runs.ts";
+import { drawNet, netInWords } from "./net.ts";
+import type { Lists, Row, Run } from "./record.ts";
+import { NAMES_AT_ONE } from "./runs.ts";
 import { colors, type Colors } from "./theme.ts";
+import { BOX, place, text } from "./tiles.ts";
 
-const text = (x: number, y: number, size: number, fill: string, said: string | number, more = "") => `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" ${more}>${said}</text>`;
-const BOX = 34;
 const BARS = 58;
-
-/** A place for a value, and the value on a tile of its own (`data-k`), which `motion.ts` moves from where it was. */
-function place(key: string, x: number, y: number, width: number, value: number | string | null, mark: Mark | undefined, c: Colors, height = BOX, bar = 0): string {
-  const [fill, edge, tall] = mark === "lit" ? [c.lit, c.litEdge, c.litBar] : mark === "done" ? [c.done, c.doneEdge, c.doneBar] : [c.tile, c.edge, c.bar];
-  const isDim = mark === "dim";
-  const slot = `<rect data-s="${key}" x="${x + 3}" y="${y + 1}" width="${width - 6}" height="${height - 2}" rx="5" fill="none" stroke="${mark === "lit" ? c.litEdge : c.edge}" stroke-dasharray="2 3"/>`;
-  if (value === null) return slot;
-  const said = String(value);
-  const size = Math.round(Math.min(16, (width - 6) / (0.62 * said.length)) * 10) / 10;
-  return `${slot}<g data-k="${key}">` +
-    (bar ? `<rect x="${x + 5}" y="${y - 4 - bar}" width="${width - 10}" height="${bar}" rx="3" fill="${tall}"${isDim ? ' opacity=".45"' : ""}/>` : "") +
-    `<rect x="${x + 2}" y="${y}" width="${width - 4}" height="${height}" rx="6" fill="${isDim ? c.stage : fill}" stroke="${edge}" stroke-width="${mark === "lit" ? 2 : 1}"${isDim ? ' stroke-dasharray="2 3"' : ""}/>` +
-    `${text(x + width / 2, y + height / 2 + size * 0.36, size, isDim ? c.muted : c.text, said, `text-anchor="middle" font-weight="${isDim ? 400 : 600}"`)}</g>`;
-}
-
 interface Room { width: number; deepest: number; least: number; most: number }
 
 /** Cells side by side, going on below where they don't fit; under each its place, and the code's names for it. */
@@ -63,14 +49,19 @@ function drawLists({ name, lists, lit }: Lists, y: number, width: number, most: 
   return { svg, height: 18 + (lists.length + Math.floor(Math.max(0, most - 1) / fit)) * 30 + 4 };
 }
 
-/** A step as a picture that is as high at every step of the run, so nothing under it moves. */
-export function picture(asked: Asked, { steps }: Run, index: number, width: number, dark: boolean): string {
+/** A step as a picture that is as high at every step of the run, so nothing under it moves. `isAlone` is for one that is all there is to see: its size tells nothing of the other steps. */
+export function picture(asked: Asked, { steps }: Run, index: number, width: number, dark: boolean, isAlone = false): string {
   const c = colors(dark);
   const step = steps[index]!;
   const values = steps[0]!.rows.filter(({ hasBars }) => hasBars).flatMap(({ cells }) => cells as number[]);
   const [least, most] = [Math.min(...values), Math.max(...values)];
   let y = 4;
   let svg = "";
+  if (step.net) {
+    const drawn = drawNet(step.net, isAlone ? [step.net] : steps.map(({ net }) => net!), y, width, c);
+    svg += drawn.svg;
+    y += drawn.height;
+  }
   step.rows.forEach((row, i) => {
     const drawn = drawRow(row, i, y, { width, deepest: i ? 0 : NAMES_AT_ONE[asked.run], least, most }, c);
     svg += drawn.svg;
@@ -86,8 +77,9 @@ export function picture(asked: Asked, { steps }: Run, index: number, width: numb
 const listed = (cells: Row["cells"]) => cells.map((cell) => cell ?? "_").join(" ");
 /** What a step's picture shows, for who can't see it. */
 export function stateOf({ steps }: Run, index: number): string {
-  const { rows, lists } = steps[index]!;
+  const { rows, lists, net } = steps[index]!;
   return [
+    ...(net ? [netInWords(net)] : []),
     ...rows.map((row) => `${row.name}: ${listed(row.cells)}${Object.entries(row.at ?? {}).map(([name, at]) => `, ${name} = ${at}`).join("")}.`),
     ...(lists ? [`${lists.name}: ${lists.lists.map((list, i) => `${i}: ${list.join(" ") || "empty"}`).join("; ")}.`] : []),
   ].join(" ");

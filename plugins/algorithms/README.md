@@ -21,13 +21,19 @@ input: 5 2 9 1 7
 | `window-sum` | `input`: up to 16 numbers; `size` of the window |
 | `longest-unique` | `input`: up to 16 letters or digits |
 | `hash-chaining`, `hash-probing` | `size`: 2 to 11 slots; `input`: up to 12 of `24`, `get 24`, `delete 24` |
+| `bst`, `linked-list` | `input`: the same; a list has 6 nodes at most, its keys from 0 to 99 |
+| `avl` | `input`: up to 12 keys to put in |
+| `heap` | `input`: up to 12 of `24`, `pop`; the least comes out first |
+| `queue` | the same, and `size`: 2 to 11 slots |
+| `reverse-list` | `input`: up to 6 numbers from 0 to 99 |
+| `brackets` | `input`: up to 14 of `()[]{}` |
 
 [`scripts/figures.txt`](scripts/figures.txt) has one of each. `mode: play` opens a figure with the learner making the moves.
 
 ## Your move
 
 Under **Your move** the run stops wherever something is decided: the learner taps the place a value goes, the pair that swaps next, the
-bucket, or the place a search looks at next. A wrong move is answered with what decides it, not with the answer, and can be tried again.
+bucket, the place a search looks at next, or the node it ends at. A wrong move is answered with what decides it, not with the answer, and can be tried again.
 **Show me** gives the answer, and isn't counted as theirs. A move that is as good as the code's is taken, with why the code makes another (equal values, two middles).
 Then the run goes on by itself to the next decision. **New numbers** makes another input.
 
@@ -43,9 +49,10 @@ Then the run goes on by itself to the next decision. **New numbers** makes anoth
 | --- | --- |
 | `src/block.ts` | A figure's rows |
 | `src/code.ts` | The Python that is shown, its lines named |
-| `src/runs.ts` | Each algorithm, recorded a step at a time |
+| `src/record.ts` | What a run is: steps, their pictures, decisions |
+| `src/runs.ts`, `src/structures.ts`, `src/trees.ts` | Each algorithm, recorded a step at a time |
 | `src/turn.ts`, `src/fresh.ts` | The learner's moves judged; new inputs |
-| `src/picture.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
+| `src/picture.ts`, `src/net.ts`, `src/tiles.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
 | `src/motion.ts` | One step to the next: a value goes from where it was to where it is |
 | `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |

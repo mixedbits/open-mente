@@ -16,13 +16,13 @@
       "software engineering",
       "python programming"
     ],
-    "about": "Runs sorting, searching, hashing, two pointers and sliding windows a step at a time, with the code beside each step and its operations counted.",
+    "about": "Runs sorting, searching, hashing, two pointers, sliding windows, lists, stacks, queues, search trees and heaps a step at a time, with the code beside each step and its operations counted.",
     "guidance": "The plugin's code runs the algorithm: never make up the steps, counts or result of a run. Before you say what happens in one, ask the trace tool. Prefer having the learner make the moves to showing them.",
     "checks": true,
     "tools": [
       {
         "name": "trace",
-        "description": "Every step of one run, its result and its operations counted. block: rows such as run: quick and input: 5 2 9 1 7, each on its own line. run is insertion, selection, bubble, merge, quick, counting, radix, binary-search or pair-sum (with a row target: 7), longest-unique, window-sum, hash-chaining or hash-probing (with a row size: 3).",
+        "description": "Every step of one run, its result and its operations counted. block: the rows of an algorithms.run figure, each on its own line, such as run: quick and input: 5 2 9 1 7.",
         "arguments": { "block": "string" },
         "givesAnswer": true
       }
@@ -32,7 +32,7 @@
         "name": "run",
         "tasks": [],
         "asks": true,
-        "help": "One algorithm run a step at a time, its Python beside it. Rows: run: quick, then input: 5 2 9 1 7. Sorts, up to 12 whole numbers: insertion, selection, bubble, merge, quick (last value is the pivot), counting (0 to 9), radix (0 to 999). With target: 7, on up to 16 sorted numbers: binary-search, pair-sum (two pointers). window-sum with size: 3 (best sum of 3 in a row). longest-unique with input: abcabcbb (longest part with no letter twice). Hash tables with size: 7 (slots, 2 to 11): hash-chaining, hash-probing (linear); key % size is the slot; input: 10 24 get 24 delete 10 17 (a bare number is put in; up to 12). Give only the input: never steps, results or other rows.",
+        "help": "One algorithm run a step at a time, its Python beside it. Rows: run: quick, then input: 5 2 9 1 7. Up to 12 whole numbers: insertion, selection, bubble, merge, quick (last value is the pivot), counting (0 to 9), radix. Sorted numbers with target: 7: binary-search, pair-sum. With size: 3: window-sum. longest-unique with input: abcabcbb. brackets with input: ([]). reverse-list: up to 6 numbers. The others do up to 12 operations, input: 10 24 get 24 delete 10 (a bare number is put in): hash-chaining and hash-probing with size: 7 (slots), linked-list (put in at the front, 6 at most), bst. avl can only put. heap (least first) and queue with size: 4 put and pop. Give only the input: never steps, results or other rows.",
         "asking": "To have the learner make the moves of a run themselves, add the row mode: play. At each step that is decided they tap the next value, place or slot, and are told at once whether the algorithm would and why. Don't give the moves away in your words. Never in a question that is graded."
       }
     ],

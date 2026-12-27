@@ -8,8 +8,8 @@ export function trace(block: string): string {
   const asked = readBlock(block);
   const run = runOf(asked);
   const { steps, result } = run;
-  const table = asked.run.startsWith("hash") ? `At the end: ${stateOf(run, steps.length - 1)} ` : "";
-  const head = `${result ? `${asked.run.startsWith("hash") ? "Each get" : "Result"}: ${result}. ` : ""}${table}${Object.entries(steps.at(-1)!.counts).map(([name, n]) => `${name}: ${n}`).join(", ")}. ${steps.length} steps.`;
+  const table = "operations" in asked ? `At the end: ${stateOf(run, steps.length - 1)} ` : "";
+  const head = `${result ? `${!("operations" in asked) ? "Result" : asked.run === "queue" || asked.run === "heap" ? "Each pop" : "Each get"}: ${result}. ` : ""}${table}${Object.entries(steps.at(-1)!.counts).map(([name, n]) => `${name}: ${n}`).join(", ")}. ${steps.length} steps.`;
   const said = steps.map(({ say }, i) => ({ line: `${i + 1}. ${say}` }));
   // As the app measures it: as JSON, where a new line and a quote take two.
   const room = 2300 - JSON.stringify(head).length;
@@ -37,7 +37,7 @@ export function answer(request: PluginRequest) {
       case "still": {
         const asked = readBlock(String((request.description as { block?: unknown } | null)?.block));
         const run = runOf(asked);
-        return { svg: picture(asked, run, 0, 480, false), words: `${NAMES[asked.run]}, at its start. ${wordsOf(run, 0)}` };
+        return { svg: picture(asked, run, 0, 480, false, true), words: `${NAMES[asked.run]}, at its start. ${wordsOf(run, 0)}` };
       }
       case "tool":
         return request.name === "trace" ? trace(String(request.args["block"])) : null;

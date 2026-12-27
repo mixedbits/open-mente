@@ -1,4 +1,4 @@
-import type { Decision, Run } from "./runs.ts";
+import type { Decision, Run } from "./record.ts";
 
 /** How far the learner is in making a run's moves themselves. */
 export interface Turn {
@@ -29,14 +29,23 @@ export function moved({ decisions }: Run, turn: Turn, move: string): { turn: Tur
   return { turn: { at: turn.at + 1, tried: [], first: turn.first + (turn.tried.length ? 0 : 1) }, said };
 }
 
-/** A cell or a list as the learner would name it. */
-export const nameOf = ({ steps }: Run, move: string): string => {
+/** A cell, a list or a node as the learner would name it, at that step. */
+export const nameOf = ({ steps }: Run, move: string, at: number): string => {
+  if (move.startsWith("n:")) {
+    // One that was just taken out is still drawn, but isn't in the list.
+    const nodes = steps[at]!.net!.nodes.filter(({ mark }) => mark !== "dim");
+    const i = nodes.findIndex(({ id }) => `n:${id}` === move);
+    // Kept by an earlier version, it may be of no node.
+    if (i < 0) return "another node";
+    const { value } = nodes[i]!;
+    return nodes.filter((node) => node.value === value).length > 1 ? `${value} at place ${i}` : String(value);
+  }
   const [, list, place] = /^(?:l(\d+)|r\d+:(\d+))$/.exec(move) ?? [];
   const { lists, rows } = steps[0]!;
-  return list ? `${lists!.name === "buckets" ? "bucket" : "slot"} ${list}` : place ? `${rows[0]!.name === "table" ? "slot" : "place"} ${place}` : `"${move}"`;
+  return list ? `${lists!.name === "buckets" ? "bucket" : "slot"} ${list}` : place ? `${["table", "slots"].includes(rows[0]!.name) ? "slot" : "place"} ${place}` : `"${move}"`;
 };
 /** The answer, for who asks to be shown it: it doesn't count as theirs. */
 export function given(run: Run, turn: Turn): { turn: Turn; said: string } {
-  const { right, rule } = run.decisions[turn.at]!;
-  return { turn: { ...turn, at: turn.at + 1, tried: [] }, said: `The answer: ${nameOf(run, right)}. ${rule}` };
+  const { at, right, rule } = run.decisions[turn.at]!;
+  return { turn: { ...turn, at: turn.at + 1, tried: [] }, said: `The answer: ${nameOf(run, right, at)}. ${rule}` };
 }

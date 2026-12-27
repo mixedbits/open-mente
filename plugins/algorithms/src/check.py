@@ -19,6 +19,16 @@ class Kept(list):
         self.writes += len(value) if isinstance(at, slice) else 1
         super().__setitem__(at, value)
         self.seen.append(list(self))
+    def append(self, value):
+        super().append(value)
+        self.seen.append(list(self))
+    def pop(self):
+        value = super().pop()
+        self.seen.append(list(self))
+        return value
+
+def chain(node): return [node.key, *chain(node.next)] if node else []
+def tree(node): return [node.key, tree(node.left), tree(node.right), getattr(node, "height", None)] if node else None
 
 def run(case):
     names, lines, asked = {}, [], case["asked"]
@@ -27,11 +37,32 @@ def run(case):
         if frame.f_code.co_filename != "shown": return None
         if event == "line": lines.append(frame.f_lineno - 1)
         return trace
-    kind, seen, writes = asked["run"], None, None
-    f = names.get(kind.replace("-", "_")) or names.get(kind + "_sort") or names.get("best_window")
+    kind, seen, writes, after = asked["run"], None, None, None
+    f = names.get(kind.replace("-", "_")) or names.get(kind + "_sort") or names.get("best_window") or names.get("matched")
     Whole.compared = 0
     sys.settrace(trace)
-    if kind in ("merge", "quick"):
+    if kind in ("linked-list", "bst", "avl"):
+        root, out, after = None, [], []
+        for o in asked["operations"]:
+            back = names[o["does"]](root, o["key"])
+            if o["does"] == "get": out.append(back)
+            else: root = back
+            sys.settrace(None)
+            after.append(chain(root) if kind == "linked-list" else tree(root))
+            sys.settrace(trace)
+    elif kind in ("queue", "heap"):
+        held = names["Queue"](asked["size"]) if kind == "queue" else Kept([])
+        if kind == "queue": held.slots = Kept(held.slots)
+        out = []
+        for o in asked["operations"]:
+            if o["does"] == "pop": out.append(names["pop"](held))
+            else: names["put"](held, Whole(o["key"]))
+        seen = held.slots.seen if kind == "queue" else held.seen
+    elif kind == "reverse-list":
+        head = None
+        for key in reversed(asked["a"]): head = names["Node"](key, head)
+        out = chain(names["reverse"](head))
+    elif kind in ("merge", "quick"):
         a = Kept(map(Whole, asked["a"])); f(a, 0, len(a) - (kind == "quick")); out = a
     elif kind in ("insertion", "selection", "bubble"):
         a = Kept(map(Whole, asked["a"])); out = f(a)
@@ -47,6 +78,6 @@ def run(case):
         else: seen = [table]
     sys.settrace(None)
     if kind in ("merge", "quick", "insertion", "selection", "bubble"): seen, writes = a.seen, a.writes
-    return {"result": " ".join(map(str, out)) if isinstance(out, (list, tuple)) else str(out), "lines": lines, "seen": seen, "writes": writes, "compared": Whole.compared}
+    return {"result": " ".join(map(str, out)) if isinstance(out, (list, tuple)) else str(out), "lines": lines, "seen": seen, "writes": writes, "after": after, "compared": Whole.compared}
 
 print(json.dumps([run(case) for case in json.load(sys.stdin)]))

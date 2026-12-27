@@ -1,13 +1,21 @@
 import type { Algorithm } from "./code.ts";
 
 export type Operation = { does: "put" | "get" | "delete"; key: number };
+/** On a queue or a heap, which give back what is next without being told which. */
+export type Taking = { does: "put"; key: number } | { does: "pop" };
+export const saidOf = (operation: Operation | Taking) => (operation.does === "pop" ? "pop" : `${operation.does} ${operation.key}`);
 /** What a figure's rows ask for. */
 export type Asked =
   | { run: "insertion" | "selection" | "bubble" | "merge" | "quick" | "counting" | "radix"; a: number[] }
   | { run: "binary-search" | "pair-sum"; a: number[]; target: number }
   | { run: "window-sum"; a: number[]; size: number }
   | { run: "longest-unique"; s: string }
-  | { run: "hash-chaining" | "hash-probing"; operations: Operation[]; size: number };
+  | { run: "hash-chaining" | "hash-probing"; operations: Operation[]; size: number }
+  | { run: "linked-list" | "bst" | "avl"; operations: Operation[] }
+  | { run: "reverse-list"; a: number[] }
+  | { run: "brackets"; s: string }
+  | { run: "queue"; operations: Taking[]; size: number }
+  | { run: "heap"; operations: Taking[] };
 
 export const NAMES: Record<Algorithm, string> = {
   insertion: "Insertion sort",
@@ -23,9 +31,16 @@ export const NAMES: Record<Algorithm, string> = {
   "longest-unique": "Sliding window: the longest part with no letter twice",
   "hash-chaining": "Hash table with chaining",
   "hash-probing": "Hash table with linear probing",
+  "linked-list": "Linked list",
+  "reverse-list": "Reversing a linked list",
+  brackets: "A stack: do the brackets match?",
+  queue: "Queue in a ring",
+  bst: "Binary search tree",
+  avl: "AVL tree",
+  heap: "Heap",
 };
 /** Other names a writer may use. */
-const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining" };
+const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining", "binary-search-tree": "bst", "avl-tree": "avl", "binary-heap": "heap", "min-heap": "heap", stack: "brackets", "ring-buffer": "queue" };
 
 const SORTED_MOST = 12;
 const MOST = 16;
@@ -51,22 +66,29 @@ function sorted(text: string): number[] {
   if (a.some((x, i) => i > 0 && x < a[i - 1]!)) wrong("This algorithm needs its input sorted, smallest first.");
   return a;
 }
-function operations(text: string): Operation[] {
-  const found: Operation[] = [];
-  let does: Operation["does"] | null = null;
+/** A word, or a bare number, which is put in; each word of `can` needs a number, but for pop. */
+function operations<Does extends "put" | "get" | "delete" | "pop">(text: string, can: readonly Does[], most = 999): (Does extends "pop" ? { does: "pop" } : { does: Does; key: number })[] {
+  const found: { does: string; key?: number }[] = [];
+  let does: string | null = null;
+  const isWhole = () => does && wrong(`"${does}" needs a number after it.`);
   for (const word of words(text.toLowerCase())) {
-    if (word === "put" || word === "get" || word === "delete") {
-      if (does) wrong(`"${does}" needs a number after it.`);
-      does = word;
+    if (/^[a-z]+$/.test(word)) {
+      isWhole();
+      if (!(can as readonly string[]).includes(word)) wrong(`This run can only ${can.join(", ")}: not "${word.slice(0, 20)}".`);
+      if (word === "pop") found.push({ does: word });
+      else does = word;
     } else {
-      found.push({ does: does ?? "put", key: whole(word, "Each key", 0, 999) });
+      found.push({ does: does ?? "put", key: whole(word, "Each key", 0, most) });
       does = null;
     }
   }
-  if (does) wrong(`"${does}" needs a number after it.`);
+  isWhole();
   if (!found.length || found.length > SORTED_MOST) wrong(`input needs 1 to ${SORTED_MOST} operations, not ${found.length}.`);
-  return found;
+  return found as ReturnType<typeof operations<Does>>;
 }
+const KEYED = ["put", "get", "delete"] as const;
+/** A chain is drawn on one line. */
+const CHAIN_MOST = 6;
 
 export function readBlock(block: string): Asked {
   const rows = new Map<string, string>();
@@ -78,7 +100,7 @@ export function readBlock(block: string): Asked {
   }
   if (!/^(play|watch)?$/i.test(rows.get("mode") ?? "")) wrong("mode can only be play, for the learner to make the moves.");
   const row = (name: string) => rows.get(name) || wrong(`The row ${name}: is missing.`);
-  const named = row("run").toLowerCase().replace(/[\s_]+/g, "-").replace(/-sort$/, "");
+  const named = row("run").toLowerCase().replace(/[\s_]+/g, "-").replace(/^(insertion|selection|bubble|merge|quick|counting|radix)-sort$/, "$1");
   const run = Object.hasOwn(ALSO, named) ? ALSO[named]! : named;
   switch (run) {
     case "insertion":
@@ -104,7 +126,29 @@ export function readBlock(block: string): Asked {
     }
     case "hash-chaining":
     case "hash-probing":
-      return { run, operations: operations(row("input")), size: whole(row("size"), "size", 2, 11) };
+      return { run, operations: operations(row("input"), KEYED), size: whole(row("size"), "size", 2, 11) };
+    case "linked-list": {
+      const all = operations(row("input"), KEYED, 99);
+      return all.filter(({ does }) => does === "put").length > CHAIN_MOST ? wrong(`At most ${CHAIN_MOST} keys can be put in a linked list.`) : { run, operations: all };
+    }
+    case "reverse-list":
+      return { run, a: numbers(row("input"), CHAIN_MOST, 0, 99) };
+    case "bst":
+      return { run, operations: operations(row("input"), KEYED) };
+    case "avl":
+      return { run, operations: operations(row("input"), ["put"]) };
+    case "queue":
+      return { run, operations: operations(row("input"), ["put", "pop"]), size: whole(row("size"), "size", 2, 11) };
+    case "heap": {
+      const all = operations(row("input"), ["put", "pop"]);
+      let left = 0;
+      for (const { does } of all) if ((left += does === "put" ? 1 : -1) < 0) wrong("There is a pop when the heap is empty.");
+      return { run, operations: all };
+    }
+    case "brackets": {
+      const s = row("input").replace(/["'\s]/g, "");
+      return /^[()[\]{}]{1,14}$/.test(s) ? { run, s } : wrong("input must be 1 to 14 brackets: ( ) [ ] { }.");
+    }
     default:
       return wrong(`There is no run "${run.slice(0, 30)}". There are: ${Object.keys(NAMES).join(", ")}.`);
   }
