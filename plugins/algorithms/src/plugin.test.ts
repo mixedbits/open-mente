@@ -79,6 +79,23 @@ describe("what a model and a page are given", () => {
     expect(answer({ id: 1, method: "tool", name: "trace", args: { block: "run: heap" } })).toMatch(/There is no run/);
   });
 
+  it("a value that is seen to move comes from where it was", () => {
+    let moves = 0;
+    for (const figure of [...figures, "run: merge\ninput: 9 8 7 6 5 4 3 2 1", "run: insertion\ninput: 4 3 2 1", "run: quick\ninput: 2 9 4 3"]) {
+      const { steps } = runOf(readBlock(figure));
+      const at = (step: number, key: string) => {
+        const [, kind, of, place] = /^([rl])(\d+):(\d+)$/.exec(key)!;
+        return kind === "r" ? steps[step]!.rows[+of!]!.cells[+place!] : steps[step]!.lists!.lists[+of!]![+place!];
+      };
+      steps.forEach(({ moved = {} }, i) => Object.entries(moved).forEach(([to, from]) => {
+        moves++;
+        expect(at(i, to), `${figure}, step ${i + 1}: ${from} to ${to}`).toBe(at(i - 1, from));
+        expect(at(i, to)).not.toBeNull();
+      }));
+    }
+    expect(moves).toBeGreaterThan(100);
+  });
+
   it("a figure is as high at each of its steps, at any width", () => {
     for (const figure of figures) for (const width of [240, 480]) {
       const run = runOf(readBlock(figure));
