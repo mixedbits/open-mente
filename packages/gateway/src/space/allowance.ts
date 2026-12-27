@@ -1,4 +1,4 @@
-import { blocksNamed, isPageFurniture, mainScript, scriptNamedBy, scriptsIn, tryChange, type ChangeOp } from "../library/copy-changes.ts";
+import { blocksNamed, isPageFurniture, isRule, mainScript, scriptNamedBy, scriptsIn, tryChange, tutorsText, type ChangeOp } from "../library/copy-changes.ts";
 import type { Block } from "../library/reader.ts";
 import { isGeneralCleanUp } from "./clean-up.ts";
 
@@ -46,7 +46,14 @@ const STOP_WORDS = new Set([
   ...["here", "then", "than", "also", "some", "more", "most", "very", "just", "only", "out", "copy", "text", "document", "article", "part"],
   ...["parts", "section", "sections", "sentence", "sentences", "paragraph", "paragraphs", "block", "blocks", "word", "words", "bit", "take"],
 ]);
-const STRUCTURE_OPS: ReadonlySet<ChangeOp["op"]> = new Set(["move", "split", "merge", "retype", "join", "repair"]);
+/** Words that ask for the copy to look better, its words as they are (MD1): "style this so it's easier to read". */
+const STYLE_WORDS = new Set([
+  ...["style", "styles", "styling", "styled", "restyle", "bold", "italic", "italics", "italicize", "emphasis", "emphasize", "markdown"],
+  ...["readable", "readability", "legible", "easier", "scannable", "skimmable", "subheading", "subheadings", "title", "titles"],
+]);
+/** What styling may do: change what a block is, cut one where a heading or a list was run in, and style its words. */
+const STYLE_OPS: ReadonlySet<ChangeOp["op"]> = new Set(["style", "retype", "split"]);
+const STRUCTURE_OPS: ReadonlySet<ChangeOp["op"]> = new Set(["move", "split", "merge", "retype", "style", "join", "repair"]);
 
 /** A run of blocks, first and last. */
 type Range = { from: number; to: number };
@@ -69,6 +76,8 @@ export interface Allowance {
   adds: boolean;
   /** The copy's shape asked about. */
   structure: boolean;
+  /** The copy's looks asked about (MD1). */
+  styles: boolean;
   /** The request's own words for what it is about ("mood" in "the sentence about mood"). */
   content: string[];
   /** Where: the blocks of the whole copy, or of the sections the request names (or the one being read). */
@@ -100,6 +109,7 @@ export function allowanceFor(request: string, ranges: Range[], namesPlace: boole
     translates: has(TRANSLATE_WORDS),
     adds: has(ADD_WORDS),
     structure: has(STRUCTURE_WORDS),
+    styles: has(STYLE_WORDS),
     content,
     ranges,
     namesPlace,
@@ -109,10 +119,10 @@ export function allowanceFor(request: string, ranges: Range[], namesPlace: boole
 /** Why an operation is held back: not a kind asked for, not where asked, or it says what the copy didn't. */
 export type HeldWhy = "kind" | "place" | "claims";
 
-/** Why an operation is held back, or null when the request clearly allows it. */
-export function heldWhy(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy | null {
+/** Why an operation is held back, or null when the request clearly allows it. `made`: those allowed before it in the same change. */
+export function heldWhy(op: ChangeOp, allowance: Allowance, blocks: Block[], made: ChangeOp[] = []): HeldWhy | null {
   if (!isInside(op, allowance.ranges)) return "place";
-  return kindHeld(op, allowance, blocks);
+  return kindHeld(op, allowance, blocks, made);
 }
 
 /** Every block the operation names is in the place asked of. A rule for every block names none. */
@@ -120,7 +130,7 @@ export function isInside(op: ChangeOp, ranges: Range[]): boolean {
   return blocksNamed(op).every((id) => ranges.some((r) => id >= r.from && id <= r.to));
 }
 
-function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy | null {
+function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[], made: ChangeOp[]): HeldWhy | null {
   switch (op.op) {
     case "remove_script":
       return scriptMayGo(op.script, allowance, blocks) ? null : "kind";
@@ -133,6 +143,7 @@ function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy 
     case "remove_repeated":
       return allowance.removes && (allowance.namesPlace || allowance.furniture || mentions(allowance, op.text)) ? null : "kind";
     case "edit":
+      if (allowance.styles && onlyStyles(op, blocks, made)) return null;
       if (!allowance.rewords) return "kind";
       return editHeld(editBefore(op, blocks), op.text ?? op.caption ?? "", allowance) ? "claims" : null;
     case "add":
@@ -141,8 +152,16 @@ function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy 
     case "table":
       return tableHeld(op, allowance, blocks);
     default:
-      return STRUCTURE_OPS.has(op.op) && allowance.structure ? null : "kind";
+      return (STRUCTURE_OPS.has(op.op) && allowance.structure) || (STYLE_OPS.has(op.op) && allowance.styles) ? null : "kind";
   }
+}
+
+/** An edit that gives a block the words it has, styled. Not of a block whose words an earlier step changed: a split one's own text would come back twice. */
+function onlyStyles(op: Extract<ChangeOp, { op: "edit" }>, blocks: Block[], made: ChangeOp[]): boolean {
+  const block = blocks[op.block];
+  if (!block || block.type === "code" || op.text === undefined || op.cell) return false;
+  const changed = made.some((m) => m.op !== "style" && m.op !== "retype" && (isRule(m) || blocksNamed(m).includes(op.block)));
+  return !changed && tutorsText(op.text.trim(), block).text === block.text;
 }
 
 /**

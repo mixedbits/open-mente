@@ -103,7 +103,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
       )}
       {how === "text" && (
         <label className="field">
-          <span>Text <em>notes, a chapter, a transcript, anything you can paste</em></span>
+          <span>Text <em>notes, a chapter, a transcript, anything you can paste; Markdown keeps its headings, lists and bold</em></span>
           <textarea rows={8} value={pasted.text} maxLength={600000} placeholder="Paste it here." autoFocus onChange={(e) => setPasted((p) => ({ ...p, text: e.target.value }))} />
           {tooShort && pasted.text.trim().length > 0 && <span className="hint">A few paragraphs at least: there's too little here to study yet.</span>}
         </label>

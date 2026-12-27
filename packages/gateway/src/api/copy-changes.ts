@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome } from "../config.ts";
-import { copyHistory, copyVersion, copyVersions, restoreVersion, undoChange, versionBlocks } from "../library/copy-history.ts";
+import { copyHistory, copyVersion, copyVersions, restoreVersion, undoChange, versionBlocks, writeCopy } from "../library/copy-history.ts";
 import { changeMarks, highlightFinder } from "../library/copy-marks.ts";
 import { leaveKeptChanges, replayChanges, replayOffer } from "../library/copy-replay.ts";
-import { getSnapshot, type Snapshot } from "../library/reader.ts";
+import { toMarkdown } from "../library/markdown.ts";
+import { getSnapshot, isUnreadPaste, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { callSize, MOST_CALLS_A_PART, REQUEST_CALLS, REQUEST_WORDS, requestCalls, type CallTokens } from "../space/change-request.ts";
@@ -24,6 +25,8 @@ export interface CopyChangesDeps {
   openrouterPrices?: OpenRouterPrices;
 }
 
+/** (Longer than a paste may be: marks that are words are escaped in it.) */
+const TextSchema = z.strictObject({ text: z.string().max(1_200_000), version: z.string().min(1).max(64) });
 const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
 
 /**
@@ -33,10 +36,11 @@ const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
  * The research tutor makes a change asked for in its conversation (RT6); nothing else here asks a model.
  * Versions (RT6): `GET …/changes/versions/:v` (a version's blocks), `POST …/changes/versions/:v/restore` { version }
  * (put back, as a version of its own).
+ * MD1: `GET …/changes/text` (a pasted copy as Markdown), `PUT …/changes/text` { text, version } (the learner's edit of it).
  * RT4: `POST …/changes/replay` { version } (the old copy's changes that fit, made), `DELETE …/changes/replay` (left).
  */
 export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const route = /^\/api\/library\/(\d+)\/changes(\/estimate|\/undo|\/replay|\/versions\/(\d+)(\/restore)?)?$/.exec(path);
+  const route = /^\/api\/library\/(\d+)\/changes(\/estimate|\/text|\/undo|\/replay|\/versions\/(\d+)(\/restore)?)?$/.exec(path);
   if (!route) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Resources aren't available.");
@@ -60,6 +64,18 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     if (versionId !== null && route[4] && method === "POST") {
       const { version } = UndoSchema.parse(await readJsonBody(req));
       const snapshot = restoreVersion(store, source.id, versionId, version);
+      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      return true;
+    }
+    if (sub === "/text" && method === "GET") {
+      const snapshot = getSnapshot(store, source.id);
+      if (snapshot?.via !== "paste") throw new HttpError(404, "not_found", "Only text you pasted or added as a file can be edited here.");
+      sendJson(res, 200, { text: toMarkdown(snapshot.blocks, isUnreadPaste(store, source.id)), version: copyVersion(snapshot.blocks) });
+      return true;
+    }
+    if (sub === "/text" && method === "PUT") {
+      const { text, version } = TextSchema.parse(await readJsonBody(req, 2_500_000));
+      const snapshot = writeCopy(store, source.id, text, version);
       sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
       return true;
     }

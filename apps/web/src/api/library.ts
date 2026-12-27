@@ -67,6 +67,12 @@ export interface SnapshotBlock {
   type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure" | "table";
   /** What it says. A table's is the table in Markdown, under its caption. */
   text: string;
+  /** Where its text is styled (MD1): places in `text`, which holds the words alone. */
+  styles?: TextStyle[];
+  /** A heading's level in its Markdown, an item's depth in its list and its number (none: a bullet). */
+  level?: number;
+  depth?: number;
+  number?: number;
   /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
   math?: true;
   /** A figure's image, by its number among the copy's saved images. */
@@ -78,9 +84,16 @@ export interface SnapshotBlock {
   /** Its words are the tutor's, written or reworded at the learner's request (RT8): marked in the reader. */
   tutor?: true;
 }
+export interface TextStyle {
+  from: number;
+  to: number;
+  as: "bold" | "italic" | "strike" | "code" | "link";
+  href?: string;
+}
 /** A table's cell: its text, formulas as TeX. */
 export interface TableCell {
   text: string;
+  styles?: TextStyle[];
   header?: true;
   /** How many columns and rows it covers, when more than one. */
   columns?: number;
@@ -183,6 +196,16 @@ export const getChangeOffer = (sourceId: number, request: string, at: number | n
   call<{ offer: ChangeOffer | null }>(`/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(request)}${at === null ? "" : `&at=${at}`}${withQuestion ? "&with=question" : ""}`).then((r) => r.offer);
 /** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
 export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });
+/** A pasted copy as Markdown, to edit (MD1), and which copy it is. */
+/** A pasted copy's text being edited (MD1): as it was read, from which copy, and as written so far. */
+export interface TextDraft {
+  text: string;
+  version: string;
+  draft?: string;
+}
+export const getCopyText = (sourceId: number) => call<{ text: string; version: string }>(`/api/library/${sourceId}/changes/text`);
+/** The learner's edit of it, saved when the copy is still the one `version` names: a version of its own, so Undo takes it back. */
+export const putCopyText = (sourceId: number, text: string, version: string) => send<CopyState & { snapshot: Snapshot }>("PUT", `/api/library/${sourceId}/changes/text`, { text, version });
 /** A version's text (RT6). */
 export const getCopyVersion = (sourceId: number, id: number) => call<{ blocks: SnapshotBlock[] }>(`/api/library/${sourceId}/changes/versions/${id}`).then((r) => r.blocks);
 /** Put back a version, when the copy is still the one `version` names: saved as a version of its own, so Undo takes it back. */

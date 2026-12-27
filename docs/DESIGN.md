@@ -243,6 +243,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D194 | 2026-12-26 | A plugin's questions are mixed in with the coding problems of a programming concept, about one for every two (ALG5a; changes D184, where a subject with practice of its own had none) | Writing code and saying what an algorithm does next are two skills, and a course on algorithms asks for both; its concepts are filed under programming, so no plugin was asked. One of three, so that writing code stays most of the practice. Only programming: mathematics, science and the others keep theirs whole. Each question is kept with the pack it is of, so it is graded, hidden and shown by the same rules as the plugin's others. The prompt a learner can edit asks for as many problems as the model will write. Known: a topic that means something else in programming (a fork) would let that plugin in, but only in a goal the plugin is on for. |
 | D195 | 2026-12-27 | The app teaches in American English, set in the profile and said in every call to a model (LN1) | Asked for: British spellings turned up in lessons and chats. The language was kept as "en", and nothing said which English, so the model chose, often copying the spelling of what it was given. Now `createStreamer`, where every call leaves the app, adds the rule for the learner's language (`learner/language.ts`) to the instructions, so no prompt can lack it. **Language for teaching** in the profile stays, with English (United States) alone in it: the other languages it offered were never tried, and come back one at a time, each with a rule of its own. Learners and goals already there were all set to en-US, whatever they had. Quotations, names, copied text and code keep their spelling. What is already written isn't changed. |
 | D196 | 2026-12-27 | A conversation with the advisor can be archived (AR2; adds to D186) | Asked for: "the ability to archive chats with the advisor as well". The same as with a goal's tutor: **Archive** puts the conversation away and begins a new one, **Earlier conversations** lists those put away, each to read, go on with or delete, and Start over deletes only the one going on. They are kept per learner, as the conversation is. The advisor is told only of the conversation going on. Not yet: the lesson's tutor. In a research space since 2026-12-27 (AR3), where the goals its tutor suggested stay on the Goals tab. |
+| D197 | 2026-12-27 | A research space reads, shows and edits Markdown, and the tutor can style the copy (MD1; widens D138's operations and D146) | Asked for: the tutor "cannot style it. This make text look all the same heading vs body", "when I paste text I should be able to paste markdown", and to "edit the markdown of that text". A block keeps its words plain, with its bold, italics, code and links beside them as ranges, so quotes, highlights and bookmarks still match words, not marks. Pasted text is read with `marked`; a pasted copy is written back as Markdown for **Edit text**. Styling isn't rewording: the words stay the author's and aren't marked as the tutor's. Known limits: a page saved from a link isn't edited as text (the tutor changes it), and its headings have no levels until the tutor gives them |
 
 ## 4. Architecture
 
@@ -2157,6 +2158,23 @@ the authors make any edits basically, within reason": the copy is the learner's 
   says is too long is sent once more with the copy's parts, as a question's is.
 - A question's estimate leaves out the quotes' output (about 150 tokens) until it goes by the learner's own history.
   **Sources** is estimated as one call reading what a question reads, and writing about 400 tokens.
+
+### Markdown (MD1, built; D197)
+- `library/markdown.ts` reads Markdown into blocks and writes them back. A block's `text` is its words alone; `styles`
+  holds the ranges that are bold, italic, struck out, code or a link (http, https or mailto only), `level` a heading's
+  level, `number` and `depth` an item's place in its list. A table's cells have styles too. Nothing is loaded from the
+  web: a picture in pasted Markdown is a link to it. A link asks before it opens, as any link the app didn't make.
+- Text pasted or added as a file is read as Markdown. With no blank line in it, each line is a paragraph; text set in from
+  the margin is a paragraph, not code. Formulas ($…$, \(…\)) are left as written, as is a mark inside a word (2*3*4);
+  an item keeps its own number; an address nothing links to, a number alone and a row's extra cells stay as text.
+- An operation that changes words keeps the styles of the words that stay. The tutor styles with `style` (bold, italic,
+  code, plain), `retype` (with a heading's level, an item's number or depth) and inline Markdown in `edit` and `add`,
+  where a link of its own is never made. "Style this so it's easier to read" allows these and splitting a block; any
+  rewording with them is held back (PI2).
+- **Edit text** in a space, on text that was pasted or added as a file: the copy as Markdown, saved as a version, with
+  Undo (`GET/PUT /api/library/:id/changes/text`). Refused when the copy changed meanwhile, with what was written kept.
+  Changes after it are marked against it. An edit not saved is kept while another document is open. A copy pasted before
+  MD1 (`snapshots.markdown` = 0) shows its marks as they were pasted; saving reads them.
 
 ## 13l. The sketchbook (SK1–SK13; D139, D143, D147, D160; the figures engine planned, FE1–FE16, D161, D162)
 

@@ -1631,4 +1631,8 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE space_messages ADD COLUMN archived_at TEXT;
   `,
+  // Whether a pasted copy was read as Markdown (MD1): one from before has its marks in its words.
+  `
+  ALTER TABLE snapshots ADD COLUMN markdown INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

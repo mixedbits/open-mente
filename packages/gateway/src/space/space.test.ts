@@ -1,3 +1,4 @@
+import { makeChange } from "../library/copy-history.ts";
 import { archiveSpace, askTutor, spaceMessages, termOf, TUTOR_RESERVE_TOKENS } from "./tutor.ts";
 import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
@@ -162,6 +163,56 @@ describe("research spaces (RS1)", () => {
     expect(store.listGoals()).toHaveLength(1);
     const plain = store.createGoal({ kind: "competence", statement: "Learn Greek", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
     expect((await fetch(`${base}/api/goals/${plain.slug}/space`)).status).toBe(404);
+  });
+
+  it("reads pasted Markdown, and lets the learner edit the text they pasted as Markdown (MD1)", async () => {
+    const filler = "Sleep helps memory settle, night after night. ".repeat(12).trim();
+    const pasted = `# Sleep\n\nSleep helps **memory**.\n\n1. Light\n2. Deep\n\n${filler}`;
+    const { slug } = await (await post("/api/spaces", { title: "Sleep", text: pasted })).json();
+    const { sourceId } = (await (await fetch(`${base}/api/goals/${slug}/space`)).json()).material[0];
+    const at = `${base}/api/library/${sourceId}/changes`;
+    const put = (body: unknown) => fetch(`${at}/text`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const first = await (await fetch(`${at}/text`)).json();
+    expect(first.text).toBe(pasted);
+
+    const saved = await (await put({ text: pasted.replace("# Sleep", "# Sleep, *again*").replace("2. Deep", "2. Deep\n3. REM"), version: first.version })).json();
+    expect(saved.snapshot.blocks.slice(0, 5)).toEqual([
+      { type: "heading", level: 1, text: "Sleep, again", styles: [{ from: 7, to: 12, as: "italic" }] },
+      { type: "paragraph", text: "Sleep helps memory.", styles: [{ from: 12, to: 18, as: "bold" }] },
+      { type: "item", number: 1, text: "Light" },
+      { type: "item", number: 2, text: "Deep" },
+      { type: "item", number: 3, text: "REM" },
+    ]);
+    expect(saved.versions.at(-1)).toMatchObject({ summary: "Your edit of the text", current: true });
+    // An edit begun on the copy as it was isn't written over this one; saving no change adds no version; no text is refused.
+    expect((await put({ text: "Other.", version: first.version })).status).toBe(409);
+    expect((await (await put({ text: (await (await fetch(`${at}/text`)).json()).text, version: saved.version })).json()).versions).toHaveLength(2);
+    expect((await put({ text: " \n ", version: saved.version })).status).toBe(400);
+
+    // A change of the tutor's after it is marked against the learner's text, and its words stay marked through another edit.
+    makeChange(store, sourceId, [{ op: "edit", block: 1, text: "Sleep fixes **memory**." }], saved.version);
+    const changed = await (await fetch(at)).json();
+    expect(changed.marks).toEqual([{ block: 1, before: "Sleep helps memory." }]);
+    const next = await (await fetch(`${at}/text`)).json();
+    const again = await (await put({ text: next.text.replace("1. Light", "1. Light sleep"), version: next.version })).json();
+    expect(again.snapshot.blocks[1]).toMatchObject({ text: "Sleep fixes memory.", tutor: true });
+    expect(again.snapshot.blocks[2]).toEqual({ type: "item", number: 1, text: "Light sleep" });
+    const undone = await (await post(`/api/library/${sourceId}/changes/undo`, { version: again.version })).json();
+    expect(undone.snapshot.blocks[2].text).toBe("Light");
+
+    // A copy pasted before Markdown was read opens with its marks as they were pasted; once saved, they are read.
+    store.db.run("UPDATE snapshots SET markdown = 0, blocks = ? WHERE source_id = ?", JSON.stringify([{ type: "paragraph", text: "Sleep **helps**." }]), sourceId);
+    const old = await (await fetch(`${at}/text`)).json();
+    expect(old.text).toBe("Sleep **helps**.");
+    const read = await (await put({ text: `${old.text}\n\nMore \\*here\\*.`, version: old.version })).json();
+    expect(read.snapshot.blocks.map((b: { text: string }) => b.text)).toEqual(["Sleep helps.", "More *here*."]);
+    expect((await (await fetch(`${at}/text`)).json()).text).toBe("Sleep **helps**.\n\nMore \\*here\\*.");
+
+    // A page saved from its link isn't the learner's text to write over.
+    const page = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
+    const linked = (await (await fetch(`${base}/api/goals/${page.slug}/space`)).json()).material[0].sourceId;
+    expect((await fetch(`${base}/api/library/${linked}/changes/text`)).status).toBe(404);
+    expect((await fetch(`${base}/api/library/${linked}/changes/text`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "x", version: "y" }) })).status).toBe(400);
   });
 
   it("plans the path from the material at the chosen depth, then makes each concept's reading the sections that teach it", async () => {

@@ -6,6 +6,7 @@ import { MAX_PASSAGE, MAX_PASSAGES, removeHidden, visibleTex, withoutInvisible, 
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
 import { isTooTangled, makeOriginal, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
 import { download, DownloadError, webUrl, type Download, type Fetch } from "./safe-fetch.ts";
+import { readMarkdown, type Style } from "./markdown.ts";
 import { captionedTables, readTable, wordCount, type TableCell } from "./tables.ts";
 import { lineageIds } from "./copy-history.ts";
 
@@ -22,6 +23,13 @@ export interface Block {
   type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure" | "table";
   /** What it says. A table's is the table in Markdown, under its caption. */
   text: string;
+  /** Where its text is bold, italic, struck out, code or a link (MD1): places in `text`, which holds the words alone. */
+  styles?: Style[];
+  /** A heading's level in its Markdown, from 1; an item's depth in its list (none: 0) and its number (none: a bullet); code's language. */
+  level?: number;
+  depth?: number;
+  number?: number;
+  lang?: string;
   /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
   math?: true;
   /** A figure's image: its number among the copy's saved images (absent when it couldn't be saved). */
@@ -374,20 +382,11 @@ export function readArticle(html: string, url: string, timeoutMs = READ_TIMEOUT_
   });
 }
 
-/** Text the learner pasted, as blocks: a blank line starts a new paragraph (or each line, when there are no blank lines). */
-export function pastedBlocks(text: string): Block[] {
-  const unix = text.replace(/\r\n?/g, "\n").trim();
-  return unix
-    .split(/\n{2,}/.test(unix) ? /\n{2,}/ : /\n+/)
-    .map((p) => clean(p))
-    .filter(Boolean)
-    .slice(0, MAX_BLOCKS)
-    // A line written as a Markdown heading ("## Results") is a heading.
-    .map((p): Block => {
-      const h = /^#{1,6}\s+(\S.{0,200})$/.exec(p);
-      return h ? { type: "heading", text: h[1]!.replace(/\s+#+$/, "") } : { type: "paragraph", text: p };
-    });
-}
+/** Whether a copy was pasted before Markdown was read (MD1): its marks are still in its words. */
+export const isUnreadPaste = (store: Store, sourceId: number): boolean => !!store.db.get("SELECT 1 FROM snapshots WHERE source_id = ? AND via = 'paste' AND markdown = 0", sourceId);
+
+/** Text the learner pasted, as blocks: read as Markdown (MD1). */
+export const pastedBlocks = (text: string): Block[] => readMarkdown(text).slice(0, MAX_BLOCKS);
 
 const MAX_IMAGES = 24;
 /** Fetches tried, however many fail, and how long all of them may take together. */
@@ -604,9 +603,9 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
   store.db.tx(() => {
     const before = getSnapshot(store, sourceId);
     store.db.run(
-      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words, left_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words, left_out, markdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
        ON CONFLICT (source_id) DO UPDATE SET url = excluded.url, title = excluded.title, byline = excluded.byline, site = excluded.site, published = excluded.published,
-         retrieved_at = excluded.retrieved_at, via = excluded.via, blocks = excluded.blocks, words = excluded.words, left_out = excluded.left_out`,
+         retrieved_at = excluded.retrieved_at, via = excluded.via, blocks = excluded.blocks, words = excluded.words, left_out = excluded.left_out, markdown = 1`,
       sourceId,
       url,
       article.title,
