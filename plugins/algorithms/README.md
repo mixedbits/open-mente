@@ -33,7 +33,9 @@ input: 5 2 9 1 7
 | `src/block.ts` | A figure's rows |
 | `src/code.ts` | The Python that is shown, its lines named |
 | `src/runs.ts` | Each algorithm, recorded a step at a time |
-| `src/picture.ts` | A step drawn, and in words |
+| `src/picture.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
+| `src/motion.ts` | One step to the next: a value goes from where it was to where it is |
+| `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
 
 `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.

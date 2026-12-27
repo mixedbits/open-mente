@@ -79,17 +79,46 @@ describe("what a model and a page are given", () => {
     expect(answer({ id: 1, method: "tool", name: "trace", args: { block: "run: heap" } })).toMatch(/There is no run/);
   });
 
+  it("a value that is seen to move comes from where it was", () => {
+    let moves = 0;
+    for (const figure of [...figures, "run: merge\ninput: 9 8 7 6 5 4 3 2 1", "run: insertion\ninput: 4 3 2 1", "run: quick\ninput: 2 9 4 3"]) {
+      const { steps } = runOf(readBlock(figure));
+      const at = (step: number, key: string) => {
+        const [, kind, of, place] = /^([rl])(\d+):(\d+)$/.exec(key)!;
+        return kind === "r" ? steps[step]!.rows[+of!]!.cells[+place!] : steps[step]!.lists!.lists[+of!]![+place!];
+      };
+      steps.forEach(({ moved = {} }, i) => Object.entries(moved).forEach(([to, from]) => {
+        moves++;
+        expect(at(i, to), `${figure}, step ${i + 1}: ${from} to ${to}`).toBe(at(i - 1, from));
+        expect(at(i, to)).not.toBeNull();
+      }));
+    }
+    expect(moves).toBeGreaterThan(100);
+  });
+
   it("a figure is as high at each of its steps, at any width", () => {
     for (const figure of figures) for (const width of [240, 480]) {
-      const run = runOf(readBlock(figure));
-      const heights = new Set(run.steps.map((_, i) => /viewBox="([^"]+)"/.exec(picture(run, i, width, false))![1]));
+      const asked = readBlock(figure);
+      const run = runOf(asked);
+      const heights = new Set(run.steps.map((_, i) => /viewBox="([^"]+)"/.exec(picture(asked, run, i, width, false))![1]));
       expect(heights.size, figure).toBe(1);
-      expect(picture(run, 1, width, true)).not.toMatch(/NaN|undefined|Infinity/);
+      expect(picture(asked, run, 1, width, true)).not.toMatch(/NaN|undefined|Infinity/);
     }
   });
 
   it("a trace fits as the app measures it", () => {
     expect(JSON.stringify(trace("run: bubble\ninput: 784 705 766 143 665 458 409 4 5 9 2 2")).length).toBeLessThan(2400);
+  });
+
+  it("the room it takes at its start says nothing of how it goes on", () => {
+    const start = (block: string) => { const asked = readBlock(block); return picture(asked, runOf(asked), 0, 260, false); };
+    const outline = (block: string) => start(block).replace(/>[^<]*<\/text>/g, ">");
+    for (const [one, other] of [
+      ["run: pair-sum\ninput: 1 3 5 7\ntarget: 8", "run: pair-sum\ninput: 1 3 5 7\ntarget: 99"],
+      ["run: binary-search\ninput: 1 3 5 7 9 11 13\ntarget: 7", "run: binary-search\ninput: 1 3 5 7 9 11 13\ntarget: 9"],
+      ["run: hash-chaining\nsize: 7\ninput: 1 2 3 4 5 6 8 9 10 11", "run: hash-chaining\nsize: 7\ninput: 7 14 21 28 35 42 49 56 63 70"],
+      ["run: radix\ninput: 100 200 300 400 500 600 700 800 900", "run: radix\ninput: 111 222 333 444 555 666 777 888 999"],
+    ]) expect(outline(one!)).toBe(outline(other!));
   });
 
   it("the manifest is within the app's limits", () => {

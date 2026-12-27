@@ -37,7 +37,7 @@ export function answer(request: PluginRequest) {
       case "still": {
         const asked = readBlock(String((request.description as { block?: unknown } | null)?.block));
         const run = runOf(asked);
-        return { svg: picture(run, 0, 480, false), words: `${NAMES[asked.run]}, at its start. ${wordsOf(run, 0)}` };
+        return { svg: picture(asked, run, 0, 480, false), words: `${NAMES[asked.run]}, at its start. ${wordsOf(run, 0)}` };
       }
       case "tool":
         return request.name === "trace" ? trace(String(request.args["block"])) : null;
