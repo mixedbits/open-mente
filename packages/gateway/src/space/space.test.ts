@@ -72,6 +72,8 @@ let usage: EventUsage | undefined;
 const json = { "content-type": "application/json" };
 const post = (path: string, body: unknown, signal?: AbortSignal) => fetch(`${base}${path}`, { method: "POST", headers: json, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
 
+/** What a link answers with, for a test that says. */
+let linked: ((url: string) => Response) | null = null;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "om-space-"));
   await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test" } }), home);
@@ -124,7 +126,8 @@ beforeEach(async () => {
         yield { type: "done", reason: "stop", ...(usage ? { message: { usage } } : {}) };
       })(),
   });
-  const fetchPage: Fetch = async (url) => (url.includes("/html/2") ? new Response(SECOND, { headers: { "content-type": "text/html" } }) : url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
+  linked = null;
+  const fetchPage: Fetch = async (url) => (linked ? linked(String(url)) : url.includes("/html/2") ? new Response(SECOND, { headers: { "content-type": "text/html" } }) : url.includes("unreadable") ? new Response("<html><body><div id=app></div></body></html>", { headers: { "content-type": "text/html" } }) : new Response(PAPER, { headers: { "content-type": "text/html" } }));
   server = createGateway({ token: TEST_TOKEN, home, store, streamer, fetchPage, ledger: new UsageLedger(store.db, { config: () => loadConfig(home) }) });
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
@@ -1408,6 +1411,81 @@ describe("a PDF in a space (PD1)", () => {
     } finally {
       forgetVision();
       await new Promise((r) => ollama.close(r));
+    }
+  });
+
+  it("takes a scan: shown as its pages, seen by the tutor as the page on screen, with no text to change or plan from (PD2)", async () => {
+    const { forgetVision } = await import("../models/vision.ts");
+    const { createServer } = await import("node:http");
+    let vision = true;
+    const ollama = createServer((_req, res) => void res.setHeader("content-type", "application/json").end(JSON.stringify({ capabilities: vision ? ["completion", "vision"] : ["completion"] })));
+    const port = await listen(ollama, 0);
+    try {
+      forgetVision();
+      await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test", providers: { ollama: { baseUrl: `http://127.0.0.1:${port}/v1` } } } }), home);
+      // (A scanner's stamp isn't its text.)
+      const made = await post("/api/spaces", { title: "Old notes", text: "", pdf: { data: input.pdf.data, pages: ["Scanned", "", ""] } });
+      expect(made.status).toBe(201);
+      const { slug } = await made.json();
+      const { material } = await (await fetch(`${base}/api/goals/${slug}/space`)).json();
+      expect(material).toEqual([expect.objectContaining({ title: "Old notes", words: 0, sections: [], scanPages: 3 })]);
+      const { sourceId } = material[0];
+      expect((await (await fetch(`${base}/api/library/${sourceId}/snapshot`)).json()).snapshot).toMatchObject({ pdf: true, scan: true, blocks: [] });
+      expect((await fetch(`${base}/api/goals/${slug}/space/ask?open=${sourceId}`)).status).toBe(200);
+      const picture = Buffer.from("a jpeg").toString("base64");
+      const ask = async (question: string, reading: object) => {
+        replies.push({ sentences: [{ text: "It says so.", passage: null, quote: null }], change: true });
+        const { messages } = await (await post(`/api/goals/${slug}/space/tutor`, { question, reading: { sourceId, ...reading } })).json();
+        return { content: contents.at(-1)!.content as string | { type: string }[], prompt: prompts.at(-1)!, reply: messages[1] };
+      };
+      const seen = await ask("What does it say?", { page: 2, picture });
+      expect((seen.content as { type: string }[]).map((c) => c.type)).toEqual(["text", "text", "image"]);
+      expect(seen.prompt).toContain('"Old notes", is a scan');
+      expect(seen.prompt).toContain("page 2 of the scan on screen. It is attached as a picture");
+      // Asked to change it, there is no text to change.
+      expect((await ask("Simplify this section", { page: 2, picture })).reply.change ?? null).toBeNull();
+      vision = false;
+      forgetVision();
+      const unseen = await ask("What does it say?", { page: 2, picture });
+      expect(unseen.prompt).toContain("page 2 of the scan on screen, and you can't see it");
+      // A reply that can't be read is asked for again with the picture; too long a prompt says the same of the scan.
+      vision = true;
+      forgetVision();
+      replies.push("no JSON at all");
+      const again = await ask("What does it say?", { page: 2, picture });
+      expect((again.content as { type: string }[]).some((c) => c.type === "image")).toBe(true);
+      expect(again.prompt).toContain("is a scan");
+      const parts = tutorCopy(store, store.getGoal(slug).id, sourceId, 10_000, false);
+      expect(parts.prefix).toContain("is a scan");
+      expect(parts.prefix).not.toContain("too long");
+      // No path from nothing.
+      expect((await post(`/api/goals/${slug}/plan`, {})).status).toBe(409);
+      // Text too short is still refused, without a PDF or as its text.
+      expect((await post("/api/spaces", { ...input, text: "Too short." })).status).toBe(400);
+      expect((await post("/api/spaces", { title: "Short", text: "Too short." })).status).toBe(400);
+    } finally {
+      forgetVision();
+      await new Promise((r) => ollama.close(r));
+    }
+  });
+
+  it("hands over the PDF at a link, for the page to read (PD2), and nothing else", async () => {
+    const pages: Record<string, Response> = {
+      "https://example.org/tides.pdf": new Response(bytes, { headers: { "content-type": "application/octet-stream" } }),
+      "https://example.org/untyped": new Response(bytes),
+      "https://example.org/other": new Response("PK zip", { headers: { "content-type": "application/octet-stream" } }),
+      "https://example.org/gone.pdf": new Response("no", { status: 403 }),
+    };
+    linked = (url) => pages[url]!;
+    const got = await post("/api/spaces/pdf", { url: "https://example.org/tides.pdf" });
+    expect(got.headers.get("content-type")).toBe("application/pdf");
+    expect(got.headers.get("x-resource-url")).toBe("https://example.org/tides.pdf");
+    expect(Buffer.from(await got.arrayBuffer())).toEqual(bytes);
+    expect((await (await post("/api/spaces", { url: "https://example.org/untyped" })).json()).message).toContain("is a PDF");
+    for (const [url, said] of [["https://example.org/other", "isn't a page or a PDF"], ["https://example.org/gone.pdf", "sign-in"], ["http://127.0.0.1/x.pdf", "on this computer"]] as const) {
+      const res = await post("/api/spaces/pdf", { url });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect((await res.json()).message).toContain(said);
     }
   });
 });

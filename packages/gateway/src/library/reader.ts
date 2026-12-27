@@ -287,6 +287,8 @@ function toBlocks(html: string, pageUrl: string): Block[] {
 }
 
 export interface Article {
+  /** A PDF with no text, whose pages are pictures (PD2): kept with none. */
+  scan?: boolean;
   title: string;
   byline: string | null;
   site: string | null;
@@ -493,7 +495,7 @@ async function downloadPage(url: string, fetchImpl: Fetch): Promise<{ html: stri
         : `The page couldn't be downloaded (it answered ${res.status}). Check the link, or paste the article's text instead.`,
     );
   }
-  if (res.type.includes("pdf")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
+  if (res.type.includes("pdf") || (res.bytes && String.fromCharCode(...res.bytes.subarray(0, 5)) === "%PDF-")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
   if (!res.bytes) throw new ReaderError("That link isn't a web page with text.");
   return { html: pageText(res.type, res.bytes), url: res.url };
 }
@@ -608,7 +610,7 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
     .filter((b) => (size += b.text.length) <= MAX_TEXT)
     .map(({ src: _src, image, ...b }): Block => (b.type === "figure" && image !== undefined && image < images.length ? { ...b, image } : b))
     .filter((b) => b.type !== "figure" || b.image !== undefined || b.text);
-  if (!blocks.some((b) => b.text)) throw new StateError("invalid", "There's no text to save.");
+  if (!article.scan && !blocks.some((b) => b.text)) throw new StateError("invalid", "There's no text to save.");
   store.db.tx(() => {
     const before = getSnapshot(store, sourceId);
     store.db.run(

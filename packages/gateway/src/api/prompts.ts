@@ -262,7 +262,7 @@ function freshPrompt(deps: ReadyDeps, store: Store, target: PromptTarget): Promp
     case "checkpoint":
       throw new HttpError(400, "not_editable", CHECKS_NOT_EDITED);
     case "space_goals":
-      if (offeredSections(store, target.goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document to recommend goals from.");
+      if (offeredSections(store, target.goal.id).length === 0) throw new HttpError(409, "conflict", "This space has no document with text to recommend goals from.");
       return recommendPrompt(store, target.goal, deps.overrides);
     case "suggestions":
       if (store.concepts(target.goal.id).length === 0) throw new HttpError(409, "conflict", "Build and approve the roadmap first: resources are suggested for its concepts.");

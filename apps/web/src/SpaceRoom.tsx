@@ -6,7 +6,7 @@ import { costText, useModelsChanged } from "./CostEstimate.tsx";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { NotebookPane } from "./Notebooks.tsx";
 import { Reader } from "./Reader.tsx";
-import { MaterialForm } from "./Space.tsx";
+import { MaterialForm, materialLength } from "./Space.tsx";
 import { usePageSaved } from "./SaveFromWindow.tsx";
 import { Sketchbook, type DrawnEntry, type SketchLink } from "./Sketchbook.tsx";
 import { replyElementId, SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
@@ -195,7 +195,7 @@ export function SpaceRoom({
       <header className="space-head">
         <div>
           <h1>{titleOf(goal.statement)}</h1>
-          {current && <p className="muted">{[current.site, `${current.words.toLocaleString()} words`, current.sections.length === 1 ? null : `${current.sections.length} sections`].filter(Boolean).join(" · ")}</p>}
+          {current && <p className="muted">{[current.site, materialLength(current), current.sections.length <= 1 ? null : `${current.sections.length} sections`].filter(Boolean).join(" · ")}</p>}
         </div>
         <span className="row-end">
           {view && (
@@ -312,7 +312,7 @@ export function SpaceRoom({
               shown={panelOpen && tab === "tutor"}
               slug={goal.slug}
               request={request}
-              current={current ? { sourceId: current.sourceId, title: current.title } : null}
+              current={current ? { sourceId: current.sourceId, title: current.title, scanPages: current.scanPages } : null}
               readingBlock={readingBlock}
               readingPage={pageOpen}
               ask={ask}

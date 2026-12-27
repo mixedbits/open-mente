@@ -176,7 +176,7 @@ export function SpaceTutor({
   slug: string;
   request: TutorRequest | null;
   /** The document open beside the tutor: a kept reply with no quote of its own is filed under it, and the tutor reads it first (RT1). */
-  current: { sourceId: number; title: string } | null;
+  current: { sourceId: number; title: string; /** A scan's pages (PD2): the tutor sees the one on screen. */ scanPages: number | undefined } | null;
   /** The block of the document open at the top of the view, when the reader knows it: the tutor is told where the learner is. */
   readingBlock: () => number | null;
   /** The page of its PDF on screen (PD1), when it shows as its pages. */
@@ -306,8 +306,8 @@ export function SpaceTutor({
   function readingNow(question: string): Pick<Parameters<typeof api.askSpaceTutor>[1], "reading"> {
     if (!current) return {};
     const page = readingPage();
-    // Seen as a picture too when the question is about what the page shows, as in a lesson (GU3b).
-    const picture = page !== null && sendsPicture(question, false) ? pagePicture(page) : null;
+    // Seen as a picture too when it is a scan, or the question is about what the page shows, as in a lesson (GU3b).
+    const picture = page !== null && sendsPicture(question, !!current.scanPages) ? pagePicture(page) : null;
     const block = readingBlock();
     return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }), ...(page === null ? {} : { page }), ...(picture ? { picture } : {}) } };
   }
@@ -570,7 +570,7 @@ export function SpaceTutor({
   /** The tutor is answering, or changing the copy: Stop takes the send button's place. */
   const busy = !!waiting || changingCopy;
   // A question that may ask for a change to the copy open: its cost counts the change too, in a row above the box (RT6).
-  const mayAskForChange = !!current && !about && asksForChange(asked);
+  const mayAskForChange = !!current && !current.scanPages && !about && asksForChange(asked);
   /** The row on screen: the last offer read, kept while typing so the box stays put (TI1); its cost shows once read for these words. */
   const offer = mayAskForChange ? offerWhileTyping(changeOffer?.offer ?? null, asked) : null;
   /** Read for the words written now: only then is its cost shown, and the question sent. */
@@ -689,7 +689,7 @@ export function SpaceTutor({
                 />
                 {sentences.length > 0 && (
                   <div className="tutor-meta">
-                    {who && <SourcesButton reply={m} estimate={ask?.sources ?? null} finding={citing === m.id} noneFound={noSources.has(m.id)} disabled={citing !== null} onFind={() => void findSources(m)} />}
+                    {who && !current?.scanPages && <SourcesButton reply={m} estimate={ask?.sources ?? null} finding={citing === m.id} noneFound={noSources.has(m.id)} disabled={citing !== null} onFind={() => void findSources(m)} />}
                     {cited.length > 0 && !m.term && sentences.some((s) => !s.quote) && <span>Quieter sentences are the tutor's own.</span>}
                     {m.dropped > 0 && <span>{m.dropped === 1 ? "1 sentence left out: its quote isn't in the document." : `${m.dropped} sentences left out: their quotes aren't in the document.`}</span>}
                     {kept.has(m.id) ? <span role="status">Kept in your notebook ✓</span> : <button type="button" className="link" disabled={keeping} onClick={() => void keep(m, messages[i - 1])}>Keep in notebook</button>}
@@ -763,7 +763,7 @@ export function SpaceTutor({
         />
       )}
       {/* Above the box too: the cache's note comes and goes after a reply (TI1). */}
-      {who && ask && <CopyReads ask={ask} />}
+      {who && ask && (current?.scanPages ? <p className="hint copy-reads" title="A scan has no text. Each question sends a picture of the page you're on, if the tutor's model can see pictures.">Sees the page on screen</p> : <CopyReads ask={ask} />)}
       <form
         className="tutor-ask"
         onSubmit={(e) => {

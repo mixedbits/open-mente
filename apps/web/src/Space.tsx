@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { DocumentInput, Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { isScannedPdf, readFileText } from "./fileText.ts";
 import type { ChosenPdf } from "./pdfChoice.ts";
 import { base64 } from "./phone/encoding.ts";
 import { SaveFromWindow, usePageSaved, type SaveTo } from "./SaveFromWindow.tsx";
@@ -22,6 +23,11 @@ interface AddedDocument {
   pdf?: ChosenPdf | null;
 }
 
+const MAX_CHARS = 600_000;
+
+/** How long a material is, in words; a scan, in pages (PD2). */
+export const materialLength = (m: { words: number; scanPages?: number }): string => (m.scanPages ? `${m.scanPages} scanned page${m.scanPages === 1 ? "" : "s"}` : `${m.words.toLocaleString()} words`);
+
 /** The most of a page's text the gateway takes. */
 const PAGE_TEXT = 20_000;
 
@@ -33,6 +39,14 @@ async function documentInput(doc: AddedDocument): Promise<DocumentInput> {
   return input;
 }
 
+/** What was read of a file, and how it will open. */
+function readNote({ text, truncated, pdf }: AddedDocument & { truncated: number }): string {
+  if (pdf && !text) return `A scan of ${pdf.pages} page${pdf.pages === 1 ? "" : "s"}. It opens as its pages in the space. Your tutor sees the page you're on, if its model can see pictures.`;
+  const read = `Read ${text.length.toLocaleString()} characters${truncated ? ` (the last ${truncated.toLocaleString()} didn't fit and were left out)` : ""}.`;
+  if (text.trim().length < 400) return `${read} That's too little text to study.`;
+  return `${read} ${pdf ? "It opens as its pages in the space, with your tutor reading its text." : "You can read and check it in the space."}`;
+}
+
 /**
  * Something to study, three ways in: a link, a file, or pasted text. Used to start a space and to
  * add more material to one. Each way keeps what was put there, so switching by mistake loses nothing.
@@ -41,25 +55,40 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<(AddedDocument & { truncated: number }) | null>(null);
+  /** The PDF at the link, once read (PD2): to be named and added. */
+  const [linked, setLinked] = useState<(AddedDocument & { truncated: number }) | null>(null);
   const [pasted, setPasted] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const doc: AddedDocument | null = how === "file" ? file : how === "text" ? pasted : null;
-  const setTitle = (title: string) => (how === "file" ? setFile((f) => (f ? { ...f, title } : f)) : setPasted((p) => ({ ...p, title })));
+  const doc: AddedDocument | null = { link: linked, file, text: pasted }[how];
+  const setTitle = (title: string) => {
+    if (how === "text") setPasted((p) => ({ ...p, title }));
+    else (how === "link" ? setLinked : setFile)((f) => (f ? { ...f, title } : f));
+  };
   async function send() {
     setBusy(true);
     setError(null);
     try {
       await onSubmit(doc ? await documentInput(doc) : { url: url.trim() });
     } catch (e) {
-      // Here a PDF link has a better answer than the reader's own.
+      // Here a PDF link is read, not refused.
       const message = (e as Error).message;
-      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then add it as a file instead." : message);
+      if (!doc && /is a PDF|isn't a web page/.test(message)) await fromPdfLink().catch((err: Error) => setError(err.message));
+      else setError(message);
       setBusy(false);
     }
   }
-  const tooShort = !!doc && doc.text.trim().length < 400;
+  /** The link is a PDF (PD2): downloaded and read as a chosen file is, to be named and added. */
+  async function fromPdfLink() {
+    const got = await api.downloadPdf(url.trim());
+    const r = await readFileText(got, MAX_CHARS, true);
+    const title = got.name.replace(/\.pdf$/i, "").slice(0, 300);
+    const text = isScannedPdf(r.pageTexts ?? []) ? "" : r.text;
+    setLinked({ title, text, truncated: r.truncated, leftOut: r.leftOut, pdf: { file: got, pages: r.pages!, pageTexts: r.pageTexts ?? [], encrypted: !!r.encrypted, text, longer: r.truncated > 0, send: "pdf" } });
+  }
+  const isScan = !!doc?.pdf && !doc.text;
+  const tooShort = !!doc && !isScan && doc.text.trim().length < 400;
   const unnamed = !!doc && !tooShort && doc.title.trim().length < 2;
   const ready = doc ? !tooShort && !unnamed : url.trim().length > 0;
 
@@ -84,6 +113,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
             type="button"
             role="tab"
             aria-selected={how === id}
+            disabled={busy}
             className={how === id ? "active" : ""}
             onClick={() => {
               setHow(id);
@@ -96,20 +126,22 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
       </div>
       {how === "link" && (
         <label className="field">
-          <span>Link <em>the page's text and figures are saved so you can read it here</em></span>
-          <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus onChange={(e) => setUrl(e.target.value)} />
+          <span>Link <em>the page's text and figures, or the PDF, are saved so you can read it here</em></span>
+          <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus disabled={busy} onChange={(e) => {
+            setUrl(e.target.value);
+            setLinked(null);
+          }} />
+          {linked && <span className="hint" role="status">That's a PDF. {readNote(linked)}</span>}
         </label>
       )}
       {how === "file" && (
         <div className="field">
           <span>File <em>a PDF or text file; it's read on this computer</em></span>
           {!file ? (
-            <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} onPdf={(pdf) => setFile((f) => (f ? { ...f, pdf } : f))} />
+            <FileTextButton maxChars={MAX_CHARS} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} onPdf={(pdf) => setFile((f) => (f ? { ...f, pdf, ...(pdf && isScannedPdf(pdf.pageTexts ?? []) ? { text: "" } : {}) } : f))} />
           ) : (
             <p className="hint" role="status">
-              Read {file.text.length.toLocaleString()} characters
-              {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
-              {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : file.pdf ? "It opens as its pages in the space, with your tutor reading its text." : "You can read and check it in the space."}{" "}
+              {readNote(file)}{" "}
               <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
             </p>
           )}
@@ -130,7 +162,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
         </label>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}
-      {how === "link" && <SaveFromWindow to={saveTo} url={url} />}
+      {how === "link" && !linked && <SaveFromWindow to={saveTo} url={url} />}
       <p className="hint">Saving it costs nothing: no model is called until you ask the tutor something.</p>
       <div className="actions">
         <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : submit}</button>
@@ -312,7 +344,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
               <div>
                 <strong>{m.title}</strong>
                 <p className="muted">
-                  {[m.site, `${m.words.toLocaleString()} words`, `saved ${savedDay(m.retrievedAt)}`].filter(Boolean).join(" · ")}
+                  {[m.site, materialLength(m), `saved ${savedDay(m.retrievedAt)}`].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <span className="row-end">
@@ -335,7 +367,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
                 )}
               </span>
             </div>
-            <details open={m.sections.length <= 12 && space.material.length === 1}>
+            {m.sections.length > 0 && <details open={m.sections.length <= 12 && space.material.length === 1}>
               <summary>{m.sections.length === 1 ? "1 section" : `${m.sections.length} sections`}</summary>
               <ol className="section-map">
                 {m.sections.map((s, i) => (
@@ -345,7 +377,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
                   </li>
                 ))}
               </ol>
-            </details>
+            </details>}
           </div>
         ))}
         {adding ? (

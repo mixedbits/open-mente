@@ -5,6 +5,7 @@ import { loadConfig, type Config } from "../config.ts";
 import type { BuildListener } from "../planner/builds.ts";
 import { runPlanBuild } from "../planner/run-build.ts";
 import type { Goal, Store } from "../state/store.ts";
+import { planningChars } from "../space/space.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 import type { PlanContext } from "./plan-context.ts";
 
@@ -49,6 +50,8 @@ export async function buildDraft(ctx: PlanContext): Promise<void> {
 export function checkCanBuild(store: Store, goal: Goal, config: Config): void {
   if (store.concepts(goal.id).length > 0) throw new HttpError(409, "has_plan", "This goal already has a roadmap.");
   if (!config.models.primary) throw new HttpError(409, "no_model", "Connect a model first.");
+  // A scan alone (PD2), or no material: a path would come from the model's own knowledge without saying so.
+  if (goal.space && planningChars(store, goal) === 0) throw new HttpError(409, "no_material", "This space has no document with text to plan a path from.");
 }
 
 /** POST /plan/cancel — stop the build (its model call is aborted; nothing is saved). */

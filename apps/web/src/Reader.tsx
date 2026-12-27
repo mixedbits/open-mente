@@ -729,7 +729,7 @@ export function Reader({
               }}
             />
           )}
-          {copyState.versions.length > 0 && !editing && (
+          {copyState.versions.length > 0 && !snapshot.scan && !editing && (
             <VersionsMenu
               versions={copyState.versions}
               open={versionsOpen}
