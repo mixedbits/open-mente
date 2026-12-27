@@ -4,8 +4,8 @@ import { sourceTextsFor } from "../library/library.ts";
 import { withBuildRecord } from "../models/build-record.ts";
 import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { ModelCallError } from "../models/runtime.ts";
-import { generateItems, isUnreadable } from "../packs/generate.ts";
-import { packFor } from "../packs/registry.ts";
+import { isUnreadable } from "../packs/generate.ts";
+import { makeItems, packFor } from "../packs/registry.ts";
 import type { BaseItem, PackContext } from "../packs/types.ts";
 import { keepBatchRecord } from "../state/build-records.ts";
 import type { Store } from "../state/store.ts";
@@ -132,7 +132,7 @@ async function writeAndStoreProblems(
   const existing = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
   // Every step of writing them is recorded (PX2), and kept with the batch once it is saved.
   const built = await withBuildRecord(() =>
-    generateItems(pack, packCtx, {
+    makeItems(pack, packCtx, {
       use: "practice",
       concept,
       count: body.count,
@@ -153,7 +153,7 @@ async function writeAndStoreProblems(
     send("error", { message: "The plugin that sets these problems had none to give just now. Try again in a few minutes, or at another difficulty." });
     return;
   }
-  const ids = result.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, result.model));
+  const ids = result.items.map(({ item, pack, model }) => store.addItem(concept.id, pack, item.type, item, item.difficulty, model));
   keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: result.model, steps: built.steps, how: prompt?.how ?? "fresh", fromRecordId: prompt?.fromRecordId ?? null }, ids);
   store.addJournal(
     goal.id,
