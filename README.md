@@ -116,6 +116,7 @@ A model can talk about chess, but it can't be trusted to know which moves are le
 - **[Go](plugins/go).** Play KataGo at a person's rank, from 20 kyu to 9 dan, on 9×9, 13×13 or 19×19, with a head start if you want one. Practice is over 500 problems.
 - **[Blackjack](plugins/blackjack).** Every move is judged at once, with the reason and what it cost, and you can practice the hands you miss until you get them right. Go from simple rules to basic strategy to counting cards.
 - **[Poker](plugins/poker).** Play six games, from Texas Hold'em to 2–7 Triple Draw, against a practice opponent. See the odds behind each call, replay your hands, or build one you saw and go over it.
+- **[Algorithms and data structures](plugins/algorithms).** Step through sorting, searching, hashing, two pointers and sliding windows with the Python beside each step, or make the moves yourself and be told at once whether the algorithm would.
 
 The chess and Go opponents need a Mac with Apple silicon; elsewhere, their boards and practice still work.
 
@@ -196,7 +197,7 @@ flowchart TB
       sheets["Worksheets and drawings<br/>PDF laid out with PDFKit,<br/>formulas drawn by MathJax"]
       models["Model layer<br/>providers, roles, fallbacks,<br/>every call priced"]
       verifier["Checker (wasmtime)<br/>Python and SymPy in WebAssembly:<br/>proves answers, runs code"]
-      plugins["Plugins (optional)<br/>chess, Go, blackjack, poker:<br/>facts, checks, figures, practice"]
+      plugins["Plugins (optional)<br/>chess, Go, blackjack, poker,<br/>algorithms:<br/>facts, checks, figures, practice"]
       state["State<br/>learners, goals, mastery,<br/>evidence, reviews"]
     end
 
@@ -266,7 +267,7 @@ flowchart TB
 | `packages/plugin-sdk` | The types a plugin and the gateway share. |
 | `packages/simulation-sdk` | Playback and controls that plugins can share. |
 | `packages/sketch` | A small drawing language that a model writes and code draws. |
-| `plugins/` | The official plugins: chess, Go, blackjack and poker. Each is released on its own. |
+| `plugins/` | The official plugins: chess, Go, blackjack, poker and algorithms. Each is released on its own. |
 | `apps/web` | Web UI in React and Vite, served by the gateway. |
 | `apps/desktop` | Tauri v2 shell: starts the gateway as a sidecar, tray icon, launch at login. |
 | `e2e/` | The end-to-end run and the script that attaches its screenshots to a PR. |
