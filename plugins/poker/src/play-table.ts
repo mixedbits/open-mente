@@ -36,6 +36,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   root.innerHTML = `<style>
     ${theme(dark)}
     ${controlStyles}
+    .opponent{color:var(--sim-accent);background:var(--soft);border-radius:12px;padding:3px 9px;font-weight:600}
+    .opponent:not([hidden]){display:inline-block;margin-top:10px}
+    .opponent:not([hidden])+.state{margin-top:6px}
     .state{display:flex;gap:8px;align-items:baseline;margin:14px 0 0;font-weight:600;min-height:3em}
     .state small{margin-left:auto;font-weight:500;opacity:.8;white-space:nowrap}
     .moves,.sizes{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
@@ -71,6 +74,8 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   </style><main class="play"><div></div></main>`;
   const main = root.querySelector("main")!;
   const board = root.querySelector("div")!;
+  const opponent = made("small", "opponent", "Solver-assisted opponent");
+  opponent.hidden = true;
   const state = made("p", "state");
   const status = made("span");
   // Read out in one piece, once the opponent is done: what is shown step by step would be cut off.
@@ -82,7 +87,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   const said = made("p", "said");
   said.setAttribute("aria-live", "polite");
   const panel = made("section", "panel");
-  main.append(state, controls, said, panel, aloud);
+  main.append(opponent, state, controls, said, panel, aloud);
   past ??= history(app);
   const hands = past;
   let isOpen: "" | "stakes" | "hands" = opened ? "hands" : "";
@@ -321,6 +326,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
 
   function tell(reply: Reply, hadFocus: boolean) {
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
+    opponent.hidden = game.deal.game !== "holdem";
     tally.textContent = game.hands ? `${signed(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
     const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), opener("stakes", "Stakes", game), opener("hands", "Hands", game), button("Build a hand", () => builder(game))]))];
     void unfold(game);
