@@ -22,14 +22,14 @@ function view(d: Deal) {
   return { seat, hand: handOf(d, state, seat), state, thrown: [] };
 }
 
-test("the real practice path re-raises with aces using the heads-up tree", () => {
+test("the real practice path re-raises with aces using the heads-up tree", async () => {
   const game = { deal: deal([]), game: "holdem", session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [] };
-  const reply = practice({ action: "r5", state: game })!;
+  const reply = (await practice({ action: "r5", state: game }))!;
   expect(reply.game.deal.log[0]).toBe("r5");
   expect(["r20", "r35"]).toContain(reply.game.deal.log[1]);
   expect(reply.words).not.toContain("Ah Ad");
   expect(reply.block).not.toContain("AhAd");
-  expect(practice({ action: "resume", state: reply.game })?.block).toEqual(reply.block);
+  expect((await practice({ action: "resume", state: reply.game }))?.block).toEqual(reply.block);
 });
 
 test("a lesson without posted blinds opens with a bet instead of a raise", () => {

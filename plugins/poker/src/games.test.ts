@@ -11,7 +11,7 @@ import { practice, seen } from "./practice.ts";
 import { cardsIn, handOf, legal, netOf, played, type Deal, type State } from "./rules.ts";
 import { readTable } from "./table.ts";
 
-type Reply = NonNullable<ReturnType<typeof practice>>;
+type Reply = NonNullable<Awaited<ReturnType<typeof practice>>>;
 const ask = (data: object) => answer({ id: 1, method: "ask", kind: "table", data: data as never }) as Reply | null;
 const { next } = randomStream(11);
 const games = Object.keys(GAMES) as Game[];

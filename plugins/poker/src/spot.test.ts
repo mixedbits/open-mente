@@ -8,7 +8,7 @@ import { practice, seen, type Session } from "./practice.ts";
 import { readSpot, spotAt } from "./spot.ts";
 import { readTable } from "./table.ts";
 
-type Reply = NonNullable<ReturnType<typeof practice>>;
+type Reply = NonNullable<Awaited<ReturnType<typeof practice>>>;
 const ask = (data: object) => answer({ id: 1, method: "ask", kind: "table", data: data as never }) as Reply | null;
 const { next } = randomStream(5);
 /** Any move there is. */

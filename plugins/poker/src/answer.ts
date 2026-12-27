@@ -124,7 +124,10 @@ export function answer(request: PluginRequest) {
         if (data?.action === "solve" && typeof data.block === "string" && typeof data.step === "number" && Number.isInteger(data.step))
           return advice(data.block, data.step, request.extended ? 110_000 : 5100, request.extended).catch(() => null);
         if (data?.action === "build") return build(data.hand);
-        if (data?.spot !== KEY) return practice(data);
+        if (data?.spot !== KEY) {
+          const reply = practice(data);
+          return reply instanceof Promise ? reply.catch(() => null) : reply;
+        }
         const result = grade(data.given);
         return result ? { ...result, strategy } : null;
       }
