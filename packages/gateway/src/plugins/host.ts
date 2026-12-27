@@ -217,9 +217,14 @@ export function validData(value: unknown, depth = 0): value is Data {
 
 function workerReply(worker: string, id: number, input: string, time: number, signal?: AbortSignal): Promise<Data> {
   return new Promise((resolve, reject) => {
-    const { program, args, folder } = workerCommand(worker);
-    const subprocess = spawn(program, args, {
-      cwd: folder,
+    let command;
+    try {
+      command = workerCommand(worker);
+    } catch {
+      return reject(new Error("Plugin could not start.")); // its folder is gone
+    }
+    const subprocess = spawn(command.program, command.args, {
+      cwd: command.folder,
       env: "Bun" in globalThis ? { BUN_BE_BUN: "1" } : {},
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,

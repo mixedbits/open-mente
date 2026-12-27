@@ -1,8 +1,13 @@
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer as createWebServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sandboxed } from "./confine.ts";
 import { PluginHost } from "./host.ts";
 
 /** A plugin that tries everything it shouldn't, and says what it got. */
@@ -69,4 +74,52 @@ describe.runIf(process.platform === "darwin")("a plugin's process on a Mac (D202
     expect(connections).toBe(0);
     expect(existsSync(written)).toBe(false);
   }, 10_000);
+
+  // (Needs Apple's compiler, as building the checker does.)
+  it.runIf(spawnSync("/usr/bin/xcode-select", ["-p"]).status === 0)("can't read another program's keys, have the system fetch an address, or leave something behind", async () => {
+    const [probe, core] = [join(home, "probe"), `/cores/om-${process.pid}`];
+    execFileSync("/usr/bin/cc", [fileURLToPath(new URL("./test-probe.c", import.meta.url)), "-o", probe, "-framework", "Security", "-framework", "CoreFoundation"]);
+    const fetched: string[] = [];
+    const web = createWebServer((request, response) => {
+      fetched.push(request.url!);
+      response.writeHead(404).end();
+    });
+    await new Promise<void>((done) => web.listen(0, "127.0.0.1", done));
+    const other = spawn(process.execPath, ["-e", "delete process.env.KEY; console.log(1); setTimeout(() => {}, 20000)"], { env: { KEY: "FIXTURE-SECRET" }, stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((done) => other.stdout.once("data", done));
+    /** A certificate that names an address of ours as its issuer's: a new one each time, as the system remembers them. */
+    const certificate = (name: string) => {
+      const openssl = (...args: string[]) => execFileSync("/usr/bin/openssl", args, { cwd: home, stdio: "ignore" });
+      writeFileSync(join(home, "names.cnf"), `authorityInfoAccess=caIssuers;URI:http://127.0.0.1:${(web.address() as AddressInfo).port}/${name}\n`);
+      openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-subj", `/CN=ca ${name}`);
+      openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", `/CN=${name}`);
+      openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "leaf.pem", "-extfile", "names.cnf");
+      openssl("x509", "-in", "leaf.pem", "-outform", "der", "-out", `${name}.der`);
+      return join(home, `${name}.der`);
+    };
+    const run = promisify(execFile);
+    const got = async (name: string, isHeld: boolean) => {
+      const args = [String(other.pid), core, certificate(name)];
+      const { stdout } = await (isHeld ? run("/usr/bin/sandbox-exec", sandboxed(probe, args, realpathSync(home))) : run(probe, args));
+      rmSync(core, { force: true });
+      return stdout.trim().split("\n");
+    };
+    try {
+      // Without the sandbox the probe gets the lot (/cores is for administrators only): what follows isn't refused for nothing.
+      const free = `free-${Date.now()}`;
+      expect(await got(free, false)).toEqual(expect.arrayContaining(["environment", "ran"]));
+      await expect.poll(() => fetched).toContain(`/${free}`);
+      expect(await got(`held-${Date.now()}`, true)).toEqual(["ran"]);
+      await new Promise((done) => setTimeout(done, 500));
+      expect(fetched.filter((each) => each.includes("held"))).toEqual([]);
+    } finally {
+      other.kill();
+      web.close();
+    }
+  }, 20_000);
+
+  it("says plainly that it couldn't start when its folder is gone", async () => {
+    const host = new PluginHost([{ manifest: { contract: 1, id: "gone", title: "Gone", subjects: ["gone"], facts: true }, worker: join(home, "gone", "worker.mjs") }]);
+    await expect(host.call("gone", { method: "facts", place: "tutor", subject: "gone", text: "" })).rejects.toThrow("Plugin could not start.");
+  });
 });

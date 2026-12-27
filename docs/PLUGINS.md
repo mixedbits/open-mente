@@ -30,7 +30,7 @@ Each is optional. Start with `facts` or one figure.
 
 **What it can't do**, whatever it asks: call a model or see an API key, change the learner's record or what counts as evidence (it says whether an answer to its own exercise is right, and the app what that counts for), or add pages
 of its own. The app does those. A figure's page also has no network. A plugin's process is given no key and an empty environment. On a Mac it
-reads only its own folder and the system's files, writes nothing, has no network, and starts only the programs in its folder. On Windows and Linux it still
+reads only its own folder and the system's files, writes no file, has no network, and starts only the programs in its folder. On Windows and Linux it still
 runs as the learner. Every plugin is reviewed.
 
 ## A first plugin
