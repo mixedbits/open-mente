@@ -1,0 +1,86 @@
+[
+  {
+    "key": "price-v1-6",
+    "topic": "poker call cost",
+    "block": "kind: poker.table\nseat A 100 JsJh\nseat B 100\nstreet pre \"A:p1 B:p2 A:r6\"",
+    "answer": "4",
+    "solution": "B already posted 2. Matching 6 costs another 4 chips."
+  },
+  {
+    "key": "price-v1-10",
+    "topic": "poker call cost",
+    "block": "kind: poker.table\nseat A 100 JsJh\nseat B 100\nstreet pre \"A:p1 B:p2 A:r10\"",
+    "answer": "8",
+    "solution": "B already posted 2. Matching 10 costs another 8 chips."
+  },
+  {
+    "key": "price-v1-18",
+    "topic": "poker call cost",
+    "block": "kind: poker.table\nseat A 100 JsJh\nseat B 100\nstreet pre \"A:p1 B:p2 A:r18\"",
+    "answer": "16",
+    "solution": "B already posted 2. Matching 18 costs another 16 chips."
+  },
+  {
+    "key": "price-v1-32",
+    "topic": "poker call cost",
+    "block": "kind: poker.table\nseat A 100 JsJh\nseat B 100\nstreet pre \"A:p1 B:p2 A:r32\"",
+    "answer": "30",
+    "solution": "B already posted 2. Matching 32 costs another 30 chips."
+  },
+  {
+    "key": "winner-v1-AsKd",
+    "topic": "poker hand rankings",
+    "block": "kind: poker.table\npot 40\nseat A 100 AsKd\nseat B 100 QcQh\nstreet river cards=Ac9h8d7s2c",
+    "answer": "A",
+    "solution": "A has One pair (AsKdAc9h8d). B has One pair (QcQhAc9h8d). A wins."
+  },
+  {
+    "key": "winner-v1-Ts9s",
+    "topic": "poker hand rankings",
+    "block": "kind: poker.table\npot 40\nseat A 100 Ts9s\nseat B 100 AhAd\nstreet river cards=As8s2s2c4d",
+    "answer": "B",
+    "solution": "A has Flush (Ts9sAs8s2s). B has Full house (AhAdAs2s2c). B wins."
+  },
+  {
+    "key": "winner-v1-QsJd",
+    "topic": "poker hand rankings",
+    "block": "kind: poker.table\npot 40\nseat A 100 QsJd\nseat B 100 3h3d\nstreet river cards=AsKsTh4c2h",
+    "answer": "A",
+    "solution": "A has Straight (QsJdAsKsTh). B has One pair (3h3dAsKsTh). A wins."
+  },
+  {
+    "key": "winner-v1-AcAh",
+    "topic": "poker hand rankings",
+    "block": "kind: poker.table\npot 40\nseat A 100 AcAh\nseat B 100 7c8c\nstreet river cards=TsJsQsKsAs",
+    "answer": "Tie",
+    "solution": "A has Straight flush (TsJsQsKsAs). B has Straight flush (TsJsQsKsAs). The best five tie."
+  },
+  {
+    "key": "split-v1-80",
+    "topic": "omaha hi lo split pots",
+    "block": "kind: poker.table\ngame omaha8\npot 80\nseat A 100 As4dQsJc\nseat B 100 KcKdAd4c\nstreet river cards=2c3d7hKsKh",
+    "answer": "20",
+    "solution": "Each half is 40 chips. A receives 0 for high and 20 for low, for 20 chips."
+  },
+  {
+    "key": "split-v1-120",
+    "topic": "omaha hi lo split pots",
+    "block": "kind: poker.table\ngame omaha8\npot 120\nseat A 100 KcKdAd4c\nseat B 100 As4dQsJc\nstreet river cards=2c3d7hKsKh",
+    "answer": "90",
+    "solution": "Each half is 60 chips. A receives 60 for high and 30 for low, for 90 chips."
+  },
+  {
+    "key": "split-v1-64",
+    "topic": "omaha hi lo split pots",
+    "block": "kind: poker.table\ngame omaha8\npot 64\nseat A 100 As4dQsJc\nseat B 100 KcKd5s6c\nstreet river cards=2c3d7hKsKh",
+    "answer": "32",
+    "solution": "Each half is 32 chips. A receives 0 for high and 32 for low, for 32 chips."
+  },
+  {
+    "key": "split-v1-100",
+    "topic": "omaha hi lo split pots",
+    "block": "kind: poker.table\ngame omaha8\npot 100\nseat A 100 As4dKcKd\nseat B 100 Ah5hQsJc\nstreet river cards=2c3d7hKsKh",
+    "answer": "100",
+    "solution": "Each half is 50 chips. A receives 50 for high and 50 for low, for 100 chips."
+  }
+]

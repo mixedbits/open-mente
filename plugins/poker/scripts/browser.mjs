@@ -66,6 +66,19 @@ try {
       block,
       ...options,
     });
+  for (const topic of ["poker call cost", "poker hand rankings", "omaha hi lo split pots"]) {
+    const [item] = await host.call("poker", { method: "exercises", kind: "table", task: "river-decision", topics: [topic], count: 1, difficulty: 2, avoid: [] });
+    assert(!html.includes(item.solution));
+    await show({ block: item.block, graded: true, answer: { given: null, isOpen: true } });
+    const input = frame.getByLabel(topic === "poker hand rankings" ? /Winner/ : /Chips/);
+    await input.fill(item.answer);
+    await page.waitForFunction(value => events.some(e => e.type === "give" && e.text === value), item.answer);
+    await input.fill("invalid");
+    await page.waitForFunction(() => events.filter(e => e.type === "give").at(-1)?.text === "");
+    await show({ block: item.block, graded: true, answer: { given: item.answer, isOpen: false } });
+    await frame.locator("input:disabled").waitFor();
+    assert.equal(await input.inputValue(), item.answer);
+  }
   const choose = frame.getByLabel("Action", { exact: true });
   const equity = frame.getByLabel("Break-even equity (%)", { exact: true });
   const reveal = frame.getByRole("button", { name: "Check and reveal" });
