@@ -59,6 +59,11 @@ try {
   await reply.getByRole("button", { name: "Show table" }).click();
   await reply.locator("svg").waitFor();
   assert.match(await reply.locator("svg").getAttribute("aria-label"), new RegExp(`Marked: You ${card} pot`));
+  // A marked table about another position shows its own rings.
+  const otherCard = card === "2c" ? "3c" : "2c";
+  const other = block.replace(/^hand: ([^;]+;\d+;)[2-9TJQKA][cdhs]/m, (_, head) => `hand: ${head}${otherCard}`);
+  await show(1, { block: `${other}\nmark: You ${otherCard} pot` });
+  await reply.locator(`svg[aria-label*="Marked: You ${otherCard} pot"]`).waitFor();
   assert.deepEqual(errors, []);
   console.log("Pointed at the open table and showed the reply table on request.");
 } finally {
