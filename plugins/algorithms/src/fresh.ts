@@ -83,6 +83,18 @@ export function freshBlock(run: Algorithm, chance: () => number = Math.random): 
         // One way from the earlier letter to the later there is no cycle, so a weight may be less than 0.
         return `start: A\ninput: ${mixed.map((pair) => (run === "bellman-ford" ? `${pair.replace("-", ">")}:${from(-3, 9)}` : run === "dijkstra" ? `${pair}:${from(1, 9)}` : pair)).join(" ")}`;
       }
+      case "coins":
+        return `target: ${from(7, 11)}\ninput: ${(chance() < 0.7 ? [1, ...each(2, 2, 6)] : each(3, 2, 7)).sort((x, y) => x - y).join(" ")}`;
+      case "rods":
+        return `input: ${each(5, 1, 14).sort((x, y) => x - y).join(" ")}`;
+      case "lis":
+        return `input: ${each(7, 1, 30).join(" ")}`;
+      case "lcs": {
+        const word = (count: number) => some(count, 0, 3).map((i) => "ABCD"[i]).join("");
+        return `input: ${word(5)} ${word(5)}`;
+      }
+      case "subset-sum":
+        return `target: ${from(7, 10)}\ninput: ${each(4, 1, 7).join(" ")}`;
       default:
         return `input: ${some(6, 1, 20).join(" ")}`;
     }
