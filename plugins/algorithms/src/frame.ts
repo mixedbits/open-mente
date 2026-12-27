@@ -2,7 +2,7 @@ import { replay } from "@openmente/simulation-sdk";
 import { controlStyles, timeline } from "@openmente/simulation-sdk/controls";
 import { NAMES, readBlock } from "./block.ts";
 import { codeOf } from "./code.ts";
-import { picture, wordsOf } from "./picture.ts";
+import { picture, stateOf, wordsOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
 
 declare const openmente: {
@@ -47,16 +47,20 @@ openmente.onShow((root, { block, dark, graded, kept }) => {
   const draw = () => {
     const { line, say, counts } = run.steps[cursor.index]!;
     board.innerHTML = picture(run, cursor.index, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark);
-    board.firstElementChild!.setAttribute("aria-hidden", "true");
+    board.firstElementChild!.setAttribute("role", "img");
+    board.firstElementChild!.setAttribute("aria-label", stateOf(run, cursor.index));
     find(".say").textContent = say;
     find(".counts").replaceChildren(...Object.entries(counts).map(([name, n]) => Object.assign(document.createElement("span"), { textContent: `${name}: ${n}` })));
     lines.forEach((each, i) => (i === line ? each.setAttribute("aria-current", "step") : each.removeAttribute("aria-current")));
   };
   if (!graded) {
     const rows = block.split(/\r?\n/).map((row) => row.trim()).filter((row) => /^(run|input|target|size)\s*:/i.test(row)).join(", ");
+    const before = (kept as { furthest?: unknown } | null)?.furthest;
+    let furthest = Math.max(cursor.index, Number.isInteger(before) ? Math.min(before as number, run.steps.length - 1) : 0);
     find(".say").before(timeline("Step", cursor, () => {
       draw();
-      openmente.keep(cursor.snapshot(), `An algorithms.run figure (${rows}). The learner is at step ${cursor.index + 1} of ${run.steps.length}, and hasn't been shown the steps after it. ${wordsOf(run, cursor.index)}`);
+      furthest = Math.max(furthest, cursor.index);
+      openmente.keep({ ...cursor.snapshot(), furthest }, `An algorithms.run figure (${rows}). The learner is at step ${cursor.index + 1} of ${run.steps.length}, and has seen ${furthest + 1 === run.steps.length ? "them all" : `none after step ${furthest + 1}`}. ${wordsOf(run, cursor.index)}`);
     }).element);
   }
   draw();

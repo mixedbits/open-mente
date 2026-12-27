@@ -68,6 +68,7 @@ describe.each(algorithms)("%s, against the Python shown beside it", (name) => {
       if (name === "pair-sum") expect(counts["Sums"]).toBe(often("add"));
       if (name === "hash-chaining") expect(counts["Keys compared"], about).toBe(often("compare"));
       if (name === "hash-probing") expect(counts["Slots looked at"], about).toBe(often("slot"));
+      if (name === "window-sum") expect(counts["Additions and subtractions"]).toBe((asked as { size: number }).size - 1 + 2 * often("slide"));
       if (name === "radix") expect(counts["Put in buckets"]).toBe(often("drop"));
       if (name === "counting") expect(counts["Writes to out"]).toBe(often("place"));
       // Each picture is of a state the code was in.

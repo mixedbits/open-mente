@@ -113,8 +113,8 @@ def pair_sum(a, target):
             j -= 1  #=down
     return None  #=none`,
   "window-sum": `
-def best_window(a, size):
-    total = best = sum(a[:size])  #=start
+def best_window(a, size):  #=start
+    total = best = sum(a[:size])  #=first
     for end in range(size, len(a)):
         total += a[end] - a[end - size]  #=slide
         if total > best:
@@ -130,7 +130,7 @@ def longest_unique(s):
         best = max(best, end - start + 1)  #=measure
     return best  #=done`,
   "hash-chaining": `
-def find(table, key):
+def find(table, key):  #=start
     chain = table[key % len(table)]  #=slot
     for i, other in enumerate(chain):
         if other == key:  #=compare
@@ -153,7 +153,7 @@ def delete(table, key):
   "hash-probing": `
 GONE = "gone"  # a key was deleted here
 
-def find(table, key):
+def find(table, key):  #=start
     free = None  # where it could go
     for step in range(len(table)):
         i = (key + step) % len(table)  #=slot

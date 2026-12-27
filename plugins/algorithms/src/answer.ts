@@ -1,15 +1,19 @@
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { NAMES, readBlock, Unreadable } from "./block.ts";
-import { picture, wordsOf } from "./picture.ts";
+import { picture, stateOf, wordsOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
 
 /** What a model is told of a whole run: its end first, then each step, without the comparisons when they don't all fit. */
 export function trace(block: string): string {
-  const { steps, result } = runOf(readBlock(block));
-  const head = `Result: ${result || "none"}. ${Object.entries(steps.at(-1)!.counts).map(([name, n]) => `${name}: ${n}`).join(", ")}. ${steps.length} steps.`;
-  const said = steps.map(({ say }, i) => ({ i, line: `${i + 1}. ${say}` }));
-  const room = 2300 - head.length;
-  const size = (lines: typeof said) => lines.reduce((sum, { line }) => sum + line.length + 1, 0);
+  const asked = readBlock(block);
+  const run = runOf(asked);
+  const { steps, result } = run;
+  const table = asked.run.startsWith("hash") ? `At the end: ${stateOf(run, steps.length - 1)} ` : "";
+  const head = `${result ? `${asked.run.startsWith("hash") ? "Each get" : "Result"}: ${result}. ` : ""}${table}${Object.entries(steps.at(-1)!.counts).map(([name, n]) => `${name}: ${n}`).join(", ")}. ${steps.length} steps.`;
+  const said = steps.map(({ say }, i) => ({ line: `${i + 1}. ${say}` }));
+  // As the app measures it: as JSON, where a new line and a quote take two.
+  const room = 2300 - JSON.stringify(head).length;
+  const size = (lines: typeof said) => lines.reduce((sum, { line }) => sum + JSON.stringify(line).length, 0);
   let left = size(said) <= room ? said : said.filter(({ line }) => !/^\d+\. Is /.test(line));
   const isShort = left.length < said.length;
   let more = 0;

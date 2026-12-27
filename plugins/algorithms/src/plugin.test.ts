@@ -50,13 +50,30 @@ describe("what a model and a page are given", () => {
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(words).toContain("a: 5 2 9 1 7.");
     expect(words).not.toContain("1 2 5 7 9");
+    for (const figure of figures) {
+      const { steps } = runOf(readBlock(figure));
+      expect(Object.values(steps[0]!.counts).every((n) => n === 0), `nothing is done yet in ${figure}`).toBe(true);
+      expect(steps[1]!.say).not.toBe(steps[0]!.say);
+    }
+    const first = (block: string) => (answer({ id: 1, method: "still", kind: "run", description: { block } }) as { words: string }).words;
+    expect(first("run: window-sum\nsize: 3\ninput: 2 1 5")).not.toContain("8");
+    for (const run of ["hash-chaining", "hash-probing"]) expect(first(`run: ${run}\nsize: 7\ninput: 24`)).not.toMatch(/slot 3/i);
+  });
+
+  it("a trace of a hash table has the table at its end", () => {
+    expect(trace("run: hash-chaining\nsize: 3\ninput: 4 7 get 7")).toMatch(/^Each get: True\. At the end: table: 0: empty; 1: 4 7; 2: empty\./);
+  });
+
+  it("the last slot probed isn't said to have more after it", () => {
+    const { steps } = runOf(readBlock("run: hash-probing\nsize: 2\ninput: 0 1 delete 1 get 2"));
+    expect(steps.map(({ say }) => say)).toContain("It was the last slot to look at.");
   });
 
   it("a trace has the result, the counts and the steps, within the app's room for a tool's answer", () => {
     expect(trace("run: binary-search\ninput: 1 3 5 7\ntarget: 7")).toMatch(/^Result: 3\. Values looked at: 3\. .*\n1\. Look for 7/);
     for (const run of ["insertion", "bubble", "merge", "quick"]) {
       const told = trace(`run: ${run}\ninput: 12 11 10 9 8 7 6 5 4 3 2 1`);
-      expect(told.length).toBeLessThan(2400);
+      expect(JSON.stringify(told).length).toBeLessThan(2400);
       expect(told).toContain("Result: 1 2 3 4 5 6 7 8 9 10 11 12.");
     }
     expect(answer({ id: 1, method: "tool", name: "trace", args: { block: "run: heap" } })).toMatch(/There is no run/);
@@ -71,8 +88,13 @@ describe("what a model and a page are given", () => {
     }
   });
 
+  it("a trace fits as the app measures it", () => {
+    expect(JSON.stringify(trace("run: bubble\ninput: 784 705 766 143 665 458 409 4 5 9 2 2")).length).toBeLessThan(2400);
+  });
+
   it("the manifest is within the app's limits", () => {
     expect(manifest.kinds[0].help.length).toBeLessThanOrEqual(800);
+    expect(manifest.tools[0].description.length).toBeLessThanOrEqual(400);
     expect(manifest.guidance.length).toBeLessThanOrEqual(1000);
     expect(manifest.about.length).toBeLessThanOrEqual(240);
     expect(manifest.subjects.length).toBeLessThanOrEqual(12);

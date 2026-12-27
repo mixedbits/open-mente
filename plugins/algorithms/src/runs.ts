@@ -1,4 +1,4 @@
-import type { Asked } from "./block.ts";
+import type { Asked, Operation } from "./block.ts";
 import { namedLines } from "./code.ts";
 
 /** How a cell stands: in use at this step, settled for good, or out of the running. */
@@ -303,8 +303,9 @@ function windowSum(a: number[], size: number): Run {
   let total = a.slice(0, size).reduce((sum, x) => sum + x, 0);
   let [best, from] = [total, 0];
   const show = (end: number, line: string, say: string) => r.step(line, say, [row("a", a, { lit: between(end - size + 1, end + 1) }, { end })]);
+  r.step("start", `Find the best sum of ${times(size, "value")} in a row. Add up the first window once, then change that sum as the window slides.`, [row("a", a)]);
   r.count("Additions and subtractions", size - 1);
-  show(size - 1, "start", `The first ${size === 1 ? "value is" : `${size} add up to`} ${total}. That is the best so far.`);
+  show(size - 1, "first", `The first ${size === 1 ? "value is" : `${size} add up to`} ${total}. That is the best so far.`);
   for (let end = size; end < a.length; end++) {
     const [old, before] = [a[end - size]!, total];
     total += a[end]! - old;
@@ -342,6 +343,7 @@ function longestUnique(s: string): Run {
   return { steps: r.steps, result: String(best) };
 }
 
+const toDo = (operations: Operation[], size: number) => `An empty table with ${size} slots. To do: ${operations.map(({ does, key }) => `${does} ${key}`).join(", ")}.`;
 const saidOf = (does: string, key: number) => (does === "put" ? `Put ${key} in` : does === "get" ? `Look for ${key}` : `Delete ${key}`);
 
 function chaining({ operations, size }: Extract<Asked, { size: number; operations: unknown }>): Run {
@@ -349,6 +351,7 @@ function chaining({ operations, size }: Extract<Asked, { size: number; operation
   const table = Array.from({ length: size }, (): number[] => []);
   const got: string[] = [];
   const show = (line: string, say: string, lit: Lists["lit"]) => r.step(line, say, [], { name: "table", lists: table, ...(lit ? { lit } : {}) });
+  show("start", toDo(operations, size), undefined);
   for (const { does, key } of operations) {
     const list = key % size;
     const chain = table[list]!;
@@ -384,6 +387,7 @@ function probing({ operations, size }: Extract<Asked, { size: number; operations
   const table: (number | string | null)[] = Array(size).fill(null);
   const got: string[] = [];
   const show = (line: string, say: string, i?: number) => r.step(line, say, [row("table", table, { lit: (k) => k === i, dim: (k) => table[k] === GONE }, i === undefined ? {} : { i })]);
+  show("start", toDo(operations, size));
   for (const { does, key } of operations) {
     let free: number | null = null;
     let at: number | null = null;
@@ -400,11 +404,12 @@ function probing({ operations, size }: Extract<Asked, { size: number; operations
         isOver = true;
       } else if (there === key) {
         at = i;
-        show("found", `Slot ${i} has ${key}.`, i);
+        show("found", "That is the key.", i);
         isOver = true;
       } else if (there === GONE && free === null) {
         free = i;
-        show("gone", `${does === "put" ? `${key} could go here, but it` : "The key"} may still be further on, so the search doesn't stop.`, i);
+        const isLast = step === size - 1;
+        show("gone", does === "put" ? `${key} could go here${isLast ? "" : ", but it may be further on already, so the search goes on"}.` : isLast ? "It was the last slot to look at." : `${key} may still be further on, so the search goes on.`, i);
       }
     }
     if (!isOver) show("full", `Every slot was looked at: ${key} isn't there.`, i);

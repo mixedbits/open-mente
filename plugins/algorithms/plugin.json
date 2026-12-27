@@ -22,7 +22,7 @@
     "tools": [
       {
         "name": "trace",
-        "description": "Every step of one run, its result and its operations counted. block: the rows of an algorithms.run figure, as in its help.",
+        "description": "Every step of one run, its result and its operations counted. block: rows such as run: quick and input: 5 2 9 1 7, each on its own line. run is insertion, selection, bubble, merge, quick, counting, radix, binary-search or pair-sum (with a row target: 7), longest-unique, window-sum, hash-chaining or hash-probing (with a row size: 3).",
         "arguments": { "block": "string" },
         "givesAnswer": true
       }

@@ -65,13 +65,16 @@ export function picture({ steps }: Run, index: number, width: number, dark: bool
 }
 
 const listed = (cells: Row["cells"]) => cells.map((cell) => cell ?? "_").join(" ");
-/** What a step shows, for who can't see it. */
-export function wordsOf({ steps }: Run, index: number): string {
-  const { say, rows, lists, counts } = steps[index]!;
+/** What a step's picture shows, for who can't see it. */
+export function stateOf({ steps }: Run, index: number): string {
+  const { rows, lists } = steps[index]!;
   return [
-    say,
     ...rows.map((row) => `${row.name}: ${listed(row.cells)}${Object.entries(row.at ?? {}).map(([name, at]) => `, ${name} = ${at}`).join("")}.`),
     ...(lists ? [`${lists.name}: ${lists.lists.map((list, i) => `${i}: ${list.join(" ") || "empty"}`).join("; ")}.`] : []),
-    `So far: ${Object.entries(counts).map(([name, n]) => `${name.toLowerCase()} ${n}`).join(", ")}.`,
   ].join(" ");
+}
+/** A step in words: what it does, its state and its counts. */
+export function wordsOf(run: Run, index: number): string {
+  const { say, counts } = run.steps[index]!;
+  return `${say} ${stateOf(run, index)} So far: ${Object.entries(counts).map(([name, n]) => `${name.toLowerCase()} ${n}`).join(", ")}.`;
 }
