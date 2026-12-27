@@ -27,7 +27,7 @@ export interface Practice {
   isHelped: boolean;
   /** The input typed last for this card. */
   input: string[];
-  /** Every card met, the latest last: whether it was right at the first try. */
+  /** Every card met, the latest last: whether it was done without help or a wrong answer. */
   met: [string, boolean][];
 }
 
@@ -47,7 +47,7 @@ export function practiceIn(kept: unknown, chance?: () => number): Practice {
   const known = (id: unknown) => typeof id === "string" && (problem.has(id) || flaw.has(id));
   const isMet = Array.isArray(met) && met.every((each) => Array.isArray(each) && known(each[0]) && typeof each[1] === "boolean");
   const texts = (all: unknown): all is string[] => Array.isArray(all) && all.length < 10 && all.every((each) => typeof each === "string");
-  const isWhole = isMet && Array.isArray(round) && round.length === ROUND.length && round.every(known) && Number.isInteger(at) && (at as number) >= 0 && (at as number) <= round.length && Number.isInteger(done) && (done as number) >= 0 && (done as number) <= 2 && texts(tried) && texts(input) && typeof isHelped === "boolean";
+  const isWhole = isMet && Array.isArray(round) && round.length === ROUND.length && round.every(known) && Number.isInteger(at) && (at as number) >= 0 && (at as number) <= round.length && Number.isInteger(done) && (done as number) >= 0 && (done as number) <= (at === round.length || !("problem" in cardOf(round[at as number])) ? 1 : 2) && texts(tried) && texts(input) && typeof isHelped === "boolean";
   return isWhole ? { round, at, done, tried, isHelped, input, met } as Practice : newRound(isMet ? (met as Practice["met"]) : [], chance);
 }
 
@@ -76,7 +76,7 @@ export function interviewWords(practice: Practice): string {
   if (practice.at >= practice.round.length) {
     const all = results(practice);
     const missed = all.filter(({ isRight }) => !isRight).map(({ id }) => nameOfCard(id));
-    return `Interview practice. The learner has finished a round: ${all.length - missed.length} of ${all.length} right at the first try.${missed.length ? ` With help or more tries: ${missed.join("; ")}.` : ""}`;
+    return `Interview practice. The learner has finished a round: ${all.length - missed.length} of ${all.length} without help.${missed.length ? ` With help, or after a wrong answer: ${missed.join("; ")}.` : ""}`;
   }
   const card = cardOf(practice.round[practice.at]!);
   const place = `Interview practice, card ${practice.at + 1} of ${practice.round.length}.`;

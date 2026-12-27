@@ -43,14 +43,15 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
     element.setAttribute("role", "status");
     const said = made("p");
     element.append(said);
-    return { element, say: (text: string, as = "") => { said.textContent = text; said.className = as; } };
-  };
-  /** Room for the longest of what will be said, so that what is pressed stays where it is. */
-  const makeRoom = (element: HTMLElement, say: (text: string) => void, all: string[]) => {
-    element.style.minHeight = "";
-    const now = element.textContent!;
-    element.style.minHeight = `${Math.max(...all.map((text) => (say(text), element.offsetHeight)))}px`;
-    say(now);
+    const say = (text: string, as = "") => { said.textContent = text; said.className = as; };
+    /** Room for the longest of what will be said, so that what is pressed stays where it is. */
+    const makeRoom = (all: string[]) => {
+      const [now, as] = [said.textContent!, said.className];
+      element.style.minHeight = "";
+      element.style.minHeight = `${Math.max(...all.map((text) => (say(text), element.offsetHeight)))}px`;
+      say(now, as);
+    };
+    return { element, say, makeRoom };
   };
   let measure = () => {};
 
@@ -64,7 +65,7 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
       group.setAttribute("role", "group");
       group.setAttribute("aria-label", ask);
       const buttons = optionsOf(problem, question).map((option) => button(option, () => {
-        if (question !== practice.done) return;
+        if (question !== practice.done || practice.tried.includes(option)) return;
         const isRight = option === rightOf(problem, question);
         go(answered(practice, isRight, option));
         if (!isRight) talk.say(`${option} isn't it. ${question === 0 ? clue : "Count how often each thing is looked at, and what each look takes."}`, "bad");
@@ -93,7 +94,7 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
       foots.querySelector("button")!.disabled = !isDone(practice);
     };
     card.append(made("p", say, "problem"), heads[0]!, trays[0]!.group, heads[1]!, trays[1]!.group, talk.element, foots);
-    measure = () => makeRoom(talk.element, talk.say, [...right, ...optionsOf(problem, 0).map((option) => `${option} isn't it. ${clue}`)]);
+    measure = () => talk.makeRoom([...right, ...optionsOf(problem, 0).map((option) => `${option} isn't it. ${clue}`)]);
   }
 
   function showFlaw(flaw: Flaw) {
@@ -110,12 +111,17 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
       const label = made("label", name, "field");
       const input = Object.assign(made("input"), { type: "text", value: given[i] ?? "", maxLength: 80, autocomplete: "off", spellcheck: false });
       input.setAttribute("autocapitalize", "off");
-      input.onkeydown = ({ key }) => key === "Enter" && run();
+      input.onkeydown = (event) => {
+        if (event.key !== "Enter") return;
+        // Or the same press would go on to "Next card", which has the focus by then.
+        event.preventDefault();
+        run();
+      };
       label.append(input);
       return { label, input };
     });
     const table = made("dl");
-    const row = (name: string) => { const value = made("dd"); table.append(made("dt", name), value); return value; };
+    const row = (name: string) => { const value = Object.assign(made("dd"), { tabIndex: 0 }); table.append(made("dt", name), value); return value; };
     const [should, gives] = [row(flaw.slow ? "Make it take" : "It should give"), row(flaw.slow ? "It takes" : "It gives")];
     const broken = `${flaw.slow ? "That is slow enough." : "That breaks it."} ${flaw.why}`;
     /** What the code does with what is typed: null when it can't be read. */
@@ -136,9 +142,10 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
     const run = () => {
       const input = fields.map(({ input }) => input.value.trim());
       const outcome = judge(input);
-      if (!outcome) return;
+      // Once it is broken, more may be tried: what broke it is what is kept.
+      if (!outcome || isDone(practice)) return;
       // Looking for it isn't being wrong: any number of inputs may be tried.
-      const isFound = outcome.isBroken && !isDone(practice);
+      const isFound = outcome.isBroken;
       go(isFound ? answered({ ...practice, input }, true, "") : { ...practice, input });
       if (isFound) foots.querySelector("button")!.focus({ preventScroll: true });
     };
@@ -160,7 +167,7 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
     const both = made("div", "", "both");
     both.append(side, figure);
     card.append(made("p", flaw.say, "problem"), both);
-    measure = () => makeRoom(talk.element, talk.say, [broken, flaw.hint, "Going round one of these circles costs less each time, so there is no least cost. Try another."]);
+    measure = () => talk.makeRoom([broken, flaw.hint, "Going round one of these circles costs less each time, so there is no least cost. Try another."]);
     should.textContent = gives.textContent = "–";
     if (practice.input.length) judge(practice.input);
   }
@@ -170,12 +177,12 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
     const list = made("ul", "", "ends");
     list.append(...all.map(({ id, isRight }) => {
       const each = made("li", nameOfCard(id));
-      each.prepend(made("b", isRight ? "First try" : "With help", isRight ? "right" : "wrong"));
+      each.prepend(made("b", isRight ? "Unaided" : "With help", isRight ? "right" : "wrong"));
       return each;
     }));
     draw = () => {};
     measure = () => {};
-    card.append(heading(`${all.filter(({ isRight }) => isRight).length} of ${all.length} at the first try.`), list, made("p", "Cards you haven't met come first, then those that took help."), foot(button("Another round", () => { go(newRound(practice.met)); find(".ask").focus({ preventScroll: true }); }, "sim-play go"), ...leave()));
+    card.append(heading(`${all.filter(({ isRight }) => isRight).length} of ${all.length} without help.`), list, made("p", "Cards you haven't met come first, then those that took help."), foot(button("Another round", () => { go(newRound(practice.met)); find(".ask").focus({ preventScroll: true }); }, "sim-play go"), ...leave()));
   }
 
   let shown = "";
@@ -196,5 +203,12 @@ export function showInterview(root: HTMLElement, { dark, graded, kept, keep, bac
   };
   place();
   draw();
-  return { close() {}, remember };
+  let width = card.clientWidth;
+  const watch = new ResizeObserver(() => {
+    if (card.clientWidth === width) return;
+    width = card.clientWidth;
+    measure();
+  });
+  watch.observe(card);
+  return { close: () => watch.disconnect(), remember };
 }

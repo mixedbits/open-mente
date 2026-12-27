@@ -106,5 +106,5 @@ A question is a figure with a row `ask`, which only the plugin writes. It is kep
 | `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
 
-`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own, and `growth.test.ts` most counts of the charts. `interview.test.ts` needs `python3` too: it holds what is said of each piece of broken code to what the Python does. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
+`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own, and `growth.test.ts` most counts of the charts. `interview.test.ts` needs `python3` too: it holds what is said of each piece of code that gives wrong answers to what the Python does. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
 To check the built plugin: `node packages/gateway/scripts/conform.ts plugins/algorithms/dist plugins/algorithms/scripts/figures.txt`.

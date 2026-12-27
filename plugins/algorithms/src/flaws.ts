@@ -26,7 +26,11 @@ const wrong = (why: string): never => {
   throw new Unreadable(why);
 };
 
-function read(text: string, { name, reads, least = -99, most = 99, atMost = 10, isSorted }: Flaw["fields"][number]): unknown {
+function read(typed: string, { name, reads, least = -99, most = 99, atMost = 10, isSorted }: Flaw["fields"][number]): unknown {
+  // As they come from a phone's keyboard, or from the Python shown.
+  let text = typed.replace(/[−–—]/g, "-").replace(/["'“”‘’]/g, "");
+  if (reads === "spans") text = text.replace(/(\d)\s*[-,]\s*(\d+)\s*\)/g, "$1-$2 ").replace(/(\d)\s*-\s*(?=\d)/g, "$1-");
+  if (reads === "arrows" || reads === "weighted") text = text.replace(/\s*(?:->|→|>)\s*/g, ">").replace(/\s*:\s*/g, ":");
   const words = text.replace(/[[\](),;]/g, reads === "brackets" ? "$&" : " ").trim().split(/\s+/).filter(Boolean);
   const whole = (word: string) => {
     const value = /^[-+]?\d{1,4}$/.test(word) ? Number(word) : NaN;
@@ -38,7 +42,7 @@ function read(text: string, { name, reads, least = -99, most = 99, atMost = 10, 
     case "keys": {
       const all = some(words).map(whole);
       if (isSorted && all.some((x, i) => i > 0 && x < all[i - 1]!)) wrong(`${name} must be in order, smallest first: the code may count on that.`);
-      if (reads === "keys" && new Set(all).size < all.length) wrong(`Each key of ${name} must be there once.`);
+      if (reads === "keys" && new Set(all).size < all.length) wrong(`${name} takes each number once.`);
       return all;
     }
     case "number":
@@ -56,9 +60,15 @@ function read(text: string, { name, reads, least = -99, most = 99, atMost = 10, 
       });
     case "arrows":
     case "weighted": {
-      const block = `run: bellman-ford\ninput: ${words.join(" ")}`;
-      const { edges, nodes } = readBlock(block) as { edges: Edge[]; nodes: string[] };
-      if (edges.some(({ isOneWay }) => !isOneWay)) wrong(`Write each arrow with >, such as ${reads === "arrows" ? "A>B" : "A>B:4"}.`);
+      if (!words.length || words.length > 12) wrong(`${name} needs 1 to 12, not ${words.length}.`);
+      const names = words.flatMap((word) => {
+        const [, a, b, cost] = /^([a-z0-9]{1,3})>([a-z0-9]{1,3})(?::(.+))?$/i.exec(word) ?? wrong(`"${word.slice(0, 12)}" isn't an arrow such as ${reads === "arrows" ? "A>B" : "A>B:4"}.`);
+        if (a === b) wrong(`${word}: an arrow from a node to itself isn't taken here.`);
+        if (cost !== undefined) reads === "weighted" ? whole(cost) : wrong(`These arrows have no costs: write ${a}>${b}.`);
+        return [a, b];
+      });
+      if (new Set(names).size > 8) wrong(`${name} takes 8 nodes at most, not ${new Set(names).size}.`);
+      const { edges, nodes } = readBlock(`run: bellman-ford\ninput: ${words.join(" ")}`) as { edges: Edge[]; nodes: string[] };
       return { edges, nodes, start: edges[0]!.from };
     }
   }
@@ -127,7 +137,7 @@ export const FLAWS: Flaw[] = [
     return best`,
     fields: [{ name: "a", reads: "numbers" }],
     works: ["2 -5 4 3"], breaks: ["-3 -1 -2"],
-    hint: "What is the least it can ever give back?", why: "It starts from 0, which is the sum of no numbers at all. When every number is below 0, the best is the greatest of them. It should start from a[0].",
+    hint: "What is the least it can ever give back?", why: "It starts from 0, which is the sum of no numbers at all. When every number is below 0, the best is the greatest of them. It should start from a[0], and take the greater of now + x and x.",
     gives(a: number[]) {
       let [best, now] = [0, 0];
       for (const x of a) best = Math.max(best, (now = Math.max(now + x, 0)));

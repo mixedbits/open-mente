@@ -103,13 +103,24 @@ describe("code to break", () => {
     ["greedy-coins", ["0 1", "5"], /from 1 to 99/],
     ["first-start", ["9-9"], /end after/],
     ["first-start", ["9"], /isn't a meeting/],
-    ["no-seen", ["A-B"], /with >/],
+    ["no-seen", ["A-B"], /isn't an arrow such as A>B\./],
+    ["no-seen", [""], /1 to 12, not 0/],
+    ["no-seen", ["A>B:4"], /no costs/],
+    ["no-seen", ["A>A"], /to itself/],
+    ["no-seen", ["A>B C>D E>F G>H I>J"], /8 nodes at most, not 10/],
+    ["below-zero", [Array(13).fill("A>B").join(" ")], /1 to 12, not 13/],
+    ["below-zero", ["A>B:-100"], /from -99 to 99, not "-100"/],
     ["below-zero", ["A>B:-2 B>A:1"], /no least cost/],
     ["slow-hash", ["7 7"], /once/],
     ["start-back", ["a b"], /letters/],
   ])("%s says what is wrong with %j", (id, texts, why) => {
     expect(() => tryIt(FLAWS.find((flaw) => flaw.id === id)!, texts)).toThrow(why);
   });
+});
+
+it("takes what comes from a phone's keyboard, or looks like the Python", () => {
+  const args = (id: string, ...texts: string[]) => JSON.stringify(argsOf(FLAWS.find((flaw) => flaw.id === id)!, texts));
+  for (const [id, one, other] of [["best-part", "[−3, –1]", "-3 -1"], ["start-back", '"abba"', "abba"], ["bracket-count", "'([)]'", "([)]"], ["first-start", "[(9, 11), (10, 12)]", "9-11 10-12"], ["first-start", "9 – 11, 10—12", "9-11 10-12"], ["no-seen", "A > B, B→A", "A>B B>A"], ["below-zero", "A -> B : −2", "A>B:-2"]] as const) expect(args(id, one), one).toBe(args(id, other));
 });
 
 describe("a round", () => {
@@ -120,6 +131,8 @@ describe("a round", () => {
       expect(options).toContain(rightOf(problem, question));
     }
     expect(new Set([...PROBLEMS, ...FLAWS].map(({ id }) => id)).size).toBe(PROBLEMS.length + FLAWS.length);
+    // Nor is any cost that is right more than once.
+    for (const cost of new Set(PROBLEMS.map(({ costs }) => costs[0]))) if (PROBLEMS.filter(({ costs }) => costs[0] === cost).length > 1) expect(PROBLEMS.filter(({ costs }) => costs.indexOf(cost) > 0).length, cost).toBeGreaterThan(0);
     // No pattern is only ever offered where it is right, which would tell it.
     for (const pattern of new Set(PROBLEMS.map(({ patterns }) => patterns[0]))) expect(PROBLEMS.some(({ patterns }) => patterns.indexOf(pattern) > 0), pattern).toBe(true);
   });
@@ -156,7 +169,7 @@ describe("a round", () => {
     const start = newRound([], chance);
     const end = play(start, (id) => id !== start.round[0]);
     expect(results(end).map(({ isRight }) => isRight)).toEqual([false, true, true, true, true, true]);
-    expect(interviewWords(end)).toContain("5 of 6 right at the first try.");
+    expect(interviewWords(end)).toContain("5 of 6 without help.");
     for (const { id, patterns, why } of PROBLEMS) {
       const words = interviewWords({ ...start, round: [id, ...start.round.slice(1)] });
       expect(words).not.toContain(patterns[0]);
@@ -173,7 +186,7 @@ describe("a round", () => {
   it("what was kept is taken up again, and what makes no sense isn't", () => {
     const now = answered(newRound([], chance), false, "Stack");
     expect(practiceIn(JSON.parse(JSON.stringify(now)))).toEqual(now);
-    for (const junk of [null, "x", [], { ...now, at: 99 }, { ...now, round: ["x"] }, { ...now, round: now.round.map(() => "__proto__") }, { ...now, tried: [1] }, { ...now, met: [["x", true]] }, { ...now, done: -1 }]) expect(practiceIn(junk, chance).at).toBe(0);
+    for (const junk of [null, "x", [], { ...now, at: 99 }, { ...now, round: ["x"] }, { ...now, round: now.round.map(() => "__proto__") }, { ...now, tried: [1] }, { ...now, met: [["x", true]] }, { ...now, done: -1 }, { ...now, round: [FLAWS[0]!.id, ...now.round.slice(1)], done: 2 }]) expect(practiceIn(junk, chance).at).toBe(0);
     expect(practiceIn({ met: [["maze", true]] }, chance).met).toEqual([["maze", true]]);
   });
 

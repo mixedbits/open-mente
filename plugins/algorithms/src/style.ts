@@ -97,9 +97,10 @@ export function style(dark: boolean): string {
   .field{display:flex;align-items:center;gap:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600}
   .field input{flex:1;min-width:0;min-height:38px;box-sizing:border-box;padding:0 10px;border:1px solid ${c.edge};border-radius:9px;background:${c.tile};color:inherit;font:inherit;font-weight:500}
   .field input:focus-visible{outline:2px solid ${c.accent};outline-offset:2px}
-  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:12px 0 0;font-variant-numeric:tabular-nums}
+  dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 12px;margin:12px 0 0;font-variant-numeric:tabular-nums}
   dt{color:${c.muted}}
-  dd{margin:0;font-weight:650;overflow-wrap:anywhere}
+  dd{height:34px;margin:0;font-weight:650;white-space:nowrap;overflow:auto hidden;scrollbar-width:thin}
+  dd:focus-visible{outline:2px solid ${c.accent};outline-offset:-2px}
   .ends{margin:10px 0 12px;padding:0;list-style:none}
   .ends li{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid ${c.line}}
   .ends b{flex:0 0 72px;font-weight:650;color:${c.doneEdge}}
