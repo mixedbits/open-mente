@@ -7,7 +7,7 @@ export const getWidget = (block: string) => call<{ widget: WidgetView | null }>(
 /** Runs Python for a figure, in the checker's sandbox. */
 export const runWidgetPython = (block: string, code: string) => call<{ answer: unknown }>("/api/widget/python", { block, data: code }).then((r) => r.answer);
 /** What a figure asks its plugin; the answer is in the plugin's own form. */
-export const askWidget = (block: string, data: unknown) => call<{ answer: unknown }>("/api/widget/ask", { block, data }).then((r) => r.answer);
+export const askWidget = (block: string, data: unknown, extended?: true) => call<{ answer: unknown }>("/api/widget/ask", { block, data, extended }).then((r) => r.answer);
 /** What a plugin's figures keep for good: all of it, and one record kept, or removed with null. */
 export const widgetRecords = (block: string) => call<{ records: unknown[] }>("/api/widget/records", { block, data: null }).then((r) => r.records);
 export const recordWidget = (block: string, id: string, data: unknown) => call<{ ok: true }>("/api/widget/record", { block, id, data });

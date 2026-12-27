@@ -24,15 +24,18 @@ export function questionAt(block: string, step: number): Question | undefined {
   };
 }
 
-export async function advice(block: string, step: number, time: number) {
+export async function advice(block: string, step: number, time: number, deep = false) {
   const question = questionAt(block, step);
   if (!question) return null;
-  const solved = await solve(question, time);
+  // The complete tree is large. Bound it to an opening decision or the first bet.
+  if (deep && (question.board.length !== 3 || question.moves[1]!.some(move => move.startsWith("r")))) return null;
+  const solved = await solve(question, time, deep);
+  if (deep && solved?.betsTo !== 3) return null;
   if (!solved) return null;
   const assumptions =
     "Heads-up Hold’em, effective stacks, ranges inferred from bets since the blinds. " +
     (solved.street === 1 && solved.betsTo === 3
-      ? "Prepared flop with river betting. "
+      ? "Includes river betting. "
       : solved.street
         ? "Flop model checks down the river. "
         : "") +

@@ -1,3 +1,4 @@
+import { deepControl } from "./deep.ts";
 import { background } from "./background.ts";
 import { controlStyles } from "@openmente/simulation-sdk/controls";
 import { buildTable } from "./build-table.ts";
@@ -12,6 +13,7 @@ import { theme } from "./theme.ts";
 
 export type Reply = NonNullable<ReturnType<typeof practice>>;
 export interface App {
+  analyze?(data: unknown): Promise<unknown>;
   ask(data: unknown): Promise<unknown>;
   keep(state: unknown, words: string): void;
   record(id: string, data: unknown): void;
@@ -89,6 +91,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   // A key held down presses once, and doesn't go on to the next decision.
   main.addEventListener("keydown", (event) => event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement && event.preventDefault());
   const analyze = background(app.ask);
+  let deepRow: HTMLElement | undefined;
   let isBusy = false;
   let wasPicking = false;
   const leaving = () => (leave ? [button(leave.text, leave.act)] : []);
@@ -104,6 +107,10 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   async function send(action: string, game?: unknown, more = {}) {
     if (isBusy) return;
     isBusy = true;
+    // Detach before the worker returns: the old controls can otherwise
+    // outlive the next save while its actions are being animated.
+    deepRow?.remove();
+    deepRow = undefined;
     analyze(main, "", -1, "", () => {});
     const hadFocus = controls.contains(document.activeElement);
     wasPicking = hadFocus && document.activeElement instanceof HTMLSelectElement;
@@ -122,6 +129,10 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       const news = await show(reply, action === "resume");
       if (!main.isConnected) return;
       tell(reply, hadFocus);
+      if (!leave && !reply.result) {
+        deepRow = deepControl(app.analyze, reply.block, reply.words, keep, () => analyze(main, "", -1, "", () => {}));
+        if (deepRow) controls.append(deepRow);
+      }
       if (chosen) panel.querySelector<HTMLElement>(`[data-key="${chosen}"]`)?.focus({ preventScroll: true });
       // Back from a replay, whose button is gone.
       if (opened && action === "resume") controls.querySelector<HTMLElement>("[aria-expanded=true]")?.focus({ preventScroll: true });
@@ -288,7 +299,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   function builder(game: Reply["game"]) {
     const keep = (words: string) => app.keep({ game }, words);
     const again = () => playTable(root, dark, { action: "resume", state: game }, app);
-    buildTable(root, dark, { ask: app.ask, record: app.record, records: app.records, say: keep }, again, (block, step, act) =>
+    buildTable(root, dark, { ask: app.ask, ...(app.analyze ? { analyze: app.analyze } : {}), record: app.record, records: app.records, say: keep }, again, (block, step, act) =>
       playTable(root, dark, { action: "from", block, step }, { ...app, keep: (_, words) => keep(words) }, { text: "Back to the hand", act }));
   }
   /** In 2–7: which cards go. */

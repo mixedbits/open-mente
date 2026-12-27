@@ -93,7 +93,7 @@ export type PluginRequest =
   /** Whether an answer is right: `{ score, feedback }`, from 0 to 1 and in words. `description` is the exercise's key, `answer` what the figure gave. */
   | { id: number; method: "grade"; kind: string; description: Data; task: string; answer: Data }
   /** What its figure on the page asks, in the plugin's own form; the learner is waiting. */
-  | { id: number; method: "ask"; kind: string; data: Data };
+  | { id: number; method: "ask"; kind: string; data: Data; extended?: true };
 
 export type PluginReply = { id: number; result: Data } | { id: number; error: string };
 export type PluginHandler = (request: PluginRequest) => Data | Promise<Data>;

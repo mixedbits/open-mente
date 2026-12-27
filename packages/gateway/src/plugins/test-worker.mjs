@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 const request = JSON.parse(readFileSync(0, "utf8"));
 let result;
 switch (request.method) {
+  case "ask":
+    if (request.data === "long") await new Promise((resolve) => setTimeout(resolve, 6300));
+    result = request.extended ?? false;
+    break;
   case "facts":
     result = { facts: "A point has two coordinates.", process: process.pid, environment: Object.keys(process.env) };
     break;

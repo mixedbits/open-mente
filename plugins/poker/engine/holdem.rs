@@ -27,6 +27,8 @@ struct Asked {
     ante: f64,
     stack: f64,
     seconds: f64,
+    #[serde(default)]
+    river_bets: bool,
     hand: Option<String>,
     #[serde(default)]
     board: Vec<String>,
@@ -479,7 +481,7 @@ fn solve(asked: &Asked) -> Result<Value, String> {
         let moves = asked.moves.get(if asked.ranges.is_some() { street - first } else { street }).map_or(&[][..], |each| each);
         let is_asked = street == last;
         // From the flop, bets on the river too would take half a minute.
-        let bets_to = if street == 1 { 2 } else { 3 };
+        let bets_to = if street == 1 && !asked.river_bets { 2 } else { 3 };
         let here = Street { street, bets_to, close: if !is_asked { 2.0 } else if street == 1 { CLOSE_FLOP } else { CLOSE }, is_asked, board: &asked.board[..street + 2], moves, pot, stack, big: asked.big };
         if let Some(hand) = &asked.hand {
             // Whoever is asked about may have come here with a hand that seldom does. It is solved all the same.

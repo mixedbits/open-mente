@@ -143,8 +143,7 @@ The host withholds the analysis tools during guarded questions.
 
 ## The solver
 
-The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. Nothing
-asks it yet: the tutor is next, then the opponent (PKR6 in [`PLAN.md`](../../PLAN.md)). On any other computer the plugin works as it did.
+The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. The practice opponent has a separate benchmark gate (PKR6 in [`PLAN.md`](../../PLAN.md)). Prepared results also work without a native executable.
 
 ## Optional graded river exercise
 
@@ -225,3 +224,15 @@ answer in time, stick to verifiable facts such as the price of a call. Multiway
 starts, antes and positions without a betting history are outside this model.
 Run `CHECK_SOLVER=1 node plugins/poker/scripts/play.mjs` from the repository root
 to verify a real background answer on a supported computer.
+
+### Include river bets
+
+In standalone Hold’em practice or while building a two-player hand, choose
+**Include river bets** on the flop, before the first raise. The acting seat’s
+cards must be known. The plugin checks prepared results first. On another board
+it can use several GB of memory and up to two minutes. Only one extended
+calculation runs at a time. Playing on discards the reply. If the solver cannot
+meet the accuracy threshold, it gives no recommendation.
+
+This requires an app with `openmente.analyze` and an available native solver
+for unprepared positions. The fast background and tutor time limits are unchanged.

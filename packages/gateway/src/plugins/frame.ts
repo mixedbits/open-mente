@@ -91,6 +91,11 @@ const openmente = (() => {
   return Object.freeze({
     onShow(given) { draw = given; run(); },
     ask(data) { return wait("ask", { data }); },
+    analyze(data) {
+      if (!shown?.started || shown.graded || !navigator.userActivation?.isActive)
+        return Promise.reject(new Error("Start analysis from the open table."));
+      return wait("ask", { data, extended: true });
+    },
     python(code) { return wait("python", { code: String(code) }); },
     records() { return wait("records", {}); },
     record(id, data) { say("record", { key: String(id), data }); },

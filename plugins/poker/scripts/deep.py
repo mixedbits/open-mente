@@ -8,9 +8,6 @@ import sys
 poker = Path(__file__).resolve().parents[1]
 repo = Path(sys.argv[1]).resolve()
 source = (poker / 'engine/holdem.rs').read_text()
-limit = "let bets_to = if street == 1 { 2 } else { 3 };"
-assert limit in source
-source = source.replace(limit, "let bets_to = 3;")
 marker = 'found["betsTo"] = json!(bets_to);'
 assert marker in source
 source = source.replace(marker, marker + """
@@ -34,7 +31,7 @@ for stack, pre, flop, cards in [
 ]:
     spot = dict(stack=stack, small=1, big=2, moves=[pre, flop], board=[cards[i:i+2] for i in (0,2,4)])
     solved = json.loads(subprocess.check_output([repo / "target/release/deep"],
-        cwd=poker / "engine", input=json.dumps(dict(**spot, seconds=90)).encode(),
+        cwd=poker / "engine", input=json.dumps(dict(**spot, seconds=90, river_bets=True)).encode(),
         env=dict(os.environ, RAYON_NUM_THREADS="4")))
     assert solved["betsTo"] == 3 and solved["off"] < 2, solved.get("off")
     print(cards, solved["off"], len(solved["hands"]), flush=True)

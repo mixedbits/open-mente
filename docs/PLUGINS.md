@@ -158,7 +158,7 @@ Every request has an `id` and a `method`; the reply is `{ id, result }`, or `{ i
 | `exercises` | `kind`, `task`, `topics` (those of its own the concept's title holds), `count`, `difficulty` (1 to 3), `avoid`: the blocks of those the learner had | a list, as below; fewer when there are no more |
 | `grade` | `kind`, `task`, `description`: the exercise's `key`, `answer`: what the figure gave | `{ score, feedback }`: from 0 to 1, and words for the learner |
 
-- **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them (**6** for `ask`, from OpenMente 0.4.0: there the learner has made a move and waits). Past that the app goes on
+- **It is started for each request, and stopped after.** It keeps nothing in memory between two, and has **2 seconds** in all, its start among them (**6** for an ordinary `ask`, **120** for an explicit standalone `analyze` request). Past that the app goes on
   without it. Three failures in a row and it is left alone for five minutes.
 - **A check sends a text back to be written again, once.** So a note that is itself wrong costs a right text: when the code isn't sure, say nothing. A tutor's reply is
   read as it comes and isn't written again: the notes stand under it, for the learner to read ("Checked by the Chess plugin: …").
@@ -175,6 +175,7 @@ from `data:`: draw with SVG or a canvas. It is as high as what it draws, up to 1
 |---|---|
 | `onShow(draw)` | `draw(root, { kind, block, dark, graded, started, answer, kept, latest })` draws into `root`. When it throws, the figure's picture stays |
 | `give(text)` | In an exercise of the plugin's own: the learner's answer, in words they can read (`Nf3`). Again at each change, and `""` when it is taken back |
+| `analyze(data)` | From a click in the standalone figure only. Sends `ask` with `extended: true` for up to two minutes. One such calculation can run at once. Check that the function exists on older apps. Discard results if the learner moved on. |
 | `ask(data)` | A promise of the worker's answer to `ask`. It rejects with the app's words to show the learner: it is refused, or the worker failed |
 | `python(code)` | From OpenMente 0.8.2, so see that `openmente.python` is there. Runs Python where it reaches nothing, code the learner typed too: a promise of what it leaves in `result` (plain JSON, 60,000 characters), within 3 seconds. The code: 30,000 characters. One run at a time in the whole app, and another is refused meanwhile: run them one after another, or in one. Give a whole number over 2^53 as text. It rejects with the app's words, or with Python's own last line. A fresh start each time. Never run a learner's code in the worker |
 | `keep(state, words)` | Keeps this figure as it is now: there as `kept` when it is shown again, and as `latest` in the plugin's other figures. `words` is what the tutor is told: 2,000 characters, and over 4,000 nothing is kept |
