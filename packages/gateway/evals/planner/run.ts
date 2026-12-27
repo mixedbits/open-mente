@@ -58,7 +58,7 @@ for (const file of files) {
     status: "active",
     createdAt: fx.today,
     updatedAt: fx.today,
-    language: "en",
+    language: "en-US",
     integrity: fx.goal.integrity ?? "feedback",
     ...fx.goal,
     why: fx.goal.why ?? null,
@@ -67,7 +67,7 @@ for (const file of files) {
     selfEstimateNote: fx.goal.selfEstimateNote ?? null,
     targetNote: fx.goal.targetNote ?? null,
   };
-  const profile = { name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: Math.round(fx.profileWeeklyHours * 60) }] };
+  const profile = { name: null, language: "en-US", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: Math.round(fx.profileWeeklyHours * 60) }] };
   const started = Date.now();
   process.stdout.write(`\n▶ ${fx.name} … `);
   try {

@@ -1,3 +1,4 @@
+import { DEFAULT_LANGUAGE } from "../learner/language.ts";
 import { StateError, type Goal, type Store, type TargetLevel } from "../state/store.ts";
 import { level, levelsHeld } from "./text.ts";
 import { ladder, ladderStart } from "./ladders.ts";
@@ -79,7 +80,7 @@ export function createNextRungGoal(store: Store, subfieldId: string, now: Date =
     targetLevel: targetFor(s, g.rung),
     targetNote: clip(note, 500),
     mode: "relaxed",
-    language: profile?.language ?? "en",
+    language: profile?.language ?? DEFAULT_LANGUAGE,
   });
 }
 

@@ -8,7 +8,7 @@ export type Language = (typeof LANGUAGES)[number];
 export const DEFAULT_LANGUAGE: Language = "en-US";
 
 const RULES: Record<Language, string> = {
-  "en-US": `Language: write in American English (en-US), with American spelling and usage (color, center, practice, organize, gray), whatever spelling the rest of these instructions, the learner's messages or a source uses. Leave as they are: quotations, titles and names, text you are asked to copy, code, and the keywords and field names a format asks for. Words of another language that is being taught or translated stay in that language.`,
+  "en-US": `Language: write in American English (en-US), with American spelling and usage (color, center, practice, organize, gray), whatever spelling the rest of these instructions, the learner's messages or a source uses. Leave as they are: quotations, titles and names, text you are asked to copy, a document's own words when you rebuild or clean them up, code, and the keywords and field names a format asks for. Words of another language being taught are written in that language, and a translation in the language it is asked for in.`,
 };
 
 let here: Store | undefined;
