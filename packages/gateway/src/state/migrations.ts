@@ -1623,4 +1623,8 @@ export const MIGRATIONS: readonly string[] = [
   UPDATE learners SET language = 'en-US';
   UPDATE goals SET language = 'en-US';
   `,
+  // A conversation with the advisor put away, as one with a goal's tutor is.
+  `
+  ALTER TABLE advisor_messages ADD COLUMN archived_at TEXT;
+  `,
 ];

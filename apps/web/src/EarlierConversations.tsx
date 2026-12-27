@@ -1,13 +1,22 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import * as api from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
-import { InlineText, MathText } from "./MathText.tsx";
+import { InlineText } from "./MathText.tsx";
 
 const dayOf = (at: string) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-/** The conversations with a goal's tutor that were archived (AR1): each to read, go on with, or delete. It stands where the conversation does. */
-export function EarlierConversations({ slug, archived, busy, onDeleted, onContinued, onClose }: { slug: string; archived: api.ArchivedConversation[]; /** The tutor is answering in the conversation going on, which can't be put away meanwhile. */ busy: boolean; onDeleted: (left: api.ArchivedConversation[]) => void; onContinued: (now: Pick<api.GoalTutorView, "messages" | "archived">) => void; onClose: () => void }) {
-  const [reading, setReading] = useState<{ which: api.ArchivedConversation; messages: api.GoalMessage[] } | null>(null);
+/** What is done with the archived conversations: a goal's tutor's, or the advisor's. */
+interface Archive<M> {
+  read: (at: string) => Promise<M[]>;
+  /** Go on with one; the one going on is put away in its place. */
+  goOn: (at: string) => Promise<void>;
+  /** Delete one: those left. */
+  remove: (at: string) => Promise<api.ArchivedConversation[]>;
+}
+
+/** The conversations with a goal's tutor (AR1) or the advisor (AR2) that were archived: each to read, go on with, or delete. It stands where the conversation does. */
+export function EarlierConversations<M extends { role: string; text: string }>({ archive, archived, show, busy, onClose }: { archive: Archive<M>; archived: api.ArchivedConversation[]; /** What a message says, as it is shown. */ show: (message: M) => ReactNode; /** The tutor is answering in the conversation going on, which can't be put away meanwhile. */ busy: boolean; onClose: () => void }) {
+  const [reading, setReading] = useState<{ which: api.ArchivedConversation; messages: M[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const attempt = async (work: () => Promise<void>) => {
     setError(null);
@@ -17,14 +26,13 @@ export function EarlierConversations({ slug, archived, busy, onDeleted, onContin
       setError((e as Error).message);
     }
   };
-  const read = (which: api.ArchivedConversation) => attempt(async () => setReading({ which, messages: await api.archivedGoalTutor(slug, which.at) }));
+  const read = (which: api.ArchivedConversation) => attempt(async () => setReading({ which, messages: await archive.read(which.at) }));
   const goOn = (at: string) => attempt(async () => {
-    onContinued(await api.unarchiveGoalTutor(slug, at));
+    await archive.goOn(at);
     onClose();
   });
   const remove = (at: string) => attempt(async () => {
-    const { archived: left } = await api.deleteArchivedGoalTutor(slug, at);
-    onDeleted(left);
+    const left = await archive.remove(at);
     setReading(null);
     if (left.length === 0) onClose();
   });
@@ -42,18 +50,7 @@ export function EarlierConversations({ slug, archived, busy, onDeleted, onContin
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="goal-tutor-thread tutor-log" key={reading?.which.at ?? "list"}>
-        {reading ? reading.messages.map((m) => (
-          <div key={m.id} className={m.role === "user" ? "bubble user" : "bubble assistant"}>
-            <MathText text={m.text} />
-            {m.couldNot && <p className="hint">No change is proposed: {m.couldNot}</p>}
-            {m.proposal && (
-              <div className={`roadmap-proposal ${m.proposal.status}`}>
-                <strong>{{ applied: "Changes made", proposed: "Proposed changes", discarded: "Proposed, and put aside", stale: "Proposed, and not applied" }[m.proposal.status]}</strong>
-                <ul>{m.proposal.lines.map((l, i) => <li key={i}><InlineText text={l} /></li>)}</ul>
-              </div>
-            )}
-          </div>
-        )) : (
+        {reading ? reading.messages.map((m, i) => <div key={i} className={m.role === "user" ? "bubble user" : "bubble assistant"}>{show(m)}</div>) : (
           <ul className="earlier-list">
             {archived.map((c) => (
               <li key={c.at}>
