@@ -35,7 +35,7 @@ describe("Stop tells the gateway; leaving the page doesn't", () => {
   const cases: [string, (signal: AbortSignal) => Promise<unknown>, string][] = [
     ["the research tutor", (signal) => api.askSpaceTutor("paper", { question: "Keep only the English" }, () => {}, signal), "/api/goals/paper/space/tutor/stop"],
     ["the lesson's tutor", (signal) => api.askTutor("s1", "Add an example", () => {}, signal), "/api/sessions/s1/ask/stop"],
-    ["a change offered under a reply", (signal) => api.makeReplyChange("paper", 4, { sourceId: 1, at: null, scope: "the whole copy", calls: 1 }, signal), "/api/goals/paper/space/tutor/stop"],
+    ["a change offered under a reply", (signal) => api.makeReplyChange("paper", 4, { sourceId: 1, at: null, scope: "the whole copy", calls: 1, copies: 1 }, signal), "/api/goals/paper/space/tutor/stop"],
   ];
   for (const [who, ask, stopPath] of cases) {
     it(who, async () => {

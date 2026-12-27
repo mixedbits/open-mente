@@ -103,7 +103,7 @@ describe("a change asked for in the conversation", () => {
   });
 
   it("shows the cost as a range above the box: the tutor's turn, and the change it may make", () => {
-    const offer: ChangeOffer = { estimate: estimate(0.01, 0.03), model: "anthropic/claude", calls: 1, scope: "the whole copy", tooLong: false };
+    const offer: ChangeOffer = { estimate: estimate(0.01, 0.03), model: "anthropic/claude", calls: 1, scope: "the whole copy", copies: 1, tooLong: false };
     const both = withChange(estimate(0.02, 0.05), offer.estimate);
     // The change at both ends (RT8): a rule as it usually is, to a reply that writes the copy again.
     expect(both!.costUsd).toEqual([0.03, 0.08]);
@@ -134,9 +134,9 @@ describe("a change asked for in the conversation", () => {
   });
 
   it("makes a change at once only as priced, with an estimate shown for these words; else it is offered", () => {
-    const offer: ChangeOffer = { estimate: { tokens: [100, 200], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "a/m" } } as unknown as ChangeOffer["estimate"], model: "a/m", calls: 1, scope: "the whole copy", tooLong: false };
+    const offer: ChangeOffer = { estimate: { tokens: [100, 200], costUsd: [0.01, 0.02], unpriced: [], free: [], calibrated: false, models: { tutor: "a/m" } } as unknown as ChangeOffer["estimate"], model: "a/m", calls: 1, scope: "the whole copy", copies: 1, tooLong: false };
     const read = { asked: "remove farsi text", sourceId: 7, at: 12, offer };
-    expect(pricedNow(read, "remove farsi text")).toEqual({ sourceId: 7, at: 12, scope: "the whole copy", calls: 1 });
+    expect(pricedNow(read, "remove farsi text")).toEqual({ sourceId: 7, at: 12, scope: "the whole copy", calls: 1, copies: 1 });
     // Read for other words, no estimate worked out, or too long: not at once.
     expect(pricedNow(read, "remove farsi")).toBeNull();
     expect(pricedNow({ ...read, offer: { ...offer, estimate: null } }, "remove farsi text")).toBeNull();
@@ -152,7 +152,7 @@ describe("a change asked for in the conversation", () => {
     });
     const stop = new AbortController();
     const changing = vi.fn();
-    const priced = { sourceId: 7, at: 12, scope: "the whole copy", calls: 1 };
+    const priced = { sourceId: 7, at: 12, scope: "the whole copy", calls: 1, copies: 1 };
     await askSpaceTutor("s", { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: priced }, () => {}, stop.signal, changing);
     expect(sent[0]).toMatchObject({ path: "/api/goals/s/space/tutor", body: { question: "remove farsi text", reading: { sourceId: 7 }, mayChange: priced, stream: true }, signal: stop.signal });
     expect(changing).toHaveBeenCalledTimes(1);

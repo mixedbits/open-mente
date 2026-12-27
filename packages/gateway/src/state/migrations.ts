@@ -1635,4 +1635,8 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE snapshots ADD COLUMN markdown INTEGER NOT NULL DEFAULT 0;
   `,
+  // Whether the research tutor is sent a long document whole with each question, as the learner chose (RT9); its parts otherwise.
+  `
+  ALTER TABLE library_sources ADD COLUMN tutor_reads_whole INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

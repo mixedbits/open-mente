@@ -152,8 +152,8 @@ function ArchivedMessage({ message: m, onRead }: { message: SpaceMessage; onRead
 /**
  * The tutor beside a space's document (D66, RN2): one running conversation. What it says the
  * document says carries a small number that opens the document at the words it rests on (checked against the saved copy);
- * a sentence without a quote is the tutor's own explanation. The copy open is sent whole while it fits
- * (RT1); a longer one as its map and the parts asked about, picked on this computer. With them go the
+ * a sentence without a quote is the tutor's own explanation. The copy open is sent whole when it is short
+ * or the learner chose so (RT1, RT9); a longer one as its map and the parts asked about, picked on this computer. With them go the
  * recent turns and your open questions.
  */
 export function SpaceTutor({
@@ -233,6 +233,8 @@ export function SpaceTutor({
    * A question that may change the copy is only sent on an offer read for its words (see offerRead).
    */
   const [changeOffer, setChangeOffer] = useState<ReadOffer | null>(null);
+  /** Counts choices of whole or parts (RT9): what a change costs is read again. */
+  const [readsChosen, setReadsChosen] = useState(0);
   /** The tutor is making the change its reply carries (RT6), or one a reply offered. */
   const [changingCopy, setChangingCopy] = useState(false);
   /** The reply's figure, while it is drawn or checked (D166): a card stands where it will be. */
@@ -293,7 +295,7 @@ export function SpaceTutor({
       live = false;
       clearTimeout(t);
     };
-  }, [asked, current?.sourceId, copyEdits, models]);
+  }, [asked, current?.sourceId, copyEdits, models, readsChosen]);
   // Opened on the latest message; a new turn is followed while the learner is at the latest, with an arrow back when they scrolled up.
   const turnsSent = (messages ?? []).filter((m) => m.role === "user").length + (waiting ? 1 : 0);
   const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}`, turnsSent, shown && !showsEarlier);
@@ -579,6 +581,16 @@ export function SpaceTutor({
   const mayChange = mayAskForChange ? pricedNow(changeOffer, asked) : null;
   /** A question that may change the copy waits for its cost to be read for these words. */
   const canSend = !mayAskForChange || read.now;
+  /** Read the document open whole, or in parts (RT9): what a question costs is then read again, and a change with it. */
+  const chooseReads = (whole: boolean) => {
+    if (!current) return;
+    setChangeOffer(null);
+    api
+      .chooseSpaceReads(slug, current.sourceId, whole)
+      .then(onAnswered)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setReadsChosen((n) => n + 1));
+  };
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
   const empty = messages !== null && messages.length === 0 && !waiting && !stopped;
 
@@ -670,6 +682,7 @@ export function SpaceTutor({
                   <ChangeResult
                     change={m.change}
                     busy={busy || undoing}
+                    readsChosen={readsChosen}
                     onUndo={() => void undoChange(m, m.change!)}
                     onVersions={onVersions}
                     onMake={(priced) => void makeOffered(m, priced)}
@@ -763,7 +776,7 @@ export function SpaceTutor({
         />
       )}
       {/* Above the box too: the cache's note comes and goes after a reply (TI1). */}
-      {who && ask && (current?.scanPages ? <p className="hint copy-reads" title="A scan has no text. Each question sends a picture of the page you're on, if the tutor's model can see pictures.">Sees the page on screen</p> : <CopyReads ask={ask} />)}
+      {who && ask && <CopyReads ask={ask} scan={!!current?.scanPages} onChoose={current ? chooseReads : undefined} />}
       <form
         className="tutor-ask"
         onSubmit={(e) => {
@@ -896,7 +909,7 @@ export function pricedNow(last: ReadOffer | null, asked: string): PricedChange |
   if (!last || last.asked !== asked) return null;
   const offer = last.offer;
   if (!offer?.estimate || offer.tooLong) return null;
-  return { sourceId: last.sourceId, at: last.at, scope: offer.scope, calls: offer.calls };
+  return { sourceId: last.sourceId, at: last.at, scope: offer.scope, calls: offer.calls, copies: offer.copies };
 }
 
 /**
@@ -960,14 +973,14 @@ export function readingStatus(writing: boolean, changing: boolean, queued: boole
  * A change to the copy under the reply that asked for it (RT6): what it did, in a line, with **Undo** and the copy's
  * **Versions**, and what was refused, folded; or, offered when its cost wasn't shown, **Make this change** with it.
  */
-export function ChangeResult({ change, busy, onUndo, onVersions, onMake, onMakeHeld, onUndoHeld }: { change: ConversationChange; busy: boolean; onUndo: () => void; onVersions: () => void; onMake: (priced: PricedChange) => void; onMakeHeld: () => void; onUndoHeld: () => void }) {
+export function ChangeResult({ change, busy, readsChosen = 0, onUndo, onVersions, onMake, onMakeHeld, onUndoHeld }: { change: ConversationChange; busy: boolean; /** Counts choices of whole or parts (RT9): an offer's cost is read again. */ readsChosen?: number; onUndo: () => void; onVersions: () => void; onMake: (priced: PricedChange) => void; onMakeHeld: () => void; onUndoHeld: () => void }) {
   const made = change.made;
   const undone = change.undone === true;
   const held = made?.held ?? null;
   // What was held back, once made, is undone first: the change's own Undo waits for it.
   const heldStands = !!held?.madeVersion && !held.undone;
   if (change.error) return <p className="hint change-result">Your copy wasn't changed: {change.error}</p>;
-  if (!made) return <OfferedChange change={change} busy={busy} onMake={onMake} />;
+  if (!made) return <OfferedChange change={change} busy={busy} readsChosen={readsChosen} onMake={onMake} />;
   return (
     <div className="change-result" role="status">
       <span>
@@ -1039,10 +1052,11 @@ function HeldItem({ item }: { item: HeldChange["items"][number] }) {
 }
 
 /** A change the tutor took the question to ask for, offered with its cost: the question's cost didn't show it. */
-function OfferedChange({ change, busy, onMake }: { change: ConversationChange; busy: boolean; onMake: (priced: PricedChange) => void }) {
+function OfferedChange({ change, busy, readsChosen, onMake }: { change: ConversationChange; busy: boolean; readsChosen: number; onMake: (priced: PricedChange) => void }) {
   const [offer, setOffer] = useState<{ read: boolean; offer: ChangeOffer | null }>({ read: false, offer: null });
   useEffect(() => {
     let live = true;
+    setOffer({ read: false, offer: null });
     api
       .getChangeOffer(change.sourceId, change.request, change.at)
       .then((o) => live && setOffer({ read: true, offer: o }))
@@ -1050,7 +1064,7 @@ function OfferedChange({ change, busy, onMake }: { change: ConversationChange; b
     return () => {
       live = false;
     };
-  }, [change.sourceId, change.request]);
+  }, [change.sourceId, change.request, readsChosen]);
   if (offer.offer?.tooLong) return <p className="hint change-result">Too long to change at once; ask for a section.</p>;
   // Made as priced here: the gateway refuses it, spending nothing, if what it would read has changed since.
   const priced = pricedNow(offer.read ? { asked: change.request, sourceId: change.sourceId, at: change.at, offer: offer.offer } : null, change.request);
@@ -1086,17 +1100,41 @@ export function cachedText(cached: SpaceAsk["cached"]): string | null {
 }
 
 /** The panel's line on what the tutor reads of the document open (RT1), and whether the copy is cached. */
-export function CopyReads({ ask }: { ask: Pick<SpaceAsk, "reads" | "cached"> }) {
-  const whole = ask.reads === "whole";
-  const title = whole
-    ? "Each question sends this copy whole, with its map, and the space's other copies while they fit."
-    : "This copy is too long to send whole: each question sends its map, the section you're reading, the sections you name and the passages your words pick.";
-  const cached = whole ? cachedText(ask.cached) : null;
+export function CopyReads({ ask, scan = false, onChoose }: { ask: Pick<SpaceAsk, "reads" | "cached" | "choice" | "leftOut">; /** The document open is a scan (PD2): its page on screen is what is sent. */ scan?: boolean; /** Long documents can be read whole or not (RT9). */ onChoose?: ((whole: boolean) => void) | undefined }) {
+  const cached = !scan && ask.reads === "whole" ? cachedText(ask.cached) : null;
+  const { text, title } = readsText(ask, scan);
   return (
     <p className="hint copy-reads" title={title}>
-      {whole ? "Reads the whole copy" : "Reads the parts you ask about"}
+      {text}
       {cached && ` · ${cached}`}
+      {ask.choice && onChoose && (
+        <>
+          {" · "}
+          <ReadsChoice choice={ask.choice} all={ask.reads === "whole" && !ask.leftOut} onChoose={onChoose} />
+        </>
+      )}
     </p>
+  );
+}
+
+/** What the tutor reads of the document open, and more on hover. */
+function readsText(ask: Pick<SpaceAsk, "reads" | "choice" | "leftOut">, scan: boolean): { text: string; title: string } {
+  if (scan) return { text: "Sees the page on screen", title: "A scan has no text. Each question sends a picture of the page you're on, if the tutor's model can see pictures." };
+  if (ask.reads === "whole") return { text: "Reads the whole copy", title: `Each question sends this copy whole, with its map, and the space's other copies while they ${ask.leftOut ? "are short" : "fit"}.` };
+  return { text: "Reads the parts you ask about", title: `This copy is ${ask.choice ? "long" : "too long to send whole"}: each question sends its map, the section you're reading, the sections you name and the passages your words pick.` };
+}
+
+/** Send long documents whole with each question, or not (RT9): the one open or, when it is short, the space's others. `all`: they are sent now. */
+function ReadsChoice({ choice, all, onChoose }: { choice: NonNullable<SpaceAsk["choice"]>; all: boolean; onChoose: (whole: boolean) => void }) {
+  const less = choice.others ? "Read only this document" : "Read only the parts";
+  const more = choice.others ? "Read the others too" : "Read the whole document";
+  const title = all
+    ? `Costs less: each question sends only ${choice.others ? "this document, and passages of the others that your words pick" : "the parts it needs"}.`
+    : `For questions about all of ${choice.others ? "them" : "it"}. Each question then sends about ${choice.tokens.toLocaleString("en-US")} tokens; its cost is shown beside Ask.`;
+  return (
+    <button type="button" className="link" title={title} onClick={() => onChoose(!all)}>
+      {all ? less : more}
+    </button>
   );
 }
 

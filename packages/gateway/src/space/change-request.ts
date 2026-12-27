@@ -47,6 +47,8 @@ const PROMPT_ROOM = 1_000;
 export interface SharedCopy {
   system: string;
   prefix: string;
+  /** How many copies `prefix` holds whole. */
+  copies: number;
 }
 
 /**

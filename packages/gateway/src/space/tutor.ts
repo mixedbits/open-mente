@@ -132,6 +132,8 @@ export interface PricedChange {
   at: number | null;
   scope: string;
   calls: number;
+  /** How many copies it is sent whole, as the tutor's questions are; 0 when it is asked on its own, with the text to change (RT9). */
+  copies: number;
 }
 
 export interface SuggestedGoal {
@@ -322,6 +324,17 @@ interface PageShown {
   seen: boolean;
 }
 
+/** With a long document read in parts (RT9): what to say when a question needs all of it. */
+const WHOLE_HINT = 'You have only these parts of the document. If the question needs more of it (a summary of the whole, a comparison across it, whether it says something anywhere), answer what these parts support, don\'t say the rest isn\'t in the document, and add one sentence: they can press "Read the whole document" above the question box and ask again.';
+
+/** With a short document open and others not sent to keep the question short (RT9): that they are there, and how to have them read. */
+function leftOutLines(titles: string[]): string[] {
+  if (!titles.length) return [];
+  const named = titles.slice(0, 5).map((t) => `"${flat(t).slice(0, 120)}"`).join(", ");
+  const more = titles.length > 5 ? ` and ${titles.length - 5} more` : "";
+  return ["", `Also in this space, but not sent to you whole: ${named}${more}. You have only what passages of theirs are above. If the question needs more of them (a comparison, say), answer what you can, don't say they aren't there, and add one sentence: they can press "Read the others too" above the question box and ask again.`];
+}
+
 /** What is said above the passages picked for this question. */
 function passagesHeading(reads: TutorCopy["reads"], count: number, none: boolean): string {
   if (reads === "whole") return count ? "More passages, for this question:" : "";
@@ -393,10 +406,12 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   const pageTokens = tokensOf(pagePart);
   if (pagePart) passages.push({ id: here!.sourceId, title: copy.open!.title, where: `page ${pageShown!.page}`, passage: pagePart, page: pageShown!.page });
   const readingAt = copy.open && here?.block != null ? sectionAt(copy.open, here.block) : null;
+  let named: number[] = [];
   if (copy.reads === "parts" && copy.open) {
     // Too long to send whole: the section being read and the sections the question names.
     const open = copy.open;
-    const wanted = [...new Set([...(readingAt === null ? [] : [readingAt]), ...namedSections(input.question ?? "", open)])];
+    named = namedSections(input.question ?? "", open);
+    const wanted = [...new Set([...(readingAt === null ? [] : [readingAt]), ...named])];
     const share = Math.floor(Math.max(0, copy.sectionsTokens - pageTokens) / Math.max(1, wanted.length));
     if (share > 0) for (const i of wanted) passages.push({ id: open.id, title: open.title, where: open.sections[i]!.heading, passage: sectionPart(open.sections[i]!.text, share) });
   }
@@ -405,7 +420,8 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   // With a copy sent whole, the page on screen takes the place of as many as it is long (of about 300 tokens each).
   const room = PASSAGES - (selected === null ? 0 : 1) - (copy.reads === "whole" ? Math.ceil(pageTokens / 300) : 0);
   let picked = 0;
-  for (const h of passagesFor(store, goal.id, query, PASSAGES)) {
+  // (With other copies left out, those of the open one, which is there whole, don't take their places.)
+  for (const h of passagesFor(store, goal.id, query, copy.leftOut.length ? Infinity : PASSAGES)) {
     const fresh = !copy.whole.includes(h.id) && !passages.some((p) => p.passage === h.passage);
     if (picked >= room || !fresh) continue;
     passages.push({ id: h.id, title: h.title, where: where(h.where), passage: h.passage });
@@ -415,6 +431,11 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   // sent whole: the tutor is told so and shown how the document begins, which is what a question about the whole of it needs.
   const none = copy.reads === "parts" && passages.length === 0 && !(copy.open && isScanCopy(copy.open));
   if (none) for (const h of openingPassages(store, goal.id, PASSAGES)) passages.push({ id: h.id, title: h.title, where: where(h.where), passage: h.passage });
+  // Only what is on screen went with it: a question about the document as a whole needs how it begins too.
+  else if (copy.reads === "parts" && copy.open && selection === null && picked === 0 && named.length === 0) {
+    const begins = openingPassages(store, goal.id, Infinity).filter((h) => h.id === copy.open!.id && !passages.some((p) => p.passage === h.passage));
+    for (const h of begins.slice(0, room)) passages.push({ id: h.id, title: h.title, where: where(h.where), passage: h.passage });
+  }
 
   const before = spaceMessages(store, goal.id).slice(-HISTORY);
   const level = DEPTH_INFO[goal.depth ?? "conversational"];
@@ -432,6 +453,8 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
     "",
     passagesHeading(copy.reads, passages.length - copy.passages.length, none),
     ...passages.slice(copy.passages.length).map((p, k) => fenced(p, copy.passages.length + k)),
+    ...(copy.reads === "parts" && copy.choice ? ["", WHOLE_HINT] : []),
+    ...leftOutLines(copy.leftOut),
     "",
     ...(input.explain
       ? [
@@ -490,8 +513,8 @@ const authorsText = (snapshot: Snapshot) => snapshotText(snapshot.blocks.filter(
 
 /**
  * One turn with the tutor beside a space's document (D66, RN2, RT1). The copy that is open is sent whole, with its
- * map, at the start of the prompt, and the space's other copies while they fit (`tutorCopy`); a copy too long for
- * that is sent as its map, the section being read and the sections the question names, and the passages that share
+ * map, at the start of the prompt, and the space's other copies while they fit (`tutorCopy`), when that is short or the
+ * learner chose it (RT9); else a long copy is sent as its map, the section being read and the sections the question names, and the passages that share
  * the question's words, found on this computer. Then the selection, the recent turns and the notebook's open
  * questions. A prompt the model says is too long is sent once more with the copy's parts. What it says the document
  * says must carry a quote, and code keeps such a sentence only if the quote really is in a passage it was given and
@@ -696,18 +719,19 @@ type ChangeDeps = LlmDeps & { openrouter?: OpenRouterPrices | undefined };
 export async function sharedCopyFor(deps: ChangeDeps, store: Store, goalId: string, sourceId: number): Promise<SharedCopy | null> {
   const copy = tutorCopy(store, goalId, sourceId, await copyTokenLimit(deps.config, TUTOR_RESERVE_TOKENS, deps.openrouter));
   if (copy.reads !== "whole" || copy.open?.id !== sourceId) return null;
-  return { system: SYSTEM, prefix: copy.prefix };
+  return { system: SYSTEM, prefix: copy.prefix, copies: copy.whole.length };
 }
 
 /**
  * Why a change can't be made as priced, or null when it can: it is run only on the copy, scope and number of calls its
- * cost was shown for. Nothing is spent when it isn't.
+ * cost was shown for, sent with as many copies. Nothing is spent when it isn't.
  */
 function unlikePriced(deps: LlmDeps, store: Store, goal: Goal, change: ConversationChange, priced: PricedChange, shared: SharedCopy | null): string | null {
   const snapshot = getSnapshot(store, change.sourceId);
   if (!snapshot || priced.sourceId !== change.sourceId) return NOT_AS_PRICED;
   const { scope, parts } = requestCalls(goal, snapshot.blocks, snapshot.title, { request: change.request, at: change.at }, callSize(deps.config), shared);
-  if (scope !== priced.scope || parts.length !== priced.calls) return NOT_AS_PRICED;
+  // Asked after the copies, or on its own: the learner may have chosen otherwise since (RT9), and the price isn't the same.
+  if (scope !== priced.scope || parts.length !== priced.calls || (shared?.copies ?? 0) !== priced.copies) return NOT_AS_PRICED;
   return null;
 }
 
@@ -891,7 +915,8 @@ function replyAndQuestion(store: Store, goal: Goal, messageId: number): { row: R
 /**
  * **Sources** on an answer (RT7): one call, scoped to that answer (once more, with the copy's parts, when the model says
  * the prompt is too long). The tutor is given the copies as a question is (from the model's cache while they are in
- * it), the passages the question was given past them (kept with the answer), and the answer's sentences; it gives a
+ * it), the passages the question was given past them (kept with the answer), those that share the answer's words from a copy
+ * not sent whole (the answer may have been given with it whole, RT9), and the answer's sentences; it gives a
  * quote for each sentence a passage backs. Each quote is checked as a cited reply's are; a sentence whose quote fails
  * stays the tutor's own. `found` is how many sentences got a source: with none, nothing is saved, and the learner is told.
  */
@@ -907,7 +932,11 @@ export async function citeReply(
   const sentences = reply.sentences!;
   const kept = (JSON.parse(row.data ?? "{}") as Data).passages ?? [];
   const limit = await copyTokenLimit(deps.config, TUTOR_RESERVE_TOKENS, deps.openrouter);
-  const ask = (copy: TutorCopy) => sourcesCall(deps, copy, [...copy.passages, ...kept], asked, sentences);
+  const ask = async (copy: TutorCopy) => {
+    const passages = [...copy.passages, ...kept, ...passagesOfAnswer(store, goal, sentences, copy, kept)];
+    // Nothing to quote from: not asked, as no source could be found.
+    return passages.length ? sourcesCall(deps, copy, passages, asked, sentences) : { text: "", passages };
+  };
   let call;
   try {
     call = await ask(tutorCopy(store, goal.id, openId, limit));
@@ -925,6 +954,20 @@ export async function citeReply(
   const { passages: _done, ...data } = JSON.parse(now.data ?? "{}") as Data;
   store.db.run("UPDATE space_messages SET data = ? WHERE id = ?", JSON.stringify({ ...data, sentences: withSources }), messageId);
   return { message: message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", messageId)!), found };
+}
+
+/** The passages closest to an answer's sentences, from the copies not sent whole: each sentence's closest, then its next, while there is room beside those `kept`, and a few always (those kept may all be another document's). */
+function passagesOfAnswer(store: Store, goal: Goal, sentences: TutorSentence[], copy: TutorCopy, kept: Passage[]): Passage[] {
+  const close = sentences.map((s) => passagesFor(store, goal.id, s.text, Infinity).filter((p) => !copy.whole.includes(p.id)).slice(0, PASSAGES));
+  const room = Math.max(PASSAGES - kept.length, PASSAGES / 2);
+  const picked: Passage[] = [];
+  for (let rank = 0; rank < PASSAGES; rank++) {
+    for (const p of close.map((c) => c[rank])) {
+      if (!p || picked.length >= room || [...kept, ...picked].some((x) => x.passage === p.passage)) continue;
+      picked.push(p);
+    }
+  }
+  return picked;
 }
 
 /** The one call **Sources** makes: its reply's text, and the passages it was given, numbered from 1 in this order. */
