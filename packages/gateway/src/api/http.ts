@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 
 /**
  * What stops a request's work when the browser drops it (a tutor's Stop, or the page left): aborted when the
@@ -128,4 +129,12 @@ export function checkLocalRequest(req: IncomingMessage, url: URL, token: string)
     }
   }
   return null;
+}
+
+/** A PDF sent as base64 (requests are JSON), checked to be one of at most 30 MB. */
+export function pdfOf(data: string): Buffer {
+  const bytes = Buffer.from(data, "base64");
+  if (bytes.length > MAX_PDF_BYTES) throw new HttpError(413, "too_large", "That PDF is over 30 MB.");
+  if (!bytes.subarray(0, 1024).includes("%PDF-")) throw new HttpError(400, "invalid", "That file isn't a PDF.");
+  return bytes;
 }

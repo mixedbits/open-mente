@@ -323,9 +323,10 @@ export function Reader({
   /** The page as it looks is asked for; it shows when the copy has it. */
   const [wantsOriginal, setWantsOriginal] = useState<boolean | null>(null);
   // The original of pasted text is only its first reading, before any edit: it shows when it is picked.
-  const original = !!data?.snapshot.original && (wantsOriginal ?? (data.snapshot.via === "link" && opensAsOriginal()));
-  /** A course PDF kept with its file (GU1a) opens as its pages; **Text** shows the copy. */
-  const [wantsPages, setWantsPages] = useState(true);
+  // (A PDF's original is its pages.)
+  const original = !!data?.snapshot.original && !data.snapshot.pdf && (wantsOriginal ?? (data.snapshot.via === "link" && opensAsOriginal()));
+  /** A PDF kept with its file (GU1a, PD1) opens as its pages; **Text** shows the copy, and an edit of it not saved yet. */
+  const [wantsPages, setWantsPages] = useState(!editing);
   const pages = (wantsPages || !!data?.snapshot.scan) && !!data?.snapshot.pdf;
   const pagesShown = useRef(false);
   pagesShown.current = pages;
@@ -525,7 +526,7 @@ export function Reader({
   /** On a PDF's pages (GU1a): a note picked in the notebook, else the passage asked for, is gone to on its page. */
   const [pagesNote, setPagesNote] = useState<{ text: string; seq: number } | null>(null);
   useEffect(() => setPagesNote(null), [goto?.seq, find]);
-  const pagesFind = pagesNote ?? (goesTo?.quotes[0] ? { text: goesTo.quotes[0], seq: goesTo.seq } : null);
+  const pagesFind = pagesNote ?? (goesTo?.quotes[0] ? { text: goesTo.quotes[0], or: goesTo.quotes[1], seq: goesTo.seq } : null);
   function widen(full: boolean) {
     setFullWidth(full);
     keepFullWidth(full);
@@ -630,6 +631,8 @@ export function Reader({
     try {
       setViewing({ version, blocks: await api.getCopyVersion(data.source.id, id) });
       setVersionsOpen(false);
+      // A version is of the text: it shows in place of that, not under a PDF's pages.
+      setWantsPages(false);
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
     }
@@ -714,8 +717,8 @@ export function Reader({
       <div className="page-head">
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
-          {snapshot.original && !editing && <ViewSwitch original={original} onPick={show} />}
-          {snapshot.pdf && !snapshot.scan && (
+          {snapshot.original && !snapshot.pdf && !editing && <ViewSwitch original={original} onPick={show} />}
+          {snapshot.pdf && !snapshot.scan && !editing && (
             <ViewSwitch
               original={pages}
               labels={["Pages", "Text"]}
@@ -786,7 +789,10 @@ export function Reader({
           startPage={firstPageOf(heading)}
           find={pagesFind}
           onSelect={selectOnOriginal}
-          onPage={(page) => onPage?.(page)}
+          onPage={(page) => {
+            onPage?.(page);
+            onPlace?.(page === null ? null : (snapshot.pageBlocks?.[page - 1] ?? null));
+          }}
           bookmark={{
             mark: bookmark,
             save: async (page) => {

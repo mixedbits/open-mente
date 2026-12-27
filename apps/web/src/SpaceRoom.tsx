@@ -109,6 +109,9 @@ export function SpaceRoom({
   /** Where the learner is in the document open (RT1): the block at the top of the view, read when a question is sent. Not state: scrolling doesn't redraw the page. */
   const reading = useRef<{ sourceId: number; block: number } | null>(null);
   const readingBlock = () => (reading.current && reading.current.sourceId === sourceId ? reading.current.block : null);
+  /** The page of its PDF at the top of the view (PD1); null in its text, and for any other document. */
+  const readingPage = useRef<{ sourceId: number; page: number } | null>(null);
+  const pageOpen = () => (readingPage.current?.sourceId === sourceId ? readingPage.current.page : null);
   /** What a question about the document open costs (RT1), for the tutor and for "Explain simply". */
   const { ask, refreshAsk } = useSpaceAsk(goal.slug, sourceId);
   /** Counts changes made to the document open from the conversation (RT3): the reader reads it again. */
@@ -273,6 +276,9 @@ export function SpaceRoom({
               onPlace={(block) => {
                 reading.current = block === null ? null : { sourceId, block };
               }}
+              onPage={(page) => {
+                readingPage.current = page === null ? null : { sourceId, page };
+              }}
               onAsk={(text, explain) => {
                 setTab("tutor");
                 setPanelOpen(true);
@@ -308,6 +314,7 @@ export function SpaceRoom({
               request={request}
               current={current ? { sourceId: current.sourceId, title: current.title } : null}
               readingBlock={readingBlock}
+              readingPage={pageOpen}
               ask={ask}
               onAnswered={refreshAsk}
               onRead={(id, passage) => open(id, passage ? { find: passage } : {})}

@@ -40,6 +40,8 @@ export interface FileText {
   /** Characters dropped to fit the field. */
   truncated: number;
   pages?: number;
+  /** A PDF's text page by page, as long as all its pages; "" for one with no text, or past what was read. */
+  pageTexts?: string[];
   /** A PDF locked against changes: it opens, but a model provider refuses it. */
   encrypted?: boolean;
   /** A PDF's text that isn't seen on its pages (PI1), left out of `text`: a passage for each run of it. */
@@ -108,7 +110,7 @@ export function checkPdfPages(pages: number): void {
  * pages by a blank line. Stops once `maxChars` is reached. Uses pdf.js's compatibility ("legacy")
  * build: the modern one needs JavaScript features older macOS webviews (11–15) don't have.
  */
-async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: string; pages: number; encrypted: boolean; leftOut: string[] }> {
+async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: string; pages: number; pageTexts: string[]; encrypted: boolean; leftOut: string[] }> {
   const [pdfjs, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const task = pdfjs.getDocument({ data });
@@ -146,7 +148,7 @@ async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: str
       total += pageText.length + 2;
     }
     const info = (await doc.getMetadata()).info as { EncryptFilterName?: string | null };
-    return { text: pages.filter(Boolean).join("\n\n"), pages: doc.numPages, encrypted: !!info.EncryptFilterName, leftOut };
+    return { text: pages.filter(Boolean).join("\n\n"), pages: doc.numPages, pageTexts: Array.from({ length: doc.numPages }, (_, i) => pages[i] ?? ""), encrypted: !!info.EncryptFilterName, leftOut };
   } finally {
     await task.destroy();
   }
@@ -164,11 +166,12 @@ export async function readFileText(file: File, maxChars: number, scans = false):
   const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   let text: string;
   let pages: number | undefined;
+  let pageTexts: string[] = [];
   let encrypted = false;
   let leftOut: string[] = [];
   if (pdf) {
     try {
-      ({ text, pages, encrypted, leftOut } = await pdfText(await file.arrayBuffer(), maxChars));
+      ({ text, pages, pageTexts, encrypted, leftOut } = await pdfText(await file.arrayBuffer(), maxChars));
     } catch (err) {
       if (err instanceof FileTextError) throw err;
       if ((err as Error).name === "PasswordException") throw new FileTextError("That PDF is password-protected.");
@@ -186,5 +189,5 @@ export async function readFileText(file: File, maxChars: number, scans = false):
   }
   text = text.replace(/\r\n?/g, "\n").trim();
   const truncated = Math.max(0, text.length - maxChars);
-  return { text: cut(text, maxChars), truncated, ...(pages ? { pages, encrypted, leftOut } : {}) };
+  return { text: cut(text, maxChars), truncated, ...(pages ? { pages, pageTexts, encrypted, leftOut } : {}) };
 }

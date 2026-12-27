@@ -1,9 +1,9 @@
-import { makeChange } from "../library/copy-history.ts";
+import { copyVersion, makeChange } from "../library/copy-history.ts";
 import { archiveSpace, askTutor, spaceMessages, termOf, TUTOR_RESERVE_TOKENS } from "./tutor.ts";
 import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { SKETCH_HELP } from "@openmente/sketch";
 import { FIGURES_HELP } from "figurefactory";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import { addSource, SourceInputSchema, sourcesFor, sourceTextsFor } from "../library/library.ts";
-import { extractArticle, saveSnapshot, type Fetch } from "../library/reader.ts";
+import { extractArticle, getSnapshot, saveSnapshot, type Fetch } from "../library/reader.ts";
 import type { EventUsage, StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
@@ -1316,4 +1316,98 @@ describe("a page with instructions for the tutor in it (OV1)", () => {
     saveSnapshot(store, s.id, extractArticle(html, "https://reefs.test/a"), "link", "https://reefs.test/a");
     return goal;
   }
+});
+
+describe("a PDF in a space (PD1)", () => {
+  const FIRST = "Tides rise and fall twice a day, pulled by the moon. ".repeat(6).trim();
+  const SECOND = `1. Spring tides\n2. They come when the sun and the moon pull together. ${"The sea rises higher then. ".repeat(12).trim()}`;
+  const bytes = Buffer.from("%PDF-1.4 the file as it was");
+  const input = { title: "Tides", text: `${FIRST}\n\n${SECOND}`, pdf: { data: bytes.toString("base64"), pages: [FIRST, SECOND, ""] } };
+  const files = async () => (await readdir(home, { recursive: true })).filter((f) => f.endsWith(".pdf"));
+  const materials = async (slug: string) => (await (await fetch(`${base}/api/goals/${slug}/space`)).json()).material as { sourceId: number }[];
+
+  it("keeps the file, shown as its pages with its text beside them, for a new space and one added to", async () => {
+    const { slug } = await (await post("/api/spaces", input)).json();
+    expect((await post(`/api/goals/${slug}/space/material`, { ...input, title: "Tides again" })).status).toBe(201);
+    const [first, second] = await materials(slug);
+    for (const { sourceId } of [first!, second!]) {
+      const { snapshot } = await (await fetch(`${base}/api/library/${sourceId}/snapshot`)).json();
+      expect(snapshot).toMatchObject({ pdf: true, via: "paste", pageBlocks: [0, 1, null] });
+      expect(snapshot.blocks).toHaveLength(2);
+      const file = await fetch(`${base}/api/library/${sourceId}/pdf`);
+      expect(file.headers.get("content-type")).toBe("application/pdf");
+      expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+    }
+    expect(await files()).toHaveLength(2);
+    expect((await post(`/api/library/${second!.sourceId}/delete`, {})).status).toBe(200);
+    expect(await files()).toHaveLength(1);
+    // Its pages are still there after an edit of its text, and after Undo.
+    const at = `${base}/api/library/${first!.sourceId}/changes`;
+    const { text, version } = await (await fetch(`${at}/text`)).json();
+    const edited = await (await fetch(`${at}/text`, { method: "PUT", headers: json, body: JSON.stringify({ text: `Before it all.\n\n${text}`, version }) })).json();
+    expect(edited.snapshot).toMatchObject({ pdf: true, pageBlocks: [1, 2, null] });
+    expect((await (await post(`/api/library/${first!.sourceId}/changes/undo`, { version: edited.version })).json()).snapshot).toMatchObject({ pdf: true, pageBlocks: [0, 1, null] });
+    // Something else sent as a PDF leaves nothing behind.
+    expect((await post("/api/spaces", { ...input, pdf: { ...input.pdf, data: Buffer.from("<html>").toString("base64") } })).status).toBe(400);
+    expect(store.listGoals()).toHaveLength(1);
+  });
+
+  it("keeps nothing when the file can't be kept", async () => {
+    const { slug } = await (await post("/api/spaces", { title: "Notes", text: input.text })).json();
+    await mkdir(join(home, "documents"), { recursive: true });
+    await writeFile(join(home, "documents", "course"), "in the way");
+    expect((await post("/api/spaces", input)).status).toBe(500);
+    expect(store.listGoals()).toHaveLength(1);
+    expect((await post(`/api/goals/${slug}/space/material`, input)).status).toBe(500);
+    expect(await materials(slug)).toHaveLength(1);
+  });
+
+  it("gives the tutor the whole text and the page on screen, and the page's picture where its model sees one", async () => {
+    const { forgetVision } = await import("../models/vision.ts");
+    const { createServer } = await import("node:http");
+    let vision = true;
+    const ollama = createServer((_req, res) => void res.setHeader("content-type", "application/json").end(JSON.stringify({ capabilities: vision ? ["completion", "vision"] : ["completion"] })));
+    const port = await listen(ollama, 0);
+    try {
+      forgetVision();
+      await saveConfig(ConfigSchema.parse({ models: { primary: "ollama/test", providers: { ollama: { baseUrl: `http://127.0.0.1:${port}/v1` } } } }), home);
+      const { slug } = await (await post("/api/spaces", input)).json();
+      const [{ sourceId }] = (await materials(slug)) as [{ sourceId: number }];
+      const picture = Buffer.from("a jpeg").toString("base64");
+      const ask = async (reading: object, sentence: object = { text: "Yes.", passage: null, quote: null }) => {
+        replies.push({ sentences: [sentence] });
+        const { messages } = await (await post(`/api/goals/${slug}/space/tutor`, { question: "What does the figure show?", reading: { sourceId, ...reading } })).json();
+        return { content: contents.at(-1)!.content as { type: string; text?: string; data?: string }[], prompt: prompts.at(-1)!, reply: messages[1] };
+      };
+      const seen = await ask({ page: 2, picture }, { text: "They pull together.", passage: 2, quote: "1. Spring tides 2. They come when the sun" });
+      expect(seen.content.map((c) => c.type)).toEqual(["text", "text", "image"]);
+      expect(seen.content[0]!.text).toContain(FIRST);
+      expect(seen.content[2]!.data).toBe(picture);
+      expect(seen.prompt).toContain(`Tides, page 2\n${SECOND}`);
+      expect(seen.prompt).toMatch(/PDF open at page 2 \(passage 2\)\. That page is attached as a picture/);
+      expect(seen.reply.sentences[0]).toMatchObject({ quote: expect.stringContaining("Spring tides"), sourceId, where: "page 2" });
+      // The copy reworded since: the page's words are still the document's.
+      makeChange(store, sourceId, [{ op: "edit", block: 1, text: "Tides are higher at times." }], copyVersion(getSnapshot(store, sourceId)!.blocks));
+      expect((await ask({ page: 2 }, { text: "So.", passage: 2, quote: "They come when the sun and the moon" })).reply.sentences[0]).toMatchObject({ where: "page 2" });
+      // Asked again after a reply that can't be read: without the picture, and not said to have it.
+      replies.push("no JSON at all");
+      const again = await ask({ page: 2, picture });
+      expect(again.prompt).toContain("PDF open at page 2");
+      expect(again.prompt).not.toContain("attached as a picture");
+      // A page with no text is said to have none; one the PDF doesn't have isn't mentioned, nor its picture sent.
+      expect((await ask({ page: 3 })).prompt).toContain("PDF open at page 3, whose text you don't have.");
+      const beyond = await ask({ page: 9, picture });
+      expect(beyond.prompt).not.toContain("PDF open at");
+      expect(beyond.content.map((c) => c.type)).toEqual(["text", "text"]);
+
+      vision = false;
+      forgetVision();
+      const unseen = await ask({ page: 2, picture });
+      expect(unseen.content.map((c) => c.type)).toEqual(["text", "text"]);
+      expect(unseen.prompt).not.toContain("attached as a picture");
+    } finally {
+      forgetVision();
+      await new Promise((r) => ollama.close(r));
+    }
+  });
 });

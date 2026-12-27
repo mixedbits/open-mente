@@ -14,6 +14,8 @@ export interface Passage {
   /** The section it's under, if any. */
   where: string | null;
   passage: string;
+  /** The page of its PDF it is, when it was on screen (PD1). */
+  page?: number;
 }
 
 /** About 200–250 words. */

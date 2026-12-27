@@ -80,6 +80,10 @@ describe("a Claude reply as it is written", () => {
     expect(marked.system).toEqual([{ type: "text", text: "Be brief.", cache_control: { type: "ephemeral" } }]);
     // Not asked for, or nothing after the start: one text, no breakpoint.
     expect((await run("end_turn", { content })).sent.body.messages).toEqual([{ role: "user", content: "The whole copy.\nThe question." }]);
+    // A picture with the question leaves the start as it is.
+    const [seen] = (await run("end_turn", { content: [...content, { type: "image", data: "AAAA", mimeType: "image/jpeg" }], stablePrefix: true })).sent.body.messages as [{ content: { type: string }[] }];
+    expect(seen.content[0]).toEqual({ type: "text", text: "The whole copy.", cache_control: { type: "ephemeral" } });
+    expect(seen.content.map((c) => c.type)).toEqual(["text", "image", "text"]);
     expect((await run("end_turn", { content: "Why sleep?", stablePrefix: true })).sent.body.messages).toEqual([{ role: "user", content: "Why sleep?" }]);
   });
 

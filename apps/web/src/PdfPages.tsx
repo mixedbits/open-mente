@@ -58,7 +58,7 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
   /** The page to open at (the row's pages). */
   startPage: number | null;
   /** Words to go to (a quote of the tutor's, a note's): their page is brought into view; `seq` goes there again. */
-  find: { text: string; seq: number } | null;
+  find: { text: string; /** Looked for when `text` is on no page. */ or?: string | undefined; seq: number } | null;
   onSelect: (selection: { text: string; place: WindowPlace } | null) => void;
   /** The page at the top of the view, as it changes. */
   onPage: (page: number | null) => void;
@@ -255,7 +255,7 @@ export function PdfPages({ src, title, startPage, find, onSelect, onPage, onShow
       (pages) => {
         if (!live) return;
         handled.current = asked;
-        const n = pageOf(pages, find.text);
+        const n = pageOf(pages, find.text) ?? (find.or ? pageOf(pages, find.or) : null);
         if (!n) return;
         opened.current = true;
         pageEl(n)?.scrollIntoView({ block: "start", behavior: "smooth" });

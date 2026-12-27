@@ -388,6 +388,15 @@ export const isUnreadPaste = (store: Store, sourceId: number): boolean => !!stor
 /** Text the learner pasted, as blocks: read as Markdown (MD1). */
 export const pastedBlocks = (text: string): Block[] => readMarkdown(text).slice(0, MAX_BLOCKS);
 
+/** A PDF's text as blocks (PD1): it has no Markdown, so "1. Introduction" keeps its number, as on its page. */
+export const pdfBlocks = (text: string): Block[] =>
+  text
+    .split(/\n[ \t]*\n/)
+    .map(clean)
+    .filter(Boolean)
+    .slice(0, MAX_BLOCKS)
+    .map((p) => ({ type: "paragraph", text: p }));
+
 const MAX_IMAGES = 24;
 /** Fetches tried, however many fail, and how long all of them may take together. */
 const MAX_IMAGE_TRIES = 40;
@@ -729,7 +738,10 @@ export function pasteSnapshot(store: Store, sourceId: number, text: string, now 
 const bare = (t: string) => t.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 /** Find the bookmarked PDF page in its saved text. Earlier pages disambiguate repeated starts. */
-export function pdfBookmarkBlock(blocks: readonly Block[], pages: readonly string[]): number | null {
+export const pdfBookmarkBlock = (blocks: readonly Block[], pages: readonly string[]): number | null => pdfPageBlocks(blocks, pages).at(-1) ?? null;
+
+/** The block of the copy each of a PDF's pages starts in; null for one not found there. */
+export function pdfPageBlocks(blocks: readonly Block[], pages: readonly string[]): (number | null)[] {
   const ends: number[] = [];
   let length = 0;
   const copy = blocks.map((block) => {
@@ -739,15 +751,13 @@ export function pdfBookmarkBlock(blocks: readonly Block[], pages: readonly strin
     return text;
   }).join("");
   let next = 0;
-  let block: number | null = null;
-  for (const page of pages) {
+  return pages.map((page) => {
     const words = bare(withoutInvisible(page));
     const probe = words.slice(0, 72);
     const found = probe ? copy.indexOf(probe, next) : -1;
-    block = found < 0 ? null : ends.findIndex((end) => end > found);
     if (found >= 0) next = found + words.length;
-  }
-  return block;
+    return found < 0 ? null : ends.findIndex((end) => end > found);
+  });
 }
 
 

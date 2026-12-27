@@ -1,3 +1,4 @@
+import { pagePicture, sendsPicture } from "./PdfPages.tsx";
 import { ConfirmButton } from "./Confirm.tsx";
 import { EarlierConversations } from "./EarlierConversations.tsx";
 import { VectorDiagram } from "./VectorDiagram.tsx";
@@ -160,6 +161,7 @@ export function SpaceTutor({
   request,
   current,
   readingBlock,
+  readingPage = () => null,
   ask,
   onAnswered,
   onRead,
@@ -177,6 +179,8 @@ export function SpaceTutor({
   current: { sourceId: number; title: string } | null;
   /** The block of the document open at the top of the view, when the reader knows it: the tutor is told where the learner is. */
   readingBlock: () => number | null;
+  /** The page of its PDF on screen (PD1), when it shows as its pages. */
+  readingPage?: () => number | null;
   /** A question about the document open: its estimate, how the copy is read, and whether it is cached (RT1). */
   ask: SpaceAsk | null;
   /** A turn was answered: what the next question costs may have changed (the copy may now be cached). */
@@ -299,10 +303,13 @@ export function SpaceTutor({
   }, [shown]);
 
   /** The document open, so the tutor reads it first, and where in it the learner is, when the reader knows. */
-  function readingNow(): { reading?: { sourceId: number; block?: number } } {
+  function readingNow(question: string): Pick<Parameters<typeof api.askSpaceTutor>[1], "reading"> {
     if (!current) return {};
+    const page = readingPage();
+    // Seen as a picture too when the question is about what the page shows, as in a lesson (GU3b).
+    const picture = page !== null && sendsPicture(question, false) ? pagePicture(page) : null;
     const block = readingBlock();
-    return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }) } };
+    return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }), ...(page === null ? {} : { page }), ...(picture ? { picture } : {}) } };
   }
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean; mayChange?: PricedChange }) {
     if (waiting || changingCopy) return;
@@ -321,7 +328,7 @@ export function SpaceTutor({
     }
     try {
       // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
-      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow() }, onSentence, signal, onChanging, () => setQueued(true), setFigureStage);
+      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow(turn.question ?? "") }, onSentence, signal, onChanging, () => setQueued(true), setFigureStage);
       onAnswered();
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import { FIGURE_HELP_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
-import { addSource, SourceInputSchema } from "../library/library.ts";
+import { addSource, deleteSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { withBuildRecord } from "../models/build-record.ts";
 import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
@@ -11,8 +11,8 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, archivedSpace, archivedSpaceMessages, archiveSpace, deleteArchivedSpace, goalsSuggestedIn, unarchiveSpace, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
-import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
+import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, archivedSpace, archivedSpaceMessages, archiveSpace, deleteArchivedSpace, goalsSuggestedIn, unarchiveSpace, hasPages, PAGE_TEXT_TOKENS, PAGE_TOKENS, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { addFromLink, pastedBlocks, pdfBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, orderMaterial, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -22,7 +22,9 @@ import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/feat
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
-import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { saveSpacePdf } from "../course/documents.ts";
+import { MAX_PDF_BYTES } from "../goal/pdf.ts";
+import { HttpError, pdfOf, readJsonBody, sendJson } from "./http.ts";
 import { sendTurnEvents, spaceConversation, StopSchema, tutorTurnsFor, TurnKeySchema, type TurnEvent } from "./tutor-turns.ts";
 import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prompts.ts";
 import { MAX_PAGE_BODY } from "./library.ts";
@@ -33,14 +35,21 @@ import { learnerLinkFetch } from "../net/egress.ts";
 const depth = z.enum(DEPTHS).optional();
 /** What a PDF hid on its pages, left out of its text when it was read (PI1): kept for the learner to read, never for a tutor. */
 const leftOut = z.array(z.string().max(1000)).max(500).optional();
+/** The PDF that text was read from (PD1), base64, and the text of each of its pages: kept, to be read as its pages. */
+const pdf = z.strictObject({ data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)), pages: z.array(z.string().max(20_000)).min(1).max(2000) }).optional();
 const NewSpaceSchema = z.union([
   // A link: the page is downloaded and its readable text kept (RD1a).
   z.strictObject({ url: z.string().trim().min(1).max(2000), depth }),
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
-  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), leftOut, depth }),
+  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), leftOut, pdf, depth }),
 ]);
+/** What a request adding material may hold: a PDF's bytes and its text, or a handed page. */
+const MAX_MATERIAL_BODY = Math.ceil(MAX_PDF_BYTES * 1.5) + MAX_PAGE_BODY;
 /** A page as the desktop app's window has it (OV5): only its pictures and styles are downloaded. */
 const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000), html: z.string().min(1), depth });
+
+/** The most a page's picture may be, in base64, as with a lesson's question (GU3b). */
+const PICTURE_MAX = 3_000_000;
 
 /** What a change to the copy was priced as when its cost was shown (RT6): it is made only as priced. */
 const PricedSchema = z.strictObject({ sourceId: z.number().int(), at: z.number().int().min(0).max(1_000_000).nullable(), scope: z.string().max(400), calls: z.number().int().min(1) });
@@ -52,7 +61,15 @@ const TutorSchema = z
     selection: z.strictObject({ sourceId: z.number().int(), text: z.string().trim().min(3).max(SELECTION_CHARS) }).optional(),
     explain: z.boolean().optional(),
     /** The document open beside the tutor, and the block of it at the top of the learner's view (RT1). */
-    reading: z.strictObject({ sourceId: z.number().int(), block: z.number().int().min(0).max(1_000_000).optional() }).optional(),
+    reading: z
+      .strictObject({
+        sourceId: z.number().int(),
+        block: z.number().int().min(0).max(1_000_000).optional(),
+        /** Its PDF's page on screen (PD1), and that page as a picture, a JPEG in base64, when the question is about what it shows. */
+        page: z.number().int().min(1).max(100_000).optional(),
+        picture: z.string().max(PICTURE_MAX).regex(/^[A-Za-z0-9+/]+=*$/).optional(),
+      })
+      .optional(),
     /** The question's cost shown included a change to the copy, priced as this (RT6): one the tutor takes it to ask for is made at once. */
     mayChange: PricedSchema.optional(),
     /** Send the reply sentence by sentence as it is written (server-sent events), not whole at the end. */
@@ -201,7 +218,7 @@ function allLocal(refs: string[]): boolean {
 
 /** POST /api/spaces — a space from a link or a document's text. No model is called. */
 async function createSpace({ deps, store, home, req, res }: SpaceContext): Promise<void> {
-  const body = z.union([HandedPageSchema, NewSpaceSchema]).parse(await readJsonBody(req, MAX_PAGE_BODY));
+  const body = z.union([HandedPageSchema, NewSpaceSchema]).parse(await readJsonBody(req, MAX_MATERIAL_BODY));
   // The same link again is the space you already have, not a second one.
   const already = "url" in body ? spaceWithLink(store, sameLink, body.url) : null;
   if (already) {
@@ -212,10 +229,11 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
   const profile = store.currentLearner();
   if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
   // The page is read before anything is created: a link that can't be read leaves nothing behind.
+  const file = "pdf" in body && body.pdf ? pdfOf(body.pdf.data) : null;
   const { article, images, original, url } = await readNewSpace(body, learnerLinkFetch(req, deps.fetchPage));
   // Never more than the learner's study times add up to (rounded down to the half hour).
   const weekly = Math.floor((profile.slots.reduce((n, s) => n + s.minutes, 0) / 60) * 2) / 2;
-  const slug = store.db.tx(() => {
+  const { slug, goalId, sourceId } = store.db.tx(() => {
     const goal = store.createGoal({
       learnerId: profile.id,
       kind: "competence",
@@ -229,8 +247,15 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
     if (body.depth) chooseDepth(store, space, body.depth);
     const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: url ? "site" : "text", title: sourceTitle(article.title), url: url ? new URL(url).toString() : null, concepts: [] }));
     saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images, original);
-    return goal.slug;
+    return { slug: goal.slug, goalId: goal.id, sourceId: source.id };
   });
+  if (file && "pdf" in body) {
+    await saveSpacePdf(store, home, goalId, sourceId, { title: article.title, pages: body.pdf!.pages }, file, new Date()).catch((err: unknown) => {
+      // Its file couldn't be kept: nothing is, so trying again makes no second space.
+      store.deleteGoal(goalId);
+      throw err;
+    });
+  }
   await writeGoalWorkspace(store, home, store.getGoal(slug).id);
   sendJson(res, 201, { slug });
 }
@@ -238,7 +263,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
 /** What a new space is made from: the page at its link, or the text it was given. */
 async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch): Promise<ReadPage & { url: string | null }> {
   if (!("url" in body)) {
-    const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut };
+    const article = { title: body.title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut };
     return { article, images: [], original: null, url: null };
   }
   const page = "html" in body ? await readHandedPage(body.html, body.url, fetchPageImpl) : await readLink(body.url, fetchPageImpl);
@@ -422,15 +447,23 @@ async function spaceEstimates(ctx: EstimateContext, store: Store, goal: Goal) {
 }
 
 /** POST /space/material — add another link, file or pasted text to the space. No model is called. */
-async function addMaterial({ deps, store, req, res }: SpaceContext, goal: Goal): Promise<void> {
-  const body = NewSpaceSchema.parse(await readJsonBody(req, 2_500_000));
+async function addMaterial({ deps, store, home, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const body = NewSpaceSchema.parse(await readJsonBody(req, MAX_MATERIAL_BODY));
   if ("url" in body) await addFromLink(store, goal.id, body.url, learnerLinkFetch(req, deps.fetchPage));
   else {
     const title = body.title;
-    store.db.tx(() => {
+    const file = body.pdf ? pdfOf(body.pdf.data) : null;
+    const sourceId = store.db.tx(() => {
       const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
-      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut }, "paste", null);
+      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut }, "paste", null);
+      return source.id;
     });
+    if (file) {
+      await saveSpacePdf(store, home, goal.id, sourceId, { title, pages: body.pdf!.pages }, file, new Date()).catch((err: unknown) => {
+        deleteSource(store, sourceId);
+        throw err;
+      });
+    }
   }
   sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
 }
@@ -461,6 +494,8 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   const input = copyInput(billed?.copy ?? guess, until !== null, writes);
   // Its instructions say it may draw (until the learner's history has them); what a drawing adds is counted apart (`withDrawing`). The reply has no quotes unless asked (RT7).
   const part: Part = { purpose: "tutor", calls: [1, 1], wholeInput: rest + input.sent, cache: { ...input.cache, measured: !!billed?.exact }, extraOutputUntilCalibrated: -CITATIONS_OUTPUT, extraUntilCalibrated: FIGURE_RULE_TOKENS };
+  // A PDF's page on screen goes with the question (PD1), and its picture when it asks what the page shows.
+  if (copy.open && hasPages(store, copy.open.id)) part.mayAddInput = PAGE_TOKENS;
   return { part, copy, copyTokens: billed?.copy ?? guess, until };
 }
 
@@ -488,11 +523,11 @@ function billedQuestion(store: Store, goalId: string, ref: string, prefix: strin
 }
 
 /** The same question asking for a picture: it carries the figures help, its reply a figure (SK2, FE4), and the tutor looks at it (D166). */
-const withDrawing = (question: Part): Part[] => [{ ...question, mayAddInput: FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()];
+const withDrawing = (question: Part): Part[] => [{ ...question, mayAddInput: (question.mayAddInput ?? 0) + FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()];
 
 /** **Sources** on an answer (RT7): one call reading what a question reads (at most), and writing the answer's quotes. */
 function sourcesPart(question: Part): Part {
-  return { purpose: "tutor_sources", calls: [1, 1], ...(question.wholeInput !== undefined ? { wholeInput: question.wholeInput } : {}), ...(question.cache ? { cache: question.cache } : {}) };
+  return { purpose: "tutor_sources", calls: [1, 1], ...(question.mayAddInput ? { mayAddInput: PAGE_TEXT_TOKENS } : {}), ...(question.wholeInput !== undefined ? { wholeInput: question.wholeInput } : {}), ...(question.cache ? { cache: question.cache } : {}) };
 }
 
 /** How the copies' tokens are paid for: read from the cache, written to it, or sent as plain input. */
@@ -562,7 +597,7 @@ type TutorTurn = Parameters<typeof askTutor>[3];
 /** POST /space/tutor — a question, or a selected passage, for the tutor: answered whole, or sentence by sentence. */
 async function askTheTutor(ctx: SpaceContext, goal: Goal): Promise<void> {
   const { deps, store, home, req, res } = ctx;
-  const input = TutorSchema.parse(await readJsonBody(req));
+  const input = TutorSchema.parse(await readJsonBody(req, PICTURE_MAX + 64 * 1024));
   const config = await configWithModel(home);
   const turnInput = { question: input.question ?? null, selection: input.selection ?? null, explain: input.explain ?? false, reading: input.reading ?? null, mayChange: input.mayChange ?? null };
   if (input.stream) {
