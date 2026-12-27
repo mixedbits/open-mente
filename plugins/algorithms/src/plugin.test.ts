@@ -7,7 +7,7 @@ import { picture, stateOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
 
 const { manifest } = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url), "utf8"));
-const figures = readFileSync(new URL("../scripts/figures.txt", import.meta.url), "utf8").trim().split(/\n\n+/);
+const figures = readFileSync(new URL("../scripts/figures.txt", import.meta.url), "utf8").trim().split(/\n\n+/).filter((figure) => figure.startsWith("kind: algorithms.run"));
 const check = (text: string) => answer({ id: 1, method: "check", place: "tutor", text } as PluginRequest);
 const fenced = (rows: string) => `Look.\n\n\`\`\`interactive\nkind: algorithms.run\n${rows}\n\`\`\`\n`;
 

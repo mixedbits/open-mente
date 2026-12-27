@@ -49,6 +49,24 @@ Then the run goes on by itself to the next decision. **New numbers** makes anoth
 
 **Practice algorithms** on a goal's page opens it with every algorithm to choose from.
 
+## How the work grows
+
+A second figure, `algorithms.growth`, charts what an algorithm counts against n, beside the curves it is held to:
+
+```interactive
+kind: algorithms.growth
+title: Two sorts
+runs: insertion merge
+order: sorted
+```
+
+`runs` is 1 to 4 that count the same: `insertion`, `selection`, `bubble`, `merge`, `quick`, `heap` (all in, then all out); or `bst`, `avl`; or `fib`, `fib-memo`; or `subsets`,
+`permutations`; or one of `binary-search`, `pair-sum`, `lis`, `rods`, `lcs`. `order`, for the sorts and trees, is `random`, `sorted` or `reversed`, and the learner can switch it.
+Every point is counted by running the algorithm at that size, with the counters its steps show; nothing is estimated. Random numbers come in one order, always the same. The curves are drawn as they are, not fitted: selection sort makes about half of n² comparisons, and is seen to.
+The learner moves n with the slider or on the chart, and reads each count, the count at half that n (at n − 1 where one more multiplies the work), and how many times as much it is.
+
+**Growth** on a run opens its chart, set beside another algorithm where one counts the same, and leads back to the step it was opened from.
+
 ## Questions that count
 
 For a concept whose title names one of its topics, the plugin sets practice, checkpoint questions and one question of the lesson's check, and grades them: a list after two passes of a sort, a heap after a pop, the order nodes are visited in, how many calls are made. There is
@@ -70,11 +88,12 @@ A question is a figure with a row `ask`, which only the plugin writes. It is kep
 | `src/record.ts` | What a run is: steps, their pictures, decisions |
 | `src/runs.ts`, `src/structures.ts`, `src/trees.ts`, `src/graphs.ts`, `src/tables.ts`, `src/calls.ts` | Each algorithm, recorded a step at a time |
 | `src/turn.ts`, `src/fresh.ts` | The learner's moves judged; new inputs |
+| `src/growth.ts`, `src/growthFrame.ts` | How the work grows: its rows, its counts, the chart; and that figure on the page |
 | `src/questions.ts` | Questions that count: their topics, how each is read off its run, and graded |
 | `src/picture.ts`, `src/net.ts`, `src/tiles.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
 | `src/motion.ts` | One step to the next: a value goes from where it was to where it is |
 | `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
 
-`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
+`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own, and `growth.test.ts` most counts of the charts. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
 To check the built plugin: `node packages/gateway/scripts/conform.ts plugins/algorithms/dist plugins/algorithms/scripts/figures.txt`.

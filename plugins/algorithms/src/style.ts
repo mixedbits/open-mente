@@ -59,6 +59,24 @@ export function style(dark: boolean): string {
   pre [aria-current]{background:${c.lit};border-color:${c.litEdge}}
   pre:focus-visible{outline:2px solid ${c.accent};outline-offset:-2px}
   @media (prefers-reduced-motion:reduce){pre code>span{transition:none}}
+  .growth header{display:block}
+  .growth header p{margin:2px 0 0;color:${c.muted};font-size:13px}
+  .growth .stage{padding:6px 4px}
+  .growth .stage>div{cursor:crosshair;touch-action:pan-y}
+  .size{display:flex;flex-wrap:nowrap}
+  .size span{flex:none;min-width:52px;font-variant-numeric:tabular-nums;font-weight:650}
+  .numbers{flex:1 1 260px;min-width:0;font-size:13px}
+  .numbers table{width:100%;color:inherit;font-size:inherit;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .numbers th,.numbers td{padding:5px 4px;border-bottom:1px solid ${c.line};text-align:right;font-weight:400;white-space:nowrap}
+  .numbers th:first-child{padding-left:0;text-align:left}
+  .numbers thead th{color:${c.muted};font-size:12px}
+  .numbers>table td:nth-child(3){font-weight:650}
+  .key{display:flex;align-items:center;gap:6px}
+  .key svg{flex:none;width:18px;height:6px}
+  details{margin-top:8px}
+  summary{width:max-content;padding:6px 0;color:${c.muted};font-weight:600;cursor:pointer}
+  summary:focus-visible,details>div:focus-visible{outline:2px solid ${c.accent};outline-offset:2px}
+  details>div{max-height:260px;overflow:auto}
   ${codeStyle(c)}${controlStyles}
   .sim-controls .sim-play,.sim-controls .sim-play:enabled:hover{background:#f5a524}`;
 }
