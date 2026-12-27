@@ -50,7 +50,7 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
 
   // The first seat has the button, but at the practice table, where the learner always sits first. A hand recorded in another order isn't gone on with in the wrong one.
   const around = <T>(seats: readonly T[]) => (hand.isTheirButton ? seats.toReversed() : seats);
-  if (!stud && !draw) {
+  if (!stud) {
     const isInOrder = steps.every((step, i) => {
       if (prefixOnly && i >= index) return true;
       const opener = steps[i + 1]?.word?.split(":")[0];
@@ -93,8 +93,11 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
   if (prefixOnly && !street && (index < 3 || !first.paid || !second.paid)) return undefined;
   const next = prefixOnly ? undefined : steps[index + 1];
   let toAct: string | undefined;
-  if (stud) toAct = next?.word ? /^(\w+):[kbrcfi]/i.exec(next.word)?.[1] : undefined;
-  else if (next) toAct = /^(\w+):[kbrcfi]/i.exec(next.word ?? "")?.[1];
+  if (stud) {
+    toAct = next?.word ? /^(\w+):[kbrcfi]/i.exec(next.word)?.[1] : undefined;
+    if (!toAct && first.paid !== second.paid) toAct = (first.paid < second.paid ? first : second).id;
+    else if (!toAct && acted === 1 && moves.length) toAct = moves.at(-1)!.id === first.id ? second.id : first.id;
+  } else if (next) toAct = /^(\w+):[kbrcfi]/i.exec(next.word ?? "")?.[1];
   else if (first.paid !== second.paid) toAct = (first.paid < second.paid ? first : second).id;
   else if (!acted) toAct = street ? first.id : undefined;
   else if (acted === 1) toAct = moves.at(-1)!.id === first.id ? second.id : first.id;
@@ -147,7 +150,7 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
     isButton: learner.id === second.id,
     shown: [
       ...frame.board,
-      ...(stud
+      ...(stud || draw
         ? hand.frames.slice(0, index + 1).flatMap((f) => f.seats.flatMap((seat) => seat.cards))
         : frame.seats.filter((seat) => seat !== opponent).flatMap((seat) => seat.cards)
       ).filter((card) => card !== "??"),

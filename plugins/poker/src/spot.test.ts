@@ -163,9 +163,9 @@ test("an Omaha hand played on to its end keeps hidden cards out of the table and
     if (!end.drill) expect(end.hand.frames.at(-1)!.pot).toBe(0);
   }
 }, 20_000);
-test("a Stud hand can be played on from a street, keeping upcards and redealing hidden cards", () => {
+test.each(["stud", "stud8"] as const)("a %s hand can be played on from a street, keeping upcards and redealing hidden cards", (game) => {
   const block = `kind: poker.table
-game stud
+game ${game}
 seat A 500 AsKdQh
 seat B 500 ????6c
 street third "A:a2 B:a2 B:p4 A:c"
@@ -175,10 +175,10 @@ street fifth "A:b20 B:c" deal="A:8s B:9c"`;
   if (table.drill) throw Error();
   const step = table.hand.frames.findIndex((frame) => frame.action === "B · Posts 4");
   const spot = spotAt(table.hand, step)!;
-  expect(spot).toMatchObject({ game: "stud", names: ["A", "B"], hand: ["As", "Kd", "Qh"], start: { street: 0, toAct: 0, paid: [0, 4], pot: 8, acted: 1 } });
+  expect(spot).toMatchObject({ game, names: ["A", "B"], hand: ["As", "Kd", "Qh"], start: { street: 0, toAct: 0, paid: [0, 4], pot: 8, acted: 1 } });
   expect(spot.opponent).toEqual([undefined, undefined, "6c"]);
   const reply = ask({ action: "from", block, step })!;
-  expect(reply.game.game).toBe("stud");
+  expect(reply.game.game).toBe(game);
   expect(reply.game.deal.cards.slice(0, 3)).toEqual(["As", "Kd", "Qh"]);
   expect(reply.game.deal.cards[9]).toBe("6c");
   expect(new Set(reply.game.deal.cards).size).toBe(14);
@@ -225,12 +225,58 @@ street draw1 deal="A:4:5s B:0"`;
   const reply = ask({ action: "from", block, step })!;
   expect(reply.game.game).toBe("27");
   expect(reply.game.deal.cards.slice(0, 5)).toEqual(["As", "Kd", "Qh", "5s", "3d"]);
-  expect(reply.game.deal.cards).toHaveLength(40);
-  expect(new Set(reply.game.deal.cards).size).toBe(40);
+  expect(reply.game.deal.cards).toHaveLength(30);
+  expect(new Set(reply.game.deal.cards).size).toBe(30);
   const known = new Set(["As", "Kd", "Qh", "5s", "3d"]);
   if (!/opponent showed/.test(reply.words)) for (const card of reply.game.deal.cards) if (!known.has(card)) expect(reply.block + reply.words).not.toMatch(new RegExp(`${card}(?![a-z])`));
   const saved = JSON.parse(JSON.stringify(reply.game)) as Session;
   expect(ask({ action: "resume", state: saved })!.game.deal.cards).toEqual(reply.game.deal.cards);
+});
+test("a partial Stud street still finds the player facing a bet or bring-in", () => {
+  const bringIn = `kind: poker.table
+game stud
+seat A 500 AsKdQh
+seat B 500 ????6c
+street third "A:a2 B:a2 B:p4"`;
+  const bringTable = readTable(bringIn);
+  if (bringTable.drill) throw Error();
+  const bringStep = bringTable.hand.frames.findIndex((frame) => frame.action === "B · Posts 4");
+  expect(spotAt(bringTable.hand, bringStep)).toMatchObject({ names: ["A", "B"], start: { toAct: 0, acted: 1 } });
+  const bet = `kind: poker.table
+game stud
+seat A 500 AsKdQh
+seat B 500 ????6c
+street third "A:a2 B:a2 B:p4 A:c"
+street fourth "A:b10" deal="A:5s B:7c"`;
+  const betTable = readTable(bet);
+  if (betTable.drill) throw Error();
+  const betStep = betTable.hand.frames.length - 1;
+  expect(spotAt(betTable.hand, betStep)).toMatchObject({ names: ["A", "B"], start: { street: 1, toAct: 1, acted: 1 } });
+});
+test("2–7 checks the button order and never redeals a discarded card", () => {
+  const bad = `kind: poker.table
+game 27
+seat Hero 500 AsKdQh2c3d
+seat Villain 500
+street deal "Villain:p5 Hero:p10 Villain:c"`;
+  const badTable = readTable(bad);
+  if (badTable.drill) throw Error();
+  expect(spotAt(badTable.hand, badTable.hand.frames.length - 1)).toBeUndefined();
+  const block = `kind: poker.table
+game 27
+seat A 500 AsKdQh2c3d
+seat B 500
+street deal "A:p5 B:p10 A:c B:k"
+street draw1 deal="A:4:5s B:0"`;
+  const table = readTable(block);
+  if (table.drill) throw Error();
+  const step = table.hand.frames.length - 1;
+  const spot = spotAt(table.hand, step)!;
+  expect(spot.hand).toEqual(["As", "Kd", "Qh", "5s", "3d"]);
+  expect(spot.shown).toContain("2c");
+  const reply = ask({ action: "from", block, step })!;
+  expect(reply.game.deal.cards).not.toContain("2c");
+  expect(reply.game.deal.cards.slice(0, 5)).toEqual(["As", "Kd", "Qh", "5s", "3d"]);
 });
 test("a save of another hand, or one that was changed, is refused", () => {
   const { game } = ask({ action: "from", block: three, step: 12 })!;

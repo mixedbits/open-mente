@@ -104,7 +104,10 @@ function freshFrom({ game, isButton, start, hand, shown, opponent }: Spot): Deal
   }
   const { dealt } = GAMES[game];
   const rest = shuffled(deck.filter((card) => !shown.includes(card)));
-  if (game === "27") return { game, isButton, cards: [...hand, ...rest.slice(0, 35)], log: [], start };
+  if (game === "27") {
+    const drawsLeft = Math.max(0, lastStreet(game) - start.street);
+    return { game, isButton, cards: [...hand, ...rest.slice(0, 5 + drawsLeft * 10)], log: [], start };
+  }
   return {
     game,
     isButton,
@@ -232,7 +235,8 @@ export function restore(kept: unknown): Session {
     !isGame(s.game) ||
     typeof isButton !== "boolean" ||
     !isTexts(cards, 40, 2) ||
-    cards.length !== cardsIn(game) ||
+    cards.length < (game === "27" ? 10 : cardsIn(game)) ||
+    cards.length > cardsIn(game) ||
     new Set(cards).size !== cards.length ||
     cards.some((card) => !deck.includes(card)) ||
     !isTexts(log, 40, 10) ||
