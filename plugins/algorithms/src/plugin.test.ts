@@ -19,7 +19,11 @@ describe("a figure's rows", () => {
   });
 
   it.each([
-    ["run: heap\ninput: 1 2", /There is no run "heap"/],
+    ["run: treap\ninput: 1 2", /There is no run "treap"/],
+    ["run: heap\ninput: 1 pop pop 2", /pop when the heap is empty/],
+    ["run: avl\ninput: 1 delete 1", /can only put: not "delete"/],
+    ["run: linked-list\ninput: 1 2 3 4 5 6 7", /6 nodes at most/],
+    ["run: brackets\ninput: (a)", /1 to 14 brackets/],
     ["run: constructor\ninput: 1 2", /There is no run/],
     ["run: quick", /input: is missing/],
     ["run: quick\ninput: 1 two", /not "two"/],
@@ -60,7 +64,10 @@ describe("what a model and a page are given", () => {
     for (const run of ["hash-chaining", "hash-probing"]) expect(first(`run: ${run}\nsize: 7\ninput: 24`)).not.toMatch(/slot 3/i);
   });
 
-  it("a trace of a hash table has the table at its end", () => {
+  it("a trace of a structure has it at its end", () => {
+    expect(trace("run: bst\ninput: 5 3 8 9 delete 5 get 3")).toMatch(/^Each get: True\. At the end: tree: 8 \(3, 9\)\./);
+    expect(trace("run: linked-list\ninput: 5 3 8 delete 3")).toMatch(/^At the end: list: 8 to 5, 5 to None, head = 8, before = 8, node = 3\. Out of it: 3\./);
+    expect(trace("run: heap\ninput: 5 3 8 pop")).toMatch(/^Each pop: 3\. At the end: tree: 5 \(8, -\)\. heap: 5 8 _\./);
     expect(trace("run: hash-chaining\nsize: 3\ninput: 4 7 get 7")).toMatch(/^Each get: True\. At the end: table: 0: empty; 1: 4 7; 2: empty\./);
   });
 
@@ -76,7 +83,7 @@ describe("what a model and a page are given", () => {
       expect(JSON.stringify(told).length).toBeLessThan(2400);
       expect(told).toContain("Result: 1 2 3 4 5 6 7 8 9 10 11 12.");
     }
-    expect(answer({ id: 1, method: "tool", name: "trace", args: { block: "run: heap" } })).toMatch(/There is no run/);
+    expect(answer({ id: 1, method: "tool", name: "trace", args: { block: "run: treap" } })).toMatch(/There is no run/);
   });
 
   it("a value that is seen to move comes from where it was", () => {
@@ -84,6 +91,7 @@ describe("what a model and a page are given", () => {
     for (const figure of [...figures, "run: merge\ninput: 9 8 7 6 5 4 3 2 1", "run: insertion\ninput: 4 3 2 1", "run: quick\ninput: 2 9 4 3"]) {
       const { steps } = runOf(readBlock(figure));
       const at = (step: number, key: string) => {
+        if (key.startsWith("n:")) return steps[step]!.net!.nodes.find(({ id }) => `n:${id}` === key)!.value;
         const [, kind, of, place] = /^([rl])(\d+):(\d+)$/.exec(key)!;
         return kind === "r" ? steps[step]!.rows[+of!]!.cells[+place!] : steps[step]!.lists!.lists[+of!]![+place!];
       };
@@ -108,6 +116,12 @@ describe("what a model and a page are given", () => {
 
   it("a trace fits as the app measures it", () => {
     expect(JSON.stringify(trace("run: bubble\ninput: 784 705 766 143 665 458 409 4 5 9 2 2")).length).toBeLessThan(2400);
+  });
+
+  it("a figure in a question and the picture kept have only the room of what they show", () => {
+    const high = (block: string) => { const asked = readBlock(block); return /viewBox="([^"]+)"/.exec(picture(asked, runOf(asked), 0, 480, false, true))![1]; };
+    expect(high("run: bst\ninput: 1 2 3 4 5")).toBe(high("run: bst\ninput: 3 2 4 1 5"));
+    expect((answer({ id: 1, method: "still", kind: "run", description: { block: "run: bst\ninput: 1 2 3 4 5" } }) as { svg: string }).svg).toContain(`viewBox="${high("run: bst\ninput: 3 2 4 1 5")}"`);
   });
 
   it("the room it takes at its start says nothing of how it goes on", () => {

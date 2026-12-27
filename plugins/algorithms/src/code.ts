@@ -178,6 +178,196 @@ def delete(table, key):
     i, free = find(table, key)
     if i is not None:  #=delete
         table[i] = GONE  #=remove`,
+  "linked-list": `
+class Node:
+    def __init__(self, key, next):
+        self.key, self.next = key, next
+
+def put(head, key):  #=start
+    return Node(key, head)  #=put
+
+def get(head, key):
+    node = head  #=look
+    while node:
+        if node.key == key:  #=compare
+            return True  #=found
+        node = node.next
+    return False  #=none
+
+def delete(head, key):
+    before, node = None, head  #=begin
+    while node:
+        if node.key == key:  #=check
+            break
+        before, node = node, node.next
+    if node is None:
+        return head  #=absent
+    if before is None:
+        return node.next  #=first
+    before.next = node.next  #=unlink
+    return head`,
+  "reverse-list": `
+class Node:
+    def __init__(self, key, next):
+        self.key, self.next = key, next
+
+def reverse(head):  #=start
+    before, node = None, head
+    while node:
+        after = node.next  #=after
+        node.next = before  #=turn
+        before, node = node, after  #=on
+    return before  #=done`,
+  brackets: `
+def matched(s):  #=start
+    opens = {")": "(", "]": "[", "}": "{"}
+    stack = []
+    for ch in s:
+        if ch not in opens:
+            stack.append(ch)  #=push
+        elif stack and stack[-1] == opens[ch]:
+            stack.pop()  #=pop
+        else:
+            return False  #=wrong
+    return not stack  #=done`,
+  queue: `
+class Queue:
+    def __init__(self, size):
+        self.slots = [None] * size
+        self.head = self.count = 0
+
+def put(q, x):  #=start
+    if q.count == len(q.slots):
+        return  #=full
+    end = (q.head + q.count) % len(q.slots)
+    q.slots[end] = x  #=add
+    q.count += 1
+
+def pop(q):
+    if q.count == 0:
+        return None  #=empty
+    x = q.slots[q.head]
+    q.slots[q.head] = None  #=take
+    q.head = (q.head + 1) % len(q.slots)  #=move
+    q.count -= 1
+    return x`,
+  bst: `
+class Node:
+    def __init__(self, key):
+        self.key, self.left, self.right = key, None, None
+
+def find(root, key):  #=start
+    parent, node = None, root
+    while node:
+        if key == node.key:  #=compare
+            break
+        parent = node
+        node = node.left if key < node.key else node.right
+    return parent, node
+
+def link(root, parent, key, child):
+    # Hangs child under parent, on the side of key.
+    if parent is None:
+        return child
+    if key < parent.key:
+        parent.left = child
+    else:
+        parent.right = child
+    return root
+
+def put(root, key):
+    parent, node = find(root, key)
+    if node:
+        return root  #=there
+    return link(root, parent, key, Node(key))  #=add
+
+def get(root, key):
+    parent, node = find(root, key)
+    return node is not None  #=get
+
+def delete(root, key):
+    parent, node = find(root, key)
+    if node is None:
+        return root  #=absent
+    if node.left and node.right:  #=two
+        parent, least = node, node.right
+        while least.left:  #=least
+            parent, least = least, least.left
+        node.key = key = least.key  #=copy
+        node = least
+    child = node.left or node.right
+    return link(root, parent, key, child)  #=out`,
+  avl: `
+class Node:
+    def __init__(self, key):
+        self.key, self.height = key, 1
+        self.left = self.right = None
+
+def height(node):
+    return node.height if node else 0
+
+def update(node):
+    node.height = 1 + max(height(node.left), height(node.right))
+
+def rotate_right(node):
+    up = node.left
+    node.left, up.right = up.right, node  #=right
+    update(node)
+    update(up)
+    return up
+
+def rotate_left(node):
+    up = node.right
+    node.right, up.left = up.left, node  #=left
+    update(node)
+    update(up)
+    return up
+
+def put(node, key):  #=start
+    if node is None:
+        return Node(key)  #=add
+    if key == node.key:  #=compare
+        return node  #=there
+    if key < node.key:
+        node.left = put(node.left, key)
+    else:
+        node.right = put(node.right, key)
+    update(node)
+    tilt = height(node.left) - height(node.right)  #=tilt
+    if tilt > 1:
+        if key > node.left.key:
+            node.left = rotate_left(node.left)
+        return rotate_right(node)
+    if tilt < -1:
+        if key < node.right.key:
+            node.right = rotate_right(node.right)
+        return rotate_left(node)
+    return node`,
+  heap: `
+def put(heap, x):  #=start
+    heap.append(x)  #=add
+    i = len(heap) - 1
+    while i > 0:
+        up = (i - 1) // 2
+        if heap[i] >= heap[up]:  #=up
+            break
+        heap[i], heap[up] = heap[up], heap[i]  #=rise
+        i = up
+
+def pop(heap):
+    least, last = heap[0], heap.pop()  #=take
+    if not heap:
+        return least  #=only
+    heap[0], i = last, 0  #=top
+    while 2 * i + 1 < len(heap):
+        child = 2 * i + 1
+        if child + 1 < len(heap) and heap[child + 1] < heap[child]:
+            child += 1
+        if heap[i] <= heap[child]:  #=down
+            break
+        heap[i], heap[child] = heap[child], heap[i]  #=sink
+        i = child
+    return least  #=done`,
 };
 
 export type Algorithm = keyof typeof written;

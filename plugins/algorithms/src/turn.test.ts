@@ -3,7 +3,8 @@ import { NAMES, readBlock } from "./block.ts";
 import type { Algorithm } from "./code.ts";
 import { namedLines } from "./code.ts";
 import { freshBlock } from "./fresh.ts";
-import { runOf, type Run } from "./runs.ts";
+import type { Run } from "./record.ts";
+import { runOf } from "./runs.ts";
 import { given, isRight, moved, newTurn, turnIn } from "./turn.ts";
 
 let seed = 11;
@@ -53,13 +54,62 @@ function whatHappens(name: Algorithm, { steps }: Run, at: number): string {
       const ends = step.line === lines.get("add") || step.line === lines.get("put") ? step : after[after.indexOf(step) - 1]!;
       return pointer(ends, "i");
     }
+    case "reverse-list": {
+      const { net } = next("turn");
+      const to = net!.links.find(({ from }) => from === net!.at!["node"])!.to;
+      return to === null ? "None" : `n:${to}`;
+    }
+    case "brackets": {
+      const step = after[0]!;
+      if (step.line === lines.get("done")) return step.rows[1]!.cells.every((cell) => cell === null) ? "Yes" : "No";
+      return step.line === lines.get("push") ? "Push it" : step.line === lines.get("pop") ? "Pop the top" : "Stop: they don't match";
+    }
+    case "queue": {
+      const step = after[0]!;
+      return step.line === lines.get("full") ? "Nowhere: it is full" : step.line === lines.get("empty") ? "None: it is empty" : `r0:${step.rows[0]!.marks.indexOf("lit")}`;
+    }
+  }
+  // The rest are nodes: what is done with the one operation the decision is in, or comes before.
+  const same = after.filter(({ doing }) => doing === after[0]!.doing);
+  const isAt = (step: Run["steps"][number], ...named: string[]) => named.some((each) => lines.get(each) === step.line);
+  const lit = ({ net }: Run["steps"][number], mark = "lit") => net!.nodes.find((node) => node.mark === mark)!.id;
+  switch (name) {
+    case "linked-list": {
+      if (isAt(after[0]!, "unlink")) return `n:${after[0]!.net!.at!["before"]}`;
+      if (isAt(after[0]!, "first")) return "None: head moves on";
+      return same.some((step) => isAt(step, "none", "absent")) ? "It runs off the end" : `n:${lit(same.findLast((step) => isAt(step, "compare", "check"))!)}`;
+    }
+    case "bst": {
+      if (isAt(after[0]!, "two")) return "Another key moves into its node";
+      if (isAt(after[0]!, "out")) return steps[at]!.net!.links.some(({ from }) => from === lit(steps[at]!)) ? "Its only child takes its place" : "It has no child: it just goes";
+      if (isAt(after[0]!, "least")) return `n:${lit(same.find((step) => isAt(step, "copy"))!, "dim")}`;
+      const added = same.find((step) => isAt(step, "add"));
+      if (added) return `n:${added.net!.links.find(({ to }) => to === lit(added))!.from}`;
+      return same.some((step) => isAt(step, "there")) ? "None: it is in the tree already" : `n:${lit(same.findLast((step) => isAt(step, "compare"))!)}`;
+    }
+    case "avl": {
+      const turns = same.filter((step) => isAt(step, "left", "right")).map((step) => (isAt(step, "left") ? "left" : "right"));
+      if (isAt(after[0]!, "tilt")) return turns.length ? `n:${lit(same.findLast((step) => isAt(step, "tilt"))!)}` : "None: it is still balanced";
+      return { left: "One rotation left", right: "One rotation right", "left,right": "Left, then right", "right,left": "Right, then left" }[turns.join()]!;
+    }
+    case "heap": {
+      const id = lit(steps[at]!);
+      return `n:${steps[at]!.net!.nodes[same.at(-1)!.net!.nodes.findIndex((node) => node.id === id)]!.id}`;
+    }
   }
 }
 
 describe.each(algorithms)("making the moves of %s", (name) => {
   const some = (most: number, to: number) => Array.from({ length: 1 + Math.floor(chance() * most) }, () => Math.floor(chance() * (to + 1)));
   // Many equal values, tables that fill up, keys put again after they were deleted.
-  const hard = () => name.startsWith("hash")
+  const said = (most: number, to: number, ...does: string[]) => some(most, to).map((key) => `${does[Math.floor(chance() * does.length)]}${key}`).join(" ");
+  const hard = () => name === "bst" || name === "linked-list" ? `run: ${name}\ninput: ${said(name === "bst" ? 12 : 6, 8, "", "", "", "get ", "delete ")}`
+    : name === "queue" ? `run: queue\nsize: 3\ninput: ${some(12, 9).map((key) => (chance() < 0.4 ? "pop" : key)).join(" ")}`
+    : name === "avl" ? `run: avl\ninput: ${some(12, 40).join(" ")}`
+    : name === "heap" ? `run: heap\ninput: ${some(8, 5).join(" ")} pop`
+    : name === "reverse-list" ? `run: reverse-list\ninput: ${some(6, 9).join(" ")}`
+    : name === "brackets" ? `run: brackets\ninput: ${some(8, 5).map((i) => "()[]{}"[i]).join("")}`
+    : name.startsWith("hash")
     ? `run: ${name}\nsize: ${2 + Math.floor(chance() * 3)}\ninput: ${some(12, 9).map((key) => `${["", "", "get ", "delete "][Math.floor(chance() * 4)]}${key}`).join(" ")}`
     : /^(binary|pair|window|longest)/.test(name) ? freshBlock(name, chance) : `run: ${name}\ninput: ${some(10, 3).join(" ")}`;
   const runs = Array.from({ length: 300 }, (_, i) => runOf(readBlock(i % 2 ? hard() : freshBlock(name, chance))));

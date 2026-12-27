@@ -1,111 +1,17 @@
 import type { Asked, Operation } from "./block.ts";
-import { namedLines } from "./code.ts";
+import { bars, between, held, only, Recorder, row, swapped, times, type Decision, type Lists, type Marked, type Moves, type Run } from "./record.ts";
+import { brackets, heap, linkedList, queue, reverseList } from "./structures.ts";
+import { avlTree, searchTree } from "./trees.ts";
 
-/** How a cell stands: in use at this step, settled for good, or out of the running. */
-export type Mark = "lit" | "done" | "dim";
-export interface Row {
-  name: string;
-  cells: (number | string | null)[];
-  marks: (Mark | undefined)[];
-  /** The code's own names for places in it. */
-  at?: Record<string, number>;
-  /** Drawn with its values as bars too: how far it is from sorted shows at a look. */
-  hasBars?: boolean;
-  /** One value with a name, not a list with places. */
-  isOne?: boolean;
-}
-/** Where a value came from at this step, by where it is now: a cell is `r0:3` (row 0, place 3) or, in the lists, `l2:0`. */
-export type Moves = Record<string, string>;
-/** Lists under one another: a hash table's chains, a radix sort's buckets. */
-export interface Lists {
-  name: string;
-  lists: number[][];
-  /** The list in use, and the item in it. */
-  lit?: { list: number; item?: number };
-}
-export interface Step {
-  /** The line of the code, from 0. */
-  line: number;
-  say: string;
-  rows: Row[];
-  lists?: Lists;
-  /** What is counted, so far. */
-  counts: Record<string, number>;
-  moved?: Moves;
-  /** Which of the run's `todo` this step is part of. */
-  doing?: number;
-}
-/** A place where the learner can say what comes next. */
-export interface Decision {
-  /** The step it is asked at: what the picture shows then says nothing of the answer. */
-  at: number;
-  ask: string;
-  /** What is tapped to answer: a cell of a row, or one of the lists. */
-  pick?: "r0" | "r2" | "l";
-  /** What else, or instead, can be said. */
-  options?: string[];
-  /** A cell (`r0:3`), a list (`l3`) or an option. */
-  right: string;
-  /** Moves that are as good, though the code makes another; and why it does. */
-  fine?: string[];
-  note?: string;
-  /** What decides it, for who got it wrong: not the answer. */
-  rule: string;
-}
-export interface Run {
-  decisions: Decision[];
-  steps: Step[];
-  /** What the code gives back; for a hash table, what each `get` did. */
-  result: string;
-  /** What it was asked to do, when that isn't in the picture: a target, or a hash table's operations. */
-  todo?: string[];
-}
 /** The most of the code's names that can stand at one place, whatever the input: its room is kept from the start, and tells nothing of the run. */
 export const NAMES_AT_ONE: Record<Asked["run"], number> = {
   insertion: 2, selection: 2, bubble: 1, merge: 1, quick: 2, counting: 0, radix: 0, "binary-search": 3, "pair-sum": 2, "window-sum": 1, "longest-unique": 2, "hash-chaining": 0, "hash-probing": 1,
+  "linked-list": 0, "reverse-list": 0, brackets: 0, queue: 1, bst: 0, avl: 0, heap: 0,
 };
-
-type Marked = Partial<Record<Mark, (i: number) => boolean>>;
-const only = (...places: number[]) => (i: number) => places.includes(i);
-const between = (from: number, to: number) => (i: number) => i >= from && i < to;
-
-function row(name: string, cells: Row["cells"], marked: Marked = {}, at?: Record<string, number>): Row {
-  const marks = cells.map((_, i) => (["lit", "done", "dim"] as const).find((mark) => marked[mark]?.(i)));
-  return { name, cells: [...cells], marks, ...(at ? { at } : {}) };
-}
-
-const bars = (each: Row): Row => ({ ...each, hasBars: true });
-const held = (name: string, value: number | null): Row => ({ ...row(name, [value], { lit: () => value !== null }), isOne: true });
-const swapped = (i: number, j: number): Moves => (i === j ? {} : { [`r0:${i}`]: `r0:${j}`, [`r0:${j}`]: `r0:${i}` });
-
-class Recorder {
-  doing: number | undefined;
-  readonly steps: Step[] = [];
-  readonly decisions: Decision[] = [];
-  readonly counts: Record<string, number>;
-  readonly #lines: Map<string, number>;
-  constructor(run: Asked["run"], ...counted: string[]) {
-    this.#lines = namedLines(run);
-    this.counts = Object.fromEntries(counted.map((name) => [name, 0]));
-  }
-  count(name: string, by = 1) {
-    this.counts[name]! += by;
-  }
-  /** Asked at the step recorded last. */
-  decide(decision: Omit<Decision, "at">) {
-    this.decisions.push({ at: this.steps.length - 1, ...decision });
-  }
-  step(line: string, say: string, rows: Row[], { lists, moved }: { lists?: Lists; moved?: Moves } = {}) {
-    const at = this.#lines.get(line);
-    if (at === undefined) throw new Error(`No line ${line}`);
-    this.steps.push({ line: at, say, rows, counts: { ...this.counts }, ...(lists ? { lists: { ...lists, lists: lists.lists.map((list) => [...list]) } } : {}), ...(moved ? { moved } : {}), ...(this.doing === undefined ? {} : { doing: this.doing }) });
-  }
-}
 
 const COMPARED = "Comparisons";
 const WRITTEN = "Writes to a";
 const all = () => true;
-const times = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 type Sort = Extract<Asked, { run: "insertion" | "selection" | "bubble" | "merge" | "quick" | "counting" | "radix" }>["run"];
 const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
@@ -439,7 +345,7 @@ function longestUnique(s: string): Run {
 const toDo = (operations: Operation[], size: number) => `An empty table with ${size} slots. To do: ${operations.map(({ does, key }) => `${does} ${key}`).join(", ")}.`;
 const saidOf = (does: string, key: number) => (does === "put" ? `Put ${key} in` : does === "get" ? `Look for ${key}` : `Delete ${key}`);
 
-function chaining({ operations, size }: Extract<Asked, { size: number; operations: unknown }>): Run {
+function chaining({ operations, size }: Extract<Asked, { size: number; operations: Operation[] }>): Run {
   const r = new Recorder("hash-chaining", "Keys compared");
   const table = Array.from({ length: size }, (): number[] => []);
   const got: string[] = [];
@@ -487,7 +393,7 @@ function whereItEnds(table: (number | string | null)[], does: Operation["does"],
   const free = stop !== undefined && table[stop] === key ? stop : slots.find((i) => table[i] === null || table[i] === GONE);
   return { ask: `Next: put ${key}. Which slot is it in afterwards? Tap it.`, pick: "r0", options: [FULL], right: free === undefined ? FULL : `r0:${free}`, rule: `${rule}. A new key then takes the first slot that was empty or "gone", if there was one.` };
 }
-function probing({ operations, size }: Extract<Asked, { size: number; operations: unknown }>): Run {
+function probing({ operations, size }: Extract<Asked, { size: number; operations: Operation[] }>): Run {
   const r = new Recorder("hash-probing", "Slots looked at");
   const table: (number | string | null)[] = Array(size).fill(null);
   const got: string[] = [];
@@ -552,6 +458,20 @@ export function runOf(asked: Asked): Run {
       return chaining(asked);
     case "hash-probing":
       return probing(asked);
+    case "linked-list":
+      return linkedList(asked);
+    case "reverse-list":
+      return reverseList(asked);
+    case "brackets":
+      return brackets(asked);
+    case "queue":
+      return queue(asked);
+    case "bst":
+      return searchTree(asked);
+    case "avl":
+      return avlTree(asked);
+    case "heap":
+      return heap(asked);
     default: {
       const { r, out } = SORTS[asked.run]([...asked.a]);
       return { steps: r.steps, decisions: r.decisions, result: out.join(" ") };

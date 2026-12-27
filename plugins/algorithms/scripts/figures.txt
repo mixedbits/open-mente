@@ -67,3 +67,39 @@ title: hash-probing
 run: hash-probing
 size: 7
 input: 10 24 17 5 get 24 delete 10 get 17 31
+
+kind: algorithms.run
+title: linked-list
+run: linked-list
+input: 12 7 30 5 get 7 delete 30 delete 99
+
+kind: algorithms.run
+title: reverse-list
+run: reverse-list
+input: 1 2 3 4 5
+
+kind: algorithms.run
+title: brackets
+run: brackets
+input: {[()()]}(]
+
+kind: algorithms.run
+title: queue
+run: queue
+size: 4
+input: 5 8 2 pop 9 pop 7 4 1 pop
+
+kind: algorithms.run
+title: bst
+run: bst
+input: 50 30 70 20 40 60 80 get 60 delete 20 delete 50
+
+kind: algorithms.run
+title: avl
+run: avl
+input: 10 20 30 40 50 25 5
+
+kind: algorithms.run
+title: heap
+run: heap
+input: 9 4 7 1 8 2 pop pop

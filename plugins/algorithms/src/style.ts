@@ -44,7 +44,7 @@ export function style(dark: boolean): string {
   .sim-controls[role=group]{margin-bottom:0}
   figure{flex:1 1 300px;min-width:0;margin:0;border:1px solid ${c.line};border-radius:10px;background:${c.stage};overflow:hidden}
   figcaption{padding:6px 12px;border-bottom:1px solid ${c.line};color:${c.muted};font-size:12px;font-weight:600}
-  pre{margin:0;padding:8px 0;overflow-x:auto;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  pre{position:relative;margin:0;padding:8px 0;max-height:520px;overflow:auto;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
   pre code{display:block;width:max-content;min-width:100%;font:inherit}
   pre code>span{display:block;padding:0 12px 0 9px;border-left:3px solid transparent;transition:background .2s}
   pre [aria-current]{background:${c.lit};border-color:${c.litEdge}}
