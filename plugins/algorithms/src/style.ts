@@ -105,6 +105,28 @@ export function style(dark: boolean): string {
   .ends li{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid ${c.line}}
   .ends b{flex:0 0 72px;font-weight:650;color:${c.doneEdge}}
   .ends .wrong{color:${c.muted}}
+  .own .write{flex:1 1 320px;min-width:0}
+  .own .options{justify-content:flex-start;margin:10px 0 4px}
+  .keys{margin:0;color:${c.muted};font-size:12px}
+  .own .reply p{margin:10px 0 0;padding:8px 11px;border-radius:9px;background:${c.done};overflow-wrap:anywhere}
+  .own .reply .bad{background:${c.badSoft}}
+  .own .reply .plain{background:${c.stage}}
+  .link{padding:0;border:0;background:none;color:${c.accent};font:inherit;font-weight:650;text-decoration:underline;cursor:pointer}
+  .editor{position:relative;height:320px;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .editor pre,.editor textarea{position:absolute;inset:0;box-sizing:border-box;width:100%;height:100%;max-height:none;margin:0;border:0;font:inherit;letter-spacing:normal;tab-size:4;white-space:pre}
+  .editor pre{padding:8px 0;overflow:hidden;counter-reset:line}
+  .editor code>span{position:relative;padding-left:41px;counter-increment:line}
+  .editor code>span::before{content:counter(line);position:absolute;left:0;width:26px;text-align:right;color:${c.muted};opacity:.75}
+  .editor textarea{padding:8px 12px 8px 44px;resize:none;overflow:auto;outline-offset:-2px;background:none;color:transparent;caret-color:${c.text}}
+  .editor textarea:focus-visible{outline:2px solid ${c.accent}}
+  @media (forced-colors:active){.editor pre{visibility:hidden}}
+  .own .names{margin-top:10px;align-content:flex-start}
+  .names li{overflow-wrap:anywhere}
+  .names .new{border-color:${c.litEdge};background:${c.lit};color:${c.text}}
+  .old{opacity:.5}
+  .printed{margin-top:10px}
+  .printed p{margin:0 0 4px;color:${c.muted};font-size:12px;font-weight:600}
+  .printed pre{max-height:120px;padding:8px 11px;border:1px solid ${c.line};border-radius:9px;background:${c.stage}}
   ${codeStyle(c)}${controlStyles}
   .sim-controls .sim-play,.sim-controls .sim-play:enabled:hover{background:#f5a524}
   .sim-controls .go::before{content:none}`;

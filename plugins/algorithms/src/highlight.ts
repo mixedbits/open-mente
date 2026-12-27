@@ -1,6 +1,6 @@
 import type { Colors } from "./theme.ts";
 
-const TOKEN = /(?<comment>#.*)|(?<string>"[^"]*")|(?<number>\b\d+\b)|(?<word>\b(?:def|for|in|while|if|else|return|break|and|or|not|is|None|True|False|range|len|max|sum|reversed|enumerate)\b)|(?<name>(?<=def )\w+)/g;
+const TOKEN = /(?<comment>#.*)|(?<string>"[^"]*"|'[^']*')|(?<number>\b\d+\b)|(?<word>\b(?:def|class|for|in|while|if|elif|else|return|yield|break|continue|pass|and|or|not|is|import|from|as|try|except|raise|lambda|nonlocal|None|True|False|range|len|min|max|sum|abs|sorted|reversed|enumerate|print)\b)|(?<name>(?<=def )\w+)/g;
 
 /** A line of the Python as the app colors code in a lesson. */
 export function highlighted(line: string): Node[] {
