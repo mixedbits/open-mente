@@ -1442,7 +1442,7 @@ place to work out what to learn.
   learner's language: all changeable on its page); no model is called and nothing is spent until its
   roadmap is built on its page, where the cost is shown first. Starting one twice gives the same
   goal.
-- One conversation per learner, kept until **Start over** (on the panel's head). A turn is kept once
+- One conversation going on per learner, kept until **Start over** deletes it or **Archive** puts it away (D196) (on the panel's head). A turn is kept once
   its reply has finished; a reply stopped by leaving Home isn't. What a reply costs is shown by Send.
 
 **Rules.**

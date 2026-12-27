@@ -45,7 +45,10 @@ export function lastAdvisorMessage(store: Store, learnerId: string): number | nu
   return store.db.get<{ id: number | null }>("SELECT MAX(id) AS id FROM advisor_messages WHERE learner_id = ? AND archived_at IS NULL", learnerId)?.id ?? null;
 }
 
-export function clearAdvisor(store: Store, learnerId: string): void {
+/** `shown`: the last message on the page that asks (null: none). When it isn't in the conversation going on, that is one the learner didn't see. */
+export function clearAdvisor(store: Store, learnerId: string, shown?: number | null): void {
+  const same = shown === null ? lastAdvisorMessage(store, learnerId) === null : shown === undefined || store.db.get("SELECT 1 FROM advisor_messages WHERE learner_id = ? AND archived_at IS NULL AND id = ?", learnerId, shown);
+  if (!same) throw new StateError("conflict", "The conversation changed in another window, so nothing was deleted. Open this page again.");
   store.db.run("DELETE FROM advisor_messages WHERE learner_id = ? AND archived_at IS NULL", learnerId);
 }
 
@@ -86,12 +89,13 @@ export function deleteArchivedAdvisor(store: Store, learnerId: string, at: strin
   store.db.run("DELETE FROM advisor_messages WHERE learner_id = ? AND archived_at = ?", learnerId, at);
 }
 
-/** A finished turn is kept: the question and the reply. `after`: the last message before it (`lastAdvisorMessage`), whose conversation another window may have put away meanwhile. */
-export function keepAdvisorTurn(store: Store, learnerId: string, asked: string, reply: string, after: number | null = null, now = new Date()): void {
+/** A finished turn is kept: the question and the reply. `after`: the last message before it (`lastAdvisorMessage`), whose conversation another window may have put away meanwhile. Returns the reply's id. */
+export function keepAdvisorTurn(store: Store, learnerId: string, asked: string, reply: string, after: number | null = null, now = new Date()): number {
   const at = now.toISOString();
-  store.db.tx(() => {
+  return store.db.tx(() => {
     const archivedAt = store.db.get<{ archived_at: string | null }>("SELECT archived_at FROM advisor_messages WHERE id = ?", after ?? -1)?.archived_at ?? null;
     for (const [role, text] of [["user", asked], ["advisor", reply]] as const) store.db.run("INSERT INTO advisor_messages (learner_id, role, text, data, created_at, archived_at) VALUES (?, ?, ?, NULL, ?, ?)", learnerId, role, text, at, archivedAt);
+    return store.db.get<{ id: number }>("SELECT MAX(id) AS id FROM advisor_messages WHERE learner_id = ?", learnerId)!.id;
   });
 }
 

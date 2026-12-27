@@ -188,4 +188,21 @@ describe("the advisor (AD1, AD2)", () => {
     expect(advisorMessages(store, learner)).toEqual([]);
     expect(archivedAdvisor(store, learner)).toMatchObject([{ title: "First?", questions: 2 }]);
   });
+
+  it("starts over only the conversation that was shown (AR2)", async () => {
+    const clear = (shown: number | null) => fetch(`${base}/api/advisor`, { method: "DELETE", headers: json, body: JSON.stringify({ shown }) });
+    replies.push("One.", "Two.");
+    const last = async () => (await (await fetch(`${base}/api/advisor`)).json()).last as number | null;
+    expect((await clear(null)).status).toBe(200); // nothing there, as shown
+    const { events } = await ask("First?");
+    const shown = await last();
+    expect(events.at(-1)!.data).toEqual({ last: shown });
+    await post("/api/advisor/archive");
+    await ask("Second?"); // in another window
+    expect((await clear(shown)).status).toBe(409);
+    expect((await clear(null)).status).toBe(409);
+    expect(advisorMessages(store, store.currentLearner()!.id)).toHaveLength(2);
+    expect((await clear(await last())).status).toBe(200);
+    expect(advisorMessages(store, store.currentLearner()!.id)).toEqual([]);
+  });
 });

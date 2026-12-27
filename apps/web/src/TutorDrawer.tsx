@@ -203,8 +203,8 @@ export function TutorDrawer({
   onClear?: () => Promise<void>;
   /** The conversation can be put away, and a new one begun (the advisor's, AR2). */
   onArchive?: () => Promise<void>;
-  /** The conversations put away: how many, and the list, shown in the place of this one. */
-  earlier?: { count: number; list: (at: { busy: boolean; onContinued: (messages: TutorMessage[]) => void; onClose: () => void }) => ReactNode };
+  /** The conversations put away: how many, and the list, which stands in the place of this one while `shown`. */
+  earlier?: { count: number; shown: boolean; onShow: () => void; list: (at: { busy: boolean; onContinued: (messages: TutorMessage[]) => void }) => ReactNode };
   /** A question can be sent (false: no model to answer it). */
   canAsk?: boolean;
   /** The conversation as saved, read again after a Stop (null: can't tell); absent where the conversation isn't kept. */
@@ -252,7 +252,6 @@ export function TutorDrawer({
   const [failed, setFailed] = useState<TutorTurnView | null>(null);
   const replyStop = useReplyStop(() => inputRef.current?.focus());
   const [error, setError] = useState<string | null>(null);
-  const [showsEarlier, setShowsEarlier] = useState(false);
   // Replies kept in the notebook, by their place in the conversation.
   const [kept, setKept] = useState<Set<number>>(new Set());
   async function keep(i: number) {
@@ -279,7 +278,7 @@ export function TutorDrawer({
   // Opened on the latest message, and kept there while the learner is (an arrow back when they scrolled up).
   // After it: a reply asked for from the Sketchbook is shown instead.
   const logRef = useRef<HTMLDivElement | null>(null);
-  const latest = useLatestMessage(logRef, messages, messages.filter((m) => m.role === "user").length, open && !showsEarlier);
+  const latest = useLatestMessage(logRef, messages, messages.filter((m) => m.role === "user").length, open && !earlier?.shown);
   /** The last reveal shown: the tutor opened again later stays at the end. */
   const revealed = useRef(0);
   useEffect(() => {
@@ -501,14 +500,14 @@ export function TutorDrawer({
     setKept(new Set());
   };
   if (!open) return null;
-  if (earlier && showsEarlier) {
+  if (earlier?.shown) {
     return (
       <aside className="tutor" aria-label={title}>
         <div className="head-row">
           <h2>{title}</h2>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
         </div>
-        {earlier.list({ busy, onContinued: startWith, onClose: () => setShowsEarlier(false) })}
+        {earlier.list({ busy, onContinued: startWith })}
       </aside>
     );
   }
@@ -517,7 +516,7 @@ export function TutorDrawer({
       <div className="head-row">
         <h2>{title}</h2>
         {/* (Not while a reply is coming: it would bring the conversation back.) */}
-        {onArchive && messages.length > 0 && !busy && (
+        {onArchive && withoutStopped(messages).length > 0 && !busy && (
           <button type="button" className="link tutor-clear" title="Keep this conversation and begin a new one" onClick={() => void onArchive().then(() => startWith([]), (e: Error) => setError(e.message))}>
             Archive
           </button>
@@ -529,7 +528,7 @@ export function TutorDrawer({
         )}
         <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>×</button>
       </div>
-      {earlier && earlier.count > 0 && <button type="button" className="link earlier-open" onClick={() => setShowsEarlier(true)}>Earlier conversations ({earlier.count})</button>}
+      {earlier && earlier.count > 0 && <button type="button" className="link earlier-open" onClick={earlier.onShow}>Earlier conversations ({earlier.count})</button>}
       <div className="tutor-log" ref={logRef}>
         {messages.length === 0 && <p className="hint">{intro}</p>}
         {messages.map((m, i) => (

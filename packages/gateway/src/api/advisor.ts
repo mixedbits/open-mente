@@ -24,6 +24,7 @@ export interface AdvisorDeps {
 }
 
 const AskSchema = z.object({ question: z.string().trim().min(1).max(ADVISOR_CHARS) });
+const ClearSchema = z.object({ shown: z.number().int().nullable().optional() });
 const StartSchema = z.object({ title: z.string().trim().min(3).max(200), why: z.string().trim().max(1000).default("") });
 
 /**
@@ -70,7 +71,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     if (method === "POST") at ? unarchiveAdvisor(store, learner.id, at) : archiveAdvisor(store, learner.id);
     else if (method === "DELETE" && at) deleteArchivedAdvisor(store, learner.id, at);
     else throw new HttpError(405, "method_not_allowed", "Method not allowed.");
-    sendJson(res, 200, { messages: advisorMessages(store, learner.id), archived: archivedAdvisor(store, learner.id) });
+    sendJson(res, 200, { messages: advisorMessages(store, learner.id), archived: archivedAdvisor(store, learner.id), last: lastAdvisorMessage(store, learner.id) });
     return true;
   }
   if (method === "GET") {
@@ -82,11 +83,12 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput };
     const ectx = { db: store.db, config, openrouter: deps.openrouterPrices };
     const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
-    sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], archived: learner ? archivedAdvisor(store, learner.id) : [], ask: model ? { estimate, more, model } : null });
+    sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], archived: learner ? archivedAdvisor(store, learner.id) : [], last: learner ? lastAdvisorMessage(store, learner.id) : null, ask: model ? { estimate, more, model } : null });
     return true;
   }
   if (method === "DELETE") {
-    if (learner) clearAdvisor(store, learner.id);
+    const { shown } = ClearSchema.parse(await readJsonBody(req));
+    if (learner) clearAdvisor(store, learner.id, shown);
     sendJson(res, 200, { messages: [] });
     return true;
   }
@@ -122,8 +124,8 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     const { text } = await lookAtFigures(answer.text, look);
     figures.finish(text);
     // A reply stopped half way (the learner left the page) isn't kept.
-    if (!abort.signal.aborted && text.trim()) keepAdvisorTurn(store, learner.id, question, text.trim(), before);
-    send("done", {});
+    const kept = !abort.signal.aborted && text.trim() ? keepAdvisorTurn(store, learner.id, question, text.trim(), before) : before;
+    send("done", { last: kept });
   } catch (err) {
     const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The advisor couldn't answer.";
     if (!abort.signal.aborted) send("error", { message: msg });
