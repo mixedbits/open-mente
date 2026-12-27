@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { equity } from "./equity.ts";
 import { expect, test } from "vitest";
 import { answer, grade } from "./answer.ts";
-import { BLOCK, readTable, presentation } from "./table.ts";
+import { BLOCK, draw, readTable, presentation } from "./table.ts";
 
 test("the still shows the learner's cards, pot and call only", () => {
   const result = answer({ id: 1, method: "still", kind: "table", description: { spot: "river-call-v1" } })! as {
@@ -258,6 +258,25 @@ test("game and seat rows after a street draw as they do before it", () => {
   const inOrder = words(["game omaha", ...seats, street]);
   expect(words([...seats, street, "game omaha"])).toBe(inOrder);
   expect(words([seats[0]!, street, seats[1]!, "game omaha"])).toBe(inOrder);
+});
+test("every table shows its burned cards, face down and only in the picture, unless told not to", () => {
+  const last = (text: string) => {
+    const table = readTable(text);
+    if (table.drill) throw Error("Expected a hand");
+    return presentation(table.hand, table.hand.frames.length - 1);
+  };
+  const river = hand + "\nstreet turn cards=Qs\nstreet river cards=3d";
+  const shown = last(river);
+  const hidden = last(river.replace("seat A", "burn false\nseat A"));
+  expect(shown.still.svg).toMatch(/aria-label="[^"]*3 burned/);
+  expect(hidden.still.svg).not.toMatch(/burned|Burn/);
+  // Not in what the tutor and the tools are told.
+  expect(shown.view).toEqual(hidden.view);
+  expect(shown.still.words).toBe(hidden.still.words);
+  expect(shown.still.words).not.toMatch(/burn/i);
+  expect(last("kind: poker.table\nhand: holdem;200;AsKd;-;/Yp1.Op2.Yc.Ok;QsJs3d").still.svg).toContain("1 burned");
+  expect(last("kind: poker.table\npot 40\nseat A 100\nseat B 100\nstreet turn cards=2c7dJhQs").still.svg).toContain("2 burned");
+  expect(draw()).toContain("3 burned");
 });
 test("the tables the guide and the tutor's help show can be drawn, and their facts told", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");

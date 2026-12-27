@@ -60,8 +60,9 @@ export function draw(board: HTMLElement, svg: string, isStill: boolean): number 
   const deck = burned && isCard(burned) ? middle(burned) : { x: heart.x + 150, y: heart.y - 40 };
   const deal = (part: SVGGElement, delay: number) => move(part, [{ transform: towards(part, deck, 0.45), opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "none", opacity: 1 }], delay);
   if (burned && isChanged.has("burn") && isCard(burned)) {
-    leave(before.get("burn")!, burned, [{ opacity: 1 }, { opacity: 1 }], DEAL, start);
-    move(burned, [{ transform: "translate(-34px,-22px)", opacity: 0 }, { transform: "none", opacity: 1 }], start, 320);
+    // Only the new card, the top one, moves. `translate` leaves the place it is drawn at, which is its `transform`, as it is.
+    ends = Math.max(ends, start + 320);
+    burned.lastElementChild!.animate([{ translate: "-34px -22px", opacity: 0 }, { translate: "none", opacity: 1 }], { delay: start, duration: 320, easing: SOFT, fill: "backwards" });
     start += 320;
   }
   for (const [name, part] of changed) {

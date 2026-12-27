@@ -1,7 +1,7 @@
 import { figureAt } from "@openmente/simulation-sdk/figures";
 import { readWidget } from "@openmente/plugin-sdk";
 import { createFigures } from "figurefactory";
-import { poker } from "figurefactory-poker";
+import { pokerWithBurns as poker } from "figurefactory-poker";
 import { rowsOf } from "./code.ts";
 import { position } from "./position.ts";
 

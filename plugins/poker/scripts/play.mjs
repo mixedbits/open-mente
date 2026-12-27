@@ -317,7 +317,7 @@ try {
   const steps = frame.getByRole("slider", { name: "Hand step" });
   await frame.locator("svg[aria-label*='4c Qc']").waitFor();
   for (let i = 0; i < 6; i++) await steps.press("ArrowRight");
-  const moving = await frame.evaluate(() => document.getAnimations().filter((one) => one.playState === "running").map((one) => one.effect.target.dataset.k));
+  const moving = await frame.evaluate(() => document.getAnimations().filter((one) => one.playState === "running").map((one) => one.effect.target.closest("[data-k]").dataset.k));
   for (const part of ["board0", "board1", "board2", "burn", "seat1bet"]) assert(moving.includes(part), `${part} in ${moving}`);
   for (const part of ["seat0cards", "seat1cards", "seat0name", "board3", "pot"]) assert(!moving.includes(part), `${part} in ${moving}`);
   if (process.env.PICTURE) for (const at of [150, 300, 300, 300]) (await page.waitForTimeout(at), await picture(`street-${(globalThis.nth = (globalThis.nth ?? 0) + 1)}`));
