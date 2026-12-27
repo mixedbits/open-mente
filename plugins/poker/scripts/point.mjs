@@ -61,7 +61,8 @@ try {
   await reply.locator("svg").waitFor();
   assert.match(await reply.locator("svg").getAttribute("aria-label"), new RegExp(`Marked: You ${card} pot`));
   // A marked table about another position shows its own rings.
-  const otherCard = card === "2c" ? "3c" : "2c";
+  const used = new Set([...block.matchAll(/[2-9TJQKA][cdhs]/g)].map((m) => m[0]));
+  const otherCard = [..."23456789TJQKA"].flatMap((rank) => ["c", "d", "h", "s"].map((suit) => rank + suit)).find((each) => !used.has(each));
   const other = block.replace(/^hand: ([^;]+;\d+;)[2-9TJQKA][cdhs]/m, (_, head) => `hand: ${head}${otherCard}`);
   await show(2, { block: other });
   await plain.locator("svg").waitFor();
