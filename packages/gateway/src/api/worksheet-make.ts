@@ -120,7 +120,7 @@ async function writeShare(deps: WorksheetDeps, { goal, config, body, onProgress,
   const problems: WrittenProblem[] = [];
   let rejected = 0;
   let unreadable = false;
-  // A concept's share is written a few at a time (a writer is asked for half as many again, and a reply holds 20 at most).
+  // A concept's share is written a few at a time (most writers are asked for half as many again, and a reply holds 20 at most).
   let left = share;
   while (left > 0 && !signal.aborted) {
     const want = Math.min(WRITE_AT_ONCE, left);
