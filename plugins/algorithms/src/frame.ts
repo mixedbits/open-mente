@@ -1,56 +1,44 @@
 import { replay } from "@openmente/simulation-sdk";
 import { controlStyles, timeline } from "@openmente/simulation-sdk/controls";
-import { NAMES, readBlock } from "./block.ts";
-import { codeOf } from "./code.ts";
-import { codeStyle, highlighted } from "./highlight.ts";
+import { isPlayed, NAMES, readBlock } from "./block.ts";
+import { codeOf, type Algorithm } from "./code.ts";
+import { freshBlock } from "./fresh.ts";
+import { highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
-import { runOf, type Step } from "./runs.ts";
-import { colors, type Colors } from "./theme.ts";
+import { runOf, type Decision, type Step } from "./runs.ts";
+import { style } from "./style.ts";
+import { given, moved, nameOf, newTurn, turnIn, type Turn } from "./turn.ts";
 
+interface Shown { block: string; dark: boolean; graded: boolean; started?: boolean; kept: unknown }
 declare const openmente: {
   keep(state: unknown, words: string): void;
-  onShow(draw: (root: HTMLElement, shown: { block: string; dark: boolean; graded: boolean; kept: unknown }) => void): void;
+  onShow(draw: (root: HTMLElement, shown: Shown) => void): void;
 };
+/** What is kept: the input when it isn't the block's own, and how far the learner is in watching it and in making its moves. */
+interface Kept { block?: unknown; mode?: unknown; step?: unknown; furthest?: unknown; turn?: unknown }
 
-const style = (c: Colors, dark: boolean) => `
-  main{--sim-accent:${c.litEdge};--sim-on-accent:${c.onAccent};
-    box-sizing:border-box;width:100%;max-width:920px;margin:auto;padding:14px;border:1px solid ${c.line};border-radius:14px;
-    background:${c.surface};color:${c.text};color-scheme:${dark ? "dark" : "light"};
-    font:14px/1.5 ui-sans-serif,system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:flex-start}
-  header{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;justify-content:space-between;gap:6px 12px}
-  h1{font-size:15px;font-weight:650;line-height:1.4;margin:0}
-  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;font-size:12px;font-variant-numeric:tabular-nums}
-  .chips>*{border:1px solid ${c.line};border-radius:20px;padding:1px 9px;color:${c.muted}}
-  .chips b{color:${c.text};font-weight:650}
-  .todo{margin-bottom:10px}
-  .todo[hidden]{display:none}
-  .todo [aria-current]{background:${c.lit};border-color:${c.litEdge};color:${c.text}}
-  .run{flex:1 1 320px;min-width:0}
-  .stage{background:${c.stage};border:1px solid ${c.line};border-radius:10px;padding:10px}
-  svg{display:block;width:100%;height:auto}
-  .say{margin:12px 2px 10px}
-  .sim-controls[role=group]{margin-bottom:0}
-  figure{flex:1 1 300px;min-width:0;margin:0;border:1px solid ${c.line};border-radius:10px;background:${c.stage};overflow:hidden}
-  figcaption{padding:6px 12px;border-bottom:1px solid ${c.line};color:${c.muted};font-size:12px;font-weight:600}
-  pre{margin:0;padding:8px 0;overflow-x:auto;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-  pre code{display:block;width:max-content;min-width:100%;font:inherit}
-  pre code>span{display:block;padding:0 12px 0 9px;border-left:3px solid transparent;transition:background .2s}
-  pre [aria-current]{background:${c.lit};border-color:${c.litEdge}}
-  pre:focus-visible{outline:2px solid ${c.accent};outline-offset:-2px}
-  @media (prefers-reduced-motion:reduce){pre code>span{transition:none}}
-  ${codeStyle(c)}${controlStyles}
-  .sim-controls .sim-play,.sim-controls .sim-play:enabled:hover{background:#f5a524}`;
+function made<K extends keyof HTMLElementTagNameMap>(tag: K, text: string): HTMLElementTagNameMap[K] {
+  return Object.assign(document.createElement(tag), { textContent: text });
+}
+function button(text: string, act: () => void): HTMLButtonElement {
+  return Object.assign(made("button", text), { type: "button", onclick: act });
+}
+const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const made = (tag: string, text: string) => Object.assign(document.createElement(tag), { textContent: text });
-
-openmente.onShow((root, { block, dark, graded, kept }) => {
+/** Draws one run, to watch or to work through. `again` puts another in its place. */
+function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: (block: string, kept: Kept) => void): () => void {
+  const { dark, graded } = shown;
   const asked = readBlock(block);
   const run = runOf(asked);
-  const { steps, todo = [] } = run;
+  const { steps, decisions, todo = [] } = run;
+  const isPlay = !graded && decisions.length > 0 && (kept.mode === "play" || (kept.mode !== "watch" && isPlayed(shown.block)));
+  let turn: Turn = turnIn(kept.turn, run);
   // In a question that counts it stays at its start: what comes next may be what is asked.
   const cursor = replay(graded ? 1 : steps.length, graded ? null : kept);
-  root.innerHTML = `<style>${style(colors(dark), dark)}</style><main><header><h1></h1><p class="chips counts"></p></header>
+  let furthest = Math.max(cursor.index, Number.isInteger(kept.furthest) ? Math.min(kept.furthest as number, steps.length - 1) : 0);
+
+  root.innerHTML = `<style>${style(dark)}</style><main><header><h1></h1><p class="chips counts"></p></header><div class="bar"></div>
     <div class="run"><ul class="chips todo" aria-label="To do"></ul><div class="stage"><div></div></div><p class="say" aria-live="polite"></p></div>
     <figure><figcaption>Python</figcaption><pre tabindex="0" aria-label="The code"><code></code></pre></figure></main>`;
   const find = (at: string) => root.querySelector<HTMLElement>(at)!;
@@ -74,20 +62,26 @@ openmente.onShow((root, { block, dark, graded, kept }) => {
     chip.append(made("b", String(n)));
     return chip;
   }));
-  const show = () => {
-    const step = steps[cursor.index]!;
+  const drawStep = (index: number) => {
+    const step = steps[index]!;
     // One step on is played out; a jump is just drawn.
-    const isNext = cursor.index === drawn + 1 && drawn >= 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    draw(board, picture(asked, run, cursor.index, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark), isNext ? (step.moved ?? {}) : null);
-    drawn = cursor.index;
+    const isNext = index === drawn + 1 && drawn >= 0 && !isStill();
+    draw(board, picture(asked, run, index, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark), isNext ? (step.moved ?? {}) : null);
+    drawn = index;
     board.firstElementChild!.setAttribute("role", "img");
-    board.firstElementChild!.setAttribute("aria-label", stateOf(run, cursor.index));
+    board.firstElementChild!.setAttribute("aria-label", stateOf(run, index));
     say.textContent = step.say;
     count(step);
     mark(lines, step.line);
     mark(tasks, step.doing);
   };
-  /** Room for the longest of what will be said and counted, so that the buttons under it stay where they are. In a question, only for what is seen. */
+
+  const rows = block.split(/\r?\n/).map((row) => row.trim()).filter((row) => /^(run|input|target|size)\s*:/i.test(row)).join(", ");
+  const own = block === shown.block ? {} : { block };
+  const keep = (words: string) => openmente.keep({ ...own, mode: isPlay ? "play" : "watch", ...cursor.snapshot(), furthest, turn }, `An algorithms.run figure (${rows}). ${words}`);
+
+  const { element: playing, measure, draw: drawTurn, stop } = panel();
+  /** Room for the longest of what will be said and counted, so that what is pressed stays where it is. In a question, only for what is seen. */
   const makeRoom = () => {
     const seen = graded ? steps.slice(0, 1) : steps;
     const header = find("header");
@@ -95,25 +89,183 @@ openmente.onShow((root, { block, dark, graded, kept }) => {
     count(seen.at(-1)!);
     header.style.minHeight = `${header.offsetHeight}px`;
     say.style.minHeight = `${Math.max(...seen.map((step) => ((say.textContent = step.say), say.offsetHeight)))}px`;
+    if (isPlay) measure();
   };
-  if (!graded) {
-    const rows = block.split(/\r?\n/).map((row) => row.trim()).filter((row) => /^(run|input|target|size)\s*:/i.test(row)).join(", ");
-    const before = (kept as { furthest?: unknown } | null)?.furthest;
-    let furthest = Math.max(cursor.index, Number.isInteger(before) ? Math.min(before as number, steps.length - 1) : 0);
-    say.after(timeline("Step", cursor, () => {
-      show();
-      furthest = Math.max(furthest, cursor.index);
-      openmente.keep({ ...cursor.snapshot(), furthest }, `An algorithms.run figure (${rows}). The learner is at step ${cursor.index + 1} of ${steps.length}, and has seen ${furthest + 1 === steps.length ? "them all" : `none after step ${furthest + 1}`}. ${wordsOf(run, cursor.index)}`);
-    }).element);
+
+  /** Where the learner makes the moves: what is asked, what can be said to it, and what came of the last one. */
+  function panel() {
+    const element = document.createElement("div");
+    element.className = "turn";
+    const ask = Object.assign(made("p", ""), { className: "ask", tabIndex: -1 });
+    const reply = Object.assign(document.createElement("div"), { className: "reply" });
+    reply.setAttribute("role", "status");
+    const said = made("p", "");
+    reply.append(said);
+    const options = Object.assign(document.createElement("div"), { className: "sim-controls options" });
+    element.append(ask, options, reply);
+    let timer: number | undefined;
+
+    const place = (turn: Turn) => (turn.at < decisions.length ? decisions[turn.at]!.at : steps.length - 1);
+    const score = () => `${turn.first} of ${decisions.length} right at the first try.`;
+    const keepTurn = () => {
+      const decision = decisions[turn.at];
+      keep(`${decision
+        ? `The learner is making the moves, at ${turn.at + 1} of ${decisions.length}, ${turn.first} right at the first try. They are asked: ${decision.ask}${turn.tried.length ? ` They tried ${turn.tried.map((each) => nameOf(run, each)).join(", ")}: wrong.` : ""} Don't tell them the answer unless they ask for it: help them find it.`
+        : `The learner made all the moves: ${score()}`} ${wordsOf(run, place(turn))}`);
+    };
+    const act = (result: { turn: Turn; said: string }) => {
+      const isOn = result.turn.at > turn.at;
+      turn = result.turn;
+      said.textContent = result.said;
+      said.classList.toggle("bad", !isOn);
+      keepTurn();
+      if (!isOn) return drawTurn(true);
+      // The run goes on by itself to the next thing to decide.
+      const to = place(turn);
+      const each = Math.min(480, 2600 / Math.max(1, to - drawn));
+      cover([]);
+      ask.textContent = "…";
+      options.replaceChildren();
+      ask.focus({ preventScroll: true });
+      const on = () => {
+        if (drawn >= to || isStill()) return drawTurn(false);
+        drawStep(drawn + 1);
+        timer = window.setTimeout(on, drawn >= to ? Math.max(each, 430) : each);
+      };
+      on();
+    };
+    /** Buttons over the cells or lists that can be tapped. */
+    const cover = (keys: string[], row?: Decision["pick"]) => {
+      board.querySelectorAll("button").forEach((each) => each.remove());
+      const svg = board.querySelector("svg")!;
+      const { width, height } = svg.viewBox.baseVal;
+      for (const key of keys) {
+        const slot = svg.querySelector<SVGGraphicsElement>(`[data-s="${key}"]`)!.getBBox();
+        const tile = row === "l" ? undefined : svg.querySelector<SVGGraphicsElement>(`[data-k="${key}"]`)?.getBBox();
+        const { x, y, width: wide, height: high } = tile ?? slot;
+        const tap = button("", () => act(moved(run, turn, key)));
+        const [r, at] = key.slice(1).split(":").map(Number);
+        const value = row === "l" ? steps[drawn]!.lists!.lists[r!]!.join(" ") : steps[drawn]!.rows[r!]!.cells[at!];
+        const isTried = turn.tried.includes(key);
+        tap.setAttribute("aria-label", `${nameOf(run, key)}: ${value === null || value === "" ? "empty" : value}${isTried ? ", not this one" : ""}`);
+        tap.disabled = isTried;
+        const share = (n: number, of: number) => `${(100 * n) / of}%`;
+        Object.assign(tap.style, { left: share(x, width), top: share(y, height), width: share(wide, width), height: share(high, height) });
+        board.append(tap);
+      }
+    };
+    const keysFor = (pick: NonNullable<Decision["pick"]>) => [...board.querySelectorAll<SVGElement>("[data-s]")].map((each) => each.dataset["s"]!).filter((key) => (pick === "l" ? /^l\d+$/.test(key) : key.startsWith(`${pick}:`)));
+    const choicesOf = (decision: Decision | undefined): HTMLButtonElement[] => {
+      if (!decision) return [button("Start over", restart), ...(shown.started ? [] : [button("New numbers", () => again(freshBlock(asked.run), { mode: "play" }))])];
+      const said = (decision.options ?? []).map((option) => Object.assign(button(option, () => act(moved(run, turn, option))), { disabled: turn.tried.includes(option) }));
+      return [...said, Object.assign(button("Show me", () => act(given(run, turn))), { className: "quiet" })];
+    };
+    const restart = () => {
+      turn = newTurn();
+      said.textContent = "";
+      keepTurn();
+      drawTurn(true);
+    };
+    function drawTurn(takesFocus: boolean) {
+      if (drawn !== place(turn)) drawStep(place(turn));
+      const decision = decisions[turn.at];
+      // Of what is to be done, what is asked about.
+      if (decision) mark(tasks, steps[decision.at + 1]!.doing);
+      ask.textContent = decision ? decision.ask : `All done: ${score()}`;
+      options.replaceChildren(...choicesOf(decision));
+      cover(decision?.pick ? keysFor(decision.pick) : [], decision?.pick);
+      if (takesFocus) ask.focus({ preventScroll: true });
+    }
+    const measure = () => {
+      const now = [ask.textContent, said.textContent];
+      ask.style.minHeight = reply.style.minHeight = options.style.minHeight = "";
+      const most = (element: HTMLElement, fill: (decision: Decision | undefined) => void) => {
+        element.style.minHeight = `${Math.max(...[...decisions, undefined].map((decision) => (fill(decision), element.offsetHeight)))}px`;
+      };
+      most(ask, (decision) => (ask.textContent = decision?.ask ?? "All done"));
+      most(options, (decision) => options.replaceChildren(...choicesOf(decision)));
+      most(reply, (decision) => (said.textContent = decision ? `It is ${nameOf(run, decision.right)}. ${decision.rule} ${decision.note ?? ""}` : ""));
+      [ask.textContent, said.textContent] = now as [string, string];
+    };
+    return { element, measure, draw: drawTurn, stop: () => window.clearTimeout(timer) };
   }
-  makeRoom();
-  show();
-  let width = board.clientWidth;
-  new ResizeObserver(() => {
-    if (board.clientWidth === width) return;
-    width = board.clientWidth;
+
+  if (!graded) {
+    const bar = find(".bar");
+    if (decisions.length) {
+      const modes = Object.assign(document.createElement("div"), { className: "modes" });
+      modes.setAttribute("role", "group");
+      modes.setAttribute("aria-label", "How to go through it");
+      for (const [mode, text] of [["watch", "Watch"], ["play", "Your move"]] as const) {
+        const each = button(text, () => (mode === "play") !== isPlay && again(block, { ...cursor.snapshot(), furthest, turn, mode }));
+        each.setAttribute("aria-pressed", String((mode === "play") === isPlay));
+        modes.append(each);
+      }
+      bar.append(modes);
+    }
+    if (shown.started) {
+      const which = document.createElement("select");
+      which.setAttribute("aria-label", "Algorithm");
+      which.append(...Object.entries(NAMES).map(([run, name]) => Object.assign(made("option", name), { value: run, selected: run === asked.run })));
+      const mode = isPlay ? "play" : "watch";
+      which.onchange = () => again(freshBlock(which.value as Algorithm), { mode });
+      bar.append(which, button("New numbers", () => again(freshBlock(asked.run), { mode })));
+    }
+    bar.hidden = !bar.childElementCount;
+    if (isPlay) say.after(playing);
+    else {
+      say.after(timeline("Step", cursor, () => {
+        drawStep(cursor.index);
+        furthest = Math.max(furthest, cursor.index);
+        keep(`The learner is at step ${cursor.index + 1} of ${steps.length}, and has seen ${furthest + 1 === steps.length ? "them all" : `none after step ${furthest + 1}`}. ${wordsOf(run, cursor.index)}`);
+      }).element);
+    }
+  } else find(".bar").hidden = true;
+  const redraw = () => {
+    stop();
     makeRoom();
     drawn = -1;
-    show();
-  }).observe(board);
+    if (isPlay) drawTurn(false);
+    else drawStep(cursor.index);
+  };
+  redraw();
+  let width = board.clientWidth;
+  const sizes = new ResizeObserver(() => {
+    if (board.clientWidth === width) return;
+    width = board.clientWidth;
+    redraw();
+  });
+  sizes.observe(board);
+  return () => {
+    stop();
+    sizes.disconnect();
+  };
+}
+
+/** The input that was kept, when it can still be read. */
+function keptBlock({ block }: Kept): string | null {
+  if (typeof block !== "string") return null;
+  try {
+    readBlock(block);
+    return block;
+  } catch {
+    return null;
+  }
+}
+
+openmente.onShow((root, shown) => {
+  const kept = (shown.graded ? {} : shown.kept ?? {}) as Kept;
+  let close: () => void;
+  const open = (block: string, from: Kept) => {
+    const focused = document.activeElement?.textContent;
+    close?.();
+    close = show(root, shown, block, from, (next, nextKept) => {
+      open(next, nextKept);
+      // What was pressed is there again: the keyboard stays on it.
+      const same = [...root.querySelectorAll<HTMLElement>("button, select")].find((each) => each.textContent === (document.activeElement === document.body ? focused : ""));
+      same?.focus();
+    });
+  };
+  const block = keptBlock(kept);
+  open(block ?? shown.block, block || !kept.block ? kept : {});
 });

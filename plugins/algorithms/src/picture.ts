@@ -10,7 +10,7 @@ const BARS = 58;
 function place(key: string, x: number, y: number, width: number, value: number | string | null, mark: Mark | undefined, c: Colors, height = BOX, bar = 0): string {
   const [fill, edge, tall] = mark === "lit" ? [c.lit, c.litEdge, c.litBar] : mark === "done" ? [c.done, c.doneEdge, c.doneBar] : [c.tile, c.edge, c.bar];
   const isDim = mark === "dim";
-  const slot = `<rect x="${x + 3}" y="${y + 1}" width="${width - 6}" height="${height - 2}" rx="5" fill="none" stroke="${mark === "lit" ? c.litEdge : c.edge}" stroke-dasharray="2 3"/>`;
+  const slot = `<rect data-s="${key}" x="${x + 3}" y="${y + 1}" width="${width - 6}" height="${height - 2}" rx="5" fill="none" stroke="${mark === "lit" ? c.litEdge : c.edge}" stroke-dasharray="2 3"/>`;
   if (value === null) return slot;
   const said = String(value);
   const size = Math.round(Math.min(16, (width - 6) / (0.62 * said.length)) * 10) / 10;
@@ -56,6 +56,7 @@ function drawLists({ name, lists, lit }: Lists, y: number, width: number, most: 
     const isLit = lit?.list === i;
     svg += text(left + 20, top + 18, 12, isLit ? c.accent : c.muted, i, `text-anchor="end" font-weight="${isLit ? 700 : 500}"`) +
       `<path d="M${left + 28} ${top + 2}V${top + lines * 30 - 4}" stroke="${isLit ? c.litEdge : c.edge}" stroke-width="${isLit ? 3 : 1.5}" stroke-linecap="round"/>`;
+    svg += `<rect data-s="l${i}" x="${left + 6}" y="${top}" width="${Math.min(width - left - 6, 34 + Math.min(fit, Math.max(4, most)) * item)}" height="${lines * 30 - 2}" fill="none"/>`;
     list.forEach((value, k) => (svg += place(`l${i}:${k}`, left + 32 + (k % fit) * item, top + 1 + Math.floor(k / fit) * 30, item, value, isLit && lit.item === k ? "lit" : undefined, c, 26)));
     top += lines * 30;
   });

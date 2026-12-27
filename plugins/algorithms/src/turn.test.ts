@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { NAMES, readBlock } from "./block.ts";
+import type { Algorithm } from "./code.ts";
+import { namedLines } from "./code.ts";
+import { freshBlock } from "./fresh.ts";
+import { runOf, type Run } from "./runs.ts";
+import { given, isRight, moved, newTurn, turnIn } from "./turn.ts";
+
+let seed = 11;
+const chance = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) / 2 ** 24;
+const algorithms = Object.keys(NAMES) as Algorithm[];
+
+/** What the run does after each decision, read off its steps: apart from how the decision was worked out. */
+function whatHappens(name: Algorithm, { steps }: Run, at: number): string {
+  const lines = namedLines(name);
+  const after = steps.slice(at + 1);
+  const next = (...named: string[]) => after.find(({ line }) => named.some((each) => lines.get(each) === line))!;
+  const pointer = (step: (typeof steps)[number], pointed: string) => `r0:${step.rows[0]!.at![pointed]}`;
+  switch (name) {
+    case "insertion":
+      return pointer(next("put"), "j");
+    case "selection":
+      return pointer(next("swap"), "low");
+    case "bubble": {
+      const step = next("swap", "pass");
+      return step.line === lines.get("swap") ? pointer(step, "j") : "None: the pass is over";
+    }
+    case "quick": {
+      const step = next("swap", "place");
+      return step.line === lines.get("swap") ? pointer(step, "j") : "None: the pivot goes in";
+    }
+    case "merge":
+    case "counting":
+      return Object.entries(next("left", "right", "place").moved!)[0]![name === "merge" ? 1 : 0]!;
+    case "radix":
+      return `l${next("drop").lists!.lit!.list}`;
+    case "hash-chaining":
+      return `l${next("slot").lists!.lit!.list}`;
+    case "binary-search": {
+      const step = after[0]!;
+      const mid = step.rows[0]!.at!["mid"] ?? steps[at]!.rows[0]!.at!["mid"];
+      return step.line === lines.get("middle") ? `r0:${mid}` : step.line === lines.get("found") ? "It ends here" : step.line === lines.get("right") ? `After place ${mid}` : `Before place ${mid}`;
+    }
+    case "pair-sum":
+      return after[1]!.line === lines.get("found") ? "That is the pair" : after[1]!.line === lines.get("up") ? "i moves up" : "j moves down";
+    case "window-sum":
+      return / = (-?\d+)/.exec(next("slide").say)![1]!;
+    case "longest-unique":
+      return pointer(next("measure"), "start");
+    case "hash-probing": {
+      const step = next("add", "put", "get", "delete", "remove");
+      if (step.line === lines.get("put") && !step.rows[0]!.at!["i"] && step.rows[0]!.at!["i"] !== 0) return "Nowhere: it is full";
+      const ends = step.line === lines.get("add") || step.line === lines.get("put") ? step : after[after.indexOf(step) - 1]!;
+      return pointer(ends, "i");
+    }
+  }
+}
+
+describe.each(algorithms)("making the moves of %s", (name) => {
+  const some = (most: number, to: number) => Array.from({ length: 1 + Math.floor(chance() * most) }, () => Math.floor(chance() * (to + 1)));
+  // Many equal values, tables that fill up, keys put again after they were deleted.
+  const hard = () => name.startsWith("hash")
+    ? `run: ${name}\nsize: ${2 + Math.floor(chance() * 3)}\ninput: ${some(12, 9).map((key) => `${["", "", "get ", "delete "][Math.floor(chance() * 4)]}${key}`).join(" ")}`
+    : /^(binary|pair|window|longest)/.test(name) ? freshBlock(name, chance) : `run: ${name}\ninput: ${some(10, 3).join(" ")}`;
+  const runs = Array.from({ length: 300 }, (_, i) => runOf(readBlock(i % 2 ? hard() : freshBlock(name, chance))));
+
+  it("the right move is the one the run then makes", () => {
+    let asked = 0;
+    for (const run of runs) for (const decision of run.decisions) {
+      asked++;
+      expect(decision.right, `${decision.ask} at step ${decision.at + 1} of ${run.steps[0]!.rows[0]?.cells.join(" ")}`).toBe(whatHappens(name, run, decision.at));
+      expect(decision.fine ?? []).not.toContain(decision.right);
+      expect(!decision.fine || decision.note).toBeTruthy();
+      expect(decision.options ? decision.options.includes(decision.right) || decision.pick : decision.pick).toBeTruthy();
+      expect(new Set(decision.options).size).toBe(decision.options?.length ?? 0);
+    }
+    expect(asked).toBeGreaterThan(300);
+  });
+
+  it("goes from the first to the last, and counts what was right at the first try", () => {
+    for (const run of runs.slice(0, 20)) {
+      let turn = newTurn();
+      run.decisions.forEach((decision, i) => {
+        if (i % 3 === 1) {
+          const wrong = moved(run, turn, "nothing");
+          expect(wrong.said).toContain(decision.rule);
+          expect(wrong.turn).toEqual({ ...turn, tried: ["nothing"] });
+          turn = wrong.turn;
+        }
+        turn = (i % 3 === 2 ? given(run, turn) : moved(run, turn, decision.fine?.[0] ?? decision.right)).turn;
+      });
+      expect(turn).toEqual({ at: run.decisions.length, tried: [], first: Math.ceil(run.decisions.length / 3) });
+      expect(turnIn(JSON.parse(JSON.stringify(turn)), run)).toEqual(turn);
+    }
+  });
+});
+
+describe("what is as good as the code's move", () => {
+  const first = (block: string) => runOf(readBlock(block)).decisions[0]!;
+  it("is taken, and nothing else is", () => {
+    const insertion = first("run: insertion\ninput: 5 5 1");
+    expect([0, 1, 2].filter((i) => isRight(insertion, `r0:${i}`))).toEqual([0, 1]);
+    const selection = first("run: selection\ninput: 3 1 2 1");
+    expect([0, 1, 2, 3].filter((i) => isRight(selection, `r0:${i}`))).toEqual([1, 3]);
+    const binary = first("run: binary-search\ninput: 1 2 3 4\ntarget: 4");
+    expect([0, 1, 2, 3].filter((i) => isRight(binary, `r0:${i}`))).toEqual([1, 2]);
+  });
+  it("a turn that was kept and makes no sense begins again", () => {
+    const run = runOf(readBlock("run: insertion\ninput: 2 1"));
+    for (const junk of [null, 3, "x", { at: 9, tried: [], first: 0 }, { at: 0, tried: null, first: 0 }, { at: 1, tried: [], first: 2 }]) expect(turnIn(junk, run)).toEqual(newTurn());
+  });
+});
