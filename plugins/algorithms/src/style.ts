@@ -24,6 +24,7 @@ export function style(dark: boolean): string {
   .bar select{flex:0 1 auto;width:auto;max-width:min(100%,24em)}
   .modes{display:flex;padding:2px;border-radius:10px;background:${c.stage};border:1px solid ${c.line}}
   .modes button{min-height:28px;padding:0 12px;border:0;border-radius:8px;background:none;color:${c.muted}}
+  @media (forced-colors:active){.modes [aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}}
   .modes [aria-pressed=true]{background:${c.surface};color:${c.text};box-shadow:0 0 0 1px ${c.line}}
   .stage{background:${c.stage};border:1px solid ${c.line};border-radius:10px;padding:10px}
   .stage>div{position:relative}

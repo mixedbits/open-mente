@@ -1,4 +1,4 @@
-import { Unreadable } from "./block.ts";
+import { named, Unreadable } from "./block.ts";
 import type { Asked, Operation } from "./block.ts";
 import type { Algorithm } from "./code.ts";
 import { runOf } from "./runs.ts";
@@ -91,13 +91,14 @@ export function readGrowth(block: string): Growth {
     if (rows.has(key)) wrong(`${name} is there twice.`);
     rows.set(key, value!);
   }
-  const runs = (rows.get("runs") ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean) as Algorithm[];
+  const names = (rows.get("runs") ?? "").replace(/[[\]]/g, " ").replace(/\s+sort\b/gi, "-sort").trim();
+  const runs = names.split(names.includes(",") ? /\s*,\s*/ : /\s+/).filter(Boolean).map((name) => named(name).replace(/^heap-?sort$/, "heap")) as Algorithm[];
   if (!runs.length || runs.length > MOST_RUNS) wrong(`runs needs 1 to ${MOST_RUNS} algorithms, not ${runs.length}.`);
-  if (new Set(runs).size < runs.length) wrong("Each algorithm of runs must be there once.");
   for (const run of runs) if (!Object.hasOwn(CHARTED, run)) wrong(`runs can't have "${run.slice(0, 30)}". It can have: ${Object.keys(CHARTED).join(", ")}.`);
+  if (new Set(runs).size < runs.length) wrong("Each algorithm of runs must be there once.");
   const other = runs.find((run) => CHARTED[run]!.counts !== CHARTED[runs[0]!]!.counts);
   if (other) wrong(`${runs[0]} and ${other} don't count the same, so they can't share a chart.`);
-  const order = (rows.get("order") || "random").toLowerCase() as Order;
+  const order = (rows.get("order") || "random").toLowerCase().replace(/^reverse$/, "reversed") as Order;
   if (!ORDERS.includes(order)) wrong(`order can only be ${ORDERS.join(", ")}.`);
   if (rows.get("order") && !CHARTED[runs[0]!]!.hasOrders) wrong(`${runs[0]} has no order to choose: leave out the row order.`);
   return { runs, order };
@@ -153,6 +154,14 @@ function scaleOf(growth: Growth): { top: number; step: number } {
   return { top: Math.ceil(most / step) * step, step };
 }
 
+/** The axes and the names, with nothing of the counts: what stands where the chart may be asked about. */
+export function blank(growth: Growth, width: number, dark: boolean): string {
+  const c = colors(dark);
+  const names = growth.runs.map((run, i) => `<path d="M${LEFT + 14} ${TOP + 16 + 20 * i}h18" stroke="${lineColors(dark)[i]}" stroke-width="3"/>${text(LEFT + 40, TOP + 20 + 20 * i, 12, c.text, CHARTED[run]!.name)}`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${HEIGHT}" font-family="ui-sans-serif,system-ui,sans-serif"><path d="M${LEFT} ${TOP}V${HEIGHT - BOTTOM}H${width - RIGHT}" fill="none" stroke="${c.edge}"/>${text(width - RIGHT + 14, HEIGHT - BOTTOM + 4, 11, c.muted, "n", 'font-style="italic"')}${names.join("")}</svg>`;
+}
+export const blankWords = (growth: Growth) => `${captionOf(growth)}, for ${growth.runs.map((run) => CHARTED[run]!.name).join(", ")}: a chart of how it grows with n.`;
+
 export function chart(growth: Growth, order: Order, n: number, width: number, dark: boolean): string {
   const c = colors(dark);
   const sizes = sizesOf(growth);
@@ -197,7 +206,7 @@ export function chart(growth: Growth, order: Order, n: number, width: number, da
 }
 
 export const captionOf = ({ runs }: Growth) => CHARTED[runs[0]!]!.counts;
-const orderSaid = (growth: Growth, order: Order) => (hasOrders(growth) ? `, ${order === "random" ? "in random order" : order === "sorted" ? "already sorted" : "sorted the wrong way round"}` : "");
+const orderSaid = (growth: Growth, order: Order) => (hasOrders(growth) ? `, ${order === "random" ? "in random order" : order === "sorted" ? "already sorted" : "in reverse order"}` : "");
 /** What the chart says at one size. */
 export function growthWords(growth: Growth, order: Order, n: number): string {
   return `${captionOf(growth)}${orderSaid(growth, order)}. At n = ${n}: ${linesOf(growth, order, false).map((line) => `${line.name} ${said(line.at(n))} (${timesOf(line, growth, n)} from n = ${beforeOf(growth, n)})`).join(", ")}.`;

@@ -77,7 +77,7 @@ A question is a figure with a row `ask`, which only the plugin writes. It is kep
 
 ## What is given away
 
-- **Where it starts is all that is given away.** The picture that is kept, and a figure in a question that counts, stay at the first step.
+- **Where it starts is all that is given away.** The picture that is kept, and a figure in a question that counts, stay at the first step; a chart has only its axes and names there.
 - **The tutor** is told the step the learner is at, and that they haven't seen the ones after it. While they make the moves it is told what they are asked and what they tried, and not the answer. The `trace` tool gives a model the whole run when it needs it; the app holds it back while a graded question is open.
 - **A block that can't be run** (binary search on numbers out of order) is sent back to the model with the reason.
 

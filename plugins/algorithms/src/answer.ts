@@ -1,6 +1,6 @@
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { NAMES, readBlock, Unreadable } from "./block.ts";
-import { chart, growthTrace, growthWords, isGrowth, readGrowth, sizesOf } from "./growth.ts";
+import { blank, blankWords, growthTrace, isGrowth, readGrowth } from "./growth.ts";
 import { exercises, grade, hasAsk, questionIn } from "./questions.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
@@ -42,8 +42,7 @@ export function answer(request: PluginRequest) {
         const block = String((request.description as { block?: unknown } | null)?.block);
         if (request.kind === "growth") {
           const growth = readGrowth(block);
-          const n = sizesOf(growth).at(-1)!;
-          return { svg: chart(growth, growth.order, n, 480, false), words: growthWords(growth, growth.order, n) };
+          return { svg: blank(growth, 480, false), words: blankWords(growth) };
         }
         const asked = readBlock(block);
         const run = runOf(asked);

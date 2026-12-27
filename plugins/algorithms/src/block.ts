@@ -133,6 +133,12 @@ function graph(text: string, start: string | undefined, least: number) {
   return { nodes: nodes.sort((a, b) => a.localeCompare(b, "en", { numeric: true })), edges, start: first };
 }
 
+/** An algorithm by the name the figures have for it, when that is one of its names. */
+export const named = (name: string): string => {
+  const plain = name.toLowerCase().replace(/[\s_]+/g, "-").replace(/^(insertion|selection|bubble|merge|quick|counting|radix)-sort$/, "$1");
+  return Object.hasOwn(ALSO, plain) ? ALSO[plain]! : plain;
+};
+
 export function readBlock(block: string): Asked {
   const rows = new Map<string, string>();
   for (const line of block.trim().split(/\r?\n/)) {
@@ -143,8 +149,7 @@ export function readBlock(block: string): Asked {
   }
   if (!/^(play|watch)?$/i.test(rows.get("mode") ?? "")) wrong("mode can only be play, for the learner to make the moves.");
   const row = (name: string) => rows.get(name) || wrong(`The row ${name}: is missing.`);
-  const named = row("run").toLowerCase().replace(/[\s_]+/g, "-").replace(/^(insertion|selection|bubble|merge|quick|counting|radix)-sort$/, "$1");
-  const run = Object.hasOwn(ALSO, named) ? ALSO[named]! : named;
+  const run = named(row("run"));
   switch (run) {
     case "insertion":
     case "selection":

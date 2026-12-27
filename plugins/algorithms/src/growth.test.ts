@@ -4,7 +4,7 @@ import type { PluginRequest } from "@openmente/plugin-sdk";
 import { answer } from "./answer.ts";
 import { NAMES } from "./block.ts";
 import type { Algorithm } from "./code.ts";
-import { beforeOf, CHARTED, chart, countOf, growthBlock, growthTrace, ORDERS, readGrowth, sizesOf, type Order } from "./growth.ts";
+import { beforeOf, CHARTED, chart, countOf, growthBlock, growthTrace, growthWords, ORDERS, readGrowth, sizesOf, type Order } from "./growth.ts";
 
 const { manifest } = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url), "utf8"));
 const charted = Object.keys(CHARTED) as Algorithm[];
@@ -91,6 +91,12 @@ describe("how work grows", () => {
     expect(manifest.about.length).toBeLessThanOrEqual(240);
   });
 
+  it("names are read as those of a run are, and nearly so", () => {
+    for (const runs of ["insertion merge", "insertion sort, merge sort", "[insertion, mergesort]", "Insertion-Sort Merge_Sort"]) expect(readGrowth(`runs: ${runs}`).runs, runs).toEqual(["insertion", "merge"]);
+    expect(readGrowth("runs: heapsort quicksort\norder: reverse")).toEqual({ runs: ["heap", "quick"], order: "reversed" });
+    expect(readGrowth("runs: fibonacci").runs).toEqual(["fib"]);
+  });
+
   it.each([
     ["runs:", /1 to 4 algorithms, not 0/],
     ["runs: insertion merge quick heap bubble", /not 5/],
@@ -130,6 +136,9 @@ describe("how work grows", () => {
     expect(JSON.stringify(growthTrace("runs: insertion selection quick heap")).length).toBeLessThan(2400);
     const { svg, words } = answer({ id: 1, method: "still", kind: "growth", description: { block: "runs: selection" } }) as { svg: string; words: string };
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
-    expect(words).toContain("At n = 64: Selection 2,016 (×4.1 from n = 32)");
+    // The picture kept may stand in a question.
+    expect(words).toBe("Comparisons made to sort n numbers, for Selection: a chart of how it grows with n.");
+    expect(svg).not.toMatch(/>[\d,]+</);
+    expect(growthWords(readGrowth("runs: selection"), "random", 64)).toContain("At n = 64: Selection 2,016 (×4.1 from n = 32)");
   });
 });
