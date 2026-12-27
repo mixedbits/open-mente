@@ -58,7 +58,7 @@ An error is shown at its line, and code that goes on for more than 100,000 lines
 For a structure the learner writes each of its functions (`put`, `get`, `delete`, `pop`), and the figure does the operations of its input with them, one after another, and tells at which one something goes wrong. After the last it takes everything out, or looks for every key, to see what no operation showed.
 Linked lists and trees are drawn as their nodes and links stand at each line, also when they are in pieces or go round in a circle; a heap as its list and its tree; a graph with the nodes the code's names stand for, those it has seen, and its distances. `Node` and the queue are given.
 
-The code runs in the app's sandbox (`openmente.python`), never in the plugin's process, and needs an app after 0.8.1; without it the mode isn't offered. It isn't graded. The tutor is told the code and what came of it, and to help find what is wrong instead of writing it.
+The code runs in the app's sandbox (`openmente.python`), never in the plugin's process, and needs OpenMente 0.8.2; without it the mode isn't offered. It isn't graded. The tutor is told the code and what came of it, and to help find what is wrong instead of writing it.
 
 ## How the work grows
 
@@ -91,7 +91,7 @@ Cards not met yet come first, then those that took help. It is for practice: it 
 
 For a concept whose title names one of its topics, the plugin sets practice, checkpoint questions and one question of the lesson's check, and grades them: a list after two passes of a sort, a heap after a pop, the order nodes are visited in, how many calls are made. There is
 one kind of question for each algorithm, on a new input each time, and no model is asked. The figure stands at its start with the code; the learner puts the answer together from the values, or types a number. Afterwards the same input can be watched step by step.
-Among the coding problems of a programming concept they come with an app after 0.8.1; an app before that asks for them only where a concept has no practice of its own.
+Among the coding problems of a programming concept they come with OpenMente 0.8.2; an app before that asks for them only where a concept has no practice of its own.
 
 A question is a figure with a row `ask`, which only the plugin writes. It is kept for years: `src/questions.ts` must go on reading each one.
 

@@ -51,7 +51,7 @@
     "exercises": { "kind": "run", "task": "predict", "topics": ["insertion sort", "selection sort", "bubble sort", "merge sort", "mergesort", "quicksort", "quick sort", "counting sort", "radix sort", "linear sorting", "linear time sorting", "binary search", "two pointers", "sliding window", "sliding windows", "hashing", "hash table", "hash tables", "hash map", "hash maps", "separate chaining", "linear probing", "open addressing", "linked list", "linked lists", "stacks and queues", "ring buffer", "circular queue", "binary tree", "binary trees", "binary search tree", "binary search trees", "bst", "bsts", "avl", "tree rotations", "binary heap", "binary heaps", "min heap", "min heaps", "heapsort", "heap sort", "priority queue", "priority queues", "breadth first", "bfs", "depth first", "dijkstra", "bellman ford", "coin change", "coins", "rod cutting", "rods", "lis", "longest increasing subsequence", "lcs", "longest common subsequence", "subset sum", "subset sums", "subsetsum", "subsetsums", "fibonacci", "memoization", "n queens", "sorting", "sorting algorithms", "data structures", "shortest path", "shortest paths", "graph traversal", "graph search", "graph algorithms", "dynamic programming", "recursion", "backtracking"] },
     "start": { "label": "Practice algorithms", "block": "kind: algorithms.run\ntitle: Make the moves\nmode: play\nrun: binary-search\ninput: 2 5 8 12 16 23 38 41 56 72\ntarget: 23" }
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "worker": "worker.mjs",
   "frame": "frame.js"
 }
