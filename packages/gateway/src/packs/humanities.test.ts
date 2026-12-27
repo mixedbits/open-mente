@@ -11,7 +11,9 @@ import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
 import { formatYear, gradeChronology, historyPack, HistoryItemSchema, shownOrder } from "./history/pack.ts";
+import { practicePrompt } from "./generate.ts";
 import { practicePack } from "./registry.ts";
+import { skillPack } from "./skill/pack.ts";
 import { wordCount, writingPack, WritingItemSchema } from "./writing/pack.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
@@ -234,5 +236,16 @@ describe("session sizing", async () => {
     expect(practiceCountFor(5, 15)).toBe(1);
     expect(practiceCountFor(27, 5)).toBe(5);
     expect(practiceCountFor(5, 5)).toBe(3);
+  });
+});
+
+describe("how many problems are asked for", () => {
+  const goal = { statement: "Speak well", targetLevel: "working", language: "en" } as never;
+  const concept = { id: "c", title: "Pausing", masteryCriteria: "Pauses before key points", openMisconceptions: [] } as never;
+  const asked = (pack: never) => practicePrompt(pack, { goal } as never, { concept, count: 4, difficulty: 2 } as never, undefined)!.user;
+
+  it("is what is needed where nothing is turned away, and a few extra where some will be", () => {
+    expect(asked(skillPack as never)).toContain("Write 4 tasks");
+    expect(asked(writingPack as never)).toContain("Write 6 exercises");
   });
 });

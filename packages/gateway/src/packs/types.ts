@@ -77,6 +77,8 @@ export interface Pack<I extends BaseItem = BaseItem> {
   revealView(item: I): Record<string, unknown>;
   /** The correct answer as text, for diagnosing wrong answers. */
   expectedText(item: I): string;
+  /** Its checks turn nothing away (a skill's tasks), so it is asked for what is needed and no extra. */
+  noSpares?: boolean;
   /** Needs the SymPy verifier to generate or grade. */
   needsVerifier: boolean;
   /**
