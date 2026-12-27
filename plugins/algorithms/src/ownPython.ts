@@ -2,19 +2,34 @@
  * Runs the learner's function in the app's sandbox and writes down what it does: at each line that ran, what the names
  * then stand for. `own.ts` reads it. The code they typed is a file called "yours", so that nothing else is followed.
  */
-export const HARNESS = String.raw`
-import ast, contextlib, copy, io, json, opcode, sys
+const WHOLE = String.raw`
+import ast, contextlib, copy, io, json, opcode, re, sys
 from collections import deque
 
 MOST_LINES, MOST_STEPS, ROOM = 100000, 400, 44000
 SORTS = ("insertion", "selection", "bubble", "merge", "quick", "counting", "radix")
+OPERATED = ("linked-list", "bst", "avl", "hash-chaining", "hash-probing", "queue", "heap")
 class TooLong(BaseException): pass
 
+class Node:
+    """What a linked list or a tree is made of, given to the learner's code."""
+    def __init__(self, key, next=None): self.key, self.next = key, next
+class TreeNode:
+    def __init__(self, key): self.key, self.left, self.right, self.height = key, None, None, 1
+class Queue:
+    def __init__(self, size): self.slots, self.head, self.count = [None] * size, 0, 0
+TreeNode.__name__ = "Node"
+def is_node(value): return hasattr(value, "key") and (hasattr(value, "next") or hasattr(value, "left") and hasattr(value, "right"))
+
 def short(value, most=60):
+    if is_node(value): return f"the node {short(value.key, 8)}"
     try:
         if isinstance(value, (list, tuple, set, dict, str, deque)) and len(value) > 60:
             return f"{type(value).__name__} of {len(value)}"
-        text = f"a {type(value).__name__}" if type(value).__repr__ is object.__repr__ else repr(list(value) if isinstance(value, deque) else value)
+        text = f"a {type(value).__name__}" if type(value).__repr__ is object.__repr__ else repr(value)
+        if type(value) in (list, deque): text = f"[{', '.join(map(short, value))}]"
+        if type(value) is tuple: text = f"({', '.join(map(short, value))}{',' * (len(value) == 1)})"
+        text = re.sub(r"<(?:\w+\.)*(\w+) object at 0x\w+>", r"a \1", text)
     except Exception:
         text = f"a {type(value).__name__}"
     return text if len(text) <= most else text[:most - 1] + "…"
@@ -38,6 +53,8 @@ def shown(value, is_word):
             if value and len(value) <= 11 and all(isinstance(each, list) and len(each) <= 13 for each in value):
                 return {"grid": [[cell(one) for one in each] for each in value]}
             return {"row": [cell(each) for each in value]}
+        if isinstance(value, dict) and len(value) <= 12: return {"dict": [[cell(key), cell(each)] for key, each in value.items()]}
+        if isinstance(value, (set, frozenset)) and len(value) <= 12: return {"set": sorted((cell(each) for each in value), key=str)}
     except ValueError: pass
     return short(value)
 
@@ -59,15 +76,36 @@ def conditions(tree):
 
 class Watch:
     """Follows a call: counts its lines, and writes down its steps when asked to."""
-    def __init__(self, words=None):
+    def __init__(self, words=None, imported=()):
+        self.imported = imported
         self.words, self.is_on = words, words is not None
         self.lines, self.room, self.is_cut = 0, ROOM, False
         self.steps, self.frames, self.ids, self.sent = [], [], {}, {}
         self.line, self.is_unwinding = None, False
         # Generators that have begun, by their frame.
         self.begun = {}
+        # Of nodes: each with its number, kept so that no other takes its place; and those the figure itself holds.
+        self.nodes, self.held, self.net, self.doing = {}, None, None, None
 
-    def settle(self, frame, note=None):
+    def number(self, node):
+        if id(node) not in self.nodes: self.nodes[id(node)] = (len(self.nodes), node)
+        return self.nodes[id(node)][0]
+
+    def linked(self, frame, given):
+        """Every node that a name leads to, with what it links to."""
+        left, seen = [self.held, given], {}
+        while frame:
+            if frame.f_code.co_filename == "yours": left += frame.f_locals.values()
+            frame = frame.f_back
+        while left and len(seen) < 24:
+            node = left.pop(0)
+            if not is_node(node) or id(node) in seen: continue
+            links = [getattr(node, name) for name in (("next",) if hasattr(node, "next") else ("left", "right"))]
+            seen[id(node)] = [self.number(node), node.key if isinstance(node.key, int) else short(node.key, 8), [self.number(each) if is_node(each) else None for each in links], getattr(node, "height", None)]
+            left += links
+        return sorted(seen.values(), key=lambda each: each[0])
+
+    def settle(self, frame, note=None, given=None):
         """The line before has run: this is what it left."""
         if self.line is None or not self.is_on: return
         key = id(frame)
@@ -77,18 +115,25 @@ class Watch:
                 depth += up.f_code.co_filename == "yours" and up.f_code.co_name[0] != "<"
                 up = up.f_back
             self.ids[key], self.sent[key] = len(self.frames), {}
-            self.frames.append([frame.f_code.co_name, depth])
+            self.frames.append([frame.f_code.co_name, depth, self.doing])
         have, sent, news = frame.f_locals, self.sent[key], {}
-        have = {**{name: value for name, value in frame.f_globals.items() if name[:2] != "__"}, **have}
+        have = {**{name: value for name, value in frame.f_globals.items() if name[:2] != "__" and name not in self.imported}, **have}
+        all_there = {}
+        for name, value in have.items():
+            if type(value) is Queue: all_there.update({f"{name}.{each}": one for each, one in vars(value).items()})
+            else: all_there[name] = value
+        have = all_there
         for name, value in have.items():
             if callable(value) or type(value).__name__ == "module": continue
-            now = shown(value, name in self.words)
+            now = {"node": self.number(value)} if is_node(value) else shown(value, name in self.words)
             text = json.dumps(now)
             if sent.get(name) != text: sent[name], news[name] = text, now
         for name in [name for name in sent if name not in have]:
             del sent[name]
             news[name] = None
         step = [self.line, self.ids[key], news] + ([note] if note else [])
+        net = self.linked(frame, given)
+        if net != self.net: step, self.net = step[:3] + [note, net], net
         self.room -= len(json.dumps(step))
         if self.room < 0 or len(self.steps) >= MOST_STEPS: self.is_on, self.is_cut = False, True
         else: self.steps.append(step)
@@ -102,7 +147,8 @@ class Watch:
             self.settle(frame)
             self.line, self.is_unwinding = frame.f_lineno, False
         elif event == "call":
-            if not self.steps: self.line = code.co_firstlineno
+            # Called by the figure, not by the code.
+            if not frame.f_back or frame.f_back.f_code.co_filename != "yours": self.line = code.co_firstlineno
             if id(frame) in self.begun: self.settle(frame, ["on"])
             else: self.settle(frame, ["call", *code.co_varnames[:code.co_argcount + code.co_kwonlyargcount + bool(code.co_flags & 4) + bool(code.co_flags & 8)]])
             if code.co_flags & 32: self.begun[id(frame)] = frame
@@ -115,7 +161,7 @@ class Watch:
             # An error leaves a function too: then the last thing it did wasn't to give something back.
             did = opcode.opname[code.co_code[frame.f_lasti]]
             self.is_unwinding = not did.startswith(("RETURN", "YIELD"))
-            self.settle(frame, None if self.is_unwinding else ["yield" if did.startswith("YIELD") else "return", short(value)])
+            self.settle(frame, None if self.is_unwinding else ["yield" if did.startswith("YIELD") else "return", short(value)], value)
             up = frame.f_back
             if not did.startswith("YIELD"): self.ids.pop(id(frame), None)
             self.line = up.f_lineno if not self.is_unwinding and up and up.f_code.co_filename == "yours" else None
@@ -125,7 +171,7 @@ class Watch:
         """How it ends, with what it gives back or what went wrong, and at which line."""
         sys.settrace(self)
         try: value = act()
-        except TooLong: end = {"end": "long"}
+        except TooLong as error: end = {"end": "long", "at": getattr(error, "at", None)}
         except BaseException as error:
             sys.settrace(None)
             line, at = None, error.__traceback__
@@ -133,10 +179,25 @@ class Watch:
                 if at.tb_frame.f_code.co_filename == "yours": line = at.tb_lineno
                 at = at.tb_next
             said = str(error)
-            end = {"end": "error", "error": (type(error).__name__ + (f": {said}" if said else ""))[:200], "line": line}
+            end = {"end": "error", "error": (type(error).__name__ + (f": {said}" if said else ""))[:200], "line": line, "at": getattr(error, "at", None)}
         else: end = {"end": "done", "value": value}
         finally: sys.settrace(None)
         return end
+
+def distances(graph, start):
+    far, queue = {start: 0}, [start]
+    for node in queue:
+        for near in graph[node]:
+            if near not in far: far[near] = far[node] + 1; queue.append(near)
+    return far
+
+def is_depth_first(graph, start, got):
+    seen, way = {start}, [start]
+    for node in got[1:]:
+        while way and all(near in seen for near in graph[way[-1]]): way.pop()
+        if not way or node in seen or node not in graph[way[-1]]: return False
+        seen.add(node); way.append(node)
+    return got[:1] == [start] and all(near in seen for node in seen for near in graph[node])
 
 def is_right(kind, args, got, want):
     if kind in SORTS: return list(got) == sorted(args[0])
@@ -147,10 +208,84 @@ def is_right(kind, args, got, want):
     if kind == "lcs":
         def within(word): left = iter(word); return all(letter in left for letter in got)
         return isinstance(got, str) and len(got) == len(want) and within(args[0]) and within(args[1])
+    if kind == "bfs":
+        far = distances(*args)
+        return sorted(got) == sorted(far) and all(far[a] <= far[b] for a, b in zip(got, got[1:]))
+    if kind == "dfs": return is_depth_first(*args, list(got))
+    if kind in ("dijkstra", "bellman-ford") and want is not None:
+        there = lambda far: {node: n for node, n in far.items() if n not in (None, float("inf"))}
+        return there(got) == there(want)
     if kind == "subsets": return sorted("".join(sorted(each)) for each in got) == sorted("".join(sorted(each)) for each in want)
     if kind == "permutations": return sorted("".join(each) for each in got) == sorted(want)
     if kind == "queens" and want is not None: return len(got) == args[0] and all(0 <= c < args[0] for c in got) and all(got[i] != got[j] and abs(got[i] - got[j]) != j - i for j in range(len(got)) for i in range(j))
     return got == want
+
+class Wrong(Exception):
+    def __init__(self, gave, should, verb="gives"): self.told = {"gave": gave, "should": should, "verb": verb}
+
+def keys_of(root):
+    """A list from its head, or a tree from its left; ValueError when it goes round in a circle."""
+    out, way, node, seen = [], [], root, set()
+    while node or way:
+        if node:
+            if id(node) in seen: raise ValueError
+            seen.add(id(node))
+            if hasattr(node, "next"): out.append(node.key); node = node.next
+            else: way.append(node); node = node.left
+        else: node = way.pop(); out.append(node.key); node = node.right
+    return out
+
+def height(node):
+    """Of a tree that is balanced; or else Wrong."""
+    if node is None: return 0
+    left, right = height(node.left), height(node.right)
+    if abs(left - right) > 1: raise Wrong(f"{left} levels on the left of {node.key} and {right} on its right", "sides that differ by 1 at most", "leaves")
+    return 1 + max(left, right)
+
+def operate(kind, names, size, operations, watch):
+    """Does the operations one after another, each held to what a plain list of what is in there says."""
+    is_linked = kind in ("linked-list", "bst", "avl")
+    held = None if is_linked else Queue(size) if kind == "queue" else [] if kind == "heap" else [[] for _ in range(size)] if kind == "hash-chaining" else [None] * size
+    there = []
+    def do(does, *key):
+        nonlocal held
+        gave = names[does](held, *key)
+        if does == "pop":
+            want = None if not there else there.pop(there.index(min(there)) if kind == "heap" else 0)
+            if gave != want or isinstance(gave, bool): raise Wrong(short(gave), short(want))
+        elif does == "get":
+            if gave is not (key[0] in there): raise Wrong(short(gave), str(key[0] in there))
+        else:
+            if does == "delete":
+                if key[0] in there: there.remove(key[0])
+            elif kind == "linked-list": there.insert(0, key[0])
+            elif kind in ("queue", "heap") or key[0] not in there:
+                if not size or len(there) < size or kind == "hash-chaining": there.append(key[0])
+            if is_linked: held = watch.held = gave
+        if is_linked and does != "get":
+            want = there if kind == "linked-list" else sorted(there)
+            if not is_node(held) and (held is not None or want): raise Wrong(short(held), "the first node" if kind == "linked-list" else "the node at the top")
+            try: keys = keys_of(held)
+            except ValueError: raise Wrong("links that go round in a circle", " ".join(map(str, want)) or "nothing", "leaves")
+            if keys != want: raise Wrong(" ".join(map(str, keys)) or "nothing", " ".join(map(str, want)) or "nothing", "leaves")
+            if kind == "avl": height(held)
+        if kind == "queue" and len(held.slots) != size: raise Wrong(f"{len(held.slots)} slots", str(size), "leaves")
+    at = None
+    try:
+        for i, operation in enumerate(operations):
+            at, watch.doing = " ".join(map(str, operation)), i
+            do(*operation)
+        # What is in there at the end, which no operation may have shown.
+        watch.is_on = False
+        if kind in ("queue", "heap"):
+            while there: at = "a pop after that"; do("pop")
+        elif not is_linked:
+            for key in sorted({key for _, key in operations}): at = f"get {key} after that"; do("get", key)
+    except Wrong as wrong: return {**wrong.told, "at": at, "right": False}
+    except BaseException as error:
+        error.at = at
+        raise
+    return {"right": True, "gave": "", "should": ""}
 
 def run(given):
     kind, name, code, known, cases = given["kind"], given["name"], given["code"], given["known"], given["cases"]
@@ -162,47 +297,65 @@ def run(given):
     # Going round without an end is told in words, long before there is no room for it.
     sys.setrecursionlimit(220)
     shown_code, printed = {}, io.StringIO()
-    if kind not in SORTS: exec(known, shown_code)
+    asked = given["functions"]
+    if kind not in SORTS + OPERATED: exec(known, shown_code)
     looks = places(tree)
     with contextlib.redirect_stdout(printed):
         def begin():
             """The learner's names as they are at first: what one run keeps is not there for the next."""
-            names = {"__name__": "yours"}
+            names = {"__name__": "yours", "Node": TreeNode if kind in ("bst", "avl") else Node}
             return names, Watch().call(lambda: exec(compiled, names))
         names, end = begin()
         if end["end"] != "done": return {**end, "printed": printed.getvalue()[:1500]}
-        f = names.get(name)
-        if not callable(f): return {"end": "missing"}
+        for each in asked:
+            if not callable(names.get(each)): return {"end": "missing", "error": each}
+        f = names[name]
         words = {each[0] for all_there in looks.values() for each in all_there}
+        # In a graph a word is a node.
+        graph = kind in ("bfs", "dfs", "dijkstra", "bellman-ford")
         words.update(f.__code__.co_varnames[:f.__code__.co_argcount] if hasattr(f, "__code__") else [])
-        def judged(f, args, watch):
+        def judged(names, args, watch):
+            if kind in OPERATED:
+                end = watch.call(lambda: operate(kind, names, *args, watch))
+                return {**end, "right": False} if end["end"] != "done" else {"end": "done", **end["value"]}
             own = copy.deepcopy(args)
+            if kind == "reverse-list":
+                head = None
+                for key in reversed(args[0]): head = Node(key, head)
+                watch.held, node = head, head
+                while node: watch.number(node); node = node.next
+                own = [head]
             def act():
-                got = f(*own)
+                got = names[name](*own)
                 return list(got) if hasattr(got, "__next__") else got
             end = watch.call(act)
-            want = sorted(args[0]) if kind in SORTS else shown_code[name](*copy.deepcopy(args))
+            want = sorted(args[0]) if kind in SORTS else args[0][::-1] if kind == "reverse-list" else shown_code[name](*copy.deepcopy(args), *([[]] if kind == "dfs" else []))
             end["should"] = "None" if want == float("inf") else short(want, 160)
             if end["end"] != "done": return {**end, "right": False}
             got = end.pop("value")
+            if kind == "reverse-list" and is_node(got):
+                try: got = keys_of(got)
+                except ValueError: return {**end, "right": False, "gave": "links that go round in a circle"}
             # A sort may put its list in order where it is, and give nothing back.
             is_there = kind in SORTS and got is None
             try: right = bool(is_right(kind, args, own[0] if is_there else got, want))
             except Exception: right = False
             if is_there and (right or own[0] != args[0]): return {**end, "right": right, "verb": "leaves", "gave": short(own[0], 160)}
             return {**end, "right": right, "gave": short(got, 160)}
-        watch = Watch(words)
-        first = judged(f, cases[0], watch)
+        watch = Watch(() if graph else words, {(each.asname or each.name).split(".")[0] for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for each in node.names})
+        first = judged(names, cases[0], watch)
         printed_first = printed.getvalue()[:1500]
         others = None
         if first["right"]:
             others = {"tried": len(cases) - 1}
             for i, args in enumerate(cases[1:], 1):
-                each = judged(begin()[0].get(name), args, Watch())
+                each = judged(begin()[0], args, Watch())
                 if not each["right"]:
-                    others["bad"] = {"at": i, **each}
+                    others["bad"] = {"case": i, **each}
                     break
     told = {**first, "others": others, "printed": printed_first, "steps": watch.steps, "frames": watch.frames, "isCut": watch.is_cut, "looks": looks, "conditions": conditions(tree)}
     # Half of a character can't be sent.
     return json.loads(json.dumps(told, ensure_ascii=False).encode("utf-8", "replace"))
 `;
+/** Without its remarks, and thinly indented: the app runs so many characters, and those are for the learner's code. */
+export const HARNESS = WHOLE.replace(/^ *(#.*|""".*""")\n/gm, "").replace(/^(?: {4})+/gm, (indent) => " ".repeat(indent.length / 4));

@@ -53,7 +53,10 @@ Then the run goes on by itself to the next decision. **New numbers** makes anoth
 
 Under **Your code** the learner writes the function in Python, and the figure plays what it does: the line that runs, the lists as they change, the names under the places they stand for, each call and what it gives back.
 It is held to the right answer on the input shown and on up to 11 others, chosen for where such code goes wrong (one number, equal ones, a target that isn't there) or new each time. The first it fails can be watched. Any right answer is taken: another pair with the sum, subsets in another order.
-An error is shown at its line, and code that goes on for more than 100,000 lines is stopped, with how it began. What it prints is shown too. It is there for the 22 runs that take and give back lists, numbers and words: not yet for hash tables, linked lists, queues, trees, heaps and graphs.
+An error is shown at its line, and code that goes on for more than 100,000 lines is stopped, with how it began. What it prints is shown too. It is there for every run.
+
+For a structure the learner writes each of its functions (`put`, `get`, `delete`, `pop`), and the figure does the operations of its input with them, one after another, and tells at which one something goes wrong. After the last it takes everything out, or looks for every key, to see what no operation showed.
+Linked lists and trees are drawn as their nodes and links stand at each line, also when they are in pieces or go round in a circle; a heap as its list and its tree; a graph with the nodes the code's names stand for, those it has seen, and its distances. `Node` and the queue are given.
 
 The code runs in the app's sandbox (`openmente.python`), never in the plugin's process, and needs an app after 0.8.1; without it the mode isn't offered. It isn't graded. The tutor is told the code and what came of it, and to help find what is wrong instead of writing it.
 

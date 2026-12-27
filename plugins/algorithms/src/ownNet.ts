@@ -1,0 +1,131 @@
+import type { Asked } from "./block.ts";
+import { spotsOf } from "./graphs.ts";
+import type { Cell, Linked, Shown } from "./own.ts";
+import type { Mark, Net } from "./record.ts";
+
+type Names = Record<string, Shown>;
+const nodeOf = (value: Shown | undefined) => (typeof value === "object" && "node" in value ? value.node : undefined);
+/** The nodes that names lead to. The first name a function takes is left out where there are others: it leads to the whole. */
+function pointed(now: Names): [name: string, id: number][] {
+  const all = Object.entries(now).flatMap(([name, value]) => { const id = nodeOf(value); return id === undefined ? [] : [[name, id] as [string, number]]; });
+  return all.length > 1 && nodeOf(Object.values(now)[0]) !== undefined ? all.slice(1) : all;
+}
+const value = (key: Cell) => key ?? "None";
+
+/** Nodes in a line, each before the one it leads to; one that was cut out stays where it was. */
+function chain(nodes: Linked[], now: Names, isFixed: boolean): Net {
+  const next = new Map(nodes.map(([id, , [to]]) => [id, to ?? null]));
+  let order: number[] = [];
+  if (isFixed) order = nodes.map(([id]) => id);
+  else {
+    const wayFrom = (start: number) => {
+      const way: number[] = [];
+      let at: number | null | undefined = start;
+      while (typeof at === "number" && next.has(at) && !way.includes(at) && !order.includes(at)) way.push(at), (at = next.get(at));
+      return { way, end: at };
+    };
+    const led = new Set(next.values());
+    // The whole list first, by the name a function takes it by; then what was cut out of it.
+    const main = nodeOf(Object.values(now)[0]);
+    const starts = [...next.keys()].filter((id) => !led.has(id)).sort((a, b) => Number(b === main) - Number(a === main) || wayFrom(b).way.length - wayFrom(a).way.length);
+    for (const start of [...starts, ...next.keys()]) {
+      const { way, end } = wayFrom(start);
+      const at = typeof end === "number" ? order.indexOf(end) : -1;
+      order.splice(at < 0 ? order.length : at, 0, ...way);
+    }
+  }
+  const names = pointed(now);
+  const at: Record<string, number> = {};
+  // There is room for two under a node; every name is told beside the picture too.
+  for (const [name, id] of Object.entries(now).flatMap(([name, value]) => { const id = nodeOf(value); return id === undefined ? [] : [[name, id] as const]; })) if (Object.values(at).filter((each) => each === id).length < 2) at[name] = id;
+  const marks = new Set(names.map(([, id]) => id));
+  return {
+    as: "chain", name: nodes.length ? "list" : "list: empty", at,
+    nodes: order.map((id, x) => ({ id, value: value(nodes.find(([each]) => each === id)![1]), x, y: 0, mark: marks.has(id) ? "lit" : undefined })),
+    links: order.flatMap((id, x) => {
+      const to = next.get(id) ?? null;
+      return to !== null && !next.has(to) ? [] : [{ from: id, to, ...(to === null ? { side: x === 0 && order.length > 1 ? ("left" as const) : ("right" as const) } : {}) }];
+    }),
+  };
+}
+
+/** Trees side by side: while links change there may be more than one. */
+function tree(nodes: Linked[], now: Names, hasHeights: boolean): Net {
+  const all = new Map(nodes.map((node) => [node[0], node]));
+  const names = pointed(now);
+  const lit = new Set(names.map(([, id]) => id));
+  const placed: Net["nodes"] = [];
+  const seen = new Set<number>();
+  const walk = (id: number | null | undefined, y: number) => {
+    const node = typeof id === "number" ? all.get(id) : undefined;
+    if (!node || seen.has(node[0])) return;
+    seen.add(node[0]);
+    const [, key, [left, right], height] = node;
+    walk(left, y + 1);
+    const note = hasHeights ? (height === null ? "" : String(height)) : names.filter(([, each]) => each === node[0]).map(([name]) => name).join(", ").slice(0, 14);
+    placed.push({ id: node[0], value: value(key), x: placed.length, y, mark: lit.has(node[0]) ? "lit" : undefined, ...(note ? { note } : {}) });
+    walk(right, y + 1);
+  };
+  const led = new Set(nodes.flatMap(([, , links]) => links));
+  for (const [id] of nodes) if (!led.has(id)) walk(id, 0);
+  // What goes round in a circle has no top.
+  for (const [id] of nodes) walk(id, 0);
+  return { as: "tree", name: "tree", nodes: placed, links: nodes.flatMap(([from, , links]) => links.flatMap((to) => (to !== null && all.has(to) ? [{ from, to }] : []))) };
+}
+
+/** A list as the tree it stands for: under place i are 2i + 1 and 2i + 2. */
+function heap(cells: Cell[], marks: (Mark | undefined)[]): Net {
+  const level = (i: number) => Math.floor(Math.log2(i + 1));
+  return {
+    as: "heap", name: "heap, as a tree",
+    nodes: cells.map((each, i) => ({ id: i, value: value(each), x: (i + 1 - 2 ** level(i) + 0.5) / 2 ** level(i), y: level(i), mark: marks[i] })),
+    links: cells.flatMap((_, i) => (i ? [{ from: Math.floor((i - 1) / 2), to: i }] : [])),
+  };
+}
+
+type Graph = Extract<Asked, { edges: unknown }>;
+const FOUND = /^(seen|visited|done|found|known|order|out|result|path)/i;
+/** The graph with what the code knows of it: the nodes its names stand for, those it has seen, and its distances. */
+function graph(asked: Graph): (now: Names, notes: boolean) => Net {
+  const spots = spotsOf(asked);
+  const isWeighted = asked.run === "dijkstra" || asked.run === "bellman-ford";
+  return (now, notes) => {
+    const all = Object.entries(now);
+    const lit = new Set(all.flatMap(([name, each]) => (typeof each === "string" && name !== "start" ? [each.replace(/^'(.*)'$/, "$1")] : [])));
+    const [doneName, done] = all.filter(([name]) => FOUND.test(name)).flatMap(([name, each]) => (typeof each === "object" ? ("set" in each ? [[name, each.set] as const] : "row" in each ? [[name, each.row] as const] : "dict" in each ? [[name, each.dict.map(([key]) => key)] as const] : []) : []))[0] ?? ["", []];
+    const far = distances(asked, now);
+    return {
+      as: "graph", name: ["graph", ...(doneName ? [`${doneName} in green`] : []), ...(far ? [`${far.name} beside`] : [])].join(", "),
+      nodes: spots.map((spot) => ({ ...spot, mark: lit.has(spot.value) ? "lit" : done.includes(spot.value) ? "done" : undefined, ...(notes ? { note: String(far?.of.get(spot.value) ?? " ") } : {}) })),
+      links: asked.edges.map(({ from, to, isOneWay, weight }) => ({ from: asked.nodes.indexOf(from), to: asked.nodes.indexOf(to), mark: lit.has(from) && lit.has(to) ? "lit" : undefined, ...(isOneWay ? { isOneWay } : {}), ...(isWeighted ? { weight } : {}) })),
+    };
+  };
+}
+/** The first dict that gives nodes a number. */
+function distances(asked: Graph, now: Names): { name: string; of: Map<Cell, Cell> } | undefined {
+  if (asked.run !== "dijkstra" && asked.run !== "bellman-ford" && asked.run !== "bfs") return;
+  for (const [name, each] of Object.entries(now)) {
+    if (typeof each === "object" && "dict" in each && each.dict.length && each.dict.every(([key, to]) => asked.nodes.includes(String(key)) && (typeof to === "number" || to === "∞"))) return { name, of: new Map(each.dict) };
+  }
+}
+
+/** The picture of nodes at each step, for the runs that have one. */
+export function netsOf(asked: Asked, steps: { now: Names; nodes: Linked[]; marks: (Mark | undefined)[] }[]): Net[] | null {
+  if ("edges" in asked) {
+    const draw = graph(asked);
+    const notes = steps.some(({ now }) => distances(asked, now));
+    return steps.map(({ now }) => draw(now, notes));
+  }
+  if (asked.run === "heap") {
+    let cells: Cell[] = [];
+    return steps.map(({ now, marks }) => {
+      const list = now["heap"];
+      const isThere = typeof list === "object" && "row" in list;
+      if (isThere) cells = list.row;
+      return heap(cells, isThere ? marks : []);
+    });
+  }
+  if (asked.run === "bst" || asked.run === "avl") return steps.map(({ nodes, now }) => tree(nodes, now, asked.run === "avl"));
+  if (asked.run === "linked-list" || asked.run === "reverse-list") return steps.map(({ nodes, now }) => chain(nodes, now, asked.run === "reverse-list"));
+  return null;
+}

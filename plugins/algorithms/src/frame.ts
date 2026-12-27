@@ -9,7 +9,7 @@ import { isInterview, readInterview } from "./interview.ts";
 import { showInterview } from "./interviewFrame.ts";
 import { highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
-import { canWrite, codesIn } from "./own.ts";
+import { codesIn } from "./own.ts";
 import { showOwn } from "./ownFrame.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
 import type { Decision, Step } from "./record.ts";
@@ -44,7 +44,7 @@ const MODES = { watch: "Watch", play: "Your move", own: "Your code" };
 /** What stands above a run: how to go through it, and what else there is. `here` is where the learner is now. */
 function fillBar(bar: HTMLElement, { shown, block, kept, again, mode, hasMoves, here }: { shown: Shown; block: string; kept: Kept; again: Again; mode: keyof typeof MODES; hasMoves: boolean; here: () => Kept }): void {
   const asked = readBlock(block);
-  const can = { watch: true, play: hasMoves, own: Boolean(openmente.python) && canWrite(asked.run) };
+  const can = { watch: true, play: hasMoves, own: Boolean(openmente.python) };
   if (can.play || can.own) {
     const modes = Object.assign(document.createElement("div"), { className: "modes" });
     modes.setAttribute("role", "group");
@@ -367,7 +367,7 @@ openmente.onShow((root, shown) => {
     };
     if (!isGrowth(block) && !isInterview(block)) {
       const asked = readBlock(block);
-      if (from.mode === "own" && openmente.python && canWrite(asked.run)) {
+      if (from.mode === "own" && openmente.python) {
         const { step, furthest, turn } = from;
         const own = { ...(block === shown.block ? {} : { block }), step, furthest, turn };
         now = showOwn(root, {

@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { NAMES, readBlock } from "./block.ts";
 import { codeOf, type Algorithm } from "./code.ts";
 import { freshBlock } from "./fresh.ts";
-import { canWrite, casesFor, codesIn, MOST_CODE, nameIn, outcomeOf, ownInWords, ownRun, pythonFor, stubOf, withCode, type Codes, type Told } from "./own.ts";
+import { casesFor, codesIn, inputRun, MOST_CODE, namesIn, outcomeOf, ownInWords, ownRun, pythonFor, stubOf, withCode, type Codes, type Told } from "./own.ts";
 
-const can = (Object.keys(NAMES) as Algorithm[]).filter(canWrite);
+const can = Object.keys(NAMES) as Algorithm[];
 /** As the app runs it: what the code leaves in `result`, as JSON. */
 const RUN = "import json, sys\nout = []\nfor code in json.load(sys.stdin):\n    ns = {}\n    exec(code, ns)\n    out.append(ns['result'])\nprint(json.dumps(out, allow_nan=False))";
 function python(all: string[]): Told[] {
@@ -15,29 +15,31 @@ function python(all: string[]): Told[] {
 }
 const blockOf = (run: Algorithm, rows?: string) => (rows ? `run: ${run}\n${rows}` : freshBlock(run));
 function tried(run: Algorithm, code: string, rows?: string) {
-  const cases = casesFor(run, blockOf(run, rows));
+  const block = blockOf(run, rows);
+  const cases = casesFor(run, block);
   const [told] = python([pythonFor(run, code, cases)]);
-  return { told: told!, outcome: outcomeOf(run, told!, cases), ...ownRun(run, told!) };
+  return { told: told!, outcome: outcomeOf(run, told!, cases), ...ownRun(readBlock(block), told!) };
 }
 /** The Python the plugin shows, as the learner could have written it. */
 const known = (run: Algorithm) => {
   const code = codeOf(run === "fib-memo" ? "fib" : run).join("\n");
   if (run === "merge") return code.replaceAll("merge_sort(", "part(").concat("\n\ndef merge_sort(a):\n    part(a, 0, len(a))\n    return a");
   if (run === "quick") return code.replaceAll("quick_sort(", "part(").concat("\n\ndef quick_sort(a):\n    part(a, 0, len(a) - 1)");
+  if (run === "dfs") return code.replaceAll("dfs(", "go(").concat("\n\ndef dfs(graph, start):\n    return go(graph, start, [])");
   return code;
 };
 
 describe("the learner's own code", () => {
   it("is right when it is the code that is shown, for every algorithm it can be written for", () => {
-    expect(can).toHaveLength(22);
+    expect(can).toHaveLength(34);
     const cases = can.map((run) => casesFor(run, blockOf(run)));
     python(can.map((run, i) => pythonFor(run, known(run), cases[i]!))).forEach((told, i) => {
       const run = can[i]!;
       expect(outcomeOf(run, told, cases[i]!), run).toMatchObject({ isRight: true });
-      const { steps, slots } = ownRun(run, told);
+      const { steps, slots } = ownRun(readBlock(cases[i]![0]!), told);
       expect(steps.length, run).toBeGreaterThan(3);
-      expect(steps[0]!.say).toMatch(new RegExp(`^${nameIn(run)}\\(.*\\) is called\\.$`));
-      if (!told.isCut) expect(steps.at(-1)!.say, run).toMatch(new RegExp(`${nameIn(run)} gives back `));
+      expect(steps[0]!.say).toMatch(new RegExp(`^(${namesIn(run).join("|")})\\(.*\\) is called\\.$`));
+      if (!told.isCut) expect(steps.at(-1)!.say, run).toMatch(new RegExp(`(${namesIn(run).join("|")}) gives back `));
       expect(JSON.stringify(told).length, run).toBeLessThan(58_000);
       for (const { drawn } of steps) expect(drawn).toHaveLength(slots.length);
       for (const step of steps) expect(step.line).toBeLessThan(known(run).split("\n").length);
@@ -47,7 +49,7 @@ describe("the learner's own code", () => {
   const SORTED: Partial<Record<Algorithm, string>> = Object.fromEntries(["insertion", "selection", "bubble", "merge", "quick", "counting", "radix"].map((run) => [run, "input: 2 1"]));
   it("is wrong as it starts out, with a hint that nothing is given back", () => {
     const cases = can.map((run) => casesFor(run, run === "pair-sum" ? "run: pair-sum\ninput: 1 2\ntarget: 3" : run === "queens" ? "run: queens\ninput: 4" : run === "coins" ? "run: coins\ninput: 1\ntarget: 2" : blockOf(run, SORTED[run])));
-    python(can.map((run, i) => pythonFor(run, `${stubOf(run)}pass`, cases[i]!))).forEach((told, i) => expect(outcomeOf(can[i]!, told, cases[i]!), can[i]!).toMatchObject({ isRight: false, say: expect.stringMatching(/gives None.*Is a return missing\?/) }));
+    python(can.map((run, i) => pythonFor(run, stubOf(run).replace(/ $/, " pass"), cases[i]!))).forEach((told, i) => expect(outcomeOf(can[i]!, told, cases[i]!), can[i]!).toMatchObject({ isRight: false, say: expect.stringMatching(/gives None.*Is a return missing\?/) }));
   });
   it("draws its lists as they change, with its own names for places", () => {
     const { steps, slots } = tried("bubble", "def bubble_sort(a):\n    for i in range(len(a) - 1):\n        for j in range(len(a) - 1):\n            if a[j] > a[j + 1]:\n                a[j], a[j + 1] = a[j + 1], a[j]\n    return a", "input: 3 1 2");
@@ -165,10 +167,88 @@ describe("the learner's own code", () => {
   it("draws tables, letters, and what doesn't fit in words", () => {
     const { steps, slots } = tried("lcs", known("lcs"), "input: ABCB BDCA");
     expect(slots.map(({ name, as }) => [name, as])).toEqual([["s", "row"], ["t", "row"], ["table", "grid"]]);
-    expect(steps.some(({ say }) => say === "table changes.")).toBe(true);
+    expect(steps.some(({ say }) => /^table\[\d\] is now [\d ]+\.$/.test(say))).toBe(true);
     const odd = tried("fib", "class Odd:\n    def __repr__(self): raise ValueError\ndef fib(n):\n    odd, memo, big, deep = Odd(), {1: 2}, 10 ** 5000, [[[1]]]\n    memo = {}\n    return [0, 1, 1, 2, 3, 5][n]", "input: 3");
     const { names } = odd.steps.find(({ names }) => names.length > 3)!;
     expect(Object.fromEntries(names.map(({ name, value }) => [name, value]))).toEqual({ n: "3", odd: "a Odd", memo: "{1: 2}", big: "a int", deep: "[[[1]]]" });
+  });
+
+  const LIST = "def put(head, key):\n    return Node(key, head)\ndef get(head, key):\n    while head and head.key != key:\n        head = head.next\n    return head is not None\n";
+  const TREE = "def put(root, key):\n    if root is None:\n        return Node(key)\n    if key < root.key:\n        root.left = put(root.left, key)\n    elif key > root.key:\n        root.right = put(root.right, key)\n    return root\n";
+  const TABLE = "def put(table, key):\n    if not get(table, key):\n        for i in range(len(table)):\n            at = (key + i) % len(table)\n            if table[at] is None:\n                table[at] = key\n                return\ndef get(table, key):\n    for i in range(len(table)):\n        at = (key + i) % len(table)\n        if table[at] is None:\n            return False\n        if table[at] == key:\n            return True\n    return False\n";
+  it.each<[string, Algorithm, string, string, RegExp]>([
+    ["a list whose first node can't be taken out", "linked-list", `${LIST}def delete(head, key):\n    node = head\n    while node.next:\n        if node.next.key == key:\n            node.next = node.next.next\n            break\n        node = node.next\n    return head`, "input: 1 2 delete 1", /^Right for this input\. For .*, at delete .*, it (leaves|stops at line)/],
+    ["a list that goes round", "linked-list", `${LIST}def delete(head, key):\n    head.next = head\n    return head`, "input: 1 2 delete 1", /^At delete 1, it leaves links that go round in a circle, and should leave 2\.$/],
+    ["a put that gives nothing back", "bst", "def put(root, key):\n    Node(key)\ndef get(root, key): pass\ndef delete(root, key): pass", "input: 5", /^At put 5, it gives None, and should give the node at the top\. Is a return missing\?$/],
+    ["a tree out of order", "bst", "def put(root, key):\n    new = Node(key)\n    new.left = root\n    return new\ndef get(root, key): pass\ndef delete(root, key): pass", "input: 5 2", /^At put 2, it leaves 5 2, and should leave 2 5\.$/],
+    ["a tree out of balance", "avl", TREE, "input: 1 2 3", /^At put 3, it leaves 0 levels on the left of 1 and 2 on its right, and should leave sides that differ by 1 at most\.$/],
+    ["a deleted key that hides another", "hash-probing", `${TABLE}def delete(table, key):\n    for i in range(len(table)):\n        if table[i] == key:\n            table[i] = None`, "size: 5\ninput: 1 2", /^Right for this input\. For size: 3, 1 4 7 delete 1 get 4 get 7, at get 4, it gives False, and should give True\.$/],
+    ["a chain that isn't searched", "hash-chaining", "def put(table, key):\n    table[key % len(table)] = [key]\ndef get(table, key):\n    return key in table[key % len(table)]\ndef delete(table, key):\n    table[key % len(table)] = []", "size: 2\ninput: 1 3", /^At get 1 after that, it gives False, and should give True\.$/],
+    ["a queue that runs over", "queue", "def put(q, x):\n    q.slots[(q.head + q.count) % len(q.slots)] = x\n    q.count += 1\ndef pop(q):\n    if not q.count: return None\n    x = q.slots[q.head]\n    q.head = (q.head + 1) % len(q.slots)\n    q.count -= 1\n    return x", "size: 2\ninput: 1 2 3", /^At a pop after that, it gives 3, and should give 1\.$/],
+    ["a stack for a heap", "heap", "def put(heap, x):\n    heap.append(x)\ndef pop(heap):\n    return heap.pop()", "input: 1 2 pop", /^At pop, it gives 2, and should give 1\.$/],
+    ["a list that isn't turned", "reverse-list", "def reverse(head):\n    return head", "input: 1 2", /^It gives \[1, 2\], and should give \[2, 1\]\.$/],
+    ["depth first for breadth first", "bfs", "def bfs(graph, start):\n    out, left = [], [start]\n    while left:\n        node = left.pop()\n        if node not in out:\n            out.append(node)\n            left += graph[node]\n    return out", "input: A-B A-C C-D", /^It gives \['A', 'C', 'D', 'B'\], and one right answer is \['A', 'B', 'C', 'D'\]\.$/],
+    ["breadth first for depth first", "dfs", "def dfs(graph, start):\n    out = [start]\n    for node in out:\n        out += [near for near in graph[node] if near not in out]\n    return out", "input: A-B A-C B-D", /^It gives \['A', 'B', 'C', 'D'\], and one right answer is \['A', 'B', 'D', 'C'\]\.$/],
+    ["edges counted for weights", "dijkstra", "def dijkstra(graph, start):\n    far, left = {start: 0}, [start]\n    for node in left:\n        for near, weight in graph[node]:\n            if near not in far:\n                far[near] = far[node] + weight\n                left.append(near)\n    return far", "input: A-B:1 B-C:1", /^Right for this input\. For /],
+    ["a circle below 0", "bellman-ford", "def bellman_ford(nodes, edges, start):\n    far = {start: 0}\n    for _ in nodes:\n        for a, b, weight in edges:\n            if a in far and far[a] + weight < far.get(b, 10 ** 9):\n                far[b] = far[a] + weight\n    return far", "input: A>B:1", /^Right for this input\. For A>B:1 B>C:-3 C>A:1, it gives .*, and should give None\.$/],
+    ["a function that is gone", "queue", "def put(q, x): pass", "size: 2\ninput: 1", /^There is no function pop\. /],
+  ])("tells %s", (_, run, code, rows, say) => {
+    const { outcome } = tried(run, code, rows);
+    expect(outcome.say).toMatch(say);
+    expect(outcome.isRight).toBe(false);
+  });
+  it.each<[string, Algorithm, string, string]>([
+    ["heapq", "heap", "from heapq import heappush, heappop\ndef put(heap, x):\n    heappush(heap, x)\ndef pop(heap):\n    return heappop(heap)", "input: 3 1 pop"],
+    ["a class of their own", "linked-list", `class Node:\n    def __init__(self, key, next=None):\n        self.key = key\n        self.next = next\n${LIST}def delete(head, key):\n    if head is None:\n        return None\n    if head.key == key:\n        return head.next\n    head.next = delete(head.next, key)\n    return head`, "input: 1 2 delete 1"],
+    ["another order of near ones", "bfs", "def bfs(graph, start):\n    out = [start]\n    for node in out:\n        out += [near for near in graph[node][::-1] if near not in out]\n    return out", "input: A-B A-C C-D"],
+    ["those that can't be reached told as endless", "dijkstra", "def dijkstra(graph, start):\n    far = {node: float('inf') for node in graph}\n    far[start] = 0\n    for _ in graph:\n        for a in graph:\n            for b, weight in graph[a]:\n                far[b] = min(far[b], far[a] + weight)\n    return far", "input: A>B:1 C>B:2\nstart: A"],
+  ])("takes %s as right", (_, run, code, rows) => expect(tried(run, code, rows).outcome).toMatchObject({ isRight: true }));
+
+  it("draws nodes as they are linked, with the names that lead to them", () => {
+    const { steps } = tried("linked-list", `${LIST}def delete(head, key):\n    before, node = head, head.next\n    before.next = node.next\n    return head`, "input: 1 2 3 delete 2");
+    const { net, say } = steps.findLast(({ say }) => say.includes(".next is"))!;
+    expect(say).toBe("3.next is now 1.");
+    // What was cut out stays where it stood.
+    expect(net).toMatchObject({ as: "chain", at: { head: expect.any(Number), before: expect.any(Number), node: expect.any(Number) } });
+    expect(net!.nodes.map(({ value, mark }) => [value, mark])).toEqual([[3, "lit"], [2, "lit"], [1, undefined]]);
+    expect(steps.map(({ doing }) => doing)).toEqual([...steps.map(({ doing }) => doing)].sort());
+    expect(steps.at(-1)!.doing).toBe(3);
+    const turned = tried("reverse-list", known("reverse-list"), "input: 1 2 3").steps;
+    for (const { net } of turned) expect(net!.nodes.map(({ value }) => value)).toEqual([1, 2, 3]);
+    expect(turned.at(-1)!.net!.links.map(({ from, to }) => [from, to])).toEqual([[0, null], [1, 0], [2, 1]]);
+  });
+  it("draws trees, also those in pieces or in a circle", () => {
+    const { steps } = tried("bst", `${TREE}def get(root, key):\n    x = Node(9)\n    x.left = x\n    return True\ndef delete(root, key): pass`, "input: 5 2 7 get 5");
+    expect(ownInWords(steps.at(-1)!)).toContain("tree: 5 (2, 7) and 9 [x] (-, 9 again).");
+    for (const run of ["bst", "avl"] as const) for (const { net } of tried(run, known(run)).steps) {
+      expect(new Set(net!.nodes.map(({ x }) => x)).size).toBe(net!.nodes.length);
+      // While links are being changed a node may have two above it.
+      for (const { from, to } of net!.links) if (net!.links.filter((each) => each.to === to).length === 1) expect(net!.nodes.find(({ id }) => id === to)!.y).toBe(net!.nodes.find(({ id }) => id === from)!.y + 1);
+    }
+  });
+  it("draws a graph with what the code has seen of it, and its distances", () => {
+    const { steps, slots } = tried("dijkstra", known("dijkstra"), "input: A>B:4 A>C:1 C>B:2");
+    expect(slots.map(({ name }) => name)).not.toContain("graph");
+    expect(steps.at(-1)!.net).toMatchObject({ as: "graph", name: "graph, dist beside", nodes: [{ value: "A", note: "0" }, { value: "B", note: "3" }, { value: "C", note: "1" }] });
+    const found = tried("bfs", known("bfs"), "input: A-B B-C").steps;
+    expect(found.some(({ net }) => net!.nodes.some(({ mark }) => mark === "done"))).toBe(true);
+    expect(found.some(({ net }) => net!.links.some(({ mark }) => mark === "lit"))).toBe(true);
+  });
+  it("shows a queue's head under its slots, and a heap as its tree", () => {
+    const { steps, slots } = tried("queue", known("queue"), "size: 2\ninput: 1 pop");
+    expect(slots.map(({ name }) => name)).toEqual(["q.slots"]);
+    expect(steps[0]!.say).toBe("put(q, x = 1) is called.");
+    expect(steps.at(-1)!.drawn[0]).toMatchObject({ at: { "q.head": 1 } });
+    const heap = tried("heap", known("heap"), "input: 5 2").steps;
+    expect(heap.find(({ say }) => /^heap\[0\]/.test(say))!.net!.nodes).toMatchObject([{ value: 2, mark: "lit" }, { value: 5, mark: "lit" }]);
+  });
+  it("shows what there is before it runs", () => {
+    for (const run of can) {
+      const { steps } = inputRun(readBlock(blockOf(run)));
+      expect(steps).toHaveLength(1);
+      // Tables and queues are empty then, and only what will be done is told.
+      if (!/^hash|^queue/.test(run)) expect(ownInWords(steps[0]!), run).not.toBe("");
+    }
   });
 
   it("is kept by algorithm, the latest last, while there is room", () => {
@@ -176,7 +256,7 @@ describe("the learner's own code", () => {
     expect(withCode(codes, "fib", "c")).toEqual([["insertion", "b"], ["fib", "c"]]);
     expect(withCode(codes, "fib", stubOf("fib"))).toEqual([["insertion", "b"]]);
     expect(codesIn(JSON.parse(JSON.stringify(codes)))).toEqual(codes);
-    expect(codesIn([["fib", 1], ["toString", "x"], ["bfs", "x"], "fib", ["fib", "x".repeat(MOST_CODE + 1)]])).toEqual([]);
+    expect(codesIn([["fib", 1], ["toString", "x"], ["nope", "x"], "fib", ["fib", "x".repeat(MOST_CODE + 1)]])).toEqual([]);
     expect(codesIn("x")).toEqual([]);
     const many = can.reduce<Codes>((all, run) => withCode(all, run, "x".repeat(MOST_CODE)), []);
     expect(many.map(([run]) => run)).toEqual(can.slice(-3));

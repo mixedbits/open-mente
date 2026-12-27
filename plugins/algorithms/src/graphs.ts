@@ -48,13 +48,18 @@ function ring({ nodes, edges, start }: Graph): string[] {
   return best.map((i) => nodes[i]!);
 }
 
-/** Draws the graph at a step: what is in hand, what is done with, and the edges that led to a node. */
-function drawer(graph: Graph, isWeighted: boolean) {
+/** Where each node stands: its number, and its place in the ring as a share of the room. */
+export function spotsOf(graph: Graph): { id: number; value: string; x: number; y: number }[] {
   const order = ring(graph);
-  const spots = graph.nodes.map((node, id) => {
+  return graph.nodes.map((node, id) => {
     const turn = Math.PI * (1 + (2 * order.indexOf(node)) / order.length);
     return { id, value: node, x: order.length === 1 ? 0.5 : 0.5 + Math.cos(turn) / 2, y: order.length === 1 ? 0.5 : 0.5 + Math.sin(turn) / 2 };
   });
+}
+
+/** Draws the graph at a step: what is in hand, what is done with, and the edges that led to a node. */
+function drawer(graph: Graph, isWeighted: boolean) {
+  const spots = spotsOf(graph);
   return (lit: string[], done: Iterable<string>, ledBy: Map<string, string>, looked?: Arc, dist?: Map<string, number>): Net => {
     const isDone = new Set(done);
     const isOn = (edge: Graph["edges"][number], from: string | undefined, to: string) => (edge.from === from && edge.to === to) || (!edge.isOneWay && edge.to === from && edge.from === to);

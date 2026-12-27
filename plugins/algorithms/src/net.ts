@@ -179,7 +179,7 @@ export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
   if (as === "graph") {
     const edges = links.map(({ from, to, isOneWay, weight }) => `${said(from)}${isOneWay ? ">" : "-"}${said(to)}${weight === undefined ? "" : ` ${weight}`}`).join(", ");
     const taken = nodes.filter(({ isTaken }) => isTaken).map(({ value }) => value).join(" ");
-    return `${name}: ${edges}${nodes.some(({ note }) => note) ? `; distances ${nodes.map(({ value, note }) => `${value} ${note}`).join(", ")}` : ""}${taken ? `; taken: ${taken}` : ""}.`;
+    return `${name}: ${edges}${nodes.some(({ note }) => note?.trim()) ? `; distances ${nodes.map(({ value, note }) => `${value} ${note}`).join(", ")}` : ""}${taken ? `; taken: ${taken}` : ""}.`;
   }
   if (as === "calls") {
     const open = nodes.filter(({ mark }) => mark !== "done").map(({ value }) => value);
@@ -191,13 +191,16 @@ export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
     const out = nodes.filter(({ id }) => isOut(id)).map(({ value }) => ` Out of it: ${value}.`).join("");
     return `${name}: ${links.filter(({ from }) => !isOut(from)).map(({ from, to }) => `${said(from)} to ${said(to)}`).join(", ") || "empty"}${names}.${out}`;
   }
+  // A learner's own links may go round in a circle.
+  const told = new Set<number>();
   const under = (id: number): string => {
+    if (told.has(id)) return `${said(id)} again`;
+    told.add(id);
     const children = links.filter(({ from }) => from === id).map(({ to }) => node(to)!);
     const side = (isLeft: boolean) => children.find(({ x }) => x < node(id)!.x === isLeft);
     const [left, right] = [side(true), side(false)];
     const { value, note } = node(id)!;
-    return `${value}${note ? ` [height ${note}]` : ""}${children.length ? ` (${left ? under(left.id) : "-"}, ${right ? under(right.id) : "-"})` : ""}`;
+    return `${value}${note ? ` [${isNaN(Number(note)) ? "" : "height "}${note}]` : ""}${children.length ? ` (${left ? under(left.id) : "-"}, ${right ? under(right.id) : "-"})` : ""}`;
   };
-  const top = nodes.find(({ y }) => y === 0);
-  return `${name}: ${top ? under(top.id) : "empty"}.`;
+  return `${name}: ${nodes.filter(({ y }) => y === 0).map(({ id }) => under(id)).join(" and ") || "empty"}.`;
 }
