@@ -1,4 +1,5 @@
 import { ConfirmButton } from "./Confirm.tsx";
+import { EarlierConversations } from "./EarlierConversations.tsx";
 import { VectorDiagram } from "./VectorDiagram.tsx";
 import { parseVectors } from "./vectors.ts";
 import { TutorArtworks } from "./TutorArtworks.tsx";
@@ -129,6 +130,21 @@ function Prose({ sentences, cited = citedIn(sentences), live = false, onRead }: 
   );
 }
 
+/** A message of an archived conversation: what it says, where it is from, and what it drew. */
+function ArchivedMessage({ message: m, onRead }: { message: SpaceMessage; onRead: (sourceId: number, passage?: string) => void }) {
+  return (
+    <>
+      {m.quote && <blockquote>{m.quote.length > 220 ? `${m.quote.slice(0, 220)}…` : m.quote}</blockquote>}
+      {m.sentences?.length ? <Prose sentences={m.sentences} onRead={onRead} /> : <InlineText text={m.text} />}
+      {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
+      <ReplySketch sketch={m.sketch ?? null} lost={m.sketchLost === true} />
+      <ReplyFigure figure={m.figure} />
+      {m.goals.length > 0 && <ul>{m.goals.map((g, i) => <li key={i}><InlineText text={g.why ? `${g.title}: ${g.why}` : g.title} /></li>)}</ul>}
+      {m.change?.made && <p className="hint">{m.change.undone ? "Undone: " : ""}{m.change.made.summary}</p>}
+    </>
+  );
+}
+
 /**
  * The tutor beside a space's document (D66, RN2): one running conversation. What it says the
  * document says carries a small number that opens the document at the words it rests on (checked against the saved copy);
@@ -179,6 +195,9 @@ export function SpaceTutor({
 }) {
   const [view, setView] = useState<SpaceView | null>(null);
   const [messages, setMessages] = useState<SpaceMessage[] | null>(null);
+  /** The conversations put away (AR3), and whether they are shown in the place of this one. */
+  const [archived, setArchived] = useState<api.ArchivedConversation[]>([]);
+  const [showsEarlier, setShowsEarlier] = useState(false);
   const [question, setQuestion] = useState("");
   /** A passage picked with "Ask the tutor", waiting for its question. */
   const [about, setAbout] = useState<{ sourceId: number; text: string } | null>(null);
@@ -221,7 +240,8 @@ export function SpaceTutor({
   useEffect(() => {
     let live = true;
     api.getSpace(slug).then((v) => live && setView(v)).catch(() => {});
-    api.getSpaceTutor(slug).then((m) => live && setMessages(m)).catch((e: Error) => live && setError(e.message));
+    setShowsEarlier(false);
+    api.spaceConversations(slug).then((c) => live && showConversation(c)).catch((e: Error) => live && setError(e.message));
     // A turn left running is followed to its end (JB1); one that failed is said.
     api
       .getSpaceTurn(slug)
@@ -263,7 +283,11 @@ export function SpaceTutor({
   }, [asked, current?.sourceId, copyEdits, models]);
   // Opened on the latest message; a new turn is followed while the learner is at the latest, with an arrow back when they scrolled up.
   const turnsSent = (messages ?? []).filter((m) => m.role === "user").length + (waiting ? 1 : 0);
-  const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}`, turnsSent, shown);
+  const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}`, turnsSent, shown && !showsEarlier);
+  // Out of view: back on the conversation next time (a sketch's link opens at its reply there).
+  useEffect(() => {
+    if (!shown) setShowsEarlier(false);
+  }, [shown]);
 
   /** The document open, so the tutor reads it first, and where in it the learner is, when the reader knows. */
   function readingNow(): { reading?: { sourceId: number; block?: number } } {
@@ -392,6 +416,7 @@ export function SpaceTutor({
   // While another turn is being answered (or with no model to ask), the passage is attached instead, so it isn't lost.
   useEffect(() => {
     if (!request) return;
+    setShowsEarlier(false);
     const selection = { sourceId: request.sourceId, text: request.text };
     if (request.explain && !waiting && view?.ask) void send({ selection, explain: true });
     else {
@@ -481,12 +506,39 @@ export function SpaceTutor({
       setCiting(null);
     }
   }
+  /** Another conversation in the place of this one, or none. */
+  function showConversation(now: api.SpaceConversations) {
+    setMessages(now.messages);
+    setArchived(now.archived);
+    setChecking(null);
+    setStopped(null);
+    setFailed(null);
+    setError(null);
+  }
+  const earlier = {
+    read: (at: string) => api.archivedSpaceTutor(slug, at),
+    goOn: async (at: string) => {
+      showConversation(await api.unarchiveSpaceTutor(slug, at));
+      onAnswered();
+    },
+    remove: async (at: string) => {
+      const { archived: left } = await api.deleteArchivedSpaceTutor(slug, at);
+      setArchived(left);
+      return left;
+    },
+  };
+  /** Put away, and a new one begun: nothing of it goes with the next question. */
+  async function archive() {
+    try {
+      showConversation(await api.archiveSpaceTutor(slug));
+      onAnswered();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   async function startOver() {
     try {
-      setMessages(await api.clearSpaceTutor(slug));
-      setChecking(null);
-      setStopped(null);
-      setFailed(null);
+      showConversation({ messages: await api.clearSpaceTutor(slug, messages?.at(-1)?.id ?? null), archived });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -511,8 +563,16 @@ export function SpaceTutor({
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
   const empty = messages !== null && messages.length === 0 && !waiting && !stopped;
 
+  if (showsEarlier) {
+    return (
+      <div className="panel space-tutor">
+        <EarlierConversations archive={earlier} archived={archived} show={(m) => <ArchivedMessage message={m} onRead={onRead} />} busy={busy} onClose={() => setShowsEarlier(false)} />
+      </div>
+    );
+  }
   return (
     <div className="panel space-tutor">
+      {archived.length > 0 && <button type="button" className="link earlier-open" onClick={() => setShowsEarlier(true)}>Earlier conversations ({archived.length})</button>}
       {empty && (
         <div className="tutor-welcome">
           <h3>Ask about what you're reading</h3>
@@ -734,7 +794,8 @@ export function SpaceTutor({
               {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
             <ModelChoice role="tutor" compact />
-            {messages && messages.length > 0 && <ConfirmButton className="link" ask="Clear this conversation? Replies you kept stay in your notebook." yes="Clear it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
+            {messages && messages.length > 0 && !busy && <button type="button" className="link" title="Keep this conversation and begin a new one" onClick={() => void archive()}>Archive</button>}
+            {messages && messages.length > 0 && <ConfirmButton className="link" ask="Delete this conversation? Archive keeps it. Replies you kept stay in your notebook." yes="Delete it" onConfirm={() => void startOver()}>Start over</ConfirmButton>}
           </div>
         )}
       </form>

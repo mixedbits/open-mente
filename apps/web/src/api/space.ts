@@ -1,3 +1,4 @@
+import type { ArchivedConversation } from "./goalTutor.ts";
 import type { FigureStage } from "../FigureBlock.tsx";
 import { ApiError, call, readEvents, send, sendAs } from "./http.ts";
 import { followTurn, newTurnKey, stopOnAbort, STOPPED_ELSEWHERE, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
@@ -273,7 +274,22 @@ export const checkSpaceUnderstanding = (slug: string, messageId: number, explana
 /** **Sources** on a tutor answer (RT7): one call; the answer comes back with its quotes, `found` of its sentences backed. `open`: the document open. */
 export const citeSpaceReply = (slug: string, messageId: number, open: number | null) =>
   sendAs<{ message: SpaceMessage; found: number }>("POST", `${tutorPath(slug)}/${messageId}/sources`, open === null ? {} : { open });
-export const clearSpaceTutor = (slug: string) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), {}).then((r) => r.messages);
+/** `shown`: the last message there is on the page, so that another conversation, begun in another window, isn't what is deleted. */
+export const clearSpaceTutor = (slug: string, shown: number | null) => sendAs<{ messages: SpaceMessage[] }>("DELETE", tutorPath(slug), { shown }).then((r) => r.messages);
+
+/** The conversation going on, and those put away (AR3), the last first. */
+export interface SpaceConversations {
+  messages: SpaceMessage[];
+  archived: ArchivedConversation[];
+}
+const archivePath = (slug: string, at: string) => `${tutorPath(slug)}/archive/${encodeURIComponent(at)}`;
+export const spaceConversations = (slug: string) => call<SpaceConversations>(tutorPath(slug));
+/** Put the conversation away and begin a new one. */
+export const archiveSpaceTutor = (slug: string) => sendAs<SpaceConversations>("POST", `${tutorPath(slug)}/archive`, {});
+export const archivedSpaceTutor = (slug: string, at: string) => call<{ messages: SpaceMessage[] }>(archivePath(slug, at)).then((r) => r.messages);
+/** Go on with one put away; the one going on is put away instead. */
+export const unarchiveSpaceTutor = (slug: string, at: string) => sendAs<SpaceConversations>("POST", archivePath(slug, at), {});
+export const deleteArchivedSpaceTutor = (slug: string, at: string) => sendAs<SpaceConversations>("DELETE", archivePath(slug, at), {});
 
 /** Start a space from a link, or from a document's text. No model is called. */
 /** A file read on this computer, or pasted text. `leftOut`: what a PDF hid on its pages, left out of its text (PI1). */

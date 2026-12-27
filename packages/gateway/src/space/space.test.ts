@@ -1,4 +1,4 @@
-import { askTutor, spaceMessages, termOf, TUTOR_RESERVE_TOKENS } from "./tutor.ts";
+import { archiveSpace, askTutor, spaceMessages, termOf, TUTOR_RESERVE_TOKENS } from "./tutor.ts";
 import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
@@ -58,6 +58,8 @@ let base: string;
 let prompts: string[];
 let systems: string[];
 let replies: unknown[];
+/** Something that happens while the model answers. */
+let onReply: (() => void) | undefined;
 /** When set, a reply is streamed in pieces of this many characters, and each piece is logged. */
 let pieces: number | null;
 let log: string[];
@@ -89,6 +91,7 @@ beforeEach(async () => {
         // The copies sent whole are a block of their own, at the start (RT1).
         prompts.push(typeof content === "string" ? content : content.map((c) => (c.type === "text" ? c.text : "")).join("\n\n"));
         systems.push(ctx.systemPrompt ?? "");
+        onReply?.();
         if (replies[0] === "__too_long__") {
           replies.shift();
           throw new Error("prompt is too long: 9000 tokens > 8000 maximum");
@@ -759,7 +762,7 @@ describe("research spaces (RS1)", () => {
   it("the tutor beside the document: a running conversation whose claims about the document carry quotes that are really there (RN2)", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
     expect((await (await fetch(`${base}/api/goals/${slug}/space`)).json()).ask).toMatchObject({ model: "ollama/test", local: true, estimate: { models: { tutor: "ollama/test" } } });
-    expect(await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).toEqual({ messages: [] });
+    expect(await (await fetch(`${base}/api/goals/${slug}/space/tutor`)).json()).toEqual({ messages: [], archived: [] });
     const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
 
     replies.push({
@@ -866,6 +869,40 @@ describe("research spaces (RS1)", () => {
     expect(store.getGoal(fromGreek)).toMatchObject({ statement: "Learn the Greek alphabet by sound", weeklyHours: 5, targetLevel: "proficient", parentGoalId: null });
     expect((await (await fetch(`${base}/api/goals/${greek.slug}/suggested-goals`)).json()).started).toHaveLength(1);
     store.db.run("DELETE FROM space_messages WHERE id IN (SELECT id FROM space_messages ORDER BY id DESC LIMIT 2)");
+
+    // Archived (AR3): out of the conversation and of what the tutor is told, there to read, go on with and delete.
+    const tutor = `${base}/api/goals/${slug}/space/tutor`;
+    const send = async (method: string, path = "", body: unknown = {}) => {
+      const response = await fetch(tutor + path, { method, headers: json, ...(method === "GET" ? {} : { body: JSON.stringify(body) }) });
+      return { status: response.status, ...((await response.json()) as { messages: { id: number; text: string }[]; archived: { at: string; title: string; questions: number }[] }) };
+    };
+    const lastShown = (await send("GET")).messages.at(-1)!.id;
+    const put = await send("POST", "/archive");
+    expect(put.messages).toEqual([]);
+    expect(put.archived).toHaveLength(1);
+    const firstOne = `/archive/${encodeURIComponent(put.archived[0]!.at)}`;
+    expect((await send("GET", firstOne)).messages.at(-1)!.id).toBe(lastShown);
+    replies.push({ sentences: [{ text: "Something else.", passage: null, quote: null }] });
+    await post(`/api/goals/${slug}/space/tutor`, { question: "A new thread?" });
+    expect(prompts.at(-1)).not.toContain(put.archived[0]!.title);
+    // A window that still shows the first conversation doesn't delete the second.
+    expect((await send("DELETE", "", { shown: lastShown })).status).toBe(409);
+    const back = await send("POST", firstOne);
+    expect(back.messages.at(-1)!.id).toBe(lastShown);
+    expect(back.archived).toMatchObject([{ title: "A new thread?", questions: 1 }]);
+    // A turn stays with the conversation it was asked in, put away while the tutor answers.
+    replies.push({ sentences: [{ text: "Late.", passage: null, quote: null }], goals: [{ title: "Learn to read papers", why: "It helps." }] });
+    onReply = () => archiveSpace(store, store.getGoal(slug).id);
+    await post(`/api/goals/${slug}/space/tutor`, { question: "Late?" });
+    onReply = undefined;
+    const left = await send("GET");
+    expect(left.messages).toEqual([]);
+    expect((await send("GET", `/archive/${encodeURIComponent(left.archived[0]!.at)}`)).messages.at(-1)!.text).toBe("Late.");
+    // A goal it suggested stays on the Goals tab.
+    expect((await (await fetch(`${base}/api/goals/${slug}/space/goals`)).json()).suggested).toEqual([{ title: "Learn to read papers", why: "It helps." }]);
+    for (const c of left.archived) await send("DELETE", `/archive/${encodeURIComponent(c.at)}`);
+    expect((await send("GET")).archived).toEqual([]);
+    expect((await send("GET", firstOne)).status).toBe(404);
 
     // Starting over clears it; an ordinary goal has no such conversation.
     expect(await (await fetch(`${base}/api/goals/${slug}/space/tutor`, { method: "DELETE", headers: json, body: "{}" })).json()).toEqual({ messages: [] });

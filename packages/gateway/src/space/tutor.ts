@@ -16,6 +16,7 @@ import { checkedNote, isTooLong, CancelledError, chainFor, ModelCallError, resol
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
 import { withUsage } from "../usage/scope.ts";
 import { SentenceScanner } from "./scanner.ts";
+import type { ArchivedConversation } from "../goal/tutor.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEPTH_INFO } from "./space.ts";
 import { callSize, makeRequested, REQUEST_WORDS, requestCalls, type ChangeMade, type HeldChange, type SharedCopy } from "./change-request.ts";
@@ -151,18 +152,66 @@ function wasCited(data: Data | null): boolean {
   return data.sentences.some((s) => s.quote !== null);
 }
 
-/** The conversation with the tutor in a space, oldest first. */
+const MESSAGES = "SELECT id, role, text, quote, data, created_at FROM space_messages WHERE goal_id = ?";
+
+/** The conversation going on with the tutor in a space, oldest first. */
 export function spaceMessages(store: Store, goalId: string): SpaceMessage[] {
-  return store.db.all<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE goal_id = ? ORDER BY id", goalId).map(message);
+  return store.db.all<Row>(`${MESSAGES} AND archived_at IS NULL ORDER BY id`, goalId).map(message);
 }
 
-export function clearSpaceMessages(store: Store, goalId: string): void {
-  store.db.run("DELETE FROM space_messages WHERE goal_id = ?", goalId);
+/** Every goal the space's tutor suggested, newest first, in the conversations put away too. */
+export function goalsSuggestedIn(store: Store, goalId: string): SuggestedGoal[] {
+  return store.db.all<Row>(`${MESSAGES} ORDER BY id DESC`, goalId).flatMap((r) => message(r).goals);
 }
 
-function add(store: Store, goalId: string, role: Row["role"], text: string, quote: string | null, data: Data | null): SpaceMessage {
+/** `shown`: the last message on the page that asks (null: none). When it isn't in the conversation going on, that is one the learner didn't see. */
+export function clearSpaceMessages(store: Store, goalId: string, shown?: number | null): void {
+  const now = spaceMessages(store, goalId);
+  const same = shown === undefined || (shown === null ? now.length === 0 : now.some((m) => m.id === shown));
+  if (!same) throw new StateError("conflict", "The conversation changed in another window, so nothing was deleted. Open this page again.");
+  store.db.run("DELETE FROM space_messages WHERE goal_id = ? AND archived_at IS NULL", goalId);
+}
+
+/** The space's archived conversations (AR3), the last put away first. The tutor isn't told of them. */
+export function archivedSpace(store: Store, goalId: string): ArchivedConversation[] {
+  return store.db.all<{ at: string; title: string | null; started_at: string; questions: number }>(
+    `SELECT archived_at AS at, MIN(created_at) AS started_at, SUM(role = 'user') AS questions,
+       (SELECT text FROM space_messages f WHERE f.goal_id = m.goal_id AND f.archived_at = m.archived_at AND f.role = 'user' ORDER BY f.id LIMIT 1) AS title
+     FROM space_messages m WHERE goal_id = ? AND archived_at IS NOT NULL GROUP BY archived_at ORDER BY archived_at DESC`,
+    goalId,
+  ).map(({ at, title, started_at, questions }) => ({ at, title: (title ?? "").replace(/\s+/g, " ").slice(0, 120), startedAt: started_at, questions }));
+}
+
+export function archivedSpaceMessages(store: Store, goalId: string, at: string): SpaceMessage[] {
+  const messages = store.db.all<Row>(`${MESSAGES} AND archived_at = ? ORDER BY id`, goalId, at).map(message);
+  if (messages.length === 0) throw new StateError("not_found", "That conversation isn't there any more.");
+  return messages;
+}
+
+/** Puts the conversation going on away, and leaves a new one; with none going on, nothing happens. */
+export function archiveSpace(store: Store, goalId: string, now: Date = new Date()): void {
+  // Its moment is its name: two in one instant would become one.
+  let at = now;
+  while (store.db.get("SELECT 1 FROM space_messages WHERE goal_id = ? AND archived_at = ?", goalId, at.toISOString())) at = new Date(at.getTime() + 1);
+  store.db.run("UPDATE space_messages SET archived_at = ? WHERE goal_id = ? AND archived_at IS NULL", at.toISOString(), goalId);
+}
+
+/** Goes on with an archived conversation; the one going on is put away in its place. */
+export function unarchiveSpace(store: Store, goalId: string, at: string): void {
+  store.db.tx(() => {
+    archivedSpaceMessages(store, goalId, at);
+    archiveSpace(store, goalId);
+    store.db.run("UPDATE space_messages SET archived_at = NULL WHERE goal_id = ? AND archived_at = ?", goalId, at);
+  });
+}
+
+export function deleteArchivedSpace(store: Store, goalId: string, at: string): void {
+  store.db.run("DELETE FROM space_messages WHERE goal_id = ? AND archived_at = ?", goalId, at);
+}
+
+function add(store: Store, goalId: string, role: Row["role"], text: string, quote: string | null, data: Data | null, archivedAt: string | null): SpaceMessage {
   const at = new Date().toISOString();
-  const { lastInsertRowid } = store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at) VALUES (?, ?, ?, ?, ?, ?)", goalId, role, text, quote, data ? JSON.stringify(data) : null, at);
+  const { lastInsertRowid } = store.db.run("INSERT INTO space_messages (goal_id, role, text, quote, data, created_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?)", goalId, role, text, quote, data ? JSON.stringify(data) : null, at, archivedAt);
   // A sketch or figure it drew goes in the Sketchbook too, which keeps it when the conversation is started over (SK10).
   if (role === "tutor") keepSpaceSketch(store, goalId, Number(lastInsertRowid), at, data?.sketch, data?.figure);
   return message(store.db.get<Row>("SELECT id, role, text, quote, data, created_at FROM space_messages WHERE id = ?", Number(lastInsertRowid))!);
@@ -427,6 +476,7 @@ export async function askTutor(
   const term = selection ? termOf(selection.text) : null;
   const question = askedQuestion(input);
   const source = selection ? selectionSource(store, goal, selection) : null;
+  const before = spaceMessages(store, goal.id).at(-1)?.id ?? -1;
   const openId = input.reading?.sourceId ?? selection?.sourceId ?? null;
   const limit = await copyTokenLimit(deps.config, TUTOR_RESERVE_TOKENS, deps.openrouter);
   let prompt = tutorPrompt(store, goal, input, tutorCopy(store, goal.id, openId, limit), source);
@@ -536,10 +586,14 @@ export async function askTutor(
   // Stopped (Stop pressed, or the page left) after the model finished: nothing is kept, unless the copy was changed.
   if (deps.signal?.aborted && !change?.made?.version) throw new CancelledError();
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
-  return store.db.tx(() => ({
-    asked: add(store, goal.id, "user", question, selection?.text ?? null, null),
-    reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...sourcesLater(sentences, prompt), ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(sketchLost ? { sketchLost: true } : {}), ...(figure ? { figure } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}), ...(change ? { change } : {}) }),
-  }));
+  return store.db.tx(() => {
+    // Kept with the conversation it was asked in, which another window may have put away meanwhile.
+    const archivedAt = store.db.get<{ archived_at: string | null }>("SELECT archived_at FROM space_messages WHERE id = ?", before)?.archived_at ?? null;
+    return {
+      asked: add(store, goal.id, "user", question, selection?.text ?? null, null, archivedAt),
+      reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...sourcesLater(sentences, prompt), ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(sketchLost ? { sketchLost: true } : {}), ...(figure ? { figure } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}), ...(change ? { change } : {}) }, archivedAt),
+    };
+  });
 }
 
 /**

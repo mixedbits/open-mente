@@ -11,7 +11,7 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, archivedSpace, archivedSpaceMessages, archiveSpace, deleteArchivedSpace, goalsSuggestedIn, unarchiveSpace, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, orderMaterial, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
@@ -86,7 +86,8 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
  * would do the work), `POST /api/goals/:id/space/depth`, `POST /api/goals/:id/space/order` (its materials in the learner's order), and `/api/goals/:id/space/tutor` (RN2: the
- * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over), and
+ * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over; `POST …/tutor/archive`: put it away and begin a new one (AR3); `GET`,
+ * `POST` and `DELETE` of `…/tutor/archive/:at`: read one put away, go on with it, delete it), and
  * `GET /api/goals/:id/space/ask?open=<sourceId>` (RT1: what a question about the open document costs, and how it reads it;
  * RT7: and **Sources** on an answer), and `POST /api/goals/:id/space/tutor/:message/sources` (RT7); a reply's change to
  * the copy (RT6): `POST …/tutor/:message/change` (made as priced) and `…/undo`. A question and a change are turns the
@@ -100,8 +101,9 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change|undo)$/.exec(path);
   const sources = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/sources$/.exec(path);
   const held = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/held(\/undo)?$/.exec(path);
+  const archive = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/archive(?:\/((?:[0-9TZ.-]|:|%3A){20,40}))?$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
-  if (path !== "/api/spaces" && !one && !suggested && !check && !sources && !turn && !held) return false;
+  if (path !== "/api/spaces" && !one && !suggested && !check && !sources && !turn && !held && !archive) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const ctx: SpaceContext = { deps, store, home: deps.home ?? openmenteHome(), req, res };
@@ -132,6 +134,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       await sourcesForReply(ctx, sources[1]!, Number(sources[2]));
       return true;
     }
+    if (archive && archiveRoute(ctx, method, archive[1]!, archive[2] && decodeURIComponent(archive[2]))) return true;
     if (turn && method === "GET") {
       await followTurn(ctx, turn[1]!, Number(turn[2]));
       return true;
@@ -151,7 +154,7 @@ async function handleOneSpace(ctx: SpaceContext, method: string, goalId: string,
   else if (sub === "/order" && method === "POST") await reorderMaterial(ctx, goal);
   else if (sub === "/ask" && method === "GET") await sendAskEstimate(ctx, goal);
   else if (sub === "/tutor" && method === "GET") sendTutorMessages(ctx, goal);
-  else if (sub === "/tutor" && method === "DELETE") clearTutorMessages(ctx, goal);
+  else if (sub === "/tutor" && method === "DELETE") await clearTutorMessages(ctx, goal);
   else if (sub === "/tutor" && method === "POST") await askTheTutor(ctx, goal);
   else if (sub === "/tutor/turn" && method === "GET") sendJson(ctx.res, 200, { turn: tutorTurnsFor(ctx.store).current(spaceConversation(goal.id)) });
   else if (sub === "/tutor/stop" && method === "POST") await stopTurn(ctx, goal);
@@ -520,14 +523,33 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
 
 /** GET /space/tutor — the conversation so far. */
 function sendTutorMessages({ store, res }: SpaceContext, goal: Goal): void {
-  sendJson(res, 200, { messages: spaceMessages(store, goal.id) });
+  sendJson(res, 200, { messages: spaceMessages(store, goal.id), archived: archivedSpace(store, goal.id) });
 }
 
 /** DELETE /space/tutor — start the conversation over (a turn that failed is forgotten too). */
-function clearTutorMessages({ store, res }: SpaceContext, goal: Goal): void {
-  clearSpaceMessages(store, goal.id);
+async function clearTutorMessages({ store, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const { shown } = z.object({ shown: z.number().int().nullable().optional() }).parse(await readJsonBody(req));
+  clearSpaceMessages(store, goal.id, shown);
   tutorTurnsFor(store).forget(spaceConversation(goal.id));
   sendJson(res, 200, { messages: [] });
+}
+
+/** /space/tutor/archive and …/archive/:at (AR3). False when the method isn't one the route takes. No model is called. */
+function archiveRoute(ctx: SpaceContext, method: string, goalId: string, at: string | undefined): boolean {
+  const { store, res } = ctx;
+  const goal = spaceGoal(store, goalId);
+  if (method === "GET" && at) {
+    sendJson(res, 200, { messages: archivedSpaceMessages(store, goal.id, at) });
+    return true;
+  }
+  if (method === "POST") {
+    at ? unarchiveSpace(store, goal.id, at) : archiveSpace(store, goal.id);
+    // A turn that failed was the other conversation's.
+    tutorTurnsFor(store).forget(spaceConversation(goal.id));
+  } else if (method === "DELETE" && at) deleteArchivedSpace(store, goal.id, at);
+  else return false;
+  sendTutorMessages(ctx, goal);
+  return true;
 }
 
 type TutorTurn = Parameters<typeof askTutor>[3];
@@ -622,11 +644,9 @@ async function sendSpaceGoals({ deps, store, home, res }: SpaceContext, goal: Go
 /** What the space's tutor suggested in conversation, newest first, without repeats. */
 function suggestedInConversation(store: Store, goalId: string): { title: string; why: string }[] {
   const suggested: { title: string; why: string }[] = [];
-  for (const m of spaceMessages(store, goalId).reverse()) {
-    for (const g of m.goals) {
-      const repeated = suggested.some((x) => x.title.toLowerCase() === g.title.toLowerCase());
-      if (!repeated) suggested.push(g);
-    }
+  for (const g of goalsSuggestedIn(store, goalId)) {
+    const repeated = suggested.some((x) => x.title.toLowerCase() === g.title.toLowerCase());
+    if (!repeated) suggested.push(g);
   }
   return suggested;
 }
