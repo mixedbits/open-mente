@@ -330,11 +330,19 @@ export function seen(game: Session) {
     game.said ? `Said of the ${end ? "last decision" : "decision before this one, whose share is another"}: ${game.said}` : "",
     `${signed(game.won)} chips over ${game.hands} ${game.hands === 1 ? "hand" : "hands"}.`,
   ];
+  // The table now, for the tutor to copy and mark. A code is shorter; a lesson's names need its rows.
+  let pointer: string;
+  try {
+    pointer = !spot ? `kind: poker.table|hand: ${codeOf(block)}` : block.replaceAll("\n", "|");
+  } catch {
+    pointer = block.replaceAll("\n", "|");
+  }
+  const pointing = ` The table now, as a poker.table block (| parts its lines): ${pointer}`;
   // The oldest go first where there is no room: a code cut short is none.
-  const said = words.filter(Boolean).join(" ").slice(0, MOST_WORDS);
   let past = game.past;
   const last = () => (past.length ? ` Last hands, the newest last. ${past.some((hand) => hand.includes(" hand: ")) ? SHOWN : ""}${past.join(" | ")}` : "");
-  while (said.length + last().length > MOST_WORDS) past = past.slice(1);
+  while (last().length + pointing.length > MOST_WORDS && past.length) past = past.slice(1);
+  const said = words.filter(Boolean).join(" ").slice(0, Math.max(0, MOST_WORDS - pointing.length - last().length));
   return {
     block,
     steps,
@@ -352,7 +360,7 @@ export function seen(game: Session) {
     /** What puts one of the two all in. */
     all: Math.min(state.paid[0] + state.stacks[0], state.paid[1] + state.stacks[1]),
     result,
-    words: said + last(),
+    words: said + pointing + last(),
     /** A hand that is over, for the history. */
     ...(end && !spot ? { finished: { n: game.dealt, code: codeOf(block), net, decisions: notesOf(game.decisions), ...(game.isTaken ? { isTaken: true } : {}) } } : {}),
   };

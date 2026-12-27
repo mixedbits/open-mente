@@ -42,7 +42,7 @@ const fresh = (): Draft => ({ title: "", game: "holdem", seats: ["P1", "P2"].map
 export function buildTable(
   root: HTMLElement,
   dark: boolean,
-  app: Pick<App, "ask" | "analyze" | "record" | "records"> & { say(words: string): void },
+  app: Pick<App, "ask" | "analyze" | "record" | "records"> & { say(words: string): void; talk?: import("./pointing.ts").Talker },
   back: () => void,
   /** Plays on from a step of the hand; `again` comes back to it. */
   playOn: (block: string, step: number, again: () => void) => void,
@@ -412,7 +412,7 @@ export function buildTable(
     replayTable(root, shown, dark, false, { step }, (snapshot, words) => say(words, (snapshot as { step: number }).step), {
       canFrom: (at) => spotAt(shown, at) !== undefined,
       play: (at) => playOn(block, at, () => look(hand, reply, at)),
-    }, [made("p", "", `${result} Ask the tutor about any step: it sees the one you are on.`), row("", change, button("All hands", () => void list()), button("Back to the table", back))]);
+    }, [made("p", "", `${result} Ask the tutor about any step: it sees the one you are on.`), row("", change, button("All hands", () => void list()), button("Back to the table", back))], app.talk);
     main = root.querySelector("main")!;
     say(presentation(shown, step).still.words, step);
     change.focus({ preventScroll: true });

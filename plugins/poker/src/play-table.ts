@@ -9,7 +9,8 @@ import { history, type Finished, type Session } from "./history.ts";
 import { replayTable } from "./lesson-table.ts";
 import { draw } from "./motion.ts";
 import type { practice } from "./practice.ts";
-import { presentation, readTable } from "./table.ts";
+import { presentation, readTable, type Hand } from "./table.ts";
+import { ME, standingOf, type Told, type Talker } from "./pointing.ts";
 import { solveStats, solveSummary, type SolveStats } from "./solve-stats.ts";
 import { theme } from "./theme.ts";
 
@@ -20,6 +21,9 @@ export interface App {
   keep(state: unknown, words: string): void;
   record(id: string, data: unknown): void;
   records(): Promise<{ id: string; at: string; data: unknown }[]>;
+  tell?: (data: Told) => void;
+  onTold?: (hear: (data: Told | null) => void) => void;
+  talk?: Talker;
 }
 const STEP = 650;
 const A_PAGE = 5;
@@ -147,6 +151,23 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   let isBusy = false;
   let wasPicking = false;
   let shown: { level: Level; game: Reply["game"] } | undefined;
+  let live: { hand: Hand; step: number } | undefined;
+  let pointed: string[] = [];
+  const redrawLive = (): void => {
+    if (!live || !main.isConnected) return;
+    const { view, still } = presentation(live.hand, live.step, dark, pointed);
+    draw(board, still.svg, true);
+    status.textContent = view.action === view.street ? view.street : view.action.replace(" · ", ": ");
+  };
+  app.onTold?.((told) => {
+    if (!main.isConnected || !live) return;
+    const at = standingOf(live.hand);
+    if (told && "who" in told) app.tell?.({ live: at, by: ME });
+    else if (told && "show" in told && told.at === at) {
+      pointed = told.show;
+      redrawLive();
+    }
+  });
   const leaving = () => (leave ? [button(leave.text, leave.act)] : []);
 
   /** The buttons are made anew: the keyboard goes on from the main one, never from Fold, or from the cards to choose, or the list of games it was on. */
@@ -238,13 +259,16 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     if (table.drill) return [];
     const last = reply.steps - 1;
     const isStill = isAtOnce || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    pointed = [];
     said.textContent = reply.game.said ?? "";
     for (let step = isStill ? last : Math.min(reply.from, last); step <= last && main.isConnected; step++) {
-      const { view, still } = presentation(table.hand, step, dark);
+      const { view, still } = presentation(table.hand, step, dark, step === last ? pointed : []);
       const moves = draw(board, still.svg, isStill);
       status.textContent = view.action === view.street ? view.street : view.action.replace(" · ", ": ");
       if (step < last) await new Promise((resolve) => setTimeout(resolve, Math.max(STEP, moves + 200)));
     }
+    live = { hand: table.hand, step: last };
+    if (main.isConnected) app.tell?.({ live: standingOf(table.hand), by: ME });
     return table.hand.frames.slice(reply.from, reply.steps).flatMap(({ action, actor, street, board: cards }, i, all) =>
       actor === reply.names[1] ? [action.replace(" · ", " ") + "."] : action === street && cards.length > (all[i - 1]?.board.length ?? 0) ? [`${street}: ${cards.join(" ")}.`] : [],
     );
@@ -377,7 +401,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const { hand } = table;
     const keep = (_: unknown, words: string) => app.keep({ game }, `The learner looks back at hand ${n} of their practice, ${signed(net)}. To show it, the whole figure is two rows: kind: poker.table and then hand: ${code} The coach noted: ${decisions} The step shown: ${words}`.slice(0, 2000));
     const back = button("Back to the table", () => playTable(root, dark, { action: "resume", state: game }, app, undefined, { session: looked.session, page: looked.page }));
-    replayTable(root, hand, dark, false, undefined, keep, undefined, [...(decisions ? [made("p", "", `What the coach noted. ${inWords(decisions)}`)] : []), row("", back)]);
+    replayTable(root, hand, dark, false, undefined, keep, undefined, [...(decisions ? [made("p", "", `What the coach noted. ${inWords(decisions)}`)] : []), row("", back)], app.tell && app.onTold ? { tell: app.tell, onTold: app.onTold } : undefined);
     keep(undefined, presentation(hand, 0).still.words);
     back.focus({ preventScroll: true });
   }
@@ -385,7 +409,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   function builder(game: Reply["game"]) {
     const keep = (words: string) => app.keep({ game }, words);
     const again = () => playTable(root, dark, { action: "resume", state: game }, app);
-    buildTable(root, dark, { ask: app.ask, ...(app.analyze ? { analyze: app.analyze } : {}), record: app.record, records: app.records, say: keep }, again, (block, step, act) =>
+    buildTable(root, dark, { ask: app.ask, ...(app.analyze ? { analyze: app.analyze } : {}), record: app.record, records: app.records, say: keep, ...(app.tell && app.onTold ? { talk: { tell: app.tell, onTold: app.onTold } } : {}) }, again, (block, step, act) =>
       playTable(root, dark, { action: "from", block, step }, { ...app, keep: (_, words) => keep(words) }, { text: "Back to the hand", act }));
   }
   /** In 2–7: which cards go. */

@@ -161,6 +161,12 @@ kind: poker.table
 hand: holdem;200;AsKd;-;/Yp1.Op2.Yr6.Oc;QsJs3d/Ob8.Yf.Ou8.Ow12
 ```
 
+**The tutor points.** With a table open, the tutor writes the same rows with a `mark:` row naming up to 12
+seats, visible cards or `pot` (for a practice hand, the block it is told of). The rings light up on the
+learner's own table; **Show table** shows the reply's table instead. A marked table with no open match shows
+its own rings. For example, `hand: holdem;200;AsKd;-;/Yp1.Op2` and `mark: You As pot` circles that seat,
+card and the pot.
+
 ## Tools for lessons and tutoring
 
 - `inspect-table` takes a block and a zero-based step. Use -1 for the last position. In the example,
@@ -208,7 +214,8 @@ OPENMENTE_PLUGINS="$PWD/plugins/poker/dist" pnpm dev
 
 `pnpm --filter @openmente/plugin-poker test` checks the worker and lesson grammar.
 With Chromium installed for Playwright, run `node plugins/poker/scripts/browser.mjs`,
-`node plugins/poker/scripts/play.mjs` and `node plugins/poker/scripts/builder.mjs` from the root.
+`node plugins/poker/scripts/play.mjs`, `node plugins/poker/scripts/builder.mjs` and
+`node plugins/poker/scripts/point.mjs` from the root.
 
 ## Reproduce the data
 

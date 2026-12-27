@@ -67,6 +67,28 @@ const hand = 'kind: poker.table\nseat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B
 function tool(name: string, args: Record<string, string | number>) {
   return answer({ id: 1, method: "tool", name, args });
 }
+test("tutor marks circle seats, cards and pot and are checked like the rest of a table", () => {
+  const block = hand.replace("kind: poker.table", "kind: poker.table\nmark: A As Kd pot");
+  const table = readTable(block);
+  expect(table.drill).toBe(false);
+  if (table.drill) return;
+  expect(table.hand.mark).toEqual(["A", "As", "Kd", "pot"]);
+  const last = table.hand.frames.length - 1;
+  const still = presentation(table.hand, last).still;
+  expect(still.svg).toContain("Marked: A As Kd pot");
+  expect(still.svg.match(/stroke="#73e6ff"/g)?.length).toBeGreaterThanOrEqual(4);
+  expect(still.words).toContain("Marked: A As Kd pot");
+  const round = readTable(table.hand.block);
+  expect(round.drill || round.hand.mark).toEqual(["A", "As", "Kd", "pot"]);
+  const plain = readTable(hand);
+  if (plain.drill) return;
+  expect(presentation(plain.hand, last).still.svg).not.toContain("#73e6ff");
+  expect(presentation(plain.hand, last, false, ["A", "As"]).still.svg).toContain("Marked: A As");
+  for (const bad of ["mark: A A", "mark: Z", "mark: ??", "mark: 2h", "mark: A AsKd", "mark:", "mark: A\nmark: B"]) {
+    expect(() => readTable(hand.replace("kind: poker.table", "kind: poker.table\n" + bad)), bad).toThrow();
+  }
+  expect(() => readTable(BLOCK + "\nmark: A")).toThrow();
+});
 test("public views stop at the requested action and the saved picture matches the opening step", () => {
   const later = hand + "\nstreet turn cards=Qs";
   const view = (block: string, step: number) => tool("inspect-table", { block, step });
