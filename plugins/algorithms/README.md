@@ -49,6 +49,14 @@ Then the run goes on by itself to the next decision. **New numbers** makes anoth
 
 **Practice algorithms** on a goal's page opens it with every algorithm to choose from.
 
+## Questions that count
+
+For a concept whose title names one of its topics, the plugin sets practice, checkpoint questions and one question of the lesson's check, and grades them: a list after two passes of a sort, a heap after a pop, the order nodes are visited in, how many calls are made. There is
+one kind of question for each algorithm, on a new input each time, and no model is asked. The figure stands at its start with the code; the learner puts the answer together from the values, or types a number. Afterwards the same input can be watched step by step.
+Among the coding problems of a programming concept they come with an app after 0.8.1; an app before that asks for them only where a concept has no practice of its own.
+
+A question is a figure with a row `ask`, which only the plugin writes. It is kept for years: `src/questions.ts` must go on reading each one.
+
 ## What is given away
 
 - **Where it starts is all that is given away.** The picture that is kept, and a figure in a question that counts, stay at the first step.
@@ -62,10 +70,11 @@ Then the run goes on by itself to the next decision. **New numbers** makes anoth
 | `src/record.ts` | What a run is: steps, their pictures, decisions |
 | `src/runs.ts`, `src/structures.ts`, `src/trees.ts`, `src/graphs.ts`, `src/tables.ts`, `src/calls.ts` | Each algorithm, recorded a step at a time |
 | `src/turn.ts`, `src/fresh.ts` | The learner's moves judged; new inputs |
+| `src/questions.ts` | Questions that count: their topics, how each is read off its run, and graded |
 | `src/picture.ts`, `src/net.ts`, `src/tiles.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
 | `src/motion.ts` | One step to the next: a value goes from where it was to where it is |
 | `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
 
-`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
+`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
 To check the built plugin: `node packages/gateway/scripts/conform.ts plugins/algorithms/dist plugins/algorithms/scripts/figures.txt`.

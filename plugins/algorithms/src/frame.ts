@@ -7,12 +7,14 @@ import { highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
 import type { Decision, Step } from "./record.ts";
+import { hasAsk, questionIn } from "./questions.ts";
 import { runOf } from "./runs.ts";
 import { style } from "./style.ts";
 import { given, moved, nameOf, newTurn, turnIn, type Turn } from "./turn.ts";
 
-interface Shown { block: string; dark: boolean; graded: boolean; started?: boolean; kept: unknown }
+interface Shown { block: string; dark: boolean; graded: boolean; started?: boolean; kept: unknown; answer?: { given: string | null; isOpen: boolean } | null }
 declare const openmente: {
+  give(text: string): void;
   keep(state: unknown, words: string): void;
   onShow(draw: (root: HTMLElement, shown: Shown) => void): void;
 };
@@ -29,7 +31,9 @@ const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Draws one run, to watch or to work through. `again` puts another in its place. */
 function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: (block: string, kept: Kept) => void): { close(): void; remember(): void } {
-  const { dark, graded } = shown;
+  const { dark } = shown;
+  // One that asks something stays at its start wherever it is shown, also when it was answered.
+  const graded = shown.graded || hasAsk(block);
   const asked = readBlock(block);
   const run = runOf(asked);
   const { steps, decisions, todo = [] } = run;
@@ -97,6 +101,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     header.style.minHeight = `${header.offsetHeight}px`;
     say.style.minHeight = `${Math.max(...seen.map((step) => ((say.textContent = step.say), say.offsetHeight)))}px`;
     if (isPlay) measure();
+    answering?.measure();
   };
 
   /** Where the learner makes the moves: what is asked, what can be said to it, and what came of the last one. */
@@ -231,6 +236,10 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
       }).element);
     }
   } else find(".bar").hidden = true;
+  const answering = shown.answer && hasAsk(block) ? answerPanel(block, shown.answer) : null;
+  if (answering) say.after(answering.element);
+  // Nothing is counted at the start, and what will be may be what is asked.
+  find(".counts").hidden = hasAsk(block);
   const redraw = () => {
     stop();
     makeRoom();
@@ -255,6 +264,52 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
   };
 }
 
+/** Where a question is answered: values pressed in their order, or a number. What is given goes to the app, and nothing is said of it. */
+function answerPanel(block: string, { given, isOpen }: NonNullable<Shown["answer"]>): { element: HTMLElement; measure(): void } {
+  const { tiles, isSet } = questionIn(block);
+  const element = Object.assign(document.createElement("div"), { className: "turn" });
+  if (!tiles) {
+    const label = made("label", "Your answer");
+    label.className = "number";
+    const input = Object.assign(document.createElement("input"), { type: "text", inputMode: "numeric", maxLength: 6, autocomplete: "off", value: given ?? "", disabled: !isOpen });
+    input.oninput = () => openmente.give(input.value.trim());
+    label.append(input);
+    element.append(label);
+    return { element, measure() {} };
+  }
+  /** Places among the tiles, in the order they were pressed. */
+  let chosen: number[] = [];
+  for (const each of given?.split(" ") ?? []) {
+    const at = tiles.findIndex((tile, i) => tile === each && !chosen.includes(i));
+    if (at >= 0) chosen.push(at);
+  }
+  const heading = made("p", "Your answer");
+  heading.className = "ask";
+  const answer = Object.assign(document.createElement("p"), { className: "given" });
+  answer.setAttribute("role", "status");
+  const tray = Object.assign(document.createElement("div"), { className: "tray" });
+  tray.setAttribute("role", "group");
+  tray.setAttribute("aria-label", "To choose from");
+  const fill = (places: number[]) => answer.replaceChildren(...(places.length ? places.map((i) => made("b", tiles[i]!)) : [made("span", !isOpen ? "None" : isSet ? "Press each one that belongs." : "Press them in order. Press one again to take it back.")]));
+  const buttons = tiles.map((tile, i) => Object.assign(button(tile, () => {
+    chosen = chosen.includes(i) ? chosen.filter((each) => each !== i) : [...chosen, i];
+    drawAnswer();
+    openmente.give(chosen.map((each) => tiles[each]!).join(" "));
+  }), { disabled: !isOpen }));
+  const drawAnswer = () => {
+    fill(chosen);
+    buttons.forEach((each, i) => each.setAttribute("aria-pressed", String(chosen.includes(i))));
+  };
+  tray.append(...buttons);
+  element.append(heading, answer, ...(isOpen ? [tray] : []));
+  drawAnswer();
+  return { element, measure() {
+    answer.style.minHeight = "";
+    answer.style.minHeight = `${Math.max(...[tiles.map((_, i) => i), []].map((places) => (fill(places), answer.offsetHeight)))}px`;
+    fill(chosen);
+  } };
+}
+
 /** The input that was kept, when it can still be read. */
 function keptBlock({ block }: Kept): string | null {
   if (typeof block !== "string") return null;
@@ -267,7 +322,7 @@ function keptBlock({ block }: Kept): string | null {
 }
 
 openmente.onShow((root, shown) => {
-  const kept = (shown.graded ? {} : shown.kept ?? {}) as Kept;
+  const kept = (shown.graded || hasAsk(shown.block) ? {} : shown.kept ?? {}) as Kept;
   let now: ReturnType<typeof show> | undefined;
   const open = (block: string, from: Kept) => {
     now?.close();
