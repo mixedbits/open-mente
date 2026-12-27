@@ -63,6 +63,7 @@ try {
 
   await show({ dark: true });
   await ready();
+  assert(await frame.getByText("Solver-assisted opponent").isVisible());
   assert.match(await label(), /You \(dealer\), 199 chips.*Opponent, 198 chips, \?\? \?\?/);
   assert.match(await frame.locator(".state").textContent(), /Your move.* 1 to call, 3 in the pot/);
 
@@ -174,6 +175,7 @@ try {
     await page.waitForFunction((id) => events.filter((e) => e.type === "keep").at(-1).state.game.game === id, id);
     await ready();
     while ((await saves()).at(-1).state.game.deal.game !== id) await press((await has("Next hand")) ? "Next hand" : (await has("Fold")) ? "Fold" : /^Check|^Call/);
+    assert(await frame.getByText("Solver-assisted opponent").isHidden());
     let isDrawn = false;
     for (let moves = 0; !(await has("Next hand")) && moves < 20; moves++) {
       assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300), title);
@@ -343,6 +345,18 @@ try {
   await page.waitForTimeout(1500);
   assert.equal(await frame.evaluate(() => document.querySelectorAll("svg [data-k]").length), 17);
   assert.deepEqual(errors, []);
+  // The built worker must use the new strategy, even on a resumed hand.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const aces = structuredClone(opening.state);
+  aces.game.deal.cards = "7c 2d Ah Ad Ac 3s 4h Jd As".split(" ");
+  await show({ kept: { state: aces } });
+  await ready();
+  await slider.press("ArrowRight");
+  const raised = await press("Raise to 5");
+  assert(["r20", "r35"].includes(raised.state.game.deal.log[1]));
+  assert(!names(await label(), "Ah") && !names(await label(), "Ad"));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
   // An old solve completes immediately after saving the next action,
   // while the previous controls would still be on screen during playback.
   const flop = structuredClone(opening.state);

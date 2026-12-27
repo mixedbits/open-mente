@@ -41,12 +41,14 @@ goes back to the same step. It isn't offered in a question.
 
 - **The rules** are in `src/rules.ts`. `scripts/rules.py` plays random hands of each game in PokerKit and here: whose turn it is, what may be
   bet, the pot and the payout must agree at every step.
-- **The opponent** (`src/opponent.ts`) is given its own cards and what is on the table, nothing else. It weighs the hands the
-  learner may hold by how they bet, compares its share of the pot with the price, and bluffs now and then. It is a practice
-  partner, not an expert or a solver. In Hold’em it goes through every hand the learner may hold; in the other games there are
-  too many, so it deals out 500 of them (`src/playout.ts`), in 2–7 ones that would have drawn as the learner did. There it throws cards away by a few plain rules.
-  `scripts/opponent.ts` plays it against simple players: it wins from one that always calls and one
-  that moves at random in all six games, and in Hold’em and Omaha from one that always bets the pot.
+- **The opponent** (`src/opponent.ts`) sees its own cards and the public table. In heads-up Hold’em,
+  **Solver-assisted opponent** plays automatically, including when continuing a lesson. Before the flop it
+  samples GTOpen strategies at 20, 50, 100, 200 and 500 big blinds, adjusts bet sizes and uses pot odds
+  for unusual lines. After the flop it estimates the value of checking, calling, folding and betting against
+  hands consistent with the learner’s play. It models one more bet, so its decisions can differ from
+  the tutor’s deeper analysis. See the [paired match and assumptions](engine/MATCH.md).
+  The other five games sample 500 possible hands (`src/playout.ts`). In 2–7 they account for how many
+  cards the learner drew. `scripts/opponent.ts` tests play against simple strategies.
 - **The coach** says after each decision what the pot odds were, the learner's share against the hands that fit the opponent's
   betting and against any hand, and what a call gains or loses on average if nobody bets again. These are estimates. It
   never names a best move, since that depends on all the betting still to come.
@@ -143,7 +145,7 @@ The host withholds the analysis tools during guarded questions.
 
 ## The solver
 
-The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. The practice opponent has a separate benchmark gate (PKR6 in [`PLAN.md`](../../PLAN.md)). Prepared results also work without a native executable.
+The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. The practice opponent and prepared tutor results work without a native executable.
 
 ## Optional graded river exercise
 

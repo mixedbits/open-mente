@@ -186,3 +186,28 @@ export function rangeEquity(hero: string, range: string, board: string, dead: st
     assumptions: "Heads-up Hold’em, supplied conditional weights, uniform runout, no further betting.",
   };
 }
+
+// Many evaluations share the same board. A non-flush score depends only
+// on the multiset of ranks. Its prime product is exact for up to seven
+// cards. Keep a separate cache for each possible number of cards.
+const plain = Array.from({ length: 3 }, () => new Map<number, number>());
+export function holdemBoard(board: number[]) {
+  const cache = plain[board.length - 3]!;
+  let product = 1;
+  const counts = [0, 0, 0, 0];
+  for (const card of board) {
+    product *= factors[card]!;
+    counts[card % 4]!++;
+  }
+  const suit = counts.findIndex((n) => n >= 3);
+  return (a: number, b: number) => {
+    if (suit !== -1 && counts[suit]! + Number(a % 4 === suit) + Number(b % 4 === suit) >= 5)
+      return rank([a, b, ...board], "holdem").best;
+    const key = product * factors[a]! * factors[b]!;
+    const cached = cache.get(key);
+    if (cached !== undefined) return cached;
+    const best = rank([a, b, ...board], "holdem").best;
+    cache.set(key, best);
+    return best;
+  };
+}
