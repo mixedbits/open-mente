@@ -30,7 +30,7 @@ function streetsOf(block: string): { name: string; words: string[] }[] {
 }
 
 /** Two players left in a Hold'em hand, one of them to act, and the learner's cards known: otherwise undefined. */
-export function spotAt(hand: Hand, index: number): Spot | undefined {
+export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | undefined {
   const frame = hand.frames[index];
   // Chips that were in the pot from the start have no moves behind them to go by.
   if (!frame || hand.game !== "holdem" || hand.frames[0]!.pot) return undefined;
@@ -44,6 +44,7 @@ export function spotAt(hand: Hand, index: number): Spot | undefined {
   // The first seat has the button, but at the practice table, where the learner always sits first. A hand recorded in another order isn't gone on with in the wrong one.
   const around = <T>(seats: readonly T[]) => (hand.isTheirButton ? seats.toReversed() : seats);
   const isInOrder = steps.every((step, i) => {
+    if (prefixOnly && i >= index) return true;
     const opener = steps[i + 1]?.word?.split(":")[0];
     if (!step || step.word || step.name === "show" || !opener) return true;
     const seats = around(hand.frames[i]!.seats);
@@ -79,7 +80,8 @@ export function spotAt(hand: Hand, index: number): Spot | undefined {
     }
   }
   const acted = moves.filter((move) => move.street === street && (move.id === first.id || move.id === second.id)).length;
-  const next = steps[index + 1];
+  if (prefixOnly && !street && (index < 3 || !first.paid || !second.paid)) return undefined;
+  const next = prefixOnly ? undefined : steps[index + 1];
   let toAct: string | undefined;
   if (next) toAct = /^(\w+):[kbrcfi]/i.exec(next.word ?? "")?.[1];
   else if (first.paid !== second.paid) toAct = (first.paid < second.paid ? first : second).id;
@@ -90,7 +92,7 @@ export function spotAt(hand: Hand, index: number): Spot | undefined {
   const resting = left.find((seat) => seat !== acting)!;
   if (!resting.stack && resting.paid <= acting.paid) return undefined;
   const knows = (seat: typeof acting) => seat.cards.length === 2 && !seat.cards.includes("??");
-  const learner = [acting, resting].find(knows);
+  const learner = prefixOnly ? acting : [acting, resting].find(knows);
   if (!learner || frame.board.includes("??")) return undefined;
   const opponent = learner === acting ? resting : acting;
 

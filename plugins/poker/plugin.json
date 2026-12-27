@@ -46,6 +46,12 @@
     "facts": true,
     "tools": [
       {
+        "name": "decision",
+        "description": "Visible made hands at a poker.table step (zero-based, -1 last). Standard two-seat Hold’em from blinds also gives the actor, legal moves and break-even share ignoring future bets. After a fenced table, write standalone claims Pot: 8, To match A: 4 or Hand A: One pair for checking at the final step.",
+        "arguments": { "block": "string", "step": "number" },
+        "givesAnswer": true
+      },
+      {
         "name": "inspect-table",
         "description": "Read chip balances, visible cards and amount to match in a poker.table block at a zero-based step or -1 for the last. No legal action inference.",
         "arguments": {

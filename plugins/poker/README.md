@@ -191,3 +191,15 @@ node scripts/preflop.ts
 
 The standalone release includes the exercise data, PokerKit rank tables and license notices, and the
 bundled worker and frame. Playing against more than one opponent is a later roadmap step.
+
+### Check a decision
+
+Call `decision` with the same block and step as `inspect-table`. It reports visible hand
+categories and, for standard heads-up Hold’em from the blinds, replays the bets before
+giving the actor and legal sizes. A raise is the total on this street. Break-even share
+assumes no further betting or rake. If actions are absent, do not infer a recommendation.
+Practice uses the same local rules, verified offline against PokerKit.
+
+To check a claim, put a separate line such as `Pot: 8`, `To match A: 4` or
+`Hand A: High card` after the fenced table. Each refers to its last frame.
+Free-form prose and strategic opinions are outside this check.
