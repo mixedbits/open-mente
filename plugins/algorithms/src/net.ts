@@ -78,6 +78,27 @@ function drawTree({ as, name, nodes, links }: Net, most: number, levels: number,
   return { svg, height: 34 + Math.max(0, levels - 1) * gap + 32 };
 }
 
+/** Calls, each under the one that made it, with what it gave back below it. */
+function drawCalls({ name, nodes, links }: Net, all: Net[], y: number, width: number, c: Colors) {
+  const every = all.flatMap((net) => net.nodes);
+  const [least, most] = [Math.min(...every.map(({ x }) => x)), Math.max(...every.map(({ x }) => x))];
+  const cell = Math.min(46, (width - 8) / (most - least + 1));
+  const radius = Math.min(16, cell / 2 - 1);
+  const left = (width - cell * (most - least + 1)) / 2;
+  const points = new Map(nodes.map(({ id, x, y: level }) => [id, { x: Math.round(left + (x - least + 0.5) * cell), y: y + 34 + level * 48 }]));
+  let svg = text(3, y + 11, 12, c.muted, name, 'font-weight="600"');
+  for (const { from, to } of links) {
+    const [a, b] = [points.get(from)!, points.get(to!)!];
+    svg += `<path data-k="e:${from}-${to}" d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${c.muted}" stroke-width="1.6"/>`;
+  }
+  for (const node of nodes) {
+    const at = points.get(node.id)!;
+    svg += circle(node, at, radius, c);
+    if (node.note) svg += `<g data-k="h:${node.id}">${text(at.x, at.y + radius + 12, 12, c.accent, node.note, 'text-anchor="middle" font-weight="700"')}</g>`;
+  }
+  return { svg, height: 34 + Math.max(...every.map((node) => node.y)) * 48 + 36 };
+}
+
 /** Nodes in a ring, so that no edge goes through one, with their notes on its outside. */
 function drawGraph({ name, nodes, links }: Net, y: number, width: number, c: Colors) {
   const radius = 17;
@@ -145,11 +166,12 @@ function apart(at: Point, from: Point, to: Point): number {
 /** `all` are those it must have the same room as. */
 export function drawNet(net: Net, all: Net[], y: number, width: number, c: Colors): { svg: string; height: number } {
   if (net.as === "graph") return drawGraph(net, y, width, c);
+  if (net.as === "calls") return drawCalls(net, all, y, width, c);
   const most = Math.max(...all.map(({ nodes }) => nodes.length));
   return net.as === "chain" ? drawChain(net, most, y, width, c) : drawTree(net, most, 1 + Math.max(0, ...all.flatMap(({ nodes }) => nodes.map((node) => node.y))), y, width, c);
 }
 
-/** A list as its links, a tree as `8 (3 (1, -), 10)`: under each node its left and its right. An AVL tree's heights too: `8 [height 3]`. A graph as its edges, and its distances: `A-B 4, B>C 2; A 0, B 4, C ∞`. */
+/** A list as its links, a tree as `8 (3 (1, -), 10)`: under each node its left and its right. An AVL tree's heights too: `8 [height 3]`. A graph as its edges, and its distances: `A-B 4, B>C 2; A 0, B 4, C ∞`. Calls as those under way, and what others gave back. */
 export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
   const node = (id: number | null) => nodes.find((each) => each.id === id);
   const said = (id: number | null) => node(id)?.value ?? "None";
@@ -158,6 +180,11 @@ export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
     const edges = links.map(({ from, to, isOneWay, weight }) => `${said(from)}${isOneWay ? ">" : "-"}${said(to)}${weight === undefined ? "" : ` ${weight}`}`).join(", ");
     const taken = nodes.filter(({ isTaken }) => isTaken).map(({ value }) => value).join(" ");
     return `${name}: ${edges}${nodes.some(({ note }) => note) ? `; distances ${nodes.map(({ value, note }) => `${value} ${note}`).join(", ")}` : ""}${taken ? `; taken: ${taken}` : ""}.`;
+  }
+  if (as === "calls") {
+    const open = nodes.filter(({ mark }) => mark !== "done").map(({ value }) => value);
+    const given = nodes.filter(({ mark, note }) => mark === "done" && note).map(({ value, note }) => `${value} gave ${note}`);
+    return `${name} under way, each made by the one before it: ${open.join(", ") || "none"}.${given.length ? ` Done: ${given.join(", ")}.` : ""}`;
   }
   if (as === "chain") {
     const isOut = (id: number) => node(id)!.mark === "dim";

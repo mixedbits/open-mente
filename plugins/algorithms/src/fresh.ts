@@ -95,6 +95,16 @@ export function freshBlock(run: Algorithm, chance: () => number = Math.random): 
       }
       case "subset-sum":
         return `target: ${from(7, 10)}\ninput: ${each(4, 1, 7).join(" ")}`;
+      case "fib":
+      case "queens":
+        return `input: ${from(3, 5)}`;
+      case "fib-memo":
+        return `input: ${from(4, 6)}`;
+      case "subsets":
+      case "permutations": {
+        const letters = each(3, 0, 25).map((i) => "abcdefghijklmnopqrstuvwxyz"[i]);
+        return `input: ${(run === "subsets" ? letters.sort() : letters).join("")}`;
+      }
       default:
         return `input: ${some(6, 1, 20).join(" ")}`;
     }

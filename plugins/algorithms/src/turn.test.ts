@@ -112,6 +112,18 @@ function whatHappens(name: Algorithm, { steps }: Run, at: number, ask: string): 
       const [, total, values] = /Can (\d+) be made with (.*)\?/.exec(ask)!;
       return steps.at(-1)!.grid!.cells[values!.split(", ").length]![+total!] === "T" ? "Yes" : "No";
     }
+    case "fib":
+    case "fib-memo":
+      if (ask.startsWith("What does")) return after[0]!.line === lines.get("known") ? "It takes the answer from memo" : after[0]!.line === lines.get("base") ? "It gives back n itself" : "It makes two calls";
+      return after[0]!.net!.nodes.find(({ mark }) => mark === "lit")!.note!;
+    case "subsets":
+    case "permutations":
+      return String(next("out").rows[1]!.cells.findLast((cell) => cell !== null));
+    case "queens": {
+      const step = next("put", "stuck");
+      const now = steps[at]!.grid!.cells.filter((each) => each.includes("Q")).length;
+      return step.line === lines.get("put") ? `Column ${step.grid!.cells[now]!.indexOf("Q")}` : now ? "None: back to the row above" : "None: no way is left";
+    }
   }
   // The rest are nodes too: what is done with the one operation the decision is in, or comes before.
   const same = after.filter(({ doing }) => doing === after[0]!.doing);
@@ -157,6 +169,8 @@ describe.each(algorithms)("making the moves of %s", (name) => {
     : name === "lcs" ? `run: lcs\ninput: ${[1, 2].map(() => some(6, 2).map((i) => "ABC"[i]).join("")).join(" ")}`
     : name === "subset-sum" ? `run: subset-sum\ntarget: 9\ninput: ${some(5, 6).map((x) => x + 1).join(" ")}`
     : name === "rods" ? `run: rods\ninput: ${some(8, 9).join(" ")}`
+    : name === "subsets" || name === "permutations" ? `run: ${name}\ninput: ${["ab", "xyz", "bca"][Math.floor(chance() * 3)]}`
+    : /^(fib|queens)/.test(name) ? freshBlock(name, chance)
     : name.startsWith("hash")
     ? `run: ${name}\nsize: ${2 + Math.floor(chance() * 3)}\ninput: ${some(12, 9).map((key) => `${["", "", "get ", "delete "][Math.floor(chance() * 4)]}${key}`).join(" ")}`
     : /^(binary|pair|window|longest)/.test(name) ? freshBlock(name, chance) : `run: ${name}\ninput: ${some(10, 3).join(" ")}`;

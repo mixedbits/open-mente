@@ -475,6 +475,75 @@ def subset_sum(values, target):  #=start
             now[total] = above[total] or above[total - value]  #=cell
         can.append(now)
     return can[-1][target]  #=done`,
+  fib: `
+def fib(n):  #=start
+    if n < 2:  #=call
+        return n  #=base
+    a = fib(n - 1)
+    b = fib(n - 2)
+    return a + b  #=sum`,
+  "fib-memo": `
+def fib(n, memo):  #=start
+    if n in memo:  #=call
+        return memo[n]  #=known
+    if n < 2:
+        return n  #=base
+    memo[n] = fib(n - 1, memo) + fib(n - 2, memo)
+    return memo[n]  #=sum`,
+  subsets: `
+def subsets(s):  #=start
+    out, path = [], []
+
+    def go(i):
+        if i == len(s):
+            out.append("".join(path))  #=out
+            return
+        path.append(s[i])  #=with
+        go(i + 1)
+        path.pop()  #=without
+        go(i + 1)
+
+    go(0)
+    return out  #=done`,
+  permutations: `
+def permutations(s):  #=start
+    out, path = [], []
+
+    def go():
+        if len(path) == len(s):
+            out.append("".join(path))  #=out
+            return
+        for letter in s:
+            if letter not in path:
+                path.append(letter)  #=put
+                go()
+                path.pop()  #=back
+
+    go()
+    return out  #=done`,
+  queens: `
+def attacked(row, column, columns):
+    return any(c == column or abs(c - column) == row - r
+               for r, c in enumerate(columns))
+
+def queens(n):  #=start
+    columns = []
+
+    def go():
+        row = len(columns)
+        if row == n:
+            return True
+        for column in range(n):
+            if attacked(row, column, columns):  #=check
+                continue
+            columns.append(column)  #=put
+            if go():
+                return True
+            columns.pop()  #=back
+        return False  #=stuck
+
+    found = go()
+    return columns if found else None  #=done`,
 };
 
 export type Algorithm = keyof typeof written;
