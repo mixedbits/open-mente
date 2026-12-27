@@ -100,9 +100,9 @@ export interface TutorCopy {
 const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
 const flat = (t: string) => clean(t).replace(/\s+/g, " ").trim();
 
-/** Whether a source is one of the space's copies: a change is only made to the copy of the goal it is asked in (RT6). */
+/** Whether a source is one of the space's copies, with text to change: a change is only made to the copy of the goal it is asked in (RT6). */
 export function isCopyOf(store: Store, goalId: string, sourceId: number): boolean {
-  return copiesOf(store, goalId).some((c) => c.id === sourceId);
+  return copiesOf(store, goalId).some((c) => c.id === sourceId && c.sections.length > 0);
 }
 
 /** The space's copies, in the order of its contents. */
@@ -164,6 +164,7 @@ function headingMark(section: CopySection, blocks: Block[] | null): string {
  */
 function wholeCopy(copy: Copy, firstPassage: number, isOpen: boolean): { text: string; passages: Passage[] } {
   const name = flat(copy.title);
+  if (!copy.sections.length) return { text: `${isOpen ? "The document open beside the learner" : "Another document in this space"}, "${name}", is a scan: its pages are pictures, and there is no text of it here.`, passages: [] };
   const marked = isOpen && copy.blocks ? copy.blocks : null;
   const intro = isOpen
     ? `The document open beside the learner, "${name}", whole: its map, then each of its sections as a numbered passage${marked ? ", each block in it on a line of its own after its number, as {#12}; a block marked tutor, as {#12 tutor}, holds words the tutor wrote at the learner's request, not the author's" : ""}.`

@@ -1,3 +1,4 @@
+import { documentPagesTo, isScanSource } from "../course/documents.ts";
 import type { Block } from "../library/reader.ts";
 import { wordCount } from "../library/tables.ts";
 import type { Draft } from "../planner/draft.ts";
@@ -79,6 +80,8 @@ export interface SpaceMaterial {
   retrievedAt: string;
   /** The material's own headings, in order, with how long each section is. Text before the first heading is "Opening". */
   sections: SpaceSection[];
+  /** A scan's pages (PD2): pictures, with no text and so no sections. */
+  scanPages?: number;
 }
 
 /** A stretch of material without headings is studied in parts of about this size (roughly 900 words). */
@@ -163,6 +166,7 @@ export function spaceMaterial(store: Store, goalId: string): SpaceMaterial[] {
     words: r.words,
     retrievedAt: r.retrieved_at,
     sections: sectionsOf(r.parsed).map(({ heading, words, block }) => ({ heading, words, block })),
+    ...(isScanSource(store, r.source_id) ? { scanPages: documentPagesTo(store, r.source_id, Number.MAX_SAFE_INTEGER).length } : {}),
   }));
 }
 
@@ -331,7 +335,8 @@ const LOCATOR_CHARS = 400;
 export function linkPath(store: Store, goal: Goal, draft: Pick<Draft, "concepts">): number {
   if (!goal.space) return 0;
   const all = offered(store, goal.id);
-  const first = snapshots(store, goal.id)[0];
+  // (A scan has no text to read as a path's step.)
+  const first = snapshots(store, goal.id).find((r) => r.parsed.length);
   if (!first) return 0;
   const concepts = store.concepts(goal.id);
   let linked = 0;

@@ -287,6 +287,8 @@ function toBlocks(html: string, pageUrl: string): Block[] {
 }
 
 export interface Article {
+  /** A PDF with no text, whose pages are pictures (PD2): kept with none. */
+  scan?: boolean;
   title: string;
   byline: string | null;
   site: string | null;
@@ -608,7 +610,7 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
     .filter((b) => (size += b.text.length) <= MAX_TEXT)
     .map(({ src: _src, image, ...b }): Block => (b.type === "figure" && image !== undefined && image < images.length ? { ...b, image } : b))
     .filter((b) => b.type !== "figure" || b.image !== undefined || b.text);
-  if (!blocks.some((b) => b.text)) throw new StateError("invalid", "There's no text to save.");
+  if (!article.scan && !blocks.some((b) => b.text)) throw new StateError("invalid", "There's no text to save.");
   store.db.tx(() => {
     const before = getSnapshot(store, sourceId);
     store.db.run(

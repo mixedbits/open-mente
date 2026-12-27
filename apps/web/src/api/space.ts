@@ -16,6 +16,8 @@ export interface SpaceMaterial {
   retrievedAt: string;
   /** The material's own headings, in order. */
   sections: { heading: string; words: number; /** The block of the copy it starts at. */ block: number }[];
+  /** A scan's pages (PD2): pictures, with no text and so no sections. */
+  scanPages?: number;
 }
 export interface SpaceDepth {
   id: "gist" | "conversational" | "working" | "expert";
@@ -297,6 +299,19 @@ export const deleteArchivedSpaceTutor = (slug: string, at: string) => sendAs<Spa
 export type DocumentInput = { title: string; text: string; leftOut?: string[]; pdf?: { data: string; pages: string[] } };
 export const createSpace = (input: ({ url: string } | DocumentInput) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space. No model is called. */
+/** The PDF at a link (PD2), to be read here and added as a file. */
+export async function downloadPdf(url: string): Promise<File> {
+  const res = await fetch("/api/spaces/pdf", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
+  if (!res.ok) throw new ApiError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? `Request failed (${res.status}).`);
+  const from = res.headers.get("x-resource-url") ?? url;
+  let name = from.split(/[?#]/)[0]!.split("/").filter(Boolean).at(-1) ?? "document.pdf";
+  try {
+    name = decodeURIComponent(decodeURI(name));
+  } catch {
+    // Named as its address has it.
+  }
+  return new File([await res.blob()], name, { type: "application/pdf" });
+}
 export const addSpaceMaterial = (slug: string, input: { url: string } | DocumentInput) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
 /** The space's materials in this order. */
 export const orderSpaceMaterial = (slug: string, sourceIds: number[]) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/order`, { sourceIds });

@@ -157,6 +157,16 @@ function refusedProblem(status: number): string {
   return `It couldn't be downloaded (the site answered ${status}). Check the link, or add the file.`;
 }
 
+/** The PDF at a link, for a research space (PD2): the browser reads its pages, as a chosen file's. */
+export async function downloadPdf(url: string, fetchImpl: Fetch): Promise<{ bytes: Uint8Array; url: string }> {
+  const res = await get(url, fetchImpl, (type) => !type || /pdf|octet-stream/.test(type)).catch((err: unknown) => {
+    throw new ReaderError(problemOf(err));
+  });
+  if (!res.ok) throw new ReaderError(refusedProblem(res.status));
+  if (!res.bytes || !isPdf(res.type, res.bytes)) throw new ReaderError("That link isn't a page or a PDF.");
+  return { bytes: res.bytes, url: res.url };
+}
+
 /**
  * A course site's page for one reading is often a page around its PDF: the one link to a PDF on the page's own
  * site, when there is exactly one. Then that PDF is the resource. A page linking several PDFs, or one elsewhere, is a page.

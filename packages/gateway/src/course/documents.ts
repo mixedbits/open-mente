@@ -179,9 +179,9 @@ export const documentPagesTo = (store: Store, sourceId: number, page: number): s
     .map((r) => r.text);
 
 /** A copy as the reader shows it: whether its PDF is kept, and the block of the copy each page starts in (PD1). */
-export function withPages(store: Store, snapshot: Snapshot): Snapshot & { pdf: boolean; pageBlocks?: (number | null)[] } {
+export function withPages(store: Store, snapshot: Snapshot): Snapshot & { pdf: boolean; scan?: boolean; pageBlocks?: (number | null)[] } {
   const pdf = !!store.db.get("SELECT 1 FROM course_documents WHERE source_id = ? AND file IS NOT NULL", snapshot.sourceId);
-  return { ...snapshot, pdf, ...(pdf ? { pageBlocks: pdfPageBlocks(snapshot.blocks, documentPagesTo(store, snapshot.sourceId, Number.MAX_SAFE_INTEGER)) } : {}) };
+  return { ...snapshot, pdf, ...(isScanSource(store, snapshot.sourceId) ? { scan: true } : {}), ...(pdf ? { pageBlocks: pdfPageBlocks(snapshot.blocks, documentPagesTo(store, snapshot.sourceId, Number.MAX_SAFE_INTEGER)) } : {}) };
 }
 
 /** A page of a source's document, as kept: what the learner has on screen when its PDF is shown as pages (GU1a). */

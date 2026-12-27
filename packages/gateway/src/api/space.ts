@@ -22,6 +22,7 @@ import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/feat
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
+import { downloadPdf } from "../course/resources.ts";
 import { saveSpacePdf } from "../course/documents.ts";
 import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 import { HttpError, pdfOf, readJsonBody, sendJson } from "./http.ts";
@@ -41,7 +42,9 @@ const NewSpaceSchema = z.union([
   // A link: the page is downloaded and its readable text kept (RD1a).
   z.strictObject({ url: z.string().trim().min(1).max(2000), depth }),
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
-  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().min(400, "That document has too little text to study.").max(600_000), leftOut, pdf, depth }),
+  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().max(600_000), leftOut, pdf, depth })
+    // A PDF is read as its pages, whatever text it has: a scan has none (PD2).
+    .refine((d) => d.pdf || d.text.length >= 400, "That document has too little text to study."),
 ]);
 /** What a request adding material may hold: a PDF's bytes and its text, or a handed page. */
 const MAX_MATERIAL_BODY = Math.ceil(MAX_PDF_BYTES * 1.5) + MAX_PAGE_BODY;
@@ -100,7 +103,8 @@ interface SpaceContext {
 type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema>;
 
 /**
- * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called),
+ * Research spaces (RS1): `POST /api/spaces` (from a link or a document's text; no model is called), `POST /api/spaces/pdf`
+ * (PD2: the PDF at a link, for the page to read and send as a file),
  * `GET /api/goals/:id/space` (the material's map, the depths with their estimates, the model that
  * would do the work), `POST /api/goals/:id/space/depth`, `POST /api/goals/:id/space/order` (its materials in the learner's order), and `/api/goals/:id/space/tutor` (RN2: the
  * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over; `POST …/tutor/archive`: put it away and begin a new one (AR3); `GET`,
@@ -120,12 +124,19 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   const held = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/held(\/undo)?$/.exec(path);
   const archive = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/archive(?:\/((?:[0-9TZ.-]|:|%3A){20,40}))?$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
-  if (path !== "/api/spaces" && !one && !suggested && !check && !sources && !turn && !held && !archive) return false;
+  if (path !== "/api/spaces" && path !== "/api/spaces/pdf" && !one && !suggested && !check && !sources && !turn && !held && !archive) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const ctx: SpaceContext = { deps, store, home: deps.home ?? openmenteHome(), req, res };
   const method = req.method ?? "GET";
   try {
+    if (path === "/api/spaces/pdf" && method === "POST") {
+      const { url } = z.strictObject({ url: z.string().trim().min(1).max(2000) }).parse(await readJsonBody(req));
+      const file = await downloadPdf(url, learnerLinkFetch(req, deps.fetchPage));
+      res.writeHead(200, { "content-type": "application/pdf", "content-length": file.bytes.length, "x-resource-url": encodeURI(file.url), "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      res.end(file.bytes);
+      return true;
+    }
     if (path === "/api/spaces" && method === "POST") {
       await createSpace(ctx);
       return true;
@@ -250,7 +261,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
     return { slug: goal.slug, goalId: goal.id, sourceId: source.id };
   });
   if (file && "pdf" in body) {
-    await saveSpacePdf(store, home, goalId, sourceId, { title: article.title, pages: body.pdf!.pages }, file, new Date()).catch((err: unknown) => {
+    await saveSpacePdf(store, home, goalId, sourceId, { title: article.title, pages: pagesOf(body) }, file, new Date()).catch((err: unknown) => {
       // Its file couldn't be kept: nothing is, so trying again makes no second space.
       store.deleteGoal(goalId);
       throw err;
@@ -260,10 +271,14 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
   sendJson(res, 201, { slug });
 }
 
+/** A PDF sent with no text (PD2). A scanner's stamp may be on its pages: it isn't kept as their text. */
+const isScan = (doc: { text: string; pdf?: unknown }): boolean => !!doc.pdf && !doc.text;
+const pagesOf = (doc: { text: string; pdf?: { pages: string[] } | undefined }): string[] => (isScan(doc) ? doc.pdf!.pages.map(() => "") : doc.pdf!.pages);
+
 /** What a new space is made from: the page at its link, or the text it was given. */
 async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch): Promise<ReadPage & { url: string | null }> {
   if (!("url" in body)) {
-    const article = { title: body.title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut };
+    const article = { title: body.title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut, scan: isScan(body) };
     return { article, images: [], original: null, url: null };
   }
   const page = "html" in body ? await readHandedPage(body.html, body.url, fetchPageImpl) : await readLink(body.url, fetchPageImpl);
@@ -455,11 +470,11 @@ async function addMaterial({ deps, store, home, req, res }: SpaceContext, goal: 
     const file = body.pdf ? pdfOf(body.pdf.data) : null;
     const sourceId = store.db.tx(() => {
       const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
-      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut }, "paste", null);
+      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut, scan: isScan(body) }, "paste", null);
       return source.id;
     });
     if (file) {
-      await saveSpacePdf(store, home, goal.id, sourceId, { title, pages: body.pdf!.pages }, file, new Date()).catch((err: unknown) => {
+      await saveSpacePdf(store, home, goal.id, sourceId, { title, pages: pagesOf(body) }, file, new Date()).catch((err: unknown) => {
         deleteSource(store, sourceId);
         throw err;
       });

@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { DocumentInput, Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import { readFileText } from "./fileText.ts";
 import type { ChosenPdf } from "./pdfChoice.ts";
 import { base64 } from "./phone/encoding.ts";
 import { SaveFromWindow, usePageSaved, type SaveTo } from "./SaveFromWindow.tsx";
@@ -21,6 +22,11 @@ interface AddedDocument {
   leftOut?: string[];
   pdf?: ChosenPdf | null;
 }
+
+const MAX_CHARS = 600_000;
+
+/** How long a material is, in words; a scan, in pages (PD2). */
+export const materialLength = (m: { words: number; scanPages?: number }): string => (m.scanPages ? `${m.scanPages} scanned page${m.scanPages === 1 ? "" : "s"}` : `${m.words.toLocaleString()} words`);
 
 /** The most of a page's text the gateway takes. */
 const PAGE_TEXT = 20_000;
@@ -53,13 +59,22 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
     try {
       await onSubmit(doc ? await documentInput(doc) : { url: url.trim() });
     } catch (e) {
-      // Here a PDF link has a better answer than the reader's own.
+      // Here a PDF link is read, not refused.
       const message = (e as Error).message;
-      setError(/is a PDF/.test(message) ? "That link is a PDF. Download it, then add it as a file instead." : message);
+      if (!doc && /is a PDF|isn't a web page/.test(message)) await fromPdfLink().catch((err: Error) => setError(err.message));
+      else setError(message);
       setBusy(false);
     }
   }
-  const tooShort = !!doc && doc.text.trim().length < 400;
+  /** The link is a PDF (PD2): downloaded and read as a chosen file is, to be named and added. */
+  async function fromPdfLink() {
+    const got = await api.downloadPdf(url.trim());
+    const r = await readFileText(got, MAX_CHARS, true);
+    const title = got.name.replace(/\.pdf$/i, "");
+    setFile({ title, text: r.text, truncated: r.truncated, leftOut: r.leftOut, pdf: { file: got, pages: r.pages!, pageTexts: r.pageTexts ?? [], encrypted: !!r.encrypted, text: r.text, longer: r.truncated > 0, send: "pdf" } });
+    setHow("file");
+  }
+  const tooShort = !!doc && !doc.pdf && doc.text.trim().length < 400;
   const unnamed = !!doc && !tooShort && doc.title.trim().length < 2;
   const ready = doc ? !tooShort && !unnamed : url.trim().length > 0;
 
@@ -96,7 +111,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
       </div>
       {how === "link" && (
         <label className="field">
-          <span>Link <em>the page's text and figures are saved so you can read it here</em></span>
+          <span>Link <em>the page's text and figures, or the PDF, are saved so you can read it here</em></span>
           <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus onChange={(e) => setUrl(e.target.value)} />
         </label>
       )}
@@ -104,12 +119,12 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
         <div className="field">
           <span>File <em>a PDF or text file; it's read on this computer</em></span>
           {!file ? (
-            <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} onPdf={(pdf) => setFile((f) => (f ? { ...f, pdf } : f))} />
+            <FileTextButton maxChars={MAX_CHARS} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} onPdf={(pdf) => setFile((f) => (f ? { ...f, pdf } : f))} />
           ) : (
             <p className="hint" role="status">
-              Read {file.text.length.toLocaleString()} characters
+              {file.pdf && !file.text ? `A scan of ${file.pdf.pages} page${file.pdf.pages === 1 ? "" : "s"}` : `Read ${file.text.length.toLocaleString()} characters`}
               {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
-              {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : file.pdf ? "It opens as its pages in the space, with your tutor reading its text." : "You can read and check it in the space."}{" "}
+              {tooShort ? "That's too little text to study." : file.pdf && !file.text ? "It opens as its pages in the space. Your tutor sees the page you're on, if its model can see pictures." : file.pdf ? "It opens as its pages in the space, with your tutor reading its text." : "You can read and check it in the space."}{" "}
               <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
             </p>
           )}
@@ -312,7 +327,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
               <div>
                 <strong>{m.title}</strong>
                 <p className="muted">
-                  {[m.site, `${m.words.toLocaleString()} words`, `saved ${savedDay(m.retrievedAt)}`].filter(Boolean).join(" · ")}
+                  {[m.site, materialLength(m), `saved ${savedDay(m.retrievedAt)}`].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <span className="row-end">
@@ -335,7 +350,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
                 )}
               </span>
             </div>
-            <details open={m.sections.length <= 12 && space.material.length === 1}>
+            {m.sections.length > 0 && <details open={m.sections.length <= 12 && space.material.length === 1}>
               <summary>{m.sections.length === 1 ? "1 section" : `${m.sections.length} sections`}</summary>
               <ol className="section-map">
                 {m.sections.map((s, i) => (
@@ -345,7 +360,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
                   </li>
                 ))}
               </ol>
-            </details>
+            </details>}
           </div>
         ))}
         {adding ? (
