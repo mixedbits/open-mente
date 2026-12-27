@@ -30,6 +30,13 @@ describe("lesson schema", () => {
     expect(parsed.title.endsWith("…")).toBe(true);
   });
 
+  it("reads a rubric that is one text as its points", () => {
+    const rubricOf = (rubric: unknown) => LessonSchema.parse(lesson({ checkQuestions: [{ question: "Why can't ions cross unaided?", rubric }] })).checkQuestions[0]!.rubric;
+    expect(rubricOf("Mentions the hydrophobic core")).toEqual(["Mentions the hydrophobic core"]);
+    expect(rubricOf("1. The core is hydrophobic. 2. Ions are charged.\n3) A channel is needed.")).toEqual(["1. The core is hydrophobic.", "2. Ions are charged.", "3) A channel is needed."]);
+    expect(LessonSchema.safeParse(lesson({ checkQuestions: [{ question: "Why can't ions cross?", rubric: " " }] })).success).toBe(false);
+  });
+
   it("still sends back a lesson that's missing something essential", () => {
     expect(LessonSchema.safeParse(lesson({ sections: [] })).success).toBe(false);
     expect(LessonSchema.safeParse(lesson({ keyIdeas: [] })).success).toBe(false);

@@ -17,7 +17,7 @@ export interface LlmDeps {
 
 /**
  * One structured call through a role's model chain: JSON out, validated by `schema`, with one
- * repair attempt that shows the model what was wrong.
+ * repair attempt that shows the model its reply and what was wrong.
  */
 export interface JsonCallOpts {
   maxTokens?: number;
@@ -106,7 +106,8 @@ async function jsonCallInner<S extends z.ZodType>(
     if (cut) lastError = `it was cut off at the ${(opts.maxTokens ?? 16_000).toLocaleString("en-US")}-token limit before it ended`;
     // In a build being recorded (PX1): why there is a second call.
     recordCodeStep("Read the reply", `It couldn't be used: ${lastError}.${attempt === 0 ? " Asked again." : ""}`);
-    prompt = `${user}\n\nYour previous reply couldn't be used: ${lastError}${cut ? ". Write it more briefly." : ""}\nReturn the complete JSON object only, in a \`\`\`json code block.`;
+    // Its reply is shown to it, or it writes the parts that were right again from nothing, and may leave some out. Not one that was cut off: that is to be written anew, shorter.
+    prompt = `${user}\n\n${cut ? "" : `Your previous reply:\n${r.text}\n\n`}Your previous reply couldn't be used: ${lastError}${cut ? ". Write it more briefly." : ". Put that right and keep the rest."}\nReturn the complete JSON object only, with every part of it, in a \`\`\`json code block.`;
   }
   throw new UnreadableReplyError(`The model's reply couldn't be used: ${lastError}`);
 }

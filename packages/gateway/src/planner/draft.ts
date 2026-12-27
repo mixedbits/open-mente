@@ -205,7 +205,7 @@ export function extractJson(text: string): unknown {
   let best: { value: object; length: number } | null = null;
   let firstError: Error | null = null;
   for (const candidate of candidates) {
-    for (const attempt of [candidate, escapeControlCharsInStrings(candidate)]) {
+    for (const attempt of [candidate, escapeControlCharsInStrings(candidate), escapeLatex(escapeControlCharsInStrings(candidate))]) {
       try {
         const value: unknown = JSON.parse(attempt);
         if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -220,6 +220,17 @@ export function extractJson(text: string): unknown {
   }
   if (best) return best.value;
   throw new Error(`The reply's JSON doesn't parse: ${firstError!.message}`);
+}
+
+/** LaTeX commands that begin as one of JSON's own escapes does: "\theta" with one backslash reads as a tab and "heta". */
+const LIKE_ESCAPES = "bar|begin|beta|big|binom|bmod|boxed|bullet|flat|forall|frac|nabla|ne|neg|neq|not|notin|nu|rangle|rceil|rfloor|rho|right|rightarrow|tan|tau|text|textbf|textit|theta|tilde|times|to|top|triangle";
+
+/**
+ * LaTeX written with one backslash inside JSON ("$\Theta(n)$"), which JSON forbids: its backslashes are doubled. Only
+ * for a reply that doesn't parse as it is.
+ */
+export function escapeLatex(json: string): string {
+  return json.replace(new RegExp(`\\\\(\\\\|(?:${LIKE_ESCAPES})(?![a-zA-Z])|["/bfnrt]|u[0-9a-fA-F]{4}|)`, "g"), (all, next: string) => (/^(?:["/\\bfnrt]|u[0-9a-fA-F]{4})$/.test(next) ? all : `\\${all}`));
 }
 
 const CONTROL_ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };

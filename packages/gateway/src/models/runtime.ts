@@ -417,9 +417,14 @@ async function streamOnce(
   throw new ModelCallError(failures.at(-1)?.ref ?? chain.at(-1) ?? "", failures.map((f) => `${f.ref}: ${f.message}`).join("\n"));
 }
 
-/** The model chain for a role: role override (if any) first, then primary, then fallbacks. */
+/**
+ * The model chain for a role: role override (if any) first, then primary, then fallbacks. OpenRouter's ":batch" models
+ * can't chat, and were offered once. A job still set to one goes to the main model, as the Model page says; a main model that is one, to the model it is a variant of.
+ */
 export function chainFor(config: Config, role?: keyof Config["models"]["roles"]): string[] {
   const { primary, fallbacks, roles } = config.models;
-  const chain = [role ? roles[role] : undefined, primary, ...fallbacks].filter((r): r is string => !!r);
+  const batch = /^(openrouter\/.+):batch$/;
+  const own = role && roles[role];
+  const chain = [own && !batch.test(own) ? own : undefined, ...[primary, ...fallbacks].map((ref) => ref?.replace(batch, "$1"))].filter((r): r is string => !!r);
   return [...new Set(chain)];
 }

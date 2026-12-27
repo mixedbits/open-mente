@@ -60,8 +60,7 @@ const ReplySchema = z.object({
   keyIdeas: z.array(z.string()),
   commonMistakes: z.array(z.string()).default([]),
   cards: z.array(z.object({ front: z.string(), back: z.string() })),
-  // (A rubric may come as one text: its lines, or numbered points, are its points.)
-  checkQuestions: z.array(z.object({ question: z.string(), rubric: z.union([z.array(z.string()), z.string().transform((all) => all.split(/\n+|\s+(?=\d[.)]\s)/).filter((point) => point.trim()))]), objective: z.unknown().optional() })),
+  checkQuestions: z.array(z.object({ question: z.string(), rubric: z.union([z.array(z.string()), z.string()]), objective: z.unknown().optional() })),
 });
 
 /**

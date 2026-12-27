@@ -4,7 +4,7 @@ import { namedWorksIn } from "./suggested.ts";
 import type { SchoolGrade } from "../state/store.ts";
 import { choiceFields } from "../packs/choice.ts";
 import { FIGURE_CHARS, safeScript } from "../draw/figure.ts";
-import { atMost, optionalText, text, validItems } from "../lenient.ts";
+import { atMost, optionalText, points, text, validItems } from "../lenient.ts";
 
 // A lesson costs real money to write, so its limits are trimmed to, never failed on (lenient.ts).
 // Only what's missing or unusable (no sections, no key ideas) sends the model back to try again.
@@ -95,7 +95,7 @@ export const LessonSchema = z.object({
       kind: z.enum(["problem", "explain", "choice"]).catch("explain").default("explain"),
       question: text(800, 5),
       // A problem's rubric can name its result alone ("9").
-      rubric: atMost(5, text(300, 1)).refine((a) => a.length >= 1, "a rubric"),
+      rubric: points(5, text(300, 1)).refine((a) => a.length >= 1, "a rubric"),
       /** A problem's final answer, and an independent SymPy computation of it (as for worked examples). */
       // Let go rather than failing the lesson: the question stands without them.
       answer: z.coerce.string().trim().max(500).nullish().catch(null),

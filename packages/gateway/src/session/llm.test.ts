@@ -21,6 +21,7 @@ describe("a structured call cut off at its output limit", () => {
     await expect(call).rejects.toThrow("The model's reply couldn't be used: it was cut off at the 24,000-token limit before it ended");
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain("Write it more briefly.");
+    expect(prompts[1]).not.toContain("Never ends");
   });
 
   it("is used when its JSON was complete and only what followed was cut off", async () => {
@@ -34,6 +35,24 @@ describe("a structured call cut off at its output limit", () => {
     const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
     const { value } = await jsonCall(deps, "tutor", "lesson", "Write a lesson.", "On limits.", z.object({ title: z.string() }), { maxTokens: 24_000 });
     expect(value.title).toBe("Limits");
+  });
+});
+
+describe("a structured call whose reply can't be used", () => {
+  it("shows the model that reply when it asks again, with what was wrong", async () => {
+    const prompts: string[] = [];
+    const streamer: Streamer = {
+      streamSimple: (_m, c) =>
+        (async function* (): AsyncGenerator<StreamEvent> {
+          prompts.push(String(c.messages[0]!.content));
+          yield { type: "text_delta", delta: prompts.length === 1 ? '{"title": "Limits"}' : '{"title": "Limits", "intro": "Why"}' };
+          yield { type: "done", reason: "stop" };
+        })(),
+    };
+    const deps = { streamer, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), resolve: async () => ({ provider: { id: "ollama" } as never, modelId: "test", apiKey: "" }) };
+    const { value } = await jsonCall(deps, "tutor", "lesson", "Write a lesson.", "On limits.", z.object({ title: z.string(), intro: z.string() }));
+    expect(value).toEqual({ title: "Limits", intro: "Why" });
+    expect(prompts[1]).toMatch(/^On limits\.\n\nYour previous reply:\n\{"title": "Limits"\}\n\nYour previous reply couldn't be used: intro: /);
   });
 });
 

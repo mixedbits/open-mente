@@ -128,6 +128,11 @@ describe("extractJson", () => {
     expect(() => extractJson("no json here")).toThrow(/no JSON/);
     expect(() => extractJson("```json\n{bad}\n```")).toThrow(/doesn't parse/);
   });
+
+  it("reads LaTeX written with one backslash, and leaves what was right alone", () => {
+    expect(extractJson(String.raw`{"a": "$\Theta(n)$, $\theta$, $\frac{1}{2}$ and $\upsilon$", "b": "One\nnew line, a \"quote\", $\\Omega$ and \u00e9"}`)).toEqual({ a: String.raw`$\Theta(n)$, $\theta$, $\frac{1}{2}$ and $\upsilon$`, b: 'One\nnew line, a "quote", $\\Omega$ and é' });
+    expect(extractJson(String.raw`{"a": "$\\theta$\tand a tab"}`)).toEqual({ a: "$\\theta$\tand a tab" });
+  });
 });
 
 describe("time fit", () => {
