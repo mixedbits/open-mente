@@ -1,0 +1,19 @@
+{
+  "name": "@openmente/plugin-algorithms",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "node scripts/build.ts"
+  },
+  "dependencies": {
+    "@openmente/plugin-sdk": "workspace:*",
+    "@openmente/simulation-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}

@@ -1,0 +1,40 @@
+# Algorithms and data structures for OpenMente
+
+Runs an algorithm a step at a time: the state it is in, the Python beside it with the line lit, what the step does and why, and
+the operations counted. The plugin's code works out every step; a model only names the algorithm and its input.
+
+Use the [plugin guide](../../docs/PLUGINS.md) to run it from source. From the workspace root, run
+`pnpm --filter @openmente/plugin-algorithms build`, then `OPENMENTE_PLUGINS="$PWD/plugins/algorithms/dist" pnpm dev`, and open a goal about algorithms.
+
+```interactive
+kind: algorithms.run
+title: Quicksort
+run: quick
+input: 5 2 9 1 7
+```
+
+| `run` | Other rows |
+| --- | --- |
+| `insertion`, `selection`, `bubble`, `merge`, `quick` | `input`: up to 12 whole numbers |
+| `counting`, `radix` | the same, from 0 to 9 and from 0 to 999 |
+| `binary-search`, `pair-sum` | `input`: up to 16 numbers, sorted; `target` |
+| `window-sum` | `input`: up to 16 numbers; `size` of the window |
+| `longest-unique` | `input`: up to 16 letters or digits |
+| `hash-chaining`, `hash-probing` | `size`: 2 to 11 slots; `input`: up to 12 of `24`, `get 24`, `delete 24` |
+
+[`scripts/figures.txt`](scripts/figures.txt) has one of each.
+
+- **Where it starts is all that is given away.** The picture that is kept, and a figure in a question that counts, stay at the first step.
+- **The tutor** is told the step the learner is at, and that they haven't seen the ones after it. The `trace` tool gives a model the whole run when it needs it; the app holds it back while a graded question is open.
+- **A block that can't be run** (binary search on numbers out of order) is sent back to the model with the reason.
+
+| File | |
+| --- | --- |
+| `src/block.ts` | A figure's rows |
+| `src/code.ts` | The Python that is shown, its lines named |
+| `src/runs.ts` | Each algorithm, recorded a step at a time |
+| `src/picture.ts` | A step drawn, and in words |
+| `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
+
+`code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
+To check the built plugin: `node packages/gateway/scripts/conform.ts plugins/algorithms/dist plugins/algorithms/scripts/figures.txt`.

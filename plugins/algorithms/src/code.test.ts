@@ -1,0 +1,83 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { NAMES, readBlock, type Asked } from "./block.ts";
+import { codeOf, namedLines, type Algorithm } from "./code.ts";
+import { runOf } from "./runs.ts";
+
+/** The same numbers each time. */
+let seed = 7;
+const below = (n: number) => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % 65521 % n;
+const some = (most: number, least: number, to: number) => Array.from({ length: 1 + below(most) }, () => least + below(to - least + 1));
+const inOrder = (a: number[]) => a.sort((x, y) => x - y);
+
+const make: Record<Algorithm, () => string> = {
+  // Few values, so that many are equal.
+  insertion: () => `input: ${some(12, -3, 5).join(" ")}`,
+  selection: () => `input: ${some(12, -3, 5).join(" ")}`,
+  bubble: () => `input: ${some(12, -3, 5).join(" ")}`,
+  merge: () => `input: ${some(12, -3, 5).join(" ")}`,
+  quick: () => `input: ${some(12, -3, 5).join(" ")}`,
+  counting: () => `input: ${some(12, 0, 9).join(" ")}`,
+  radix: () => `input: ${some(12, 0, [9, 120, 999][below(3)]!).join(" ")}`,
+  "binary-search": () => `input: ${inOrder(some(16, -9, 20)).join(" ")}\ntarget: ${below(32) - 10}`,
+  "pair-sum": () => `input: ${inOrder(some(16, -9, 20)).join(" ")}\ntarget: ${below(50) - 15}`,
+  "window-sum": () => { const a = some(16, -9, 20); return `input: ${a.join(" ")}\nsize: ${1 + below(a.length)}`; },
+  "longest-unique": () => `input: ${some(16, 0, 4).map((i) => "abcde"[i]).join("")}`,
+  "hash-chaining": () => hashed(),
+  "hash-probing": () => hashed(),
+};
+const hashed = () => `size: ${2 + below(6)}\ninput: ${some(12, 0, 14).map((key) => `${["", "put ", "get ", "delete "][below(4)]}${key}`).join(" ")}`;
+
+const algorithms = Object.keys(NAMES) as Algorithm[];
+const runs = (n: Algorithm) => Array.from({ length: 60 }, () => readBlock(`run: ${n}\n${make[n]()}`));
+
+interface Ran { result: string; lines: number[]; seen: unknown[] | null; writes: number | null; compared: number }
+function python(cases: Asked[]): Ran[] {
+  const { stdout, stderr, status } = spawnSync("python3", ["-I", fileURLToPath(new URL("check.py", import.meta.url))], { input: JSON.stringify(cases.map((asked) => ({ asked, code: codeOf(asked.run).join("\n") }))), encoding: "utf8", maxBuffer: 1e8 });
+  if (status !== 0) throw new Error(stderr || "python3 is needed for this test");
+  return JSON.parse(stdout) as Ran[];
+}
+/** Whether all of `part` is in `whole`, in its order. */
+function isWithin(part: unknown[], whole: unknown[]): boolean {
+  let at = 0;
+  const wanted = part.map((each) => JSON.stringify(each));
+  for (const each of whole) if (JSON.stringify(each) === wanted[at]) at++;
+  return at === wanted.length;
+}
+const withoutRepeats = (all: unknown[]) => all.filter((each, i) => i === 0 || JSON.stringify(each) !== JSON.stringify(all[i - 1]));
+
+describe.each(algorithms)("%s, against the Python shown beside it", (name) => {
+  const cases = runs(name);
+  const ran = python(cases);
+  it("gives the same result, through the same lines, with the same counts", () => {
+    cases.forEach((asked, i) => {
+      const { steps, result } = runOf(asked);
+      const real = ran[i]!;
+      const about = JSON.stringify(asked);
+      expect(result, about).toBe(real.result);
+      // The first step may stand at `def`, and quicksort's last says that it is over.
+      const lines = steps.map(({ line }) => line).filter((line, k) => !(k === 0 && codeOf(name)[line]!.startsWith("def")));
+      // Python 3.14 names no line for bubble sort's `return` after a loop that ran out: its result shows that it was there.
+      if ((name === "quick" && steps.length > 1) || name === "bubble") lines.pop();
+      expect(isWithin(lines, real.lines), `the lines of ${about}`).toBe(true);
+      const counts = steps.at(-1)!.counts;
+      if (real.writes !== null) expect([counts["Comparisons"], counts["Writes to a"]], about).toEqual([real.compared, real.writes]);
+      const often = (line: string) => real.lines.filter((each) => each === namedLines(name).get(line)).length;
+      if (name === "binary-search") expect(counts["Values looked at"]).toBe(often("middle"));
+      if (name === "pair-sum") expect(counts["Sums"]).toBe(often("add"));
+      if (name === "hash-chaining") expect(counts["Keys compared"], about).toBe(often("compare"));
+      if (name === "hash-probing") expect(counts["Slots looked at"], about).toBe(often("slot"));
+      if (name === "window-sum") expect(counts["Additions and subtractions"]).toBe((asked as { size: number }).size - 1 + 2 * often("slide"));
+      if (name === "radix") expect(counts["Put in buckets"]).toBe(often("drop"));
+      if (name === "counting") expect(counts["Writes to out"]).toBe(often("place"));
+      // Each picture is of a state the code was in.
+      if (name === "hash-chaining") expect(steps.at(-1)!.lists!.lists).toEqual(real.seen![0]);
+      else if (real.seen) expect(isWithin(withoutRepeats(steps.map(({ rows }) => rows[0]!.cells)), withoutRepeats(real.seen)), `the pictures of ${about}`).toBe(true);
+    });
+  });
+  it("has a step at every line that is named", () => {
+    const shown = new Set(cases.flatMap((asked) => runOf(asked).steps.map(({ line }) => line)));
+    expect([...namedLines(name)].filter(([, line]) => !shown.has(line)).map(([line]) => line)).toEqual([]);
+  });
+});
