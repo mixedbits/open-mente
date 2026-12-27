@@ -114,6 +114,28 @@ function providerFor(conn: Connection, config: Config): ProviderInfo {
   return provider;
 }
 
+/** The host an address is on, for telling whether a saved key was given for it. */
+const originOf = (url: string | undefined) => (url && URL.canParse(url) ? new URL(url).origin : null);
+const onThisComputer = (url: string | undefined) => !!url && URL.canParse(url) && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+
+/**
+ * A saved key goes only to the address it was saved for: an address typed now needs its key typed too, so that no
+ * request can send a saved key somewhere else. (A local server may change its port on this computer.)
+ */
+function mayUseSavedKey(provider: ProviderInfo, config: Config): boolean {
+  const saved = resolveProvider(provider.id, config.models.providers)?.baseUrl;
+  if (saved && originOf(saved) === originOf(provider.baseUrl)) return true;
+  return provider.kind === "local" && onThisComputer(saved) && onThisComputer(provider.baseUrl);
+}
+
+/** Refuses a changed address that comes without a key, where a saved key would go to it. */
+async function refuseSavedKeyElsewhere(conn: Connection, provider: ProviderInfo, config: Config, home: string): Promise<void> {
+  if (conn.apiKey || !takesKey(provider) || mayUseSavedKey(provider, config)) return;
+  const saved = await resolveApiKey(provider, config, home);
+  if (!saved || saved === LOCAL_KEY) return;
+  throw new HttpError(400, "key_for_another_address", `Enter your ${provider.label} key again: the one saved is only used with the address it was saved for.`);
+}
+
 async function keyFor(conn: Connection, provider: ProviderInfo, config: Config, home: string): Promise<string> {
   if (conn.apiKey && SUBSCRIPTION_TOKEN.test(conn.apiKey)) {
     throw new HttpError(
@@ -122,6 +144,7 @@ async function keyFor(conn: Connection, provider: ProviderInfo, config: Config, 
       "That's a Claude subscription token, not an API key. Create an API key in the Claude Console and paste that instead.",
     );
   }
+  await refuseSavedKeyElsewhere(conn, provider, config, home);
   const key = conn.apiKey ?? (await resolveApiKey(provider, config, home));
   if (!key) throw new HttpError(400, "missing_key", `Enter an API key for ${provider.label}.`);
   return key;
@@ -392,6 +415,8 @@ async function saveConnection({ deps, home, req, res }: SetupContext): Promise<v
   const provider = providerFor(body, config);
 
   if (body.apiKey) await keyFor(body, provider, config, home); // rejects subscription tokens
+  // Saved, the address would be sent the key with the next lesson.
+  await refuseSavedKeyElsewhere(body, provider, config, home);
   if (body.apiKey && takesKey(provider)) await keepKey(config, provider.id, body.apiKey, home);
   keepSettings(config, provider.id, body);
   config.models.primary = `${provider.id}/${body.model}`;

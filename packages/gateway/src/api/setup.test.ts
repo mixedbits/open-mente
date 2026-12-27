@@ -197,6 +197,30 @@ describe("setup API", () => {
     expect(back.providers.find((p: { id: string }) => p.id === "omlx").baseUrl).toBe("http://127.0.0.1:8000/v1");
   });
 
+  it("sends a saved key only to the address it was saved for", async () => {
+    await post("/api/setup/save", { provider: "anthropic", model: "claude-x", apiKey: "sk-saved" });
+    const elsewhere = { provider: "anthropic", baseUrl: "https://elsewhere.example" };
+    for (const [path, body] of [["models", elsewhere], ["test", { ...elsewhere, model: "claude-x" }], ["save", { ...elsewhere, model: "claude-x" }]] as const) {
+      const refused = await post(`/api/setup/${path}`, body);
+      expect(refused.status, path).toBe(400);
+      expect(await refused.text(), path).toContain("only used with the address it was saved for");
+    }
+    // Nothing was kept of it, and the saved key still works where it belongs.
+    expect(await readFile(join(home, "openmente.json5"), "utf8")).not.toContain("elsewhere");
+    expect((await post("/api/setup/models", { provider: "anthropic" })).status).toBe(200);
+    // With its own key, another address is the person's choice; and the way back needs one again.
+    expect((await post("/api/setup/save", { ...elsewhere, model: "claude-x", apiKey: "sk-other" })).status).toBe(200);
+    expect((await post("/api/setup/save", { provider: "anthropic", model: "claude-x", baseUrl: "https://api.anthropic.com" })).status).toBe(400);
+    // The same host, at another path.
+    expect((await post("/api/setup/save", { provider: "anthropic", model: "claude-x", baseUrl: "https://elsewhere.example/v2" })).status).toBe(200);
+  });
+
+  it("keeps a local server's key on this computer", async () => {
+    await post("/api/setup/save", { provider: "omlx", model: "Qwen3-8B-4bit", apiKey: "om-key" });
+    expect((await post("/api/setup/models", { provider: "omlx", baseUrl: "http://127.0.0.1:8123/v1" })).status).toBe(200);
+    expect((await post("/api/setup/models", { provider: "omlx", baseUrl: "http://elsewhere.example:8000/v1" })).status).toBe(400);
+  });
+
   it("keeps a key that lists models, without making its model the primary one", async () => {
     await post("/api/setup/save", { provider: "ollama", model: "qwen3:8b" });
     const res = await post("/api/setup/models", { provider: "anthropic", apiKey: "sk-works" });
