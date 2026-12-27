@@ -5,6 +5,7 @@ import { practice, restore, type Session } from "./practice.ts";
 import { handOf, played, type Deal } from "./rules.ts";
 import { hasSolver, type Solved } from "./solver.ts";
 import { sampleSolution, solverPlay, solverSpot } from "./solver-play.ts";
+import { STREET_SOLVE_LIMIT_MS } from "./solver-limits.ts";
 
 function deal(log = "", cards = "7c 2d Ah Ad Ac 3s 4h Jd As"): Deal {
   return { game: "holdem", isButton: true, cards: cards.split(" "), log: log ? log.split(" ") : [] };
@@ -110,6 +111,7 @@ test("the beginner and the unadjusted chart play pocket aces differently, even a
   expect(r.game.method).toBe("chart");
   expect(restore(r.game)).toEqual(r.game);
   expect(r.words + r.block).not.toMatch(/Ah|Ad/);
+  expect(r.solve).toEqual([{ street: 0, method: "chart" }]);
   expect((await practice({ action: "back", state: r.game }))!.game.method).toBeUndefined();
 });
 
@@ -139,11 +141,29 @@ test("a solver mix preserves bluffs, rejects invalid prices, stale results, unsu
     expect(sampleSolution(v.state, { ...result, ...bad }, random, false)).toBeUndefined();
   }
   const t = performance.now() + 4200;
-  const live = await solverPlay(v, () => 0.95, false, t, { ask: async () => result });
+  let limit = 0;
+  const live = await solverPlay(v, () => 0.95, false, t, {
+    ask: async (_question, time) => {
+      limit = time;
+      return { solved: result };
+    },
+  });
   expect(live).toEqual({ move: "b2", method: "solver" });
-  const fallback = await solverPlay(v, random, false, t, { ask: async () => undefined });
-  expect(fallback).toEqual({ move: decide(v, random), method: "estimate" });
-  expect((await solverPlay(v, random, false, 0, { ask: async () => result })).method).toBe("estimate");
+  expect(limit).toBe(STREET_SOLVE_LIMIT_MS[3]);
+  const fallback = await solverPlay(v, random, false, t, { ask: async () => ({ reason: "timeout" }) });
+  expect(fallback).toEqual({ move: decide(v, random), method: "estimate", reason: "timeout" });
+  expect((await solverPlay(v, random, false, 0, { ask: async () => ({ solved: result }) })).method).toBe("estimate");
+  let called = false;
+  const calm = await solverPlay(v, random, true, t, {
+    ask: async () => {
+      called = true;
+      return { reason: "no_solver" };
+    },
+  });
+  expect(calm.method).toBe("estimate");
+  expect(calm.reason).toBe("calm");
+  expect(called).toBe(false);
+  expect(await solverPlay(v, random, false, 0, { ask: async () => ({ solved: result }) })).toMatchObject({ method: "estimate", reason: "budget" });
 });
 
 test("the turn solve starts with both public ranges before current bets, without either private hand in their construction", () => {

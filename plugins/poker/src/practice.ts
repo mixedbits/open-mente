@@ -4,6 +4,8 @@ import { codeOf } from "./code.ts";
 import { boardAt, DEPTHS, GAMES, hasBoard, isStud, lastStreet, PLAIN, sizesOf, TIMES, type Game, type Stakes } from "./games.ts";
 import { isLevel, levels, methods, observe, readCounts, type Level, type Method, type Reads } from "./levels.ts";
 import { solverPlay } from "./solver-play.ts";
+import type { SolveEvent } from "./solver-play.ts";
+import { RESPONSE_BUDGET_MS } from "./solver-limits.ts";
 import { verified } from "./decision.ts";
 import { beginner, decide, shares, sharesThrowing } from "./opponent.ts";
 import type { View } from "./playout.ts";
@@ -114,8 +116,8 @@ function finish(game: Session, state: State, spot?: Spot) {
   }
 }
 
-function show(game: Session, from: number) {
-  return {game, from, ...seen(game)};
+function show(game: Session, from: number, solve?: readonly SolveEvent[]) {
+  return {game, from, ...seen(game), ...(solve?.length ? {solve} : {})};
 }
 type Reply = ReturnType<typeof show>;
 
@@ -123,7 +125,8 @@ type Reply = ReturnType<typeof show>;
  * request. Share a deadline across both moves inside the host’s six seconds. */
 function advance(game: Session, from: number) {
   delete game.method;
-  const deadline = performance.now() + 4400;
+  const solve: SolveEvent[] = [];
+  const deadline = performance.now() + RESPONSE_BUDGET_MS;
   const spot = spotOf(game);
   const gto = game.deal.game === "holdem" && game.level === "gto";
   const replay = gto && spot?.seats.length === 2 && verified(spot);
@@ -138,19 +141,23 @@ function advance(game: Session, from: number) {
       const view = viewOf(game.deal, state, 1);
       const calm = isLong(tableOf(game.deal, state, spot).steps, lastStreet(state.game) - state.street);
       if (gto && (!spot || blinds)) {
-        return solverPlay(view, random, calm, deadline, {blinds}).then(({move,method}) => {
+        return solverPlay(view, random, calm, deadline, {blinds}).then(({move,method,reason}) => {
+          solve.push({street: state.street, method, ...(reason ? {reason} : {})});
           fallback ||= method === "estimate";
           game.method = fallback ? "estimate" : method;
           return go(add(game,move));
         });
       }
-      if (gto) game.method = "estimate";
+      if (gto) {
+        game.method = "estimate";
+        solve.push({street: state.street, method: "estimate", reason: "unsupported"});
+      }
       const move = game.level === "beginner" && state.game === "holdem" ? beginner(view,random,calm)
         : decide(view,random,calm,game.level === "adaptive" ? game.reads : undefined);
       state = add(game, move);
     }
     finish(game, state, spot);
-    return show(game, from);
+    return show(game, from, solve);
   }
   return go(played(game.deal)!);
 }

@@ -10,6 +10,7 @@ import { replayTable } from "./lesson-table.ts";
 import { draw } from "./motion.ts";
 import type { practice } from "./practice.ts";
 import { presentation, readTable } from "./table.ts";
+import { solveStats, solveSummary, type SolveStats } from "./solve-stats.ts";
 import { theme } from "./theme.ts";
 
 export type Reply = NonNullable<Awaited<ReturnType<typeof practice>>>;
@@ -31,6 +32,7 @@ const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}
 
 /** One for the page, however often the table is drawn: its changes wait for each other. */
 let past: ReturnType<typeof history> | undefined;
+const statsQueues = new WeakMap<object, ReturnType<typeof solveStats>>();
 
 /** A table for two against the plugin's opponent. The worker holds the rules; this draws what it says and sends the moves. */
 export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: { text: string; act: () => void }, opened?: { session: string; page: number }) {
@@ -50,6 +52,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     .opponent input{margin:0;accent-color:var(--sim-accent)}
     .opponent label:has(:checked){border-color:var(--sim-accent);background:var(--soft)}
     .opponent label small{grid-column:2;opacity:.85;font-weight:400}
+    .opponent .solve-history{grid-column:1/-1;margin:2px 0 0;font-size:12px;opacity:.8}
     .opponent:not([hidden])+.state{margin-top:8px}
     .state{display:flex;gap:8px;align-items:baseline;margin:14px 0 0;font-weight:600;min-height:3em}
     .state small{margin-left:auto;font-weight:500;opacity:.8;white-space:nowrap}
@@ -112,7 +115,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     options.append(label);
     return input;
   });
-  opponent.append(summary,options);
+  const historyLine = made("p","solve-history");
+  historyLine.hidden = true;
+  opponent.append(summary,options,historyLine);
   opponent.hidden = true;
   const state = made("p", "state");
   const status = made("span");
@@ -128,6 +133,10 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   main.append(opponent, state, controls, said, panel, aloud);
   past ??= history(app);
   const hands = past;
+  const queued = statsQueues.get(app);
+  const stats = queued ?? solveStats(app);
+  if (!queued) statsQueues.set(app, stats);
+  let collected: SolveStats | undefined;
   let isOpen: "" | "stakes" | "hands" = opened ? "hands" : "";
   /** The session looked at, and how far down its hands; and whether to remove it is being asked. */
   let looked = { session: "", page: 0, ...opened, isAsked: false };
@@ -147,6 +156,19 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     // Once it has had this much to say, the coach keeps the room.
     said.style.minHeight = `${said.offsetHeight}px`;
   }
+
+  function renderHistory() {
+    const level = inputs.find((input) => input.checked)?.value;
+    const summary = level === "gto" && collected ? solveSummary(collected) : null;
+    historyLine.hidden = !summary;
+    if (!summary) return;
+    historyLine.textContent = summary.text;
+    historyLine.title = summary.detail;
+  }
+  void stats.load().then((next) => {
+    collected = next;
+    if (main.isConnected) renderHistory();
+  }).catch(() => {});
 
   async function send(action: string, game?: unknown, more = {}) {
     if (isBusy) return;
@@ -173,6 +195,12 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       if (!reply.result && reply.game.deal.game === "holdem") analyze(main, reply.block, -1, reply.words, keep);
       // A hand is kept once it is over, before it is played out, and not when a move of it is taken back. Playing on from a lesson isn't a session.
       if (!leave && action !== "level" && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
+      if (reply.solve?.length) {
+        void stats.add(reply.solve).then((next) => {
+          collected = next;
+          if (main.isConnected) renderHistory();
+        }).catch(() => {});
+      }
       const news = await show(reply, action === "resume" || action === "level");
       if (!main.isConnected) return;
       clearTimeout(thinking);
@@ -393,6 +421,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       input.checked = input.value === level;
       input.onchange = () => void send("level", game, { value: input.value });
     }
+    renderHistory();
     tally.textContent = game.hands ? `${signed(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
     const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), opener("stakes", "Stakes", game), opener("hands", "Hands", game), button("Build a hand", () => builder(game))]))];
     void unfold(game);

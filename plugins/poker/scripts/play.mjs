@@ -1,12 +1,14 @@
 /** Plays hands in the built plugin, in a browser: whatever the opponent does. From the root: node plugins/poker/scripts/play.mjs */
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PluginHost, manifestSchema } from "../../../packages/gateway/src/plugins/host.ts";
 import { sendPluginFrame } from "../../../packages/gateway/src/plugins/frame.ts";
 
 const dist = resolve("plugins/poker/dist");
+const engine = resolve(`plugins/poker/engine/${process.platform}-${process.arch}`, process.platform === "win32" ? "holdem.exe" : "holdem");
+const requireSolver = process.env.CHECK_SOLVER === "1" || (process.env.CHECK_SOLVER !== "0" && existsSync(engine) && existsSync(resolve("plugins/poker/engine/cache")));
 const { manifest } = JSON.parse(readFileSync(dist + "/plugin.json", "utf8"));
 manifestSchema.parse(manifest);
 const host = new PluginHost([{ manifest, worker: dist + "/worker.mjs", frame: { file: dist + "/frame.js" } }]);
@@ -73,7 +75,7 @@ try {
   const request = await page.evaluate(() => events.find(e => e.type === "ask" && e.data.action === "solve").data);
   assert.deepEqual(Object.keys(request).sort(), ["action", "block", "step"]);
   for (const card of opening.state.game.deal.cards.slice(2)) assert(!request.block.includes(card));
-  if (process.env.CHECK_SOLVER) {
+  if (requireSolver) {
     await page.waitForFunction(() => events.some(e => e.type === "keep" && e.words.includes("Local solver")));
     assert.deepEqual((await saves()).at(-1).state, opening.state);
   }
@@ -421,7 +423,7 @@ try {
   const riverReply = await press("Bet 3");
   assert(["solver", "estimate"].includes(riverReply.state.game.method));
   assert.equal(await frame.locator(".opponent summary small").textContent(), riverReply.state.game.method === "solver" ? "Local solver" : "EV fallback");
-  if (process.env.CHECK_SOLVER) assert.equal(riverReply.state.game.method, "solver");
+  if (requireSolver) assert.equal(riverReply.state.game.method, "solver");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   // An old solve completes immediately after saving the next action,
   // while the previous controls would still be on screen during playback.

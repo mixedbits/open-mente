@@ -19,6 +19,11 @@ function files(): { folder: string; program: string } | undefined {
 
 export const hasSolver = (): boolean => files() !== undefined;
 
+/** Why a native solve was not used. `no_solver` is a missing engine; `unsupported` a refusal or error; `timeout` no answer in time; `low_quality` an answer outside the engine's gap/torn checks. */
+export type SolveMiss = "no_solver" | "unsupported" | "timeout" | "low_quality";
+
+export type SolveOutcome = { solved: Solved; reason?: undefined } | { solved?: undefined; reason: SolveMiss };
+
 /** A decision. Chips are the learner's own; the button acts first before the flop and last after it. */
 export type Question = {
   big: number;
@@ -72,37 +77,47 @@ function isTorn({ moves, pot }: Solved): boolean {
 }
 
 /** Good play there, or nothing: with no solver for this computer, no decision there, or no good answer within `time` milliseconds. */
-export function solve(question: Question, time: number, riverBets = false): Promise<Solved | undefined> {
+export function attemptSolve(question: Question, time: number, riverBets = false): Promise<SolveOutcome> {
   const ready = prepared(question);
-  if (ready && ready.off <= FAR && !isTorn(ready)) return Promise.resolve(ready);
+  if (ready && ready.off <= FAR && !isTorn(ready)) return Promise.resolve({ solved: ready });
   const here = files();
-  if (!here) return Promise.resolve(undefined);
+  if (!here) return Promise.resolve({ reason: "no_solver" });
   return new Promise((resolve) => {
     let solver: ChildProcessByStdio<Writable, Readable, null>;
     try {
       // It looks for its data from where it is started.
       solver = spawn(here.program, [], { cwd: here.folder, env: riverBets ? { RAYON_NUM_THREADS: "4" } : {}, stdio: ["pipe", "pipe", "ignore"] });
     } catch {
-      return resolve(undefined);
+      return resolve({ reason: "unsupported" });
     }
     let text = "";
-    const done = (found?: Solved): void => {
+    let finished = false;
+    const done = (found?: Solved, reason: SolveMiss = "timeout"): void => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
       solver.kill("SIGKILL");
-      resolve(found);
+      resolve(found ? { solved: found } : { reason });
     };
-    const timer = setTimeout(done, time);
-    solver.on("error", () => done());
-    solver.stdin.on("error", () => done());
+    const timer = setTimeout(() => done(undefined, "timeout"), time);
+    solver.on("error", () => done(undefined, "unsupported"));
+    solver.stdin.on("error", () => done(undefined, "unsupported"));
     solver.stdout.setEncoding("utf8").on("data", (more: string) => (text += more));
     solver.on("close", () => {
       try {
         const found = JSON.parse(text) as Solved | { error: string };
-        done("error" in found || found.off > FAR || isTorn(found) ? undefined : found);
+        if ("error" in found) return done(undefined, "unsupported");
+        if (found.off > FAR || isTorn(found)) return done(undefined, "low_quality");
+        done(found);
       } catch {
-        done();
+        done(undefined, "timeout");
       }
     });
     solver.stdin.end(JSON.stringify({ ...question, river_bets: riverBets, seconds: (time / 1000) * PART }));
   });
+}
+
+/** Good play there, or nothing: with no solver for this computer, no decision there, or no good answer within `time` milliseconds. */
+export async function solve(question: Question, time: number, riverBets = false): Promise<Solved | undefined> {
+  return (await attemptSolve(question, time, riverBets)).solved;
 }
