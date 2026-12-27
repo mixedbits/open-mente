@@ -137,7 +137,7 @@ export function readBlock(block: string): Asked {
   const rows = new Map<string, string>();
   for (const line of block.trim().split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const [, name, value] = /^\s*(kind|title|run|input|target|size|start|mode)\s*:\s*(.*?)\s*$/i.exec(line) ?? wrong(`This row isn't one of run, input, target, size, start or mode: "${line.trim().slice(0, 40)}".`);
+    const [, name, value] = /^\s*(kind|title|run|input|target|size|start|mode|ask)\s*:\s*(.*?)\s*$/i.exec(line) ?? wrong(`This row isn't one of run, input, target, size, start or mode: "${line.trim().slice(0, 40)}".`);
     if (rows.has(name!.toLowerCase())) wrong(`${name} is there twice.`);
     rows.set(name!.toLowerCase(), value!);
   }

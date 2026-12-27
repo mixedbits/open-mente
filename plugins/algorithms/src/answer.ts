@@ -1,5 +1,6 @@
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { NAMES, readBlock, Unreadable } from "./block.ts";
+import { exercises, grade, hasAsk, questionIn } from "./questions.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
 
@@ -31,7 +32,8 @@ export function answer(request: PluginRequest) {
   try {
     switch (request.method) {
       case "read":
-        readBlock(request.text);
+        if (hasAsk(request.text)) questionIn(request.text);
+        else readBlock(request.text);
         return { block: request.text };
       // How it starts: a figure in a question mustn't show how it ends, and this one stands there until its page has drawn.
       case "still": {
@@ -39,13 +41,17 @@ export function answer(request: PluginRequest) {
         const run = runOf(asked);
         return { svg: picture(asked, run, 0, 480, false, true), words: `${NAMES[asked.run]}, at its start. ${wordsOf(run, 0)}` };
       }
+      case "exercises":
+        return exercises(request);
+      case "grade":
+        return request.kind === "run" && request.task === "predict" ? grade(request.description, request.answer) : null;
       case "tool":
         return request.name === "trace" ? trace(String(request.args["block"])) : null;
       case "check": {
         const notes = blocksIn(request.text).flatMap((block) => {
           try {
             readBlock(block);
-            return [];
+            return hasAsk(block) ? ["algorithms.run: The row ask is only for the plugin's own questions: leave it out."] : [];
           } catch (error) {
             return [`algorithms.run: ${(error as Error).message}`.slice(0, 300)];
           }
