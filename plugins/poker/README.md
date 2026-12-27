@@ -33,11 +33,11 @@ A fixed-limit street has a bet and four raises at most. In games with blinds the
 
 **Take back** returns to the last decision with the same cards; a hand with a decision taken back isn't counted in the score.
 
-**Play from here**, under a recorded Hold’em, Omaha or Omaha Hi/Lo hand in a lesson or a reply, plays on from the step that is shown. It needs two
+**Play from here**, under a recorded hand of any of the six games in a lesson or a reply, plays on from the step that is shown. It needs two
 players left in the hand, one of them to act, the learner's cards known (the player to act, or else the other), no `pot` row, and the seats
-listed from the button on. The
-opponent's cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
-goes back to the same step. It isn't offered in a question. Not yet: Stud and 2–7.
+in the order shown, from the button on in the button games (in Stud, the opponent's upcards are kept and hidden cards are dealt anew; in 2–7 it starts from a betting step with the current hands). The
+opponent's hidden cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
+goes back to the same step. It isn't offered in a question.
 
 ### Choose a Hold’em opponent
 

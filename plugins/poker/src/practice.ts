@@ -91,9 +91,20 @@ function shuffled(from: readonly string[]): string[] {
   return cards;
 }
 /** A lesson's hand from one of its steps: the opponent's cards and those to come are dealt anew. */
-function freshFrom({ game, isButton, start, hand, shown }: Spot): Deal {
+function freshFrom({ game, isButton, start, hand, shown, opponent }: Spot): Deal {
+  if (isStud(game)) {
+    const rest = shuffled(deck.filter((card) => !shown.includes(card)));
+    let at = 0;
+    const take = () => rest[at++]!;
+    const cards = [
+      ...Array.from({ length: 7 }, (_, i) => hand[i] ?? take()),
+      ...Array.from({ length: 7 }, (_, i) => opponent?.[i] ?? take()),
+    ];
+    return { game, isButton, cards, log: [], start };
+  }
   const { dealt } = GAMES[game];
   const rest = shuffled(deck.filter((card) => !shown.includes(card)));
+  if (game === "27") return { game, isButton, cards: [...hand, ...rest.slice(0, 35)], log: [], start };
   return {
     game,
     isButton,
@@ -240,7 +251,14 @@ export function restore(kept: unknown): Session {
   const deal: Deal = { game, isButton, cards, log, ...(spot ? { start: spot.start } : {}), ...(stakes ? { stakes } : {}) };
   const state = played(deal);
   const { dealt } = GAMES[game];
-  if (spot && (spot.game !== game || spot.isButton !== isButton || [...spot.hand, ...spot.start.board].some((card, i) => card !== cards[i < dealt ? i : i + dealt]))) throw Error("This table can't be read any more.");
+  const preserved: [number, string][] = spot
+    ? isStud(game)
+      ? [...spot.hand.map((card, i): [number, string] => [i, card]), ...(spot.opponent ?? []).flatMap((card, i): [number, string][] => (card ? [[7 + i, card]] : []))]
+      : game === "27"
+        ? spot.hand.map((card, i): [number, string] => [i, card])
+        : [...spot.hand, ...spot.start.board].map((card, i): [number, string] => [i < dealt ? i : i + dealt, card])
+    : [];
+  if (spot && (spot.game !== game || spot.isButton !== isButton || preserved.some(([i, card]) => cards[i] !== card))) throw Error("This table can't be read any more.");
   if (!state || state.toAct === 1) throw Error("This table can't be read any more.");
   // A table kept before its hands were has no session yet.
   const isKept = isText(s.session, 12) && /^[a-z0-9]+$/.test(s.session) && Number.isInteger(s.dealt) && s.dealt > 0;
@@ -269,6 +287,7 @@ function tableOf(deal: Deal, state: State, spot?: Spot): { block: string; steps:
     if (isStud(game)) return ` deal="${you}:${cards[2 + street]} ${them}:${street === 4 ? "??" : cards[9 + street]}"`;
     const draws = ([0, 1] as const).map((seat) => {
       const at = state.moves.findIndex((m) => m.seat === seat && m.street === street && m.move[0] === "d");
+      if (at < 0) return `${names[seat]}:0`;
       const places = state.moves[at]!.move.slice(1);
       const now = handOf(deal, { ...state, moves: state.moves.slice(0, at + 1) }, seat);
       return `${names[seat]}:${places ? `${places}:${seat ? hidden(places.length) : [...places].map((place) => now[Number(place) - 1]).join("")}` : "0"}`;
@@ -326,7 +345,7 @@ export function seen(game: Session) {
   const sizes = isStud(deal.game) ? `antes ${forced[0]}, bring-in ${forced[1]}` : `blinds ${forced[0]} and ${forced[1]}`;
   const words = [
     spot
-      ? `Playing on from step ${game.from!.step} of the lesson's hand as ${spot.names[0]} against ${spot.names[1]}, whose cards and those to come are dealt anew. The learner acts ${deal.isButton ? "last" : "first"} after the flop. They have ${holds}`
+      ? `Playing on from step ${game.from!.step} of the lesson's hand as ${spot.names[0]} against ${spot.names[1]}, whose cards and those to come are dealt anew.${hasBoard(deal.game) ? ` The learner acts ${deal.isButton ? "last" : "first"} after the flop.` : ""} They have ${holds}`
       : `Playing two-player ${title} for practice chips, ${limit === "fixed" ? "fixed limit" : limit + " limit"}, ${sizes}, ${stack} each at the start of a hand. The learner ${isStud(deal.game) ? "has" : (deal.isButton ? "has the button" : "is in the big blind") + " with"} ${holds}`,
     deal.game === "holdem" && game.level ? `Opponent setting: ${levels[game.level]}.` : "",
     board.length ? `Board ${board.join(" ")}.` : "",

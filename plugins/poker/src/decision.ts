@@ -6,7 +6,7 @@ import { handView, readTable } from "./table.ts";
 // Check the prefix against the same betting rules as practice. The cards are
 // placeholders only: a showdown ends the replay and never returns a decision.
 export function verified(spot: Spot) {
-  if (spot.game !== "holdem") return undefined;
+  if (spot.game !== "holdem") return;
   const { start, names, streets, isButton, seats } = spot;
   const button = isButton ? 0 : 1;
   const blind = streets[0]?.words ?? [];

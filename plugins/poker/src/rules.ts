@@ -119,7 +119,7 @@ export function played(deal: Deal): State | undefined {
   let s: State;
   if (start) {
     const { street, board, stacks, paid, pot, toAct, least, raises, moves } = start;
-    s = structuredClone({ game, street, board, up: upAt(0), stacks, paid, pot, toAct, isDraw: false, moves, least, raises } as State);
+    s = structuredClone({ game, street, board, up: upAt(street), stacks, paid, pot, toAct, isDraw: false, moves, least, raises } as State);
   } else {
     const up = upAt(0);
     const first = isStud(game) ? bringsIn(up) : button;
