@@ -262,6 +262,7 @@ export function seen(game: Session) {
       : `Playing two-player ${title} for practice chips, ${limit === "fixed" ? "fixed limit" : limit + " limit"}, ${sizes}, ${stack} each at the start of a hand. The learner ${isStud(deal.game) ? "has" : (deal.isButton ? "has the button" : "is in the big blind") + " with"} ${holds}`,
     board.length ? `Board ${board.join(" ")}.` : "",
     up[1].length ? `Of these ${up[0].join(" ")} lie open; the opponent shows ${up[1].join(" ")}.` : "",
+    !end && can ? `Legal: ${can.call ? "fold or call " + can.call : "check"}${can.raise ? ", or " + (Math.max(...state.paid) ? "raise to " : "bet ") + can.raise.min + (can.raise.max === can.raise.min ? "" : "–" + can.raise.max) : ""}.` : "",
     betting.length ? `Moves (k check, c call, f fold, b bet, r raise to): ${betting.join("; ")}.` : "",
     end ? result + (theirs ? ` The opponent showed ${handOf(deal, state, 1).join(" ")}.` : "") : `Pot ${pot}. The learner is to ${isDraw ? "choose which cards to throw away" : "act"}${can?.call ? `: ${can.call} to call, which needs ${percent(can.call / (pot + can.call))}` : ""}.`,
     game.isTaken && !end ? "They took a decision of this hand back." : "",

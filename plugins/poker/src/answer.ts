@@ -1,4 +1,5 @@
 import { numeric, oneOf } from "@openmente/simulation-sdk/grading";
+import { decision, claims } from "./decision.ts";
 import { build } from "./build.ts";
 import { equity, rangeEquity } from "./equity.ts";
 import { tables, inspect, callEv } from "./model.ts";
@@ -64,6 +65,7 @@ export function answer(request: PluginRequest) {
           }
           if (notes.length >= 5) break;
         }
+        if (!notes.length) notes.push(...claims(request.text));
         return notes.length ? { ok: false, notes } : { ok: true };
       }
       case "facts": {
@@ -89,12 +91,12 @@ export function answer(request: PluginRequest) {
         )
           return equity(a.game, a.hands, a.board, a.dead);
         if (
-          request.name === "inspect-table" &&
+          (request.name === "inspect-table" || request.name === "decision") &&
           typeof a.block === "string" &&
           typeof a.step === "number" &&
           Number.isInteger(a.step)
         )
-          return inspect(a.block, a.step);
+          return request.name === "decision" ? decision(a.block, a.step) : inspect(a.block, a.step);
         if (
           request.name === "call-ev" &&
           typeof a.pot === "number" &&

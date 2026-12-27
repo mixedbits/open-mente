@@ -290,3 +290,30 @@ test("the tables the guide and the tutor's help show can be drawn, and their fac
   const coded = blocks.find((block) => block.includes("hand:"))!;
   expect(JSON.stringify(answer({ method: "facts", place: "lesson", text: "```interactive\n" + coded + "\n```" } as never))).toContain("Qs");
 });
+
+test("decisions use only the visible prefix, even when later cards change", () => {
+  const at = (block: string, step: number) => tool("decision", { block, step });
+  expect(at(hand, 2)).not.toHaveProperty("actions");
+  expect(at(hand, 3)).toMatchObject({ actions: { actor: "A", call: 1, raiseTo: { min: 4, max: 100 } } });
+  expect(at(hand, -1)).toMatchObject({ actions: { actor: "A", call: 4, breakEven: 1 / 3, raiseTo: { min: 8, max: 98 } } });
+  const reveal = (cards: string) => hand + '\nstreet show A:w8 deal="B:' + cards + '"';
+  for (const cards of ["AcAd", "3s4d"]) {
+    const block = reveal(cards);
+    expect(at(block, 7)).toEqual(at(hand, -1));
+    expect(at(block, -1)).not.toBeNull();
+    for (const method of ["still", "facts"]) {
+      const get = (text: string) => answer({ id: 1, method, place: "tutor", kind: "table", text, description: { block: text } } as never);
+      expect(get(block)).toEqual(get(hand));
+    }
+  }
+});
+test("check explicit claims against the preceding replay", () => {
+  const check = (lines: string) => answer({ method: "check", text: "```interactive\n" + hand + "\n```\n" + lines } as never);
+  expect(check("Pot: 8\nTo match A: 4\nHand A: High card")).toEqual({ ok: true });
+  expect(check("Pot: 4\nTo match B: 4\nHand B: Flush")).toMatchObject({ ok: false, notes: [expect.any(String), expect.any(String), expect.any(String)] });
+});
+test("blinds alone suffice but illegal action order and raises do not", () => {
+  const ask = (more: string) => tool("decision", { block: 'kind: poker.table\nseat A 100\nseat B 100\nstreet pre "A:p1 B:p2' + more + '"', step: -1 });
+  expect(ask("")).toMatchObject({ actions: { actor: "A", call: 1 } });
+  for (const move of [" B:r5", " A:r3"]) expect(ask(move)).not.toHaveProperty("actions");
+});
