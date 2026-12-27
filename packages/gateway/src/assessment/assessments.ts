@@ -6,8 +6,7 @@ import type { Config } from "../config.ts";
 import { withBuildRecord } from "../models/build-record.ts";
 import { conceptPrompt, type ChosenPrompt } from "../models/chosen-prompt.ts";
 import { CancelledError, type ModelTarget, type Streamer } from "../models/runtime.ts";
-import { generateItems } from "../packs/generate.ts";
-import { packFor } from "../packs/registry.ts";
+import { makeItems, packFor } from "../packs/registry.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { atLeastProficient, itemWeight } from "../state/mastery.ts";
 import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
@@ -194,7 +193,7 @@ export class Assessments {
           // Long items (writing, skill tasks) once; quick ones twice.
           const count = (pack.minutesPerItem ?? 5) >= 10 ? 1 : 2;
           const r = await withUsage({ goalId: goal.id }, () =>
-            generateItems(
+            makeItems(
               pack,
               { streamer: this.#d.streamer, config, verifier: this.#d.verifier, art: this.#d.art, goal, sourceTexts: sourceTextsFor(store, concept.id), ...(signal ? { signal } : {}), ...(this.#d.resolve ? { resolve: this.#d.resolve } : {}) },
               // A check is always written with the app's instructions (PX5), never practice's changed ones.
@@ -202,8 +201,8 @@ export class Assessments {
             ),
           );
           model ??= r.model;
-          for (const item of r.items) {
-            const itemId = store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model);
+          for (const { item, pack, model } of r.items) {
+            const itemId = store.addItem(concept.id, pack, item.type, item, item.difficulty, model);
             store.db.run("UPDATE items SET assessment_id = ? WHERE id = ?", id, itemId);
             made++;
           }

@@ -14,7 +14,7 @@ import { CancelledError, type ModelTarget, type Streamer } from "../models/runti
 import { generateItems } from "../packs/generate.ts";
 import { hasProgramming } from "../packs/math/pack.ts";
 import type { FigureItem } from "../packs/plugin/pack.ts";
-import { packFor } from "../packs/registry.ts";
+import { makeItems, packFor, pluginPackFor } from "../packs/registry.ts";
 import type { PackContext } from "../packs/types.ts";
 import { StateError, type ConceptView, type Goal, type SessionRow, type Store } from "../state/store.ts";
 import type { Verifier } from "../verify/verifier.ts";
@@ -147,8 +147,8 @@ export function interleaveCandidate(store: Store, goalId: string, concepts: Conc
  * and graded by its code. It stands last; with none to be had, the lesson is as it was written.
  */
 async function withFigureQuestion<T extends { lesson: VerifiedLesson }>(ctx: Omit<PackContext, "goal">, goal: Goal, concept: ConceptView, made: T): Promise<T> {
-  const pack = packFor(concept, goal.id);
-  if (!pack?.supply) return made;
+  const pack = pluginPackFor(concept, goal.id);
+  if (!pack) return made;
   const { items } = await generateItems(pack, { ...ctx, goal }, { use: "check", concept, count: 1, difficulty: difficultyFor(concept.mastery.estimate) });
   const asked = (items as FigureItem[]).map((item): CheckQuestion => ({ kind: "figure", question: item.prompt, rubric: [], answer: item.answer, item, verified: true }));
   return { ...made, lesson: { ...made.lesson, checkQuestions: [...made.lesson.checkQuestions, ...asked] } };
@@ -552,7 +552,7 @@ export class SessionPreparer {
         emit({ stage: "practice" });
         // Each batch's steps are recorded (PX2), and kept with its problems once they are saved.
         const built = await withBuildRecord(() =>
-          generateItems(
+          makeItems(
             pack,
             { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, concept.id) },
             {
@@ -568,7 +568,7 @@ export class SessionPreparer {
         );
         const r = built.value;
         stopIfCancelled();
-        made.itemIds = r.items.map((item) => store.addItem(concept.id, pack.id, item.type, item, item.difficulty, r.model));
+        made.itemIds = r.items.map(({ item, pack, model }) => store.addItem(concept.id, pack, item.type, item, item.difficulty, model));
         keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: concept.id, model: r.model, steps: built.steps }, made.itemIds);
         made.model = r.model;
         made.rejectedPractice = r.rejected.length;
@@ -580,7 +580,7 @@ export class SessionPreparer {
         if (earlier && earlierPack && (!earlierPack.needsVerifier || this.#deps.verifier) && (earlierPack.minutesPerItem ?? 5) < 10) {
           emit({ stage: "practice", detail: `a review of ${earlier.title}` });
           const review = await withBuildRecord(() =>
-            generateItems(
+            makeItems(
               earlierPack,
               { ...llm, verifier: this.#deps.verifier, art: this.#deps.art, goal, sourceTexts: sourceTextsFor(store, earlier.id) },
               { use: "practice", concept: earlier, count: 2, difficulty: difficultyFor(earlier.mastery.estimate), avoid: store.items(earlier.id).map((i) => String((i.body as { prompt?: string }).prompt ?? "")), maxRounds: 1 },
@@ -589,7 +589,7 @@ export class SessionPreparer {
           stopIfCancelled();
           if (review?.value.items.length) {
             const rr = review.value;
-            made.reviewItemIds = rr.items.map((item) => store.addItem(earlier.id, earlierPack.id, item.type, item, item.difficulty, rr.model));
+            made.reviewItemIds = rr.items.map(({ item, pack, model }) => store.addItem(earlier.id, pack, item.type, item, item.difficulty, model));
             made.reviewConcept = { id: earlier.id, title: earlier.title };
             keepBatchRecord(store.db, { kind: "practice", goalId: goal.id, conceptId: earlier.id, model: rr.model, steps: review.steps }, made.reviewItemIds);
           }

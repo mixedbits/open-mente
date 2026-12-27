@@ -197,7 +197,7 @@ A slider, a switch, playback through steps and a table that look alike in every 
 
 `exercises` in the manifest: `{ "kind": "board", "task": "move", "topics": ["fork", "forks", "rook endgames"] }`, with the task among the kind's `tasks`. For a concept whose title holds one of
 the topics (whole words, so write the plural too), in a goal the plugin is on for, and whose subject has no practice of its own, the app asks the plugin for the concept's practice, its checkpoint's questions and
-one question of its lesson's check. No model is called. Each is:
+one question of its lesson's check. A programming concept has coding problems of its own: there the plugin's are mixed in, about one for every two of those (app after 0.8.1). No model is called for the plugin's. Each is:
 
 ```json
 {

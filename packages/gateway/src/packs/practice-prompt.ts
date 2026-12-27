@@ -3,7 +3,7 @@ import type { PromptOverrides } from "../prompts/overrides.ts";
 import { sourceTextsFor } from "../library/library.ts";
 import type { Store } from "../state/store.ts";
 import { practicePrompt } from "./generate.ts";
-import { packFor } from "./registry.ts";
+import { ownCount, packFor } from "./registry.ts";
 import type { BaseItem } from "./types.ts";
 
 /** How many problems "5 more problems" asks for. */
@@ -19,5 +19,5 @@ export function freshPracticePrompt(store: Store, conceptId: string, difficulty:
   const pack = packFor(concept, goal.id);
   if (!pack) return null;
   const avoid = store.items(concept.id).map((r) => String((r.body as BaseItem).prompt ?? ""));
-  return practicePrompt(pack, { goal, sourceTexts: sourceTextsFor(store, concept.id) }, { use: "practice", concept, count: MORE_PROBLEMS, difficulty, avoid }, overrides);
+  return practicePrompt(pack, { goal, sourceTexts: sourceTextsFor(store, concept.id) }, { use: "practice", concept, count: ownCount(concept, goal.id, MORE_PROBLEMS), difficulty, avoid }, overrides);
 }

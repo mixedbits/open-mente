@@ -18,7 +18,9 @@ import { createGateway, listen } from "../../server.ts";
 import { SessionPreparer } from "../../session/prepare.ts";
 import { statePath } from "../../state/db.ts";
 import { Store } from "../../state/store.ts";
-import { packFor } from "../registry.ts";
+import type { Verifier } from "../../verify/verifier.ts";
+import { freshPracticePrompt } from "../practice-prompt.ts";
+import { makeItems, packFor } from "../registry.ts";
 
 const manifest: PluginManifest = {
   contract: 3, id: "chess", title: "Chess", subjects: ["chess"],
@@ -28,12 +30,19 @@ const manifest: PluginManifest = {
 const worker = fileURLToPath(new URL("./test-worker.mjs", import.meta.url));
 const LESSON = { title: "Forks", intro: "Two things at once.", sections: [{ heading: "The idea", body: "One piece attacks two." }], keyIdeas: ["Two targets."], cards: [{ front: "Fork?", back: "Two at once." }], checkQuestions: [{ kind: "explain", question: "Why does a fork win something?", rubric: ["only one can be saved"] }] };
 
+/** As many coding problems as were asked for, and one of the few extra. */
+const coding = (prompt: string) => ({ items: Array.from({ length: Number(/Write (\d+) exercises/.exec(prompt)![1]) }, (_, n) => ({ type: "code", prompt: `Coding problem ${++written}, number ${n}.`, starter: "def f():\n    pass", reference: "def f():\n    return 1", tests: "assert f() == 1", solution: "Return it.", hints: [], difficulty: 1 })) });
+let written = 0;
+let failsProof = false;
+const verifier = { call: async (_: string, [code]: [string]) => ({ passed: code.includes("return") && !failsProof ? 3 : 0, total: 3 }) } as unknown as Verifier;
+
 let calls = 0;
 const streamer: Streamer = {
-  streamSimple: () =>
+  streamSimple: (_model, context) =>
     (async function* (): AsyncGenerator<StreamEvent> {
       calls++;
-      yield { type: "text_delta", delta: `\`\`\`json\n${JSON.stringify(LESSON)}\n\`\`\`` };
+      const asked = JSON.stringify(context.messages);
+      yield { type: "text_delta", delta: `\`\`\`json\n${JSON.stringify(/Write \d+ exercises/.test(asked) ? coding(asked) : LESSON)}\n\`\`\`` };
       yield { type: "done", reason: "stop" };
     })(),
 };
@@ -58,9 +67,9 @@ beforeEach(async () => {
   ({ id: goalId, slug } = store.createGoal({ kind: "skill", statement: "Get good at chess", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" }));
   forks = store.addConcept(goalId, { title: "Fork: the double attack", kind: "skill", pack: "general", masteryCriteria: "Finds a fork" });
   plans = store.addConcept(goalId, { title: "Making a plan", kind: "skill", pack: "general", masteryCriteria: "Makes one" });
-  const assessments = new Assessments({ store, streamer, resolve });
-  preparer = new SessionPreparer({ store, streamer, home, resolve });
-  server = createGateway({ token: TEST_TOKEN, home, store, streamer, assessments, preparer } as never);
+  const assessments = new Assessments({ store, streamer, resolve, verifier });
+  preparer = new SessionPreparer({ store, streamer, home, resolve, verifier });
+  server = createGateway({ token: TEST_TOKEN, home, store, streamer, assessments, preparer, verifier } as never);
   base = `http://127.0.0.1:${await listen(server, 0)}`;
 });
 afterEach(async () => {
@@ -135,6 +144,64 @@ describe("practice", () => {
     expect(store.item(items[0].id).attempts).toEqual([]);
     // The page still shows it.
     expect(await (await fetch(`${base}/api/concepts/${forks}/practice`)).json()).toMatchObject({ items: [{ type: "figure" }] });
+  });
+});
+
+describe("a programming concept, which has practice of its own (ALG5)", () => {
+  let coded: string;
+  const packs = (ids: string[]) => ids.map((id) => store.item(id).pack);
+  beforeEach(() => {
+    written = 0;
+    failsProof = false;
+    coded = store.addConcept(goalId, { title: "Fork in code", pack: "programming", masteryCriteria: "Writes one" });
+  });
+
+  it("has about one of the plugin's for every two coding problems, wherever problems are made for the screen", async () => {
+    // The prompt shown to edit asks for what the model writes: three, and two to spare.
+    expect(freshPracticePrompt(store, coded, 1, undefined)!.user).toContain("Write 5 exercises");
+    const practice = async (count: number) => packs((await makeItems(packFor({ pack: "programming" })!, { streamer, resolve, verifier, config: ConfigSchema.parse({ models: { primary: "ollama/test" } }), goal: store.getGoal(goalId) }, { use: "practice", concept: store.concepts(goalId).find(({ id }) => id === coded)!, count, difficulty: 1 })).items.map(({ item, pack, model }) => store.addItem(coded, pack, item.type, item, 1, model)));
+    expect(await practice(1)).toEqual(["programming"]);
+    expect(await practice(2)).toEqual(["plugin", "programming"]);
+    expect(await practice(5)).toEqual(["plugin", "programming", "programming", "plugin", "programming"]);
+
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m', ?, 'Code', 'Writes it', 0)", goalId);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m', ?)", coded);
+    const { assessment } = await done(await post(`/api/goals/${slug}/assessments`, { kind: "checkpoint", milestoneId: "m" }));
+    expect(packs(assessment.items.map(({ id }: { id: string }) => id))).toEqual(["plugin", "programming"]);
+
+    const { id } = await preparer.prepare(goalId, undefined, coded);
+    store.updateSession(id, { status: "active" });
+    expect(sessionView(store, store.session(id), true).lesson!.checkQuestions.map(({ kind }) => kind)).toEqual(["explain", "figure"]);
+    const { itemIds } = (await preparer.practice(id)).assets as unknown as { itemIds: string[] };
+    expect(packs(itemIds)).toContain("plugin");
+    expect(packs(itemIds).filter((pack) => pack === "programming").length).toBeGreaterThan(itemIds.length / 2);
+  });
+
+  it("is never asked the plugin's alone: with no coding problem that holds, nothing is made, and it is said", async () => {
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m', ?, 'Code', 'Writes it', 0)", goalId);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m', ?)", coded);
+    failsProof = true;
+    expect(await (await post(`/api/goals/${slug}/assessments`, { kind: "checkpoint", milestoneId: "m" })).text()).toContain("event: error");
+    expect((await done(await post(`/api/concepts/${coded}/practice`, { count: 5, difficulty: 1 }))).items).toEqual([]);
+  });
+
+  it("doesn't tell the writer of the plugin's questions the learner had", async () => {
+    await post(`/api/concepts/${coded}/practice`, { count: 3, difficulty: 1 }).then(done);
+    const { user } = freshPracticePrompt(store, coded, 1, undefined)!;
+    expect(user).toContain("- Coding problem 1");
+    expect(user).not.toMatch(/interactive|Find square/);
+  });
+
+  it("has coding problems alone when the plugin has none to give, is off, or knows nothing of it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const made = async (concept = coded) => (await done(await post(`/api/concepts/${concept}/practice`, { count: 3, difficulty: 1 }))).items.map(({ pack }: { pack: string }) => pack);
+    expect(await made()).toEqual(["plugin", "programming", "programming"]);
+    expect(await made(store.addConcept(goalId, { title: "Loops", pack: "programming", masteryCriteria: "Writes one" }))).toEqual(["programming", "programming", "programming"]);
+    setPlugins({ store, host: new PluginHost([{ manifest, worker: "/nowhere.mjs" }]) });
+    expect(await made()).toEqual(["programming", "programming", "programming"]);
+    setPlugins({ store, host: new PluginHost([{ manifest, worker }]) });
+    setPluginOff(store, "chess", true);
+    expect(await made()).toEqual(["programming", "programming", "programming"]);
   });
 });
 
