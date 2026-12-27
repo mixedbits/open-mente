@@ -1,3 +1,4 @@
+import { response } from "./response.ts";
 import { theme } from "./theme.ts";
 import { controlStyles, quantity } from "@openmente/simulation-sdk/controls";
 import { replayTable } from "./lesson-table.ts";
@@ -92,6 +93,22 @@ openmente.onShow((root, shown) => {
   }
   if (!table.drill) {
     const { hand } = table;
+    if (shown.graded && shown.answer) {
+      const label = document.createElement("label");
+      label.className = "sim-controls";
+      const input = document.createElement("input");
+      const winner = /^street river /m.test(shown.block) && hand.game === "holdem";
+      label.textContent = winner ? "Winner (A, B or Tie)" : "Chips";
+      input.inputMode = winner ? "text" : "numeric";
+      input.maxLength = 10;
+      input.size = 8;
+      input.value = shown.answer.given ?? "";
+      input.disabled = !shown.answer.isOpen;
+      if (shown.answer.isOpen) input.oninput = () => openmente.give(response(winner, input.value));
+      label.append(input);
+      replayTable(root, hand, shown.dark, true, undefined, openmente.keep, undefined, [label]);
+      return;
+    }
     let kept = shown.kept;
     const lesson = () =>
       replayTable(root, hand, shown.dark, shown.graded, kept, openmente.keep, {

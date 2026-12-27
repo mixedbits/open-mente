@@ -39,7 +39,10 @@
         "poker pot odds",
         "river bluff catching",
         "river bluff catcher",
-        "holdem river decisions"
+        "holdem river decisions",
+        "poker call cost",
+        "poker hand rankings",
+        "omaha hi lo split pots"
       ]
     },
     "checks": true,

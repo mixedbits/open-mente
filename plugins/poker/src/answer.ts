@@ -4,6 +4,7 @@ import { build } from "./build.ts";
 import { equity, rangeEquity } from "./equity.ts";
 import { tables, inspect, callEv } from "./model.ts";
 import type { Exercise, PluginRequest } from "@openmente/plugin-sdk";
+import { questions, checkQuestion } from "./questions.ts";
 import { position } from "./position.ts";
 import { practice } from "./practice.ts";
 import { strategy } from "./strategy.ts";
@@ -108,11 +109,12 @@ export function answer(request: PluginRequest) {
       }
       case "exercises":
         if (request.kind !== "table" || request.task !== "river-decision" || request.count < 1) return [];
+        if (request.topics.some(topic => ["poker call cost", "poker hand rankings", "omaha hi lo split pots"].includes(topic)))
+          return questions(request.topics, request.avoid, request.count, request.difficulty);
         return request.avoid.includes(BLOCK) ? [] : [exercise];
       case "grade":
-        return request.kind === "table" && request.task === "river-decision" && request.description === KEY
-          ? grade(request.answer)
-          : null;
+        if (request.kind !== "table" || request.task !== "river-decision") return null;
+        return request.description === KEY ? grade(request.answer) : checkQuestion(request.description, request.answer);
       case "ask": {
         const data = request.data as { spot?: unknown; given?: unknown; action?: unknown; hand?: unknown } | null;
         if (request.kind !== "table") return null;

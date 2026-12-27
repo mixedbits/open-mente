@@ -203,3 +203,10 @@ Practice uses the same local rules, verified offline against PokerKit.
 To check a claim, put a separate line such as `Pot: 8`, `To match A: 4` or
 `Hand A: High card` after the fenced table. Each refers to its last frame.
 Free-form prose and strategic opinions are outside this check.
+
+### Graded hands
+
+The topics **poker call cost**, **poker hand rankings** and **omaha hi lo split pots**
+each have four exercises. Enter a whole chip count or A, B or Tie. Only the worker
+loads solutions. Regenerate them offline with PokerKit using
+`python3 scripts/questions.py`. Keep old keys and their answers stable for saved work.
