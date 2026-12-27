@@ -7,6 +7,8 @@
 
 I reviewed the prompt builders, model-call wrappers, pack generation, grading, tutor context assembly, prompt templates, and the local usage ledger (aggregate rows only; no learner content). No code changed.
 
+**Not inspected:** desktop shell, signing, updates, plugin sandboxing, network egress, browser rendering, database migrations, or live model quality. The ledger was read only through aggregate queries; no learner answers, prompts, or model outputs were inspected, and no live model calls were run for this audit.
+
 ## What the ledger says
 
 All-time: **1,738 calls, 15.2M tokens, $75.58**. Last 7 days: **7.62M tokens, $17.59**.

@@ -14,7 +14,7 @@ YYYY-MM-DD-<type>-<model-slug>.md
   - `lesson-quality-audit`
   - `security-audit`
   - `ux-audit`
-- `<model-slug>` — the model that performed the audit: its model ID, lowercased, with `/`, `:`, `.` and spaces replaced by `-`, and repeated hyphens collapsed. Do not include the provider unless the provider is part of the model ID.
+- `<model-slug>` — the model that performed the audit: the last segment of its model ID (the model name, without provider or vendor namespace), lowercased, with `/`, `:`, `.` and spaces replaced by `-`, and repeated hyphens collapsed. Do not include the provider.
 
 Examples:
 
