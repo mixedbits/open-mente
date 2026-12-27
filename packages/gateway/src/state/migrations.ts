@@ -1627,4 +1627,8 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE advisor_messages ADD COLUMN archived_at TEXT;
   `,
+  // A conversation in a research space put away, as one with a goal's tutor is.
+  `
+  ALTER TABLE space_messages ADD COLUMN archived_at TEXT;
+  `,
 ];
