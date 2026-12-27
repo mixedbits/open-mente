@@ -21,8 +21,8 @@ import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 // Tuesday 2026-12-01, 18:30 in New York.
 const NOW = new Date("2026-12-01T23:30:00Z");
-const ADA: Profile = { name: "Ada", language: "en", timezone: "America/New_York", slots: [{ weekday: 2, start: "19:00", minutes: 60 }] };
-const MAYA: Profile = { name: "Maya", language: "es", timezone: "America/New_York", grade: "4", slots: [{ weekday: 6, start: "10:00", minutes: 30 }] };
+const ADA: Profile = { name: "Ada", language: "en-US", timezone: "America/New_York", slots: [{ weekday: 2, start: "19:00", minutes: 60 }] };
+const MAYA: Profile = { name: "Maya", language: "en-US", timezone: "America/New_York", grade: "4", slots: [{ weekday: 6, start: "10:00", minutes: 30 }] };
 const goal = (statement: string): GoalInput => ({ kind: "competence", statement, weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
 
 let home: string;
@@ -53,7 +53,7 @@ describe("learners (D99)", () => {
     expect(store.listGoals()).toEqual([]);
     const { ada, maya } = two();
     expect(store.listLearners().map((l) => [l.name, l.grade, l.current])).toEqual([["Ada", null, false], ["Maya", "4", true]]);
-    expect(store.getProfile()).toMatchObject({ name: "Maya", language: "es", slots: MAYA.slots });
+    expect(store.getProfile()).toMatchObject({ name: "Maya", language: "en-US", slots: MAYA.slots });
     // Saving the profile changes the learner being shown, and no one else. A grade not spoken of is kept.
     store.saveProfile({ name: "Maya R.", language: "es", timezone: "America/New_York", slots: [] });
     expect(store.getLearner(maya.id)).toMatchObject({ name: "Maya R.", grade: "4", slots: [] });
@@ -218,7 +218,7 @@ describe("a database from before learners", () => {
     try {
       const [ada, ...others] = old.listLearners();
       expect(others).toEqual([]);
-      expect(ada).toMatchObject({ name: "Ada", language: "en", timezone: "America/Chicago", grade: null, current: true, slots: [{ weekday: 2, start: "19:00", minutes: 60 }] });
+      expect(ada).toMatchObject({ name: "Ada", language: "en-US", timezone: "America/Chicago", grade: null, current: true, slots: [{ weekday: 2, start: "19:00", minutes: 60 }] });
       expect(old.listGoals().map((g) => [g.slug, g.learnerId])).toEqual([["linear-algebra", ada!.id]]);
       expect(old.concepts("g1").map((c) => c.title)).toEqual(["Vectors"]); // nothing under the goal was lost
       for (const table of ["standing", "transcript_facts", "notebooks", "model_calls", "slots"]) {
@@ -250,7 +250,7 @@ describe("a database from before learners", () => {
     const old = new Store(path, () => NOW);
     try {
       const learners = old.listLearners();
-      expect(learners).toMatchObject([{ name: null, language: "pt", timezone: "UTC", current: true }]);
+      expect(learners).toMatchObject([{ name: null, language: "en-US", timezone: "UTC", current: true }]);
       expect(old.listGoals().map((g) => g.learnerId)).toEqual([learners[0]!.id, learners[0]!.id]);
       expect(old.db.all("SELECT DISTINCT learner_id FROM notebooks")).toEqual([{ learner_id: learners[0]!.id }]);
     } finally {

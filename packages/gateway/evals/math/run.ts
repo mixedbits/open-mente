@@ -32,7 +32,7 @@ const concepts = JSON.parse(await readFile(join(here, "concepts.json"), "utf8"))
 const goal: Goal = {
   id: "eval", learnerId: "eval", slug: "eval", kind: "competence", statement: "Build quantitative foundations", why: null, deadline: null, weeklyHours: 6,
   selfEstimate: null, selfEstimateNote: null, targetLevel: "proficient", targetNote: null, mode: "relaxed", integrity: "feedback",
-  language: "en", status: "active", createdAt: "", updatedAt: "",
+  language: "en-US", status: "active", createdAt: "", updatedAt: "",
 };
 const verifier = new Verifier();
 const streamer = createStreamer();
