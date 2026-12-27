@@ -8,7 +8,7 @@ import { sendPluginFrame } from "../../../packages/gateway/src/plugins/frame.ts"
 
 const dist = resolve("plugins/poker/dist");
 const engine = resolve(`plugins/poker/engine/${process.platform}-${process.arch}`, process.platform === "win32" ? "holdem.exe" : "holdem");
-const requireSolver = process.env.CHECK_SOLVER === "1" || (process.env.CHECK_SOLVER !== "0" && existsSync(engine));
+const requireSolver = process.env.CHECK_SOLVER === "1" || (process.env.CHECK_SOLVER !== "0" && existsSync(engine) && existsSync(resolve("plugins/poker/engine/cache")));
 const { manifest } = JSON.parse(readFileSync(dist + "/plugin.json", "utf8"));
 manifestSchema.parse(manifest);
 const host = new PluginHost([{ manifest, worker: dist + "/worker.mjs", frame: { file: dist + "/frame.js" } }]);

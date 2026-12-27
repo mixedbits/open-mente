@@ -30,7 +30,10 @@ const patterns: Record<string, Scripted> = {
 };
 const checkpoints = [...new Set([0.25, 0.5, 1].map((part) => Math.max(1, Math.round(hands * part))))];
 const mean = (xs: readonly number[]) => xs.reduce((sum, x) => sum + x, 0) / xs.length;
-const interval = (estimate: number, se: number | null) => (se === null ? null : [estimate - 1.96 * se, estimate + 1.96 * se]);
+/** Two-sided 95% Student t critical values for 1..30 degrees of freedom. */
+const T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042];
+const interval = (estimate: number, se: number | null, df: number | null) =>
+  se === null ? null : [estimate - (df === null ? 1.96 : T95[Math.min(Math.max(df, 1), 30) - 1]!) * se, estimate + (df === null ? 1.96 : T95[Math.min(Math.max(df, 1), 30) - 1]!) * se];
 
 for (const [pattern, play] of Object.entries(patterns)) {
   const blockRows: { seed: number; adaptive: number; standard: number; gain: number; pairedSE: number; prefixes: number[] }[] = [];
@@ -93,7 +96,6 @@ for (const [pattern, play] of Object.entries(patterns)) {
   const gain = sumDiff / totalHands;
   const pairedSE = Math.sqrt((squares / totalHands - gain * gain) / (totalHands - 1));
   const runSE = blocks > 1 ? Math.sqrt(mean(blockRows.map((row) => (row.gain - gain) ** 2)) / (blocks - 1)) : null;
-  const se = runSE ?? pairedSE;
   console.log(JSON.stringify({
     pattern,
     hands,
@@ -104,7 +106,7 @@ for (const [pattern, play] of Object.entries(patterns)) {
     gain,
     pairedSE,
     runSE,
-    ci95: interval(gain, se),
+    ci95: runSE === null ? interval(gain, pairedSE, null) : interval(gain, runSE, blocks - 1),
     runs: blockRows.map(({ seed: blockSeed, adaptive, standard, gain: blockGain, pairedSE: blockSE }) => ({
       seed: blockSeed,
       adaptive,
@@ -116,7 +118,7 @@ for (const [pattern, play] of Object.entries(patterns)) {
       const values = blockRows.map((row) => row.prefixes[i]!);
       const curve = mean(values);
       const curveSE = blocks > 1 ? Math.sqrt(mean(values.map((value) => (value - curve) ** 2)) / (blocks - 1)) : null;
-      return { hands: at, gain: curve, ci95: interval(curve, curveSE) };
+      return { hands: at, gain: curve, ci95: interval(curve, curveSE, blocks > 1 ? blocks - 1 : null) };
     }),
   }, null, 2));
 }

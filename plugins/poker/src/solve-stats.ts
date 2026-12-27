@@ -11,6 +11,8 @@ export interface SolveStats {
   version: 1;
   streets: StreetSolveStats[];
 }
+/** Each frame writes its own record under this prefix, so frames never overwrite one another's totals. */
+const RECORD_PREFIX = "solve-stats-";
 
 const STREETS = 4;
 const REASONS: readonly FallbackReason[] = ["no_solver", "unsupported", "timeout", "low_quality", "rejected", "calm", "budget"];
@@ -21,12 +23,22 @@ const REASON_NAMES: Record<FallbackReason, string> = {
   timeout: "timeout",
   low_quality: "low quality",
   rejected: "rejected mix",
-  calm: "lesson continuation",
+  calm: "long hand",
   budget: "out of time",
 };
 
 const count = (value: unknown): number => (Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0);
 const blankStreet = (): StreetSolveStats => ({ chart: 0, solver: 0, estimate: 0, reasons: {} });
+const mergeStats = (a: SolveStats, b: SolveStats): SolveStats => ({
+  version: 1,
+  streets: a.streets.map((sa, i) => {
+    const sb = b.streets[i] ?? blankStreet();
+    const reasons: Partial<Record<FallbackReason, number>> = { ...sa.reasons };
+    for (const reason of REASONS) if (sb.reasons[reason]) reasons[reason] = (reasons[reason] ?? 0) + sb.reasons[reason]!;
+    return { chart: sa.chart + sb.chart, solver: sa.solver + sb.solver, estimate: sa.estimate + sb.estimate, reasons };
+  }),
+});
+const newRecordId = () => `${RECORD_PREFIX}${Math.random().toString(36).slice(2, 10)}`;
 
 function readStreet(value: unknown): StreetSolveStats {
   const raw = (value ?? {}) as Partial<StreetSolveStats>;
@@ -99,26 +111,37 @@ interface Records {
   records(): Promise<{ id: string; at: string; data: unknown }[]>;
 }
 
-/** The plugin's own aggregate of opponent solves in real use, kept in one app record. */
-export function solveStats(app: Records) {
-  const ID = "solve-stats";
+/** The plugin's own aggregate of opponent solves in real use. A frame writes only its own
+ * record under RECORD_PREFIX; loading merges every frame's record, so no frame can overwrite
+ * another's counts. `id` is for tests. */
+export function solveStats(app: Records, id = newRecordId()) {
   let last: Promise<unknown> = Promise.resolve();
+  let own: SolveStats | undefined;
   const change = <T>(act: () => Promise<T>): Promise<T> => {
     const done = last.then(act, act);
     last = done.catch(() => {});
     return done;
   };
-  const read = async (): Promise<SolveStats> => {
-    const found = (await app.records()).find((each) => each.id === ID);
-    return readSolveStats(found?.data) ?? emptySolveStats();
-  };
+  const from = (records: { id: string; data: unknown }[]) =>
+    records.filter((each) => each.id.startsWith(RECORD_PREFIX)).reduce((sum, each) => {
+      const parsed = readSolveStats(each.data);
+      return parsed ? mergeStats(sum, parsed) : sum;
+    }, emptySolveStats());
+  const readOwn = async () => readSolveStats((await app.records()).find((each) => each.id === id)?.data) ?? emptySolveStats();
   return {
-    load: () => change(read),
+    load: () =>
+      change(async () => {
+        const records = await app.records();
+        own = readSolveStats(records.find((each) => each.id === id)?.data) ?? emptySolveStats();
+        return from(records);
+      }),
     add: (events: readonly SolveEvent[]) =>
       change(async () => {
-        const next = addSolveEvents(await read(), events);
-        app.record(ID, next);
-        return next;
+        if (!own) own = await readOwn();
+        own = addSolveEvents(own, events);
+        app.record(id, own);
+        const others = (await app.records()).filter((each) => each.id !== id);
+        return mergeStats(own, from(others));
       }),
   };
 }

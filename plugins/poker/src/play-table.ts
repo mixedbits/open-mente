@@ -32,6 +32,7 @@ const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}
 
 /** One for the page, however often the table is drawn: its changes wait for each other. */
 let past: ReturnType<typeof history> | undefined;
+const statsQueues = new WeakMap<object, ReturnType<typeof solveStats>>();
 
 /** A table for two against the plugin's opponent. The worker holds the rules; this draws what it says and sends the moves. */
 export function playTable(root: HTMLElement, dark: boolean, first: { action: string; [key: string]: unknown }, app: App, leave?: { text: string; act: () => void }, opened?: { session: string; page: number }) {
@@ -132,7 +133,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   main.append(opponent, state, controls, said, panel, aloud);
   past ??= history(app);
   const hands = past;
-  const stats = solveStats(app);
+  const queued = statsQueues.get(app);
+  const stats = queued ?? solveStats(app);
+  if (!queued) statsQueues.set(app, stats);
   let collected: SolveStats | undefined;
   let isOpen: "" | "stakes" | "hands" = opened ? "hands" : "";
   /** The session looked at, and how far down its hands; and whether to remove it is being asked. */

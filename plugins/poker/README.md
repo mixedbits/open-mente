@@ -64,10 +64,12 @@ an aggregate solve history with the plugin: local solves, charts, and fallback r
 without the cards or hands.
 
 GTO study shares a **4.4-second budget** per opponent response (inside the host’s six-second ask
-timeout): flop solves get 4.3 seconds, turn 2.1, river 1.5. The tutor’s quick solve gets 5.1 seconds;
-the explicit extended flop analysis gets 110 seconds. These limits live in `src/solver-limits.ts`.
-The fixed turn and river spots can be checked with `pnpm --filter @openmente/plugin-poker check:solver`
-from the repository root (it requires the native engine and fails on a fallback).
+timeout): per-street caps are preflop 1.35 seconds, flop 4.3, turn 2.1, river 1.5. The prompt tutor’s
+`solve-spot` tool gets 1.55 seconds (inside the host’s two-second tool timeout); background analysis
+gets 5.1 seconds and the explicit extended flop analysis 110 seconds. These limits live in
+`src/solver-limits.ts`. The fixed turn and river spots can be checked with
+`pnpm --filter @openmente/plugin-poker check:solver` from the repository root (it requires the native
+engine and fails on a fallback).
 
 GTO study approximates equilibrium in a restricted game. It has a few bet sizes, usually checks
 down the river in flop solves and estimates both players’ ranges from public actions for turn and
@@ -263,15 +265,16 @@ answer in time, stick to verifiable facts such as the price of a call. Multiway
 starts, antes and positions without a betting history are outside this model.
 Run `CHECK_SOLVER=1 node plugins/poker/scripts/play.mjs` from the repository root
 to verify a real background answer on a supported computer. Without `CHECK_SOLVER`, the
-browser check requires the native answer whenever the engine binary for that computer is
-present; set `CHECK_SOLVER=0` to allow a fallback on a computer without one.
+browser check requires the native answer whenever the engine binary and cache for that computer
+are present; set `CHECK_SOLVER=0` to allow a fallback even when the engine is present.
 
-Practice responses share a 4.4-second budget (flop 4.3 s, turn 2.1 s, river 1.5 s), inside the
-host's six-second ask timeout. The prompt tutor's quick solve gets 5.1 seconds and the explicit
-extended flop solve 110 seconds; the constants live in `src/solver-limits.ts` and their bounds
-are tested. `pnpm --filter @openmente/plugin-poker check:solver` from the repository root runs
-six fixed turn and river spots and fails if the native engine is missing, falls back, or misses
-the host limit.
+Practice responses share a 4.4-second budget (preflop 1.35 s, flop 4.3 s, turn 2.1 s, river 1.5 s),
+inside the host's six-second ask timeout. The prompt tutor's `solve-spot` tool gets 1.55 seconds
+(inside the host's two-second tool timeout); background analysis gets 5.1 seconds and the explicit
+extended flop solve 110 seconds. The constants live in `src/solver-limits.ts` and their bounds are
+tested. `pnpm --filter @openmente/plugin-poker check:solver` from the repository root runs six
+fixed turn and river spots and fails if the native engine is missing, falls back, or misses the
+response budget.
 
 ### Include river bets
 

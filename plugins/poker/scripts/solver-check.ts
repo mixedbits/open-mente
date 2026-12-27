@@ -17,7 +17,7 @@ for (const fixture of SOLVER_FIXTURES) {
   const started = performance.now();
   const result = await solverPlay(view, () => 0.4, false, started + RESPONSE_BUDGET_MS);
   const ms = Math.round(performance.now() - started);
-  const ok = result.method === "solver" && ms <= HOST_ASK_LIMIT_MS;
+  const ok = result.method === "solver" && ms <= RESPONSE_BUDGET_MS;
   if (!ok) failed++;
   rows.push({ name: fixture.name, street: fixture.street, method: result.method, move: result.move, ms });
   console.log(`${ok ? "ok" : "FAIL"} ${fixture.name}: street ${fixture.street}, ${result.method} ${result.move}, ${ms} ms`);
@@ -25,6 +25,6 @@ for (const fixture of SOLVER_FIXTURES) {
 const native = rows.filter((row) => row.method === "solver").length;
 console.log(`Native answers: ${native}/${rows.length}; max ${Math.max(...rows.map((row) => row.ms))} ms (budget ${RESPONSE_BUDGET_MS} ms, host ${HOST_ASK_LIMIT_MS} ms).`);
 if (failed) {
-  console.error(`${failed} fixture${failed === 1 ? "" : "s"} missed the native budget or fell back.`);
+  console.error(`${failed} fixture${failed === 1 ? "" : "s"} missed the ${RESPONSE_BUDGET_MS} ms budget or fell back.`);
   process.exit(1);
 }
