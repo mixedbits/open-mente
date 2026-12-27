@@ -226,8 +226,12 @@ function reference(asked: Asked, n: number): (string | number)[] {
       return [Math.max(...parts([...asked.s]).map((part) => part.join("")).filter((part) => others.has(part)).map(({ length }) => length))];
     }
     case "subset-sum": return [...new Set(parts(asked.a.slice(0, n)).map((part) => part.reduce((x, y) => x + y, 0)))].filter((sum) => sum && sum <= asked.target).sort((x, y) => x - y);
-    case "fib": return [[1, 1, 3, 5, 9, 15][asked.n]!];
-    case "fib-memo": return [2 * asked.n - 1];
+    case "fib": {
+      const made = (m: number): number[] => (m < 2 ? [m] : [m, ...made(m - 1), ...made(m - 2)]);
+      return [made(asked.n).filter((m) => n < 0 || m === n).length];
+    }
+    // Down to 1, then one more for each number that is looked up on the way back.
+    case "fib-memo": return [n < 0 ? 2 * asked.n - 1 : n === 0 || n >= asked.n - 1 ? 1 : 2];
     case "subsets": {
       const [x, y, z] = asked.s;
       return [`${x}${y}${z}`, `${x}${y}`, `${x}${z}`, x!].map(strings);
@@ -269,7 +273,7 @@ describe("questions that count", () => {
   it.each(Object.keys(NAMES) as Algorithm[])("%s: the answer is what plain code gives, and is graded so", (name) => {
     const all = found.get(name)!;
     for (const { block, answer: right, key } of all) {
-      const n = Number(/^ask: [a-z]+ (\d+)$/m.exec(block)?.[1] ?? 0);
+      const n = Number(/^ask: [a-z]+ (\d+)$/m.exec(block)?.[1] ?? -1);
       expect(right, block).toBe(reference(readBlock(block), n).join(" "));
       expect(grade(key, right), block).toMatchObject({ score: 1 });
       const { tiles, isSet } = questionIn(block);
@@ -296,9 +300,26 @@ describe("questions that count", () => {
     expect(new Set(set.map(({ block }) => readBlock(block).run)).size).toBe(5);
     const had: string[] = [];
     for (let i = 0; i < 6; i++) for (const { block } of ask(["fibonacci"], { avoid: had, difficulty: 1 + (i % 3) }, i + 1)) had.push(block);
-    // fib of 3 to 5 and fib-memo of 4 to 6: then there is no other.
-    expect(new Set(had).size).toBe(6);
-    expect(had).toHaveLength(6);
+    expect(new Set(had).size).toBe(had.length);
+    // When everything was asked, it is asked again.
+    for (let i = 0; i < 40; i++) had.push(...ask(["fibonacci"], { avoid: had, count: 5 }, i + 9).map(({ block }) => block));
+    expect(ask(["fibonacci"], { avoid: had })).toHaveLength(1);
+  });
+
+  it("can't be guessed from the kind of question", () => {
+    for (const [topic, run] of [["ring buffer", "queue"], ["linear probing", "hash-probing"], ["two pointers", "pair-sum"], ["coins", "coins"]]) {
+      const answers = Array.from({ length: 60 }, (_, i) => ask([topic!], {}, 31 * i + 5)[0]!.answer);
+      const most = Math.max(...answers.map((each) => answers.filter((other) => other === each).length));
+      expect(most, run).toBeLessThan(40);
+    }
+  });
+
+  it("a harder one goes further, and says how hard it is", () => {
+    for (const topic of ["quicksort", "merge sort", "insertion sort"]) for (const difficulty of [1, 2, 3]) for (let seed = 1; seed < 20; seed++) {
+      const [{ block, difficulty: hard }] = ask([topic], { difficulty }, seed) as [Exercise];
+      expect(hard, block).toBe(difficulty);
+      expect(Number(/^ask: pass (\d+)$/m.exec(block)![1])).toBeGreaterThanOrEqual(difficulty);
+    }
   });
 
   it("goes by the closest topic of a title", () => {
@@ -324,7 +345,7 @@ describe("questions that count", () => {
   });
 
   it("only the plugin writes them", () => {
-    const [{ block }] = ask(["heaps"]) as [Exercise];
+    const [{ block }] = ask(["binary heap"]) as [Exercise];
     const text = `\`\`\`interactive\n${block}\n\`\`\``;
     expect(answer({ id: 1, method: "check", place: "lesson", text } as PluginRequest)).toMatchObject({ ok: false, notes: [expect.stringContaining("leave it out")] });
     expect(answer({ id: 1, method: "read", kind: "run", text: block.replace(/^ask: .*$/m, "ask: order") })).toBeNull();

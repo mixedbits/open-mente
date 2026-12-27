@@ -264,6 +264,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
   };
 }
 
+const BRACKETS: Record<string, string> = { "(": "round bracket (", "[": "square bracket [", "{": "curly bracket {" };
 /** Where a question is answered: values pressed in their order, or a number. What is given goes to the app, and nothing is said of it. */
 function answerPanel(block: string, { given, isOpen }: NonNullable<Shown["answer"]>): { element: HTMLElement; measure(): void } {
   const { tiles, isSet } = questionIn(block);
@@ -290,7 +291,7 @@ function answerPanel(block: string, { given, isOpen }: NonNullable<Shown["answer
   const tray = Object.assign(document.createElement("div"), { className: "tray" });
   tray.setAttribute("role", "group");
   tray.setAttribute("aria-label", "To choose from");
-  const fill = (places: number[]) => answer.replaceChildren(...(places.length ? places.map((i) => made("b", tiles[i]!)) : [made("span", !isOpen ? "None" : isSet ? "Press each one that belongs." : "Press them in order. Press one again to take it back.")]));
+  const fill = (places: number[]) => answer.replaceChildren(...(places.length ? places.flatMap((i) => [made("b", tiles[i]!), " "]) : [made("span", !isOpen ? "None" : isSet ? "Press each one that belongs." : "Press them in order. Press one again to take it back.")]));
   const buttons = tiles.map((tile, i) => Object.assign(button(tile, () => {
     chosen = chosen.includes(i) ? chosen.filter((each) => each !== i) : [...chosen, i];
     drawAnswer();
@@ -300,6 +301,8 @@ function answerPanel(block: string, { given, isOpen }: NonNullable<Shown["answer
     fill(chosen);
     buttons.forEach((each, i) => each.setAttribute("aria-pressed", String(chosen.includes(i))));
   };
+  // A reader may pass over a bracket without a word.
+  buttons.forEach((each) => { const name = BRACKETS[each.textContent!]; if (name) each.setAttribute("aria-label", name); });
   tray.append(...buttons);
   element.append(heading, answer, ...(isOpen ? [tray] : []));
   drawAnswer();
