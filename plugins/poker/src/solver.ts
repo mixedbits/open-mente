@@ -1,3 +1,4 @@
+import { prepared } from "./prepared.ts";
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -72,6 +73,8 @@ function isTorn({ moves, pot }: Solved): boolean {
 
 /** Good play there, or nothing: with no solver for this computer, no decision there, or no good answer within `time` milliseconds. */
 export function solve(question: Question, time: number): Promise<Solved | undefined> {
+  const ready = prepared(question);
+  if (ready && ready.off <= FAR && !isTorn(ready)) return Promise.resolve(ready);
   const here = files();
   if (!here) return Promise.resolve(undefined);
   return new Promise((resolve) => {

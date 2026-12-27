@@ -31,7 +31,11 @@ export async function advice(block: string, step: number, time: number) {
   if (!solved) return null;
   const assumptions =
     "Heads-up Hold’em, effective stacks, ranges inferred from bets since the blinds. " +
-    (solved.street ? "Flop model checks down the river. " : "") +
+    (solved.street === 1 && solved.betsTo === 3
+      ? "Prepared flop with river betting. "
+      : solved.street
+        ? "Flop model checks down the river. "
+        : "") +
     (solved.rare < 0.1 ? "Rare line, uncertain ranges. " : "");
   const moves = solved.moves.map(
     (m) => `${m.move} ${(m.often * 100).toFixed(1)}% (${m.worth === null ? "unpriced" : m.worth.toFixed(2)})`,

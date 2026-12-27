@@ -43,3 +43,19 @@ hundredth of a chip bigger, or another system's program, can change it by a chip
 
 [postflop](https://github.com/ucsandman/postflop) (MIT, our fork’s commit `5fc7ee3d`), a solver by other people, checks it. On 114 hands of two rivers and a turn, with the same hands and bet sizes,
 postflop’s mix is worth at most 0.06 chips less than the best move here, in pots of 20 and 30, and 0.01 on average. Some are in `src/solver.test.ts`. That checks the solving, not the hands assumed.
+
+### Prepared flop results
+
+Run `python3 scripts/deep.py /path/to/GTOpen` from the plugin with a disposable
+checkout at the revision above. It builds an offline copy of the bridge that
+includes river bets and collects every available hand at the decision. The
+shipped executable stays on its interactive time budget. The deeper model uses
+a 75% pot river bet, with no raises on later streets. Its estimated gap must be
+under 2% of the pot. Timed runs can differ slightly.
+
+The examples cover the guide's pot-sized flop bet after a limp and two
+single-raised pots checked to the button on dry and two-tone boards. The lookup
+requires the same board ranks, suit relationships, action sequence and stack
+depth. It scales chip EV with the blinds. A different spot, an absent hand or
+an unreliable mix goes through the ordinary solver. The tutor distinguishes a
+prepared answer from a flop that checks down the river.
