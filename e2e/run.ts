@@ -3566,7 +3566,7 @@ try {
   await fetch(`${url}/api/goals`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind: "exam", statement: "Get a 5 on the AP Biology exam", weeklyHours: 5, targetLevel: "proficient", mode: "relaxed", language: "en" }),
+    body: JSON.stringify({ kind: "exam", statement: "Get a 5 on the AP Biology exam", weeklyHours: 5, targetLevel: "proficient", mode: "relaxed", language: "en-US" }),
   });
   await page.reload();
   await page.locator("nav").getByRole("button", { name: "Get a 5 on the AP Biology exam" }).click();
@@ -3585,7 +3585,7 @@ try {
     await fetch(`${url}/api/goals`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind: "competence", statement, weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" }),
+      body: JSON.stringify({ kind: "competence", statement, weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en-US" }),
     });
     await page.reload();
     await page.locator("nav").getByRole("button", { name: statement }).click();

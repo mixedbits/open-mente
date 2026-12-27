@@ -25,19 +25,7 @@ const zones: string[] = (() => {
   }
 })();
 
-const LANGUAGES = [
-  ["en", "English"],
-  ["es", "Español"],
-  ["pt", "Português"],
-  ["fr", "Français"],
-  ["de", "Deutsch"],
-  ["it", "Italiano"],
-  ["zh", "中文"],
-  ["ja", "日本語"],
-  ["ko", "한국어"],
-  ["hi", "हिन्दी"],
-  ["ar", "العربية"],
-] as const;
+const LANGUAGES = [["en-US", "English (United States)"]] as const;
 
 /** The longest note about a learner (as the gateway takes it). */
 const ABOUT_MAX = 1000;
@@ -73,9 +61,8 @@ interface Props {
 
 /** Onboarding step 2 (and later, settings): language, time zone, and when you can study. */
 export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Props) {
-  const browserLang = navigator.language.split("-")[0] ?? "en";
   const [name, setName] = useState(initial?.name ?? "");
-  const [language, setLanguage] = useState(initial?.language ?? (LANGUAGES.some(([c]) => c === browserLang) ? browserLang : "en"));
+  const [language, setLanguage] = useState<string>(initial?.language ?? LANGUAGES[0][0]);
   const [timezone, setTimezone] = useState(initial?.timezone ?? browserZone);
   const [grade, setGrade] = useState<Grade | "">(initial?.grade ?? "");
   const [about, setAbout] = useState(initial?.about ?? "");

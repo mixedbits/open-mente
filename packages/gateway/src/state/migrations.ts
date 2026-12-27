@@ -1618,4 +1618,9 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE assignment_questions ADD COLUMN grade TEXT;
   `,
+  // American English is the one language the app teaches in for now, by its full code: "en" left the spelling to the model.
+  `
+  UPDATE learners SET language = 'en-US';
+  UPDATE goals SET language = 'en-US';
+  `,
 ];
