@@ -235,7 +235,6 @@ export function restore(kept: unknown): Session {
     !isGame(s.game) ||
     typeof isButton !== "boolean" ||
     !isTexts(cards, 40, 2) ||
-    cards.length < (game === "27" ? 10 : cardsIn(game)) ||
     cards.length > cardsIn(game) ||
     new Set(cards).size !== cards.length ||
     cards.some((card) => !deck.includes(card)) ||
@@ -251,6 +250,8 @@ export function restore(kept: unknown): Session {
     throw Error("This table can't be read any more.");
   const from = s.from && { block: s.from.block, step: s.from.step };
   const spot = from && readSpot(from.block, from.step);
+  const expectedCards = game === "27" ? (spot ? 10 + 10 * (lastStreet(game) - spot.start.street) : 40) : cardsIn(game);
+  if (cards.length !== expectedCards) throw Error("This table can't be read any more.");
   const [stakes, next] = [s.deal.stakes, s.stakes].map((each) => (each === undefined ? undefined : stakesIn(each)));
   const deal: Deal = { game, isButton, cards, log, ...(spot ? { start: spot.start } : {}), ...(stakes ? { stakes } : {}) };
   const state = played(deal);

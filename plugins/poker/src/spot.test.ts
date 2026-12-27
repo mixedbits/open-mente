@@ -231,6 +231,7 @@ street draw1 deal="A:4:5s B:0"`;
   if (!/opponent showed/.test(reply.words)) for (const card of reply.game.deal.cards) if (!known.has(card)) expect(reply.block + reply.words).not.toMatch(new RegExp(`${card}(?![a-z])`));
   const saved = JSON.parse(JSON.stringify(reply.game)) as Session;
   expect(ask({ action: "resume", state: saved })!.game.deal.cards).toEqual(reply.game.deal.cards);
+  expect(ask({ action: "resume", state: { ...saved, deal: { ...saved.deal, cards: saved.deal.cards.slice(0, 10) } } })).toBeNull();
 });
 test("a partial Stud street still finds the player facing a bet or bring-in", () => {
   const bringIn = `kind: poker.table
