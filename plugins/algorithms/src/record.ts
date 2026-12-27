@@ -22,14 +22,14 @@ export interface Lists {
   /** The list in use, and the item in it. */
   lit?: { list: number; item?: number };
 }
-/** Nodes joined by links: a linked list, a search tree, a heap as a tree. */
+/** Nodes joined by links: a linked list, a search tree, a heap as a tree, a graph. */
 export interface Net {
-  as: "chain" | "tree" | "heap";
+  as: "chain" | "tree" | "heap" | "graph";
   name: string;
-  /** `id` stays with a node wherever it goes. In a chain `x` is its place; in the others `y` is its level, and `x` its place from the left in a tree, a share of the width in a heap. */
-  nodes: { id: number; value: number | string; x: number; y: number; mark?: Mark | undefined; note?: string }[];
+  /** `id` stays with a node wherever it goes. In a chain `x` is its place; in the others `y` is its level, and `x` its place from the left in a tree, a share of the width in a heap. In a graph both are shares of the room, and `isTaken` says what Dijkstra is done choosing, lit or not. */
+  nodes: { id: number; value: number | string; x: number; y: number; mark?: Mark | undefined; note?: string; isTaken?: boolean }[];
   /** `to` is null for a link to None, which stands at that side of a chain. */
-  links: { from: number; to: number | null; side?: "left" | "right"; mark?: Mark | undefined }[];
+  links: { from: number; to: number | null; side?: "left" | "right"; isOneWay?: boolean; weight?: number; mark?: Mark | undefined }[];
   /** The code's names for nodes; null for one that is None. */
   at?: Record<string, number | null>;
 }

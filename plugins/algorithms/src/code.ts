@@ -368,6 +368,58 @@ def pop(heap):
         heap[i], heap[child] = heap[child], heap[i]  #=sink
         i = child
     return least  #=done`,
+  bfs: `
+from collections import deque
+
+def bfs(graph, start):  #=start
+    order, seen = [], {start}
+    queue = deque([start])
+    while queue:
+        node = queue.popleft()  #=take
+        order.append(node)
+        for near in graph[node]:
+            if near not in seen:  #=look
+                seen.add(near)
+                queue.append(near)  #=add
+    return order  #=done`,
+  dfs: `
+def dfs(graph, node, order):  #=start
+    order.append(node)  #=visit
+    for near in graph[node]:
+        if near not in order:  #=look
+            dfs(graph, near, order)
+    return order  #=back`,
+  dijkstra: `
+from math import inf
+
+def dijkstra(graph, start):  #=start
+    dist = {node: inf for node in graph}
+    dist[start] = 0
+    left = list(graph)
+    while left:
+        node = min(left, key=dist.get)  #=nearest
+        if dist[node] == inf:
+            break  #=cut
+        left.remove(node)
+        for near, weight in graph[node]:
+            if dist[node] + weight < dist[near]:  #=compare
+                dist[near] = dist[node] + weight  #=better
+    return dist  #=done`,
+  "bellman-ford": `
+from math import inf
+
+def bellman_ford(nodes, edges, start):  #=start
+    dist = {node: inf for node in nodes}
+    dist[start] = 0
+    for _ in nodes:
+        changed = False  #=pass
+        for a, b, weight in edges:
+            if dist[a] + weight < dist[b]:  #=compare
+                dist[b] = dist[a] + weight  #=better
+                changed = True
+        if not changed:
+            return dist  #=done
+    return None  #=cycle`,
 };
 
 export type Algorithm = keyof typeof written;

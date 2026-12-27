@@ -46,6 +46,13 @@ function drawChain({ name, nodes, links, at = {} }: Net, most: number, y: number
   return { svg, height: 38 + BOX + 46 };
 }
 
+function circle({ id, value, mark }: Net["nodes"][number], { x, y }: Point, radius: number, c: Colors): string {
+  const [fill, edge] = mark === "lit" ? [c.lit, c.litEdge] : mark === "done" ? [c.done, c.doneEdge] : mark === "dim" ? [c.stage, c.edge] : [c.tile, c.edge];
+  const size = Math.min(15, (2 * radius - 6) / (0.62 * String(value).length));
+  return `<g data-k="n:${id}"><circle data-s="n:${id}" cx="${x}" cy="${y}" r="${radius}" fill="${fill}" stroke="${edge}" stroke-width="${mark === "lit" ? 2 : 1.3}"${mark === "dim" ? ' stroke-dasharray="2 3"' : ""}/>` +
+    `${text(x, y + size * 0.36, Math.round(size * 10) / 10, mark === "dim" ? c.muted : c.text, value, 'text-anchor="middle" font-weight="600"')}</g>`;
+}
+
 /** Circles, each under its parent. In a search tree no two are above each other: from the left they are in order. */
 function drawTree({ as, name, nodes, links }: Net, most: number, levels: number, y: number, width: number, c: Colors) {
   const isHeap = as === "heap";
@@ -61,29 +68,97 @@ function drawTree({ as, name, nodes, links }: Net, most: number, levels: number,
     const [a, b] = [points.get(from)!, points.get(to!)!];
     svg += `<path data-k="e:${from}-${to}" d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${c.muted}" stroke-width="1.6"/>`;
   }
-  for (const { id, value, mark, note } of nodes) {
+  for (const node of nodes) {
+    const { id, note } = node;
     const at = points.get(id)!;
-    const [fill, edge] = mark === "lit" ? [c.lit, c.litEdge] : mark === "done" ? [c.done, c.doneEdge] : mark === "dim" ? [c.stage, c.edge] : [c.tile, c.edge];
-    const size = Math.min(15, (2 * radius - 6) / (0.62 * String(value).length));
-    svg += `<g data-k="n:${id}"><circle data-s="n:${id}" cx="${at.x}" cy="${at.y}" r="${radius}" fill="${fill}" stroke="${edge}" stroke-width="${mark === "lit" ? 2 : 1.3}"${mark === "dim" ? ' stroke-dasharray="2 3"' : ""}/>` +
-      `${text(at.x, at.y + size * 0.36, Math.round(size * 10) / 10, mark === "dim" ? c.muted : c.text, value, 'text-anchor="middle" font-weight="600"')}</g>`;
+    svg += circle(node, at, radius, c);
     // Between the links to its children.
     if (note) svg += `<g data-k="h:${id}">${text(at.x, at.y + radius + 11, 11, c.accent, note, 'text-anchor="middle" font-weight="700"')}</g>`;
   }
   return { svg, height: 34 + Math.max(0, levels - 1) * gap + 32 };
 }
 
+/** Nodes in a ring, so that no edge goes through one, with their notes on its outside. */
+function drawGraph({ name, nodes, links }: Net, y: number, width: number, c: Colors) {
+  const radius = 17;
+  const hasNotes = nodes.some(({ note }) => note);
+  const [wide, high] = [Math.min(width, 440) - (hasNotes ? 100 : 44), 190];
+  const above = hasNotes ? 46 : 34;
+  const points = nodes.map(({ x, y: down }) => ({ x: width / 2 + (x - 0.5) * wide, y: y + above + down * high }));
+  const lines = links.map(({ from, to, isOneWay }) => {
+    const [a, b] = [points[from]!, points[to!]!];
+    const far = Math.hypot(b.x - a.x, b.y - a.y);
+    const [dx, dy] = [(b.x - a.x) / far, (b.y - a.y) / far];
+    // Two that go opposite ways lie side by side.
+    const aside = isOneWay && links.some((other) => other.from === to && other.to === from) ? 6 : 0;
+    const end = (at: Point, way: number) => ({ x: at.x + dx * way * (radius + 1) - dy * aside, y: at.y + dy * way * (radius + 1) + dx * aside });
+    return { from: end(a, 1), to: end(b, -1) };
+  });
+  let svg = text(3, y + 11, 12, c.muted, name, 'font-weight="600"');
+  links.forEach(({ from, to, mark, isOneWay }, i) => {
+    const color = mark === "lit" ? c.litEdge : mark === "done" ? c.doneEdge : c.edge;
+    const { from: a, to: b } = lines[i]!;
+    svg += `<g data-k="e:${from}-${to}">${isOneWay ? arrow(a, b, color) : `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${color}" stroke-width="1.8"/>`}</g>`;
+  });
+  // Each weight on its edge, or beside one that is too short, where it covers no node, arrowhead or other weight and is far from other edges.
+  const placed: Box[] = [];
+  links.forEach(({ weight, mark }, i) => {
+    if (weight === undefined) return;
+    const { from: a, to: b } = lines[i]!;
+    const [wideHalf, highHalf] = [4 + 3.6 * String(weight).length, 8];
+    const far = Math.hypot(b.x - a.x, b.y - a.y);
+    const [dx, dy] = [(b.x - a.x) / far, (b.y - a.y) / far];
+    const beside = wideHalf * Math.abs(dy) + highHalf * Math.abs(dx) + 2;
+    const others = [...placed, ...points.map(({ x, y: down }) => ({ x, y: down, wideHalf: radius, highHalf: radius }))];
+    const [best] = [0, 1, -1].flatMap((side) => [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82].map((share) => {
+      const box = { x: a.x + (b.x - a.x) * share - dy * side * beside, y: a.y + (b.y - a.y) * share + dx * side * beside, wideHalf, highHalf };
+      const covers = others.reduce((sum, other) => sum + covered(box, other), 0) + (side ? 0 : covered(box, { x: b.x - dx * 4, y: b.y - dy * 4, wideHalf: 4, highHalf: 4 }));
+      const room = Math.min(16, ...lines.flatMap((line, k) => (k === i ? [] : [apart(box, line.from, line.to)])));
+      return { box, score: room - (covers ? 100 + covers : 0) - (side ? 12 : 0) - Math.abs(share - 0.5) };
+    })).sort((one, other) => other.score - one.score);
+    const { box } = best!;
+    placed.push(box);
+    svg += `<rect data-w="${weight}" x="${box.x - wideHalf}" y="${box.y - highHalf}" width="${2 * wideHalf}" height="${2 * highHalf}" rx="5" fill="${c.stage}"/>${text(box.x, box.y + 4, 12, mark === "lit" ? c.accent : c.text, weight, 'text-anchor="middle" font-weight="600"')}`;
+  });
+  nodes.forEach((node, i) => {
+    const at = points[i]!;
+    svg += circle(node, at, radius, c);
+    if (!node.note) return;
+    // Out from the middle of the ring.
+    const [x, down] = [node.x - 0.5, node.y - 0.5];
+    const far = Math.hypot(x, down) || 1;
+    const side = Math.abs(x / far) < 0.3 ? "middle" : x < 0 ? "end" : "start";
+    svg += `<g data-k="h:${node.id}">${text(at.x + (x / far) * (radius + 5), at.y + (down / far) * (radius + 10) + 4, Math.min(13, 44 / node.note.length), c.accent, node.note, `text-anchor="${side}" font-weight="700"`)}</g>`;
+  });
+  return { svg, height: above + high + (hasNotes ? 40 : 28) };
+}
+interface Box extends Point { wideHalf: number; highHalf: number }
+/** How much of one box is under another. */
+const covered = (one: Box, other: Box) => Math.max(0, one.wideHalf + other.wideHalf - Math.abs(one.x - other.x)) * Math.max(0, one.highHalf + other.highHalf - Math.abs(one.y - other.y));
+/** How far a point is from a line between two others. */
+function apart(at: Point, from: Point, to: Point): number {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const share = Math.max(0, Math.min(1, ((at.x - from.x) * dx + (at.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(at.x - from.x - share * dx, at.y - from.y - share * dy);
+}
+
 /** `all` are those it must have the same room as. */
 export function drawNet(net: Net, all: Net[], y: number, width: number, c: Colors): { svg: string; height: number } {
+  if (net.as === "graph") return drawGraph(net, y, width, c);
   const most = Math.max(...all.map(({ nodes }) => nodes.length));
   return net.as === "chain" ? drawChain(net, most, y, width, c) : drawTree(net, most, 1 + Math.max(0, ...all.flatMap(({ nodes }) => nodes.map((node) => node.y))), y, width, c);
 }
 
-/** A list as its links, a tree as `8 (3 (1, -), 10)`: under each node its left and its right. An AVL tree's heights too: `8 [height 3]`. */
+/** A list as its links, a tree as `8 (3 (1, -), 10)`: under each node its left and its right. An AVL tree's heights too: `8 [height 3]`. A graph as its edges, and its distances: `A-B 4, B>C 2; A 0, B 4, C ∞`. */
 export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
   const node = (id: number | null) => nodes.find((each) => each.id === id);
   const said = (id: number | null) => node(id)?.value ?? "None";
   const names = Object.entries(at).map(([each, id]) => `, ${each} = ${said(id)}`).join("");
+  if (as === "graph") {
+    const edges = links.map(({ from, to, isOneWay, weight }) => `${said(from)}${isOneWay ? ">" : "-"}${said(to)}${weight === undefined ? "" : ` ${weight}`}`).join(", ");
+    const taken = nodes.filter(({ isTaken }) => isTaken).map(({ value }) => value).join(" ");
+    return `${name}: ${edges}${nodes.some(({ note }) => note) ? `; distances ${nodes.map(({ value, note }) => `${value} ${note}`).join(", ")}` : ""}${taken ? `; taken: ${taken}` : ""}.`;
+  }
   if (as === "chain") {
     const isOut = (id: number) => node(id)!.mark === "dim";
     const out = nodes.filter(({ id }) => isOut(id)).map(({ value }) => ` Out of it: ${value}.`).join("");

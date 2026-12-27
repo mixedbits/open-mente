@@ -35,13 +35,35 @@ def run(case):
     exec(compile(case["code"], "shown", "exec"), names)
     def trace(frame, event, _):
         if frame.f_code.co_filename != "shown": return None
-        if event == "line": lines.append(frame.f_lineno - 1)
+        if event == "line":
+            lines.append(frame.f_lineno - 1)
+            if "nodes" in asked: states.append(state(frame))
         return trace
+    def state(frame):
+        have = frame.f_locals
+        if kind == "bfs": return [list(have.get("queue", [])), list(have.get("order", []))]
+        if kind != "dfs": return ["∞" if n == float("inf") else str(n) for n in have.get("dist", {}).values()]
+        calls = []
+        while frame.f_code.co_name == "dfs":
+            calls.insert(0, frame.f_locals["node"])
+            frame = frame.f_back
+        return [calls, list(have["order"])]
+    states = []
     kind, seen, writes, after = asked["run"], None, None, None
     f = names.get(kind.replace("-", "_")) or names.get(kind + "_sort") or names.get("best_window") or names.get("matched")
     Whole.compared = 0
     sys.settrace(trace)
-    if kind in ("linked-list", "bst", "avl"):
+    if "nodes" in asked:
+        arcs = [(a, b, w) for e in asked["edges"] for a, b, w in [(e["from"], e["to"], e["weight"]), (e["to"], e["from"], e["weight"])][:1 if e["isOneWay"] else 2]]
+        nodes = asked["nodes"]
+        if kind == "bellman-ford": out = f(nodes, arcs, asked["start"])
+        else:
+            graph = {n: sorted(((b, w) for a, b, w in arcs if a == n), key=lambda each: nodes.index(each[0])) for n in nodes}
+            if kind != "dijkstra": graph = {n: [b for b, _ in near] for n, near in graph.items()}
+            out = f(graph, asked["start"], *([[]] if kind == "dfs" else []))
+        if isinstance(out, dict): out = ", ".join(f"{n} {d}" for n, d in out.items())
+        seen = states
+    elif kind in ("linked-list", "bst", "avl"):
         root, out, after = None, [], []
         for o in asked["operations"]:
             back = names[o["does"]](root, o["key"])

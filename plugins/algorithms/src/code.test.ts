@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NAMES, readBlock, type Asked } from "./block.ts";
 import { codeOf, namedLines, type Algorithm } from "./code.ts";
 import { freshBlock } from "./fresh.ts";
-import type { Net } from "./record.ts";
+import type { Net, Step } from "./record.ts";
 import { NAMES_AT_ONE, runOf } from "./runs.ts";
 
 /** The same numbers each time. */
@@ -35,6 +35,19 @@ const make: Record<Algorithm, () => string> = {
   bst: () => below(2) ? `input: ${words(["", "", "get ", "delete "], 9)}` : freshBlock("bst", () => below(1000) / 1000).replace(/^.*\n/, ""),
   avl: () => `input: ${some(12, 0, 30).join(" ")}`,
   heap: () => { let left = 0; return `input: ${some(12, 0, 12).map((key) => (left && below(5) < 2 ? (left--, "pop") : (left++, key))).join(" ")}`; },
+  bfs: () => graph("-"),
+  dfs: () => graph("-"),
+  dijkstra: () => graph("-", 0),
+  "bellman-ford": () => (below(2) ? freshBlock("bellman-ford", () => below(1000) / 1000).replace(/^.*\n/, "") : graph(">", -5)),
+};
+/** Small enough that some nodes can't be reached, and that some cycles add up to less than 0. */
+const graph = (way: string, least = 1) => {
+  const all = new Map<string, string>();
+  for (const pair of some(11, 0, 48)) {
+    const [a, b] = ["ABCDEFG"[pair % 7]!, "ABCDEFG"[Math.floor(pair / 7)]!];
+    if (a !== b && !all.has(a + b) && !all.has(b + a)) all.set(a + b, `${a}${below(3) ? way : ">"}${b}:${least + below(8)}`);
+  }
+  return `input: ${[...all.values(), "A>H:2"].join(" ")}\nstart: A`;
 };
 const words = (does: string[], to: number) => some(12, 0, to).map((key) => `${does[below(does.length)]}${key}`).join(" ");
 const hashed = () => `size: ${2 + below(6)}\ninput: ${some(12, 0, 14).map((key) => `${["", "put ", "get ", "delete "][below(4)]}${key}`).join(" ")}`;
@@ -100,10 +113,15 @@ describe.each(algorithms)("%s, against the Python shown beside it", (name) => {
       if (name === "queue") expect([counts["Put in"], counts["Taken out"]], about).toEqual([often("add"), often("take")]);
       if (name === "bst" || name === "avl") expect(counts["Keys looked at"], about).toBe(often("compare"));
       if (name === "avl") expect(counts["Rotations"], about).toBe(together("left", "right"));
+      if (["bfs", "dfs", "dijkstra", "bellman-ford"].includes(name)) expect(counts["Edges looked at"], about).toBe(together(...(name === "bfs" || name === "dfs" ? ["look"] : ["compare"])));
+      if (name === "bellman-ford") expect(counts["Passes"]).toBe(often("pass"));
       if (name === "heap") expect(counts["Swaps"], about).toBe(together("rise", "sink"));
       if (real.after) expect(real.after.map((_, k) => shapeOf(steps.findLast(({ doing }) => doing === k)!.net!)), `what each operation leaves of ${about}`).toEqual(real.after);
       // Each picture is of a state the code was in.
-      if (name === "hash-chaining") expect(steps.at(-1)!.lists!.lists).toEqual(real.seen![0]);
+      const cells = ({ rows }: Step) => rows.map((row) => row.cells.filter((cell) => cell !== null));
+      if (name === "bfs" || name === "dfs") expect(isWithin(withoutRepeats(steps.slice(1).map(cells)), withoutRepeats(real.seen!)), `the pictures of ${about}`).toBe(true);
+      else if (name === "dijkstra" || name === "bellman-ford") expect(isWithin(withoutRepeats(steps.map(({ net }) => net!.nodes.map(({ note }) => note))), withoutRepeats(real.seen!)), `the pictures of ${about}`).toBe(true);
+      else if (name === "hash-chaining") expect(steps.at(-1)!.lists!.lists).toEqual(real.seen![0]);
       else if (real.seen) expect(isWithin(withoutRepeats(steps.map(({ rows }) => (name === "heap" ? rows[0]!.cells.filter((cell) => cell !== null) : rows[0]!.cells))), withoutRepeats(real.seen)), `the pictures of ${about}`).toBe(true);
     });
   });

@@ -70,6 +70,19 @@ export function freshBlock(run: Algorithm, chance: () => number = Math.random): 
       }
       case "heap":
         return `input: ${each(6, 1, 99).join(" ")} pop pop`;
+      case "bfs":
+      case "dfs":
+      case "dijkstra":
+      case "bellman-ford": {
+        // Each node after the first is joined to one before it, so all are reached; and some more edges.
+        const names = [..."ABCDEF"].slice(0, run === "bellman-ford" ? 5 : 6);
+        const pairs = names.slice(1).map((to, i) => `${names[from(0, i)]}-${to}`);
+        const others = names.flatMap((a, i) => names.slice(i + 1).map((b) => `${a}-${b}`)).filter((pair) => !pairs.includes(pair));
+        const all = [...pairs, ...each(3, 0, others.length - 1).map((i) => others[i]!)];
+        const mixed = each(all.length, 0, all.length - 1).map((i) => all[i]!);
+        // One way from the earlier letter to the later there is no cycle, so a weight may be less than 0.
+        return `start: A\ninput: ${mixed.map((pair) => (run === "bellman-ford" ? `${pair.replace("-", ">")}:${from(-3, 9)}` : run === "dijkstra" ? `${pair}:${from(1, 9)}` : pair)).join(" ")}`;
+      }
       default:
         return `input: ${some(6, 1, 20).join(" ")}`;
     }

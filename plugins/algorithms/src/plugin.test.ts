@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { answer, trace } from "./answer.ts";
 import { NAMES, readBlock } from "./block.ts";
-import { picture } from "./picture.ts";
+import { picture, stateOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
 
 const { manifest } = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url), "utf8"));
@@ -24,6 +24,15 @@ describe("a figure's rows", () => {
     ["run: heap\ninput: 1 pop pop 2", /pop when the heap is empty/],
     ["run: avl\ninput: 1 delete 1", /can only put: not "delete"/],
     ["run: linked-list\ninput: 1 2 3 4 5 6 7", /At most 6 keys/],
+    ["run: bfs\ninput: A-B B-A", /two edges from B to A/],
+    ["run: bfs\ninput: A-B A>B", /two edges from A to B/],
+    ["run: dijkstra\ninput: A-B:-1", /from 0 to 99, not "-1"/],
+    ["run: bfs\ninput: A-B\nstart: C", /start is C/],
+    ["run: dfs\ninput: A-A", /to itself/],
+    ["run: bfs\ninput: AB, C--D", /isn't an edge/],
+    ["run: dijkstra\ninput: A-B 4 B-C 2", /"4" isn't an edge/],
+    ["run: bfs\ninput: A-B B-C C-D D-E E-F F-G G-H H-I", /not 8 between 9/],
+    ["run: bellman-ford\ninput: A-B B-C C-D D-E E-F F-G G-H", /not 14/],
     ["run: brackets\ninput: (a)", /1 to 14 brackets/],
     ["run: constructor\ninput: 1 2", /There is no run/],
     ["run: quick", /input: is missing/],
@@ -63,6 +72,27 @@ describe("what a model and a page are given", () => {
     const first = (block: string) => (answer({ id: 1, method: "still", kind: "run", description: { block } }) as { words: string }).words;
     expect(first("run: window-sum\nsize: 3\ninput: 2 1 5")).not.toContain("8");
     for (const run of ["hash-chaining", "hash-probing"]) expect(first(`run: ${run}\nsize: 7\ninput: 24`)).not.toMatch(/slot 3/i);
+  });
+
+  it("a graph's edges cross only where they must", () => {
+    const { nodes } = runOf(readBlock("run: bfs\ninput: A-B C-D E-F B-C D-E F-A")).steps[0]!.net!;
+    const far = (one: string, other: string) => { const [a, b] = [one, other].map((name) => nodes.find(({ value }) => value === name)!); return Math.hypot(a!.x - b!.x, a!.y - b!.y); };
+    for (const [one, other] of ["AB", "BC", "CD", "DE", "EF", "FA"]) expect(far(one!, other!)).toBeCloseTo(0.5);
+  });
+
+  it("a graph's weights cover neither each other nor a node", () => {
+    for (const block of ["run: bellman-ford\ninput: A>B:-10 B>C:-20 C>D:-30 D>E:-10 E>F:-10 F>G:-10 G>H:-10", "run: bellman-ford\ninput: S>A:12 A>S:-12 S>B:-20 B>A:-3 B>D:9 D>B:44 A>C:15 C>D:-22", "run: dijkstra\ninput: A-B:14 A-C:12 B-C:11 B-D:15 C-D:8 C-E:10 D-E:21 D-F:16 E-F:13"]) for (const width of [240, 300, 480]) {
+      const asked = readBlock(block);
+      const svg = picture(asked, runOf(asked), 0, width, false);
+      const boxes = [...svg.matchAll(/<rect data-w="[^"]+" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g), ...[...svg.matchAll(/cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)].map(([, x, y, r]) => [0, +x! - +r! + 4, +y! - +r! + 4, 2 * +r! - 8, 2 * +r! - 8])].map(([, x, y, wide, high]) => ({ x: +x!, y: +y!, wide: +wide!, high: +high! }));
+      boxes.forEach((a, i) => boxes.slice(0, i).forEach((b) => expect(a.x < b.x + b.wide && b.x < a.x + a.wide && a.y < b.y + b.high && b.y < a.y + a.high, `${block} at ${width}`).toBe(false)));
+    }
+  });
+
+  it("what Dijkstra has taken is told, also while it is looked at again", () => {
+    expect(trace("run: dijkstra\ninput: A-B")).toContain("Result: A 0, B 1");
+    const run = runOf(readBlock("run: dijkstra\ninput: A-B:0 A-C:0 B-C:0"));
+    expect(stateOf(run, run.steps.findLastIndex(({ say }) => say.endsWith("of A? No.")))).toContain("taken: A B C.");
   });
 
   it("a trace of a structure has it at its end", () => {
@@ -116,7 +146,7 @@ describe("what a model and a page are given", () => {
   });
 
   it("no node or number of a tree is cut off at the sides", () => {
-    for (const block of ["run: avl\ninput: 500 250 750 100 300 600 800 50 150 875 200 400", "run: bst\ninput: 101 102 103 104 105 106 107 108 109 110 111 112", "run: heap\ninput: 112 111 110 109 108 107 106 105 104 103 102 101"]) for (const width of [240, 300, 480]) {
+    for (const block of ["run: avl\ninput: 500 250 750 100 300 600 800 50 150 875 200 400", "run: bst\ninput: 101 102 103 104 105 106 107 108 109 110 111 112", "run: heap\ninput: 112 111 110 109 108 107 106 105 104 103 102 101", "run: dijkstra\ninput: a1-b22:99 b22-c33:99 c33-d44:99 d44>e55:99 e55>d44:1 e55-f66:9 f66-g77 g77-h88 h88-a1"]) for (const width of [240, 300, 480]) {
       const asked = readBlock(block);
       const run = runOf(asked);
       run.steps.forEach((_, i) => {
