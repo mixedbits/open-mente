@@ -210,7 +210,7 @@ function tableOf(deal: Deal, state: State, spot?: Spot): { block: string; steps:
   const show = (seat: Seat) => (isStud(game) ? (seat ? hidden(2) + cards[9] : cards.slice(0, 3).join("")) : seat ? "" : cards.slice(0, dealt).join(""));
   const seats = spot?.seats ?? ([0, 1] as const).map((seat) => ({ id: names[seat]!, stack }));
   const heading = spot ? spot.title : title;
-  const rows = ["kind: poker.table", ...(heading ? [`title: ${heading}`] : []), ...(spot ? [] : ["burn true"]), ...(game === "holdem" ? [] : [`game ${game}`]), ...seats.map(({ id, stack }) => `seat ${id} ${stack} ${id === you ? show(0) : id === them ? show(1) : ""}`.trim())];
+  const rows = ["kind: poker.table", ...(heading ? [`title: ${heading}`] : []), ...(game === "holdem" ? [] : [`game ${game}`]), ...seats.map(({ id, stack }) => `seat ${id} ${stack} ${id === you ? show(0) : id === them ? show(1) : ""}`.trim())];
   let shown: string[] = [];
   if (state.end) {
     const { isShown, won, high, low } = state.end;

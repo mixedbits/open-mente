@@ -101,8 +101,8 @@ Give the seat ID, starting stack and optional cards. Use T for ten. The first se
 The table tracks chips and validates the recording format. The writer supplies the action order,
 returns and awards. A successful replay alone cannot establish that every bet or payout was legal.
 
-Two rows save writing. `burn true` shows the burned cards. `pot 40` starts with chips already in the pot, so that a spot can begin on its
-own street with the whole board, without the streets before it:
+Every table shows its burned cards face down, and the row `burn false` hides them. `pot 40` starts with chips already in the pot, so
+that a spot can begin on its own street with the whole board, without the streets before it:
 
 ```interactive
 kind: poker.table

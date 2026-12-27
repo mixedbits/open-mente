@@ -1,7 +1,7 @@
 import { figureAt } from "@openmente/simulation-sdk/figures";
 import { readWidget } from "@openmente/plugin-sdk";
 import { createFigures } from "figurefactory";
-import { poker } from "figurefactory-poker";
+import { pokerWithBurns as poker } from "figurefactory-poker";
 import { rowsOf } from "./code.ts";
 import { position } from "./position.ts";
 
@@ -65,7 +65,8 @@ export function readTable(text: string): Table {
       if (name === "hand") coded = rowsOf(field[2]!);
     } else {
       if (!/^(game|pot|burn|seat|street)\s+\S/i.test(row)) throw Error("Use game, pot, burn, seat and street rows.");
-      script.push(row);
+      // FigureFactory leaves out a row whose name has a capital.
+      script.push(row.replace(/^\S+/, (name) => name.toLowerCase()));
     }
   }
   if (drill) {

@@ -39,5 +39,5 @@ export function rowsOf(code: string): string[] {
   });
   if (!isGame || !/^\d{1,9}$/.test(stack) || !streets.length || rows.includes(undefined) || [yours, theirs].some((cards) => cards !== "-" && !CARDS.test(cards))) throw Error("That hand's code can't be read. Copy it whole, with nothing changed.");
   const seat = (id: string, cards: string) => `seat ${id} ${stack}${cards === "-" ? "" : ` ${cards}`}`;
-  return ["burn true", ...(game === "holdem" ? [] : [`game ${game}`]), seat("You", yours), seat("Opponent", theirs), ...(rows as string[])];
+  return [...(game === "holdem" ? [] : [`game ${game}`]), seat("You", yours), seat("Opponent", theirs), ...(rows as string[])];
 }
