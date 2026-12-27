@@ -134,28 +134,28 @@ function mapLines(copy: Copy, firstPassage: number | null): string[] {
 
 /**
  * A block's mark in the open copy, by which a change names it (RT8): "{#12}", with its kind when it isn't a paragraph
- * ("{#3 heading}"), and "tutor" when its words are the tutor's, not the author's ("{#12 tutor}").
+ * ("{#3 heading}"; "{#3 heading 2}" with its level), and "tutor" when its words are the tutor's, not the author's ("{#12 tutor}").
  */
-export function blockMark(i: number, type: Block["type"], tutor = false): string {
-  const words = [`#${i}`, ...(type === "paragraph" ? [] : [type]), ...(tutor ? ["tutor"] : [])];
+export function blockMark(i: number, { type, level, tutor }: Pick<Block, "type" | "level" | "tutor">): string {
+  const words = [`#${i}`, ...(type === "paragraph" ? [] : [type]), ...(level ? [`${level}`] : []), ...(tutor ? ["tutor"] : [])];
   return `{${words.join(" ")}}`;
 }
 
 /** The blocks' marks in a text: a quote copied across two blocks is checked without them. */
-export const withoutMarks = (text: string) => text.replace(/\{#\d+(?: [a-z]+)*\} ?/g, "");
+export const withoutMarks = (text: string) => text.replace(/\{#\d+(?: [a-z0-9]+)*\} ?/g, "");
 
 /** A block's text as the open copy sends it: a "{#" of its own is spaced, so it can't be read as a block's mark. */
 const unmarked = (text: string) => text.replace(/\{#/g, "{ #");
 
 /** A section's text as the open copy is sent: each block on its own line after its mark. */
 function markedText(section: CopySection, blocks: Block[]): string {
-  return (section.blocks ?? []).map((i) => `${blockMark(i, blocks[i]!.type, blocks[i]!.tutor === true)} ${unmarked(clean(blocks[i]!.text))}`).join("\n");
+  return (section.blocks ?? []).map((i) => `${blockMark(i, blocks[i]!)} ${unmarked(clean(blocks[i]!.text))}`).join("\n");
 }
 
 /** A section's heading line, with its heading block's mark in the open copy. */
 function headingMark(section: CopySection, blocks: Block[] | null): string {
   const block = blocks?.[section.block];
-  return block?.type === "heading" ? ` ${blockMark(section.block, "heading")}` : "";
+  return block?.type === "heading" ? ` ${blockMark(section.block, block)}` : "";
 }
 
 /**

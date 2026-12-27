@@ -44,6 +44,10 @@ describe("a change asked for in the conversation", () => {
       "clean section 2",
       "remove the Persian",
       "please clean the text",
+      // Styling (MD1).
+      "Style this so it is easier to read",
+      "make the headings stand out",
+      "Can you format section 2?",
     ];
     for (const asked of changes) expect(asksForChange(asked), asked).toBe(true);
     // About the reading, not asking to change it: a change word inside a question, or anywhere but at the start.
@@ -69,6 +73,8 @@ describe("a change asked for in the conversation", () => {
       "How did they clean the data in section 2?",
       "The author wants to tidy up the argument",
       "Why is clean sleep hygiene important?",
+      "What style is this written in?",
+      "Is this easier to read than the original paper?",
     ];
     for (const asked of questions) expect(asksForChange(asked), asked).toBe(false);
     // A question that asks the tutor to do it is one.

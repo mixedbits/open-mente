@@ -462,3 +462,37 @@ describe("the learner's own edits (RT8)", () => {
     expect(cleanUp([p("The lamp.")], { op: "add", after: 0, type: "paragraph", text: "More." })).toMatch(/A clean-up leaves the author's words/);
   });
 });
+
+describe("styling a copy (MD1)", () => {
+  const p = (text: string, more: Partial<Block> = {}): Block => ({ type: "paragraph", text, ...more });
+  const bold = (from: number, to: number) => ({ from, to, as: "bold" as const });
+
+  it("styles words that stay the author's, and takes a style off", () => {
+    const one = change([p("Sleep helps memory.")], { op: "style", block: 0, text: "memory", as: "bold" });
+    expect(one).toEqual([p("Sleep helps memory.", { styles: [bold(12, 18)] })]);
+    expect(change(one as Block[], { op: "style", block: 0, text: "memory", as: "bold" })).toContain("already looks that way");
+    expect(change(one as Block[], { op: "style", block: 0, text: "helps memory", as: "plain" })).toEqual([p("Sleep helps memory.")]);
+    expect(change([p("Sleep.")], { op: "style", block: 0, text: "Slee", as: "bold" })).toContain("whole words");
+  });
+
+  it("gives a heading its level and an item its number, and drops them with the kind", () => {
+    expect(change([p("Results")], { op: "retype", block: 0, to: "heading", level: 2 })).toEqual([{ type: "heading", level: 2, text: "Results" }]);
+    expect(change([{ type: "heading", level: 2, text: "Results" }], { op: "retype", block: 0, to: "heading", level: 3 })).toEqual([{ type: "heading", level: 3, text: "Results" }]);
+    expect(change([{ type: "heading", level: 2, text: "Results" }], { op: "retype", block: 0, to: "heading", level: 2 })).toContain("already a heading of level 2");
+    expect(change([{ type: "heading", level: 2, text: "Results" }], { op: "retype", block: 0, to: "paragraph" })).toEqual([p("Results")]);
+    expect(change([p("One")], { op: "retype", block: 0, to: "item", number: 1 })).toEqual([{ type: "item", number: 1, text: "One" }]);
+  });
+
+  it("keeps styles on their words through splits, merges and edits", () => {
+    const styled = p("Term: sleep. Memory settles.", { styles: [bold(0, 5), bold(13, 19)] });
+    const parts = change([styled], { op: "split", block: 0, startsWith: "Memory" }) as Block[];
+    expect(parts).toEqual([p("Term: sleep.", { styles: [bold(0, 5)] }), p("Memory settles.", { styles: [bold(0, 6)] })]);
+    expect(change(parts, { op: "merge", blocks: [0, 1] })).toEqual([styled]);
+    expect(change([styled], { op: "remove_sentence", block: 0, sentence: "Memory settles." })).toEqual([p("Term: sleep.", { styles: [bold(0, 5)] })]);
+    expect(change([styled], { op: "edit", block: 0, text: "Term: rest. Memory settles." })).toEqual([p("Term: rest. Memory settles.", { styles: [bold(0, 5), bold(12, 18)], tutor: true })]);
+    // The same words with marks on some are the author's, styled.
+    expect(change([p("Sleep helps.")], { op: "edit", block: 0, text: "**Sleep** helps." })).toEqual([p("Sleep helps.", { styles: [bold(0, 5)] })]);
+    // Markdown in what the tutor writes is read; a link of its own isn't made.
+    expect(change([p("Old.")], { op: "edit", block: 0, text: "*New* [here](https://a.b)." })).toEqual([p("New here.", { styles: [{ from: 0, to: 3, as: "italic" }], tutor: true })]);
+  });
+});

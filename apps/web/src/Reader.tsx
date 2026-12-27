@@ -1,10 +1,12 @@
 import { HighlightNote } from "./HighlightNote.tsx";
 import { ConfirmButton } from "./Confirm.tsx";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from "react";
 import katex from "katex";
 import * as api from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
+import { BlockText, styledRun } from "./BlockText.tsx";
+import { CopyTextEditor } from "./CopyTextEditor.tsx";
 import { firstPageOf, PdfPages } from "./PdfPages.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
 import { NoteChoices } from "./NoteChoices.tsx";
@@ -114,6 +116,7 @@ function rendered(block: Snapshot["blocks"][number], spans: [number, number][] |
   } else pieces.push({ at: 0, text, formula: false });
 
   const plain = (t: string) => (math ? t.replaceAll("\\$", "$") : t);
+  const look = (from: number, to: number) => styledRun(text, block.styles, from, to, plain);
   const out: ReactNode[] = [];
   for (const p of pieces) {
     const end = p.at + p.text.length;
@@ -128,11 +131,11 @@ function rendered(block: Snapshot["blocks"][number], spans: [number, number][] |
       if (to <= pos || from >= end) continue;
       const a = Math.max(from, pos);
       const b = Math.min(to, end);
-      if (a > pos) out.push(plain(text.slice(pos, a)));
-      out.push(<mark key={`m${a}`}>{plain(text.slice(a, b))}</mark>);
+      if (a > pos) out.push(<Fragment key={pos}>{look(pos, a)}</Fragment>);
+      out.push(<mark key={`m${a}`}>{look(a, b)}</mark>);
       pos = b;
     }
-    if (pos < end) out.push(plain(text.slice(pos, end)));
+    if (pos < end) out.push(<Fragment key={pos}>{look(pos, end)}</Fragment>);
   }
   return out;
 }
@@ -285,6 +288,8 @@ export function Reader({
     return again?.quote ?? findAsked;
   })();
   const [undoing, setUndoing] = useState(false);
+  /** The text the learner pasted, being edited in place of the copy (MD1), and which copy it was read from. */
+  const [editing, setEditing] = useState<{ text: string; version: string } | null>(null);
   /** The old copy's changes offered to this one (RT4), and Make it on them under way. */
   const [replay, setReplay] = useState<ReplayOffer | null>(null);
   const [replaying, setReplaying] = useState(false);
@@ -310,8 +315,9 @@ export function Reader({
   useEffect(() => setBookmarkFallback(false), [goto?.seq, find]);
   const [frame, setFrame] = useState<OriginalControls | null>(null);
   /** The page as it looks is asked for; it shows when the copy has it. */
-  const [wantsOriginal, setWantsOriginal] = useState(opensAsOriginal);
-  const original = wantsOriginal && !!data?.snapshot.original;
+  const [wantsOriginal, setWantsOriginal] = useState<boolean | null>(null);
+  // The original of pasted text is only its first reading, before any edit: it shows when it is picked.
+  const original = !!data?.snapshot.original && (wantsOriginal ?? (data.snapshot.via === "link" && opensAsOriginal()));
   /** A course PDF kept with its file (GU1a) opens as its pages; **Text** shows the copy. */
   const [wantsPages, setWantsPages] = useState(true);
   const pages = (wantsPages || !!data?.snapshot.scan) && !!data?.snapshot.pdf;
@@ -484,7 +490,7 @@ export function Reader({
 
   // A marked passage that has your own words on it shows a note marker; pointing at it shows the
   // words, and clicking it opens the note (NB6). The passage's background is the reader's own mark.
-  const copyVersion = useMemo(() => (data ? `${data.source.id}:${fingerprint(data.snapshot.blocks.map((b) => b.text).join("\n"))}` : ""), [data]);
+  const copyVersion = useMemo(() => (data ? `${data.source.id}:${fingerprint(JSON.stringify(data.snapshot.blocks.map((b) => [b.type, b.level, b.text, b.styles])))}` : ""), [data]);
   const noteMarks = useNoteMarks(
     body,
     // A passage highlighted in this copy (it has its anchor) is reported when it can't be found any more.
@@ -578,6 +584,17 @@ export function Reader({
     setLastAdded(null);
     setSaid({ ok: true, text, undo: true });
     onCopyChanged?.();
+  }
+  async function editText() {
+    if (!data) return;
+    try {
+      setEditing(await api.getCopyText(data.source.id));
+      setViewing(null);
+      setVersionsOpen(false);
+      setPick(null);
+    } catch (e) {
+      setSaid({ ok: false, text: (e as Error).message });
+    }
   }
   /** Undo the last change, a restore too. */
   async function undo() {
@@ -725,6 +742,7 @@ export function Reader({
             </button>
           )}
           <span className="row-end">
+            {embedded && snapshot.via === "paste" && !original && !pages && !editing && <button type="button" className="btn ghost small" onClick={() => void editText()}>Edit text</button>}
             {!embedded && highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
             {source.url && <a {...appLink} className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open on the web</a>}
             {!embedded && notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
@@ -779,21 +797,28 @@ export function Reader({
         </p>
       )}
       {viewing && <VersionView version={viewing.version} blocks={viewing.blocks} busy={undoing} onRestore={() => void restore(viewing.version.id)} onClose={() => setViewing(null)} />}
-      <div className="panel reader-body" ref={body} hidden={original || pages || !!viewing}>
+      {editing && !viewing && (
+        <CopyTextEditor
+          text={editing.text}
+          onSave={async (text) => {
+            const saved = await api.putCopyText(source.id, text, editing.version);
+            changed(saved.snapshot, saved, "Your edit is saved");
+            setEditing(null);
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+      <div className="panel reader-body" ref={body} hidden={original || pages || !!viewing || !!editing}>
         {snapshot.blocks.map((b, i) => {
-          if (b.type === "table") return <ReaderTable key={i} className={at(i)} title={tutorTitle(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans) => rendered({ ...b, text }, spans)} />;
+          if (b.type === "table") return <ReaderTable key={i} className={at(i)} title={tutorTitle(i)} block={b} spans={marks.get(i)} mark={changeMark(i)} render={(text, spans, styles) => rendered({ ...b, text, ...(styles ? { styles } : {}) }, spans)} />;
           const text = (
             <>
               {changeMark(i)}
-              {rendered(b, marks.get(i))}
+              {rendered(b, marks.get(i), b.type !== "code")}
             </>
           );
           if (b.type === "figure") return <ReaderFigure key={i} className={at(i)} mark={changeMark(i)} block={b} sourceId={source.id} version={snapshot.retrievedAt} />;
-          if (b.type === "heading") return <h2 key={i} className={at(i)} title={tutorTitle(i)}>{text}</h2>;
-          if (b.type === "quote") return <blockquote key={i} className={at(i)} title={tutorTitle(i)}>{text}</blockquote>;
-          if (b.type === "code") return <pre key={i} className={at(i)} title={tutorTitle(i)}>{changeMark(i)}{rendered(b, marks.get(i), false)}</pre>;
-          if (b.type === "item") return <p key={i} className={`reader-item ${at(i) ?? ""}`} title={tutorTitle(i)}>{text}</p>;
-          return <p key={i} className={at(i)} title={tutorTitle(i)}>{text}</p>;
+          return <BlockText key={i} block={b} className={at(i)} title={tutorTitle(i)}>{text}</BlockText>;
         })}
       </div>
       {!pages && !viewing && (

@@ -6,6 +6,7 @@ import { MAX_PASSAGE, MAX_PASSAGES, removeHidden, visibleTex, withoutInvisible, 
 import { addSource, confirmSource, getSource, SourceInputSchema, type LibrarySource } from "./library.ts";
 import { isTooTangled, makeOriginal, pagePicture, type PageFiles, type SavedFile } from "./original.ts";
 import { download, DownloadError, webUrl, type Download, type Fetch } from "./safe-fetch.ts";
+import { readMarkdown, type Style } from "./markdown.ts";
 import { captionedTables, readTable, wordCount, type TableCell } from "./tables.ts";
 import { lineageIds } from "./copy-history.ts";
 
@@ -22,6 +23,13 @@ export interface Block {
   type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure" | "table";
   /** What it says. A table's is the table in Markdown, under its caption. */
   text: string;
+  /** Where its text is bold, italic, code or a link (MD1): places in `text`, which holds the words alone. */
+  styles?: Style[];
+  /** A heading's level in its Markdown, from 1; an item's depth in its list (none: 0) and its number (none: a bullet); code's language. */
+  level?: number;
+  depth?: number;
+  number?: number;
+  lang?: string;
   /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
   math?: true;
   /** A figure's image: its number among the copy's saved images (absent when it couldn't be saved). */
@@ -374,20 +382,8 @@ export function readArticle(html: string, url: string, timeoutMs = READ_TIMEOUT_
   });
 }
 
-/** Text the learner pasted, as blocks: a blank line starts a new paragraph (or each line, when there are no blank lines). */
-export function pastedBlocks(text: string): Block[] {
-  const unix = text.replace(/\r\n?/g, "\n").trim();
-  return unix
-    .split(/\n{2,}/.test(unix) ? /\n{2,}/ : /\n+/)
-    .map((p) => clean(p))
-    .filter(Boolean)
-    .slice(0, MAX_BLOCKS)
-    // A line written as a Markdown heading ("## Results") is a heading.
-    .map((p): Block => {
-      const h = /^#{1,6}\s+(\S.{0,200})$/.exec(p);
-      return h ? { type: "heading", text: h[1]!.replace(/\s+#+$/, "") } : { type: "paragraph", text: p };
-    });
-}
+/** Text the learner pasted, as blocks: read as Markdown (MD1). */
+export const pastedBlocks = (text: string): Block[] => readMarkdown(text).slice(0, MAX_BLOCKS);
 
 const MAX_IMAGES = 24;
 /** Fetches tried, however many fail, and how long all of them may take together. */

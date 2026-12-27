@@ -1,4 +1,5 @@
 import { blocksNamed, isPageFurniture, mainScript, scriptNamedBy, scriptsIn, tryChange, type ChangeOp } from "../library/copy-changes.ts";
+import { readInline } from "../library/markdown.ts";
 import type { Block } from "../library/reader.ts";
 import { isGeneralCleanUp } from "./clean-up.ts";
 
@@ -46,7 +47,14 @@ const STOP_WORDS = new Set([
   ...["here", "then", "than", "also", "some", "more", "most", "very", "just", "only", "out", "copy", "text", "document", "article", "part"],
   ...["parts", "section", "sections", "sentence", "sentences", "paragraph", "paragraphs", "block", "blocks", "word", "words", "bit", "take"],
 ]);
-const STRUCTURE_OPS: ReadonlySet<ChangeOp["op"]> = new Set(["move", "split", "merge", "retype", "join", "repair"]);
+/** Words that ask for the copy to look better, its words as they are (MD1): "style this so it's easier to read". */
+const STYLE_WORDS = new Set([
+  ...["style", "styles", "styling", "styled", "restyle", "bold", "italic", "italics", "italicize", "emphasis", "emphasize", "markdown"],
+  ...["readable", "readability", "legible", "easier", "scannable", "skimmable", "subheading", "subheadings", "title", "titles"],
+]);
+/** What styling may do: change what a block is, cut one where a heading or a list was run in, and style its words. */
+const STYLE_OPS: ReadonlySet<ChangeOp["op"]> = new Set(["style", "retype", "split"]);
+const STRUCTURE_OPS: ReadonlySet<ChangeOp["op"]> = new Set(["move", "split", "merge", "retype", "style", "join", "repair"]);
 
 /** A run of blocks, first and last. */
 type Range = { from: number; to: number };
@@ -69,6 +77,8 @@ export interface Allowance {
   adds: boolean;
   /** The copy's shape asked about. */
   structure: boolean;
+  /** The copy's looks asked about (MD1). */
+  styles: boolean;
   /** The request's own words for what it is about ("mood" in "the sentence about mood"). */
   content: string[];
   /** Where: the blocks of the whole copy, or of the sections the request names (or the one being read). */
@@ -88,7 +98,7 @@ export function allowanceFor(request: string, ranges: Range[], namesPlace: boole
   const words = wordsOf(request);
   const has = (set: ReadonlySet<string>) => words.some((w) => set.has(w));
   const scripts = new Set(words.map(scriptNamedBy).filter((s): s is string => s !== null));
-  const kindWords = [REMOVE_WORDS, FURNITURE_WORDS, REWORD_WORDS, PLACED_REWORD_WORDS, ADD_WORDS, STRUCTURE_WORDS, TRANSLATION_WORDS];
+  const kindWords = [REMOVE_WORDS, FURNITURE_WORDS, REWORD_WORDS, PLACED_REWORD_WORDS, ADD_WORDS, STRUCTURE_WORDS, STYLE_WORDS, TRANSLATION_WORDS];
   const content = words.filter((w) => w.length >= 3 && !STOP_WORDS.has(w) && !scriptNamedBy(w) && !kindWords.some((set) => set.has(w)));
   return {
     removes: has(REMOVE_WORDS),
@@ -100,6 +110,7 @@ export function allowanceFor(request: string, ranges: Range[], namesPlace: boole
     translates: has(TRANSLATE_WORDS),
     adds: has(ADD_WORDS),
     structure: has(STRUCTURE_WORDS),
+    styles: has(STYLE_WORDS),
     content,
     ranges,
     namesPlace,
@@ -133,6 +144,8 @@ function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy 
     case "remove_repeated":
       return allowance.removes && (allowance.namesPlace || allowance.furniture || mentions(allowance, op.text)) ? null : "kind";
     case "edit":
+      // The same words, styled.
+      if (allowance.styles && op.text !== undefined && !op.cell && readInline(op.text).text === blocks[op.block]?.text) return null;
       if (!allowance.rewords) return "kind";
       return editHeld(editBefore(op, blocks), op.text ?? op.caption ?? "", allowance) ? "claims" : null;
     case "add":
@@ -141,7 +154,7 @@ function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy 
     case "table":
       return tableHeld(op, allowance, blocks);
     default:
-      return STRUCTURE_OPS.has(op.op) && allowance.structure ? null : "kind";
+      return (STRUCTURE_OPS.has(op.op) && allowance.structure) || (STYLE_OPS.has(op.op) && allowance.styles) ? null : "kind";
   }
 }
 

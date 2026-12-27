@@ -73,6 +73,9 @@ function followOp(list: Followed[], op: ChangeOp): Followed[] {
       const changed = new Set(Array.from({ length: op.to! - op.from + 1 }, (_, k) => op.from! + k));
       return list.map((f) => (f.id !== null && changed.has(f.id) ? { ...f, changed: true } : f));
     }
+    case "style":
+      // Its words are as they were.
+      return list;
     default: {
       // Its text or kind changed in place: a run, a sentence, a join, a repair, a retype.
       const at = find(list, op.block);

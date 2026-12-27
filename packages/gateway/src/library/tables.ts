@@ -1,3 +1,4 @@
+import type { Style } from "./markdown.ts";
 import type { Block, DomNode } from "./reader.ts";
 
 /**
@@ -8,6 +9,8 @@ import type { Block, DomNode } from "./reader.ts";
 export interface TableCell {
   /** Its text, formulas as TeX; parts that stood on lines of their own are on lines of their own. */
   text: string;
+  /** Where its text is styled (MD1). */
+  styles?: Style[];
   header?: true;
   /** How many columns and rows it covers, when more than one. */
   columns?: number;

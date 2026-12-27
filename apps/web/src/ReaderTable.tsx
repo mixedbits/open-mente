@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { SnapshotBlock } from "./api.ts";
+import type { SnapshotBlock, TextStyle } from "./api.ts";
 import { bare, locate, type Anchor } from "./marks.ts";
 
 /**
@@ -88,14 +88,14 @@ export function ReaderTable({
   title?: string | undefined;
   /** A mark in the margin, when a change touched the table (RT3). */
   mark?: ReactNode;
-  render: (text: string, spans: Span[]) => ReactNode;
+  render: (text: string, spans: Span[], styles?: TextStyle[]) => ReactNode;
 }) {
   let next = 0;
   /** The next of the table's texts, with the part of each mark that is in it. */
-  const shown = (text: string) => {
+  const shown = (text: string, styles?: TextStyle[]) => {
     const start = next;
     next += text.length + 1;
-    return render(text, spans.map(([from, to]): Span => [from - start, to - start]).filter(([from, to]) => Math.max(from, 0) < Math.min(to, text.length)));
+    return render(text, spans.map(([from, to]): Span => [from - start, to - start]).filter(([from, to]) => Math.max(from, 0) < Math.min(to, text.length)), styles);
   };
   const caption = shown(block.caption ?? "");
   return (
@@ -111,7 +111,7 @@ export function ReaderTable({
                 const scope = r < (block.head ?? 0) ? "col" : "row";
                 return (
                   <Cell key={c} colSpan={cell.columns} rowSpan={cell.rows} scope={cell.header && scope}>
-                    {shown(cell.text)}
+                    {shown(cell.text, cell.styles)}
                   </Cell>
                 );
               })}
