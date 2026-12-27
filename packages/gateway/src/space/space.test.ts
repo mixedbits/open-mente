@@ -59,7 +59,7 @@ let prompts: string[];
 let systems: string[];
 let replies: unknown[];
 /** Something that happens while the model answers. */
-let onReply: (() => void) | undefined;
+let onReply: (() => void | Promise<void>) | undefined;
 /** When set, a reply is streamed in pieces of this many characters, and each piece is logged. */
 let pieces: number | null;
 let log: string[];
@@ -91,7 +91,7 @@ beforeEach(async () => {
         // The copies sent whole are a block of their own, at the start (RT1).
         prompts.push(typeof content === "string" ? content : content.map((c) => (c.type === "text" ? c.text : "")).join("\n\n"));
         systems.push(ctx.systemPrompt ?? "");
-        onReply?.();
+        await onReply?.();
         if (replies[0] === "__too_long__") {
           replies.shift();
           throw new Error("prompt is too long: 9000 tokens > 8000 maximum");
@@ -887,9 +887,19 @@ describe("research spaces (RS1)", () => {
     expect(prompts.at(-1)).not.toContain(put.archived[0]!.title);
     // A window that still shows the first conversation doesn't delete the second.
     expect((await send("DELETE", "", { shown: lastShown })).status).toBe(409);
+    // Nor puts it away unseen.
+    expect((await send("POST", "/archive", { shown: lastShown })).status).toBe(409);
+    expect((await send("POST", firstOne, { shown: lastShown })).status).toBe(409);
     const back = await send("POST", firstOne);
     expect(back.messages.at(-1)!.id).toBe(lastShown);
     expect(back.archived).toMatchObject([{ title: "A new thread?", questions: 1 }]);
+    // While the tutor answers the page, the conversation isn't put away.
+    let whileAnswering: number | undefined;
+    replies.push({ sentences: [{ text: "Meanwhile.", passage: null, quote: null }] });
+    onReply = async () => void (whileAnswering = (await send("POST", "/archive")).status);
+    await (await post(`/api/goals/${slug}/space/tutor`, { question: "Meanwhile?", stream: true })).text();
+    expect(whileAnswering).toBe(409);
+    expect((await send("GET")).messages.at(-1)!.text).toBe("Meanwhile.");
     // A turn stays with the conversation it was asked in, put away while the tutor answers.
     replies.push({ sentences: [{ text: "Late.", passage: null, quote: null }], goals: [{ title: "Learn to read papers", why: "It helps." }] });
     onReply = () => archiveSpace(store, store.getGoal(slug).id);

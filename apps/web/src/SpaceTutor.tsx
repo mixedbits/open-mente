@@ -139,6 +139,7 @@ function ArchivedMessage({ message: m, onRead }: { message: SpaceMessage; onRead
       {m.drawing && parseVectors(m.drawing) && <VectorDiagram spec={parseVectors(m.drawing)!} />}
       <ReplySketch sketch={m.sketch ?? null} lost={m.sketchLost === true} />
       <ReplyFigure figure={m.figure} />
+      <TutorArtworks works={m.artworks ?? []} onRequest />
       {m.goals.length > 0 && <ul>{m.goals.map((g, i) => <li key={i}><InlineText text={g.why ? `${g.title}: ${g.why}` : g.title} /></li>)}</ul>}
       {m.change?.made && <p className="hint">{m.change.undone ? "Undone: " : ""}{m.change.made.summary}</p>}
     </>
@@ -241,7 +242,13 @@ export function SpaceTutor({
     let live = true;
     api.getSpace(slug).then((v) => live && setView(v)).catch(() => {});
     setShowsEarlier(false);
-    api.spaceConversations(slug).then((c) => live && showConversation(c)).catch((e: Error) => live && setError(e.message));
+    api
+      .spaceConversations(slug)
+      .then((c) => {
+        if (!live) return;
+        setMessages(c.messages);
+        setArchived(c.archived);
+      }).catch((e: Error) => live && setError(e.message));
     // A turn left running is followed to its end (JB1); one that failed is said.
     api
       .getSpaceTurn(slug)
@@ -421,7 +428,8 @@ export function SpaceTutor({
     if (request.explain && !waiting && view?.ask) void send({ selection, explain: true });
     else {
       setAbout(selection);
-      input.current?.focus();
+      // Once the conversation is back, when the archived ones were showing.
+      requestAnimationFrame(() => input.current?.focus());
     }
   }, [request?.seq]);
 
@@ -515,10 +523,12 @@ export function SpaceTutor({
     setFailed(null);
     setError(null);
   }
+  /** The last message on the page: another window may have changed the conversation since. */
+  const lastShown = () => messages?.at(-1)?.id ?? null;
   const earlier = {
     read: (at: string) => api.archivedSpaceTutor(slug, at),
     goOn: async (at: string) => {
-      showConversation(await api.unarchiveSpaceTutor(slug, at));
+      showConversation(await api.unarchiveSpaceTutor(slug, at, lastShown()));
       onAnswered();
     },
     remove: async (at: string) => {
@@ -530,7 +540,7 @@ export function SpaceTutor({
   /** Put away, and a new one begun: nothing of it goes with the next question. */
   async function archive() {
     try {
-      showConversation(await api.archiveSpaceTutor(slug));
+      showConversation(await api.archiveSpaceTutor(slug, lastShown()));
       onAnswered();
     } catch (e) {
       setError((e as Error).message);
@@ -538,7 +548,7 @@ export function SpaceTutor({
   }
   async function startOver() {
     try {
-      showConversation({ messages: await api.clearSpaceTutor(slug, messages?.at(-1)?.id ?? null), archived });
+      showConversation({ messages: await api.clearSpaceTutor(slug, lastShown()), archived });
     } catch (e) {
       setError((e as Error).message);
     }

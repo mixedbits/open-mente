@@ -5,7 +5,7 @@ import { InlineText } from "./MathText.tsx";
 
 const dayOf = (at: string) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-/** What is done with the archived conversations: a goal's tutor's, or the advisor's. */
+/** What is done with the archived conversations: a goal's tutor's, a research space's, or the advisor's. */
 interface Archive<M> {
   read: (at: string) => Promise<M[]>;
   /** Go on with one; the one going on is put away in its place. */
@@ -14,7 +14,7 @@ interface Archive<M> {
   remove: (at: string) => Promise<api.ArchivedConversation[]>;
 }
 
-/** The conversations with a goal's tutor (AR1) or the advisor (AR2) that were archived: each to read, go on with, or delete. It stands where the conversation does. */
+/** The conversations with a goal's tutor (AR1), the advisor (AR2) or a research space's tutor (AR3) that were archived: each to read, go on with, or delete. It stands where the conversation does. */
 export function EarlierConversations<M extends { role: string; text: string }>({ archive, archived, show, busy, onClose }: { archive: Archive<M>; archived: api.ArchivedConversation[]; /** What a message says, as it is shown. */ show: (message: M) => ReactNode; /** The tutor is answering in the conversation going on, which can't be put away meanwhile. */ busy: boolean; onClose: () => void }) {
   const [reading, setReading] = useState<{ which: api.ArchivedConversation; messages: M[] } | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -972,7 +972,8 @@ build on these.
 
 ### As built (RN2a): the tutor beside the document
 - The conversation going on is one per space, with those archived beside it (AR3; `space_messages`, migration 31): a question with the passage
-  it was about, a reply with its sentences. `GET/POST/DELETE /api/goals/:id/space/tutor`.
+  it was about, a reply with its sentences. `GET/POST/DELETE /api/goals/:id/space/tutor`; `POST …/tutor/archive`
+  and `GET/POST/DELETE …/tutor/archive/:at` for those archived (read, go on with, delete).
 - A turn sends the tutor model: the level, the last eight turns (600 characters of each), the notebook's prompt (open
   questions first, while the notebook is readable by the tutor), the selected passage if any (it
   must be in the copy), and up to six passages in all picked by their words (D87) for the question and

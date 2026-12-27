@@ -284,11 +284,11 @@ export interface SpaceConversations {
 }
 const archivePath = (slug: string, at: string) => `${tutorPath(slug)}/archive/${encodeURIComponent(at)}`;
 export const spaceConversations = (slug: string) => call<SpaceConversations>(tutorPath(slug));
-/** Put the conversation away and begin a new one. */
-export const archiveSpaceTutor = (slug: string) => sendAs<SpaceConversations>("POST", `${tutorPath(slug)}/archive`, {});
+/** Put the conversation away and begin a new one. `shown`, here and to go on with one: the last message on the page, so one from another window is not put away unseen. */
+export const archiveSpaceTutor = (slug: string, shown: number | null) => sendAs<SpaceConversations>("POST", `${tutorPath(slug)}/archive`, { shown });
 export const archivedSpaceTutor = (slug: string, at: string) => call<{ messages: SpaceMessage[] }>(archivePath(slug, at)).then((r) => r.messages);
 /** Go on with one put away; the one going on is put away instead. */
-export const unarchiveSpaceTutor = (slug: string, at: string) => sendAs<SpaceConversations>("POST", archivePath(slug, at), {});
+export const unarchiveSpaceTutor = (slug: string, at: string, shown: number | null) => sendAs<SpaceConversations>("POST", archivePath(slug, at), { shown });
 export const deleteArchivedSpaceTutor = (slug: string, at: string) => sendAs<SpaceConversations>("DELETE", archivePath(slug, at), {});
 
 /** Start a space from a link, or from a document's text. No model is called. */

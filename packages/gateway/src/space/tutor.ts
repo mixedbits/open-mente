@@ -165,10 +165,14 @@ export function goalsSuggestedIn(store: Store, goalId: string): SuggestedGoal[] 
 }
 
 /** `shown`: the last message on the page that asks (null: none). When it isn't in the conversation going on, that is one the learner didn't see. */
-export function clearSpaceMessages(store: Store, goalId: string, shown?: number | null): void {
+function checkShown(store: Store, goalId: string, shown: number | null | undefined): void {
   const now = spaceMessages(store, goalId);
   const same = shown === undefined || (shown === null ? now.length === 0 : now.some((m) => m.id === shown));
-  if (!same) throw new StateError("conflict", "The conversation changed in another window, so nothing was deleted. Open this page again.");
+  if (!same) throw new StateError("conflict", "The conversation changed in another window, so nothing was done. Open this page again.");
+}
+
+export function clearSpaceMessages(store: Store, goalId: string, shown?: number | null): void {
+  checkShown(store, goalId, shown);
   store.db.run("DELETE FROM space_messages WHERE goal_id = ? AND archived_at IS NULL", goalId);
 }
 
@@ -184,23 +188,24 @@ export function archivedSpace(store: Store, goalId: string): ArchivedConversatio
 
 export function archivedSpaceMessages(store: Store, goalId: string, at: string): SpaceMessage[] {
   const messages = store.db.all<Row>(`${MESSAGES} AND archived_at = ? ORDER BY id`, goalId, at).map(message);
-  if (messages.length === 0) throw new StateError("not_found", "That conversation isn't there any more.");
+  if (messages.length === 0) throw new StateError("not_found", "That conversation isn't there anymore.");
   return messages;
 }
 
 /** Puts the conversation going on away, and leaves a new one; with none going on, nothing happens. */
-export function archiveSpace(store: Store, goalId: string, now: Date = new Date()): void {
+export function archiveSpace(store: Store, goalId: string, shown?: number | null): void {
+  checkShown(store, goalId, shown);
   // Its moment is its name: two in one instant would become one.
-  let at = now;
+  let at = new Date();
   while (store.db.get("SELECT 1 FROM space_messages WHERE goal_id = ? AND archived_at = ?", goalId, at.toISOString())) at = new Date(at.getTime() + 1);
   store.db.run("UPDATE space_messages SET archived_at = ? WHERE goal_id = ? AND archived_at IS NULL", at.toISOString(), goalId);
 }
 
 /** Goes on with an archived conversation; the one going on is put away in its place. */
-export function unarchiveSpace(store: Store, goalId: string, at: string): void {
+export function unarchiveSpace(store: Store, goalId: string, at: string, shown?: number | null): void {
   store.db.tx(() => {
     archivedSpaceMessages(store, goalId, at);
-    archiveSpace(store, goalId);
+    archiveSpace(store, goalId, shown);
     store.db.run("UPDATE space_messages SET archived_at = NULL WHERE goal_id = ? AND archived_at = ?", goalId, at);
   });
 }
@@ -588,7 +593,7 @@ export async function askTutor(
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => {
     // Kept with the conversation it was asked in, which another window may have put away meanwhile.
-    const archivedAt = store.db.get<{ archived_at: string | null }>("SELECT archived_at FROM space_messages WHERE id = ?", before)?.archived_at ?? null;
+    const archivedAt = store.db.get<{ archived_at: string | null }>("SELECT archived_at FROM space_messages WHERE id = ? AND goal_id = ?", before, goal.id)?.archived_at ?? null;
     return {
       asked: add(store, goal.id, "user", question, selection?.text ?? null, null, archivedAt),
       reply: add(store, goal.id, "tutor", sentences.map((s) => s.text).join(" ") || "(No answer could be shown.)", null, { sentences, dropped, ...sourcesLater(sentences, prompt), ...(goals.length ? { goals } : {}), ...(value.artworks?.length ? { artworks: value.artworks } : {}), ...(value.drawing ? { drawing: value.drawing } : {}), ...(sketch ? { sketch } : {}), ...(sketchLost ? { sketchLost: true } : {}), ...(figure ? { figure } : {}), ...(term && selection && input.explain ? { term, termSourceId: selection.sourceId } : {}), ...(change ? { change } : {}) }, archivedAt),

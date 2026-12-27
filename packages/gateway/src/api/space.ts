@@ -134,7 +134,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       await sourcesForReply(ctx, sources[1]!, Number(sources[2]));
       return true;
     }
-    if (archive && archiveRoute(ctx, method, archive[1]!, archive[2] && decodeURIComponent(archive[2]))) return true;
+    if (archive && (await archiveRoute(ctx, method, archive[1]!, archive[2] && decodeURIComponent(archive[2])))) return true;
     if (turn && method === "GET") {
       await followTurn(ctx, turn[1]!, Number(turn[2]));
       return true;
@@ -526,24 +526,29 @@ function sendTutorMessages({ store, res }: SpaceContext, goal: Goal): void {
   sendJson(res, 200, { messages: spaceMessages(store, goal.id), archived: archivedSpace(store, goal.id) });
 }
 
+const ShownSchema = z.object({ shown: z.number().int().nullable().optional() });
+
 /** DELETE /space/tutor — start the conversation over (a turn that failed is forgotten too). */
 async function clearTutorMessages({ store, req, res }: SpaceContext, goal: Goal): Promise<void> {
-  const { shown } = z.object({ shown: z.number().int().nullable().optional() }).parse(await readJsonBody(req));
+  const { shown } = ShownSchema.parse(await readJsonBody(req));
   clearSpaceMessages(store, goal.id, shown);
   tutorTurnsFor(store).forget(spaceConversation(goal.id));
   sendJson(res, 200, { messages: [] });
 }
 
 /** /space/tutor/archive and …/archive/:at (AR3). False when the method isn't one the route takes. No model is called. */
-function archiveRoute(ctx: SpaceContext, method: string, goalId: string, at: string | undefined): boolean {
-  const { store, res } = ctx;
+async function archiveRoute(ctx: SpaceContext, method: string, goalId: string, at: string | undefined): Promise<boolean> {
+  const { store, req, res } = ctx;
   const goal = spaceGoal(store, goalId);
   if (method === "GET" && at) {
     sendJson(res, 200, { messages: archivedSpaceMessages(store, goal.id, at) });
     return true;
   }
   if (method === "POST") {
-    at ? unarchiveSpace(store, goal.id, at) : archiveSpace(store, goal.id);
+    const { shown } = ShownSchema.parse(await readJsonBody(req));
+    // A question being answered, or waiting its turn, belongs to the conversation it was asked in.
+    if (tutorTurnsFor(store).busy(spaceConversation(goal.id))) throw new StateError("conflict", WAIT_FOR_TURN);
+    at ? unarchiveSpace(store, goal.id, at, shown) : archiveSpace(store, goal.id, shown);
     // A turn that failed was the other conversation's.
     tutorTurnsFor(store).forget(spaceConversation(goal.id));
   } else if (method === "DELETE" && at) deleteArchivedSpace(store, goal.id, at);
