@@ -39,7 +39,7 @@ function whatHappens(name: Algorithm, { steps }: Run, at: number): string {
     case "binary-search": {
       const step = after[0]!;
       const mid = step.rows[0]!.at!["mid"] ?? steps[at]!.rows[0]!.at!["mid"];
-      return step.line === lines.get("middle") ? `r0:${mid}` : step.line === lines.get("found") ? "It ends here" : step.line === lines.get("right") ? `After place ${mid}` : `Before place ${mid}`;
+      return step.line === lines.get("middle") ? `r0:${mid}` : step.line === lines.get("found") ? "Found: it stops" : step.line === lines.get("right") ? "lo moves above mid" : "hi moves below mid";
     }
     case "pair-sum":
       return after[1]!.line === lines.get("found") ? "That is the pair" : after[1]!.line === lines.get("up") ? "i moves up" : "j moves down";
@@ -104,6 +104,10 @@ describe("what is as good as the code's move", () => {
     expect([0, 1, 2, 3].filter((i) => isRight(selection, `r0:${i}`))).toEqual([1, 3]);
     const binary = first("run: binary-search\ninput: 1 2 3 4\ntarget: 4");
     expect([0, 1, 2, 3].filter((i) => isRight(binary, `r0:${i}`))).toEqual([1, 2]);
+  });
+  it("equal values may go in any of their places, though the code fills the last", () => {
+    const { decisions } = runOf(readBlock("run: counting\ninput: 2 1 2 2"));
+    expect(decisions.map((decision) => [0, 1, 2, 3].filter((i) => isRight(decision, `r2:${i}`)))).toEqual([[1, 2, 3], [1, 2], [0], [1]]);
   });
   it("a turn that was kept and makes no sense begins again", () => {
     const run = runOf(readBlock("run: insertion\ninput: 2 1"));

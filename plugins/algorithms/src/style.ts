@@ -18,10 +18,10 @@ export function style(dark: boolean): string {
   .todo{margin-bottom:10px}
   .todo [aria-current]{background:${c.lit};border-color:${c.litEdge};color:${c.text}}
   .run{flex:1 1 320px;min-width:0}
-  .bar{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px}
+  .bar{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;gap:8px}
   .bar button,.bar select{font:inherit;font-size:13px;font-weight:600;color:inherit;min-height:34px;border-radius:9px;cursor:pointer}
   .bar>button,.bar select{border:1px solid ${c.line};background:${c.surface};padding:0 10px;min-width:0;max-width:100%}
-  .bar select{flex:0 1 auto}
+  .bar select{flex:0 1 auto;width:auto;max-width:min(100%,24em)}
   .modes{display:flex;padding:2px;border-radius:10px;background:${c.stage};border:1px solid ${c.line}}
   .modes button{min-height:28px;padding:0 12px;border:0;border-radius:8px;background:none;color:${c.muted}}
   .modes [aria-pressed=true]{background:${c.surface};color:${c.text};box-shadow:0 0 0 1px ${c.line}}

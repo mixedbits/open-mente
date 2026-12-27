@@ -291,7 +291,10 @@ const SORTS: Record<Sort, (a: number[]) => { r: Recorder; out: number[] }> = {
     r.step("out", "Now each value's place can be read off its count. From the last one back, so equal values keep their order.", show({}));
     for (let i = a.length - 1; i >= 0; i--) {
       const x = a[i]!;
-      r.decide({ ask: `The ${x} at place ${i} of a is next. Where in out does it go? Tap the place.`, pick: "r2", right: `r2:${count[x]! - 1}`, rule: `count[${x}] says in how many places from the start this ${x} and all that go before it stand. It takes the last of those.` });
+      const less = a.filter((each) => each < x).length;
+      const others = a.flatMap((each, k) => (each === x && k < i ? [k] : [])).map((_, k) => `r2:${less + k}`);
+      r.decide({ ask: `The ${x} at place ${i} of a is next. Where in out does it go? Tap the place.`, pick: "r2", right: `r2:${count[x]! - 1}`, rule: `count[${x}] says in how many places from the start this ${x} and all that go before it stand. It takes the last of those.`,
+        ...(others.length ? { fine: others, note: "Just as sorted, but the code goes from the last one back, so equal values keep their order." } : {}) });
       const place = --count[x]!;
       out[place] = x;
       r.count("Writes to count");
@@ -337,7 +340,7 @@ function binarySearch(a: number[], target: number): Run {
       ...((hi - lo) % 2 ? { fine: [`r0:${mid + 1}`], note: "Just as near the middle, but the code rounds down." } : {}) });
     r.count("Values looked at");
     r.step("middle", `The middle of ${lo} and ${hi} is ${mid}. a[${mid}] is ${a[mid]}.`, [row("a", a, { lit: only(mid), dim }, { lo, mid, hi })]);
-    r.decide({ ask: `Where does the search for ${target} go on?`, options: [`Before place ${mid}`, "It ends here", `After place ${mid}`], right: a[mid] === target ? "It ends here" : a[mid]! < target ? `After place ${mid}` : `Before place ${mid}`, rule: "The values are sorted: none before this one is larger than it, and none after it is smaller." });
+    r.decide({ ask: `The target is ${target}, and a[${mid}] is ${a[mid]}. What does the code do?`, options: ["hi moves below mid", "Found: it stops", "lo moves above mid"], right: a[mid] === target ? "Found: it stops" : a[mid]! < target ? "lo moves above mid" : "hi moves below mid", rule: "If the two are equal, it is found. If not, the values are sorted, so the target can only be on one side of mid: the other side is left out." });
     if (a[mid] === target) {
       r.step("found", `${target} is at place ${mid}.`, [row("a", a, { done: only(mid), dim }, { mid })]);
       return { steps: r.steps, decisions: r.decisions, result: String(mid), todo };
@@ -479,10 +482,10 @@ const FULL = "Nowhere: it is full";
 function whereItEnds(table: (number | string | null)[], does: Operation["does"], key: number): Omit<Decision, "at"> {
   const slots = table.map((_, step) => (key + step) % table.length);
   const stop = slots.find((i) => table[i] === null || table[i] === key);
-  const rule = `Start at ${key} % ${table.length} and go right, round the end, until the key or an empty slot. A slot whose key was deleted doesn't end the search`;
+  const rule = `Start at ${key} % ${table.length} and go right, round the end, until the key or an empty slot. A slot whose key was deleted doesn't end the search. After every slot was looked at, it stops at the last`;
   if (does !== "put") return { ask: `Next: ${does} ${key}. At which slot does the search end? Tap it.`, pick: "r0", right: `r0:${stop ?? slots.at(-1)}`, rule: `${rule}.` };
   const free = stop !== undefined && table[stop] === key ? stop : slots.find((i) => table[i] === null || table[i] === GONE);
-  return { ask: `Next: put ${key}. Which slot is it in afterwards? Tap it.`, pick: "r0", options: [FULL], right: free === undefined ? FULL : `r0:${free}`, rule: `${rule}, but a new key takes the first slot that is empty or "gone".` };
+  return { ask: `Next: put ${key}. Which slot is it in afterwards? Tap it.`, pick: "r0", options: [FULL], right: free === undefined ? FULL : `r0:${free}`, rule: `${rule}. A new key then takes the first slot that was empty or "gone", if there was one.` };
 }
 function probing({ operations, size }: Extract<Asked, { size: number; operations: unknown }>): Run {
   const r = new Recorder("hash-probing", "Slots looked at");

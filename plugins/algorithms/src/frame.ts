@@ -1,5 +1,5 @@
 import { replay } from "@openmente/simulation-sdk";
-import { controlStyles, timeline } from "@openmente/simulation-sdk/controls";
+import { timeline } from "@openmente/simulation-sdk/controls";
 import { isPlayed, NAMES, readBlock } from "./block.ts";
 import { codeOf, type Algorithm } from "./code.ts";
 import { freshBlock } from "./fresh.ts";
@@ -27,7 +27,7 @@ function button(text: string, act: () => void): HTMLButtonElement {
 const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Draws one run, to watch or to work through. `again` puts another in its place. */
-function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: (block: string, kept: Kept) => void): () => void {
+function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: (block: string, kept: Kept) => void): { close(): void; remember(): void } {
   const { dark, graded } = shown;
   const asked = readBlock(block);
   const run = runOf(asked);
@@ -80,7 +80,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
   const own = block === shown.block ? {} : { block };
   const keep = (words: string) => openmente.keep({ ...own, mode: isPlay ? "play" : "watch", ...cursor.snapshot(), furthest, turn }, `An algorithms.run figure (${rows}). ${words}`);
 
-  const { element: playing, measure, draw: drawTurn, stop } = panel();
+  const { element: playing, measure, draw: drawTurn, stop, keepTurn } = panel();
   /** Room for the longest of what will be said and counted, so that what is pressed stays where it is. In a question, only for what is seen. */
   const makeRoom = () => {
     const seen = graded ? steps.slice(0, 1) : steps;
@@ -97,6 +97,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     const element = document.createElement("div");
     element.className = "turn";
     const ask = Object.assign(made("p", ""), { className: "ask", tabIndex: -1 });
+    ask.setAttribute("aria-live", "polite");
     const reply = Object.assign(document.createElement("div"), { className: "reply" });
     reply.setAttribute("role", "status");
     const said = made("p", "");
@@ -111,11 +112,12 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
       const decision = decisions[turn.at];
       keep(`${decision
         ? `The learner is making the moves, at ${turn.at + 1} of ${decisions.length}, ${turn.first} right at the first try. They are asked: ${decision.ask}${turn.tried.length ? ` They tried ${turn.tried.map((each) => nameOf(run, each)).join(", ")}: wrong.` : ""} Don't tell them the answer unless they ask for it: help them find it.`
-        : `The learner made all the moves: ${score()}`} ${wordsOf(run, place(turn))}`);
+        : `The learner has gone through all the moves: ${score()} The others took more tries, or they asked to be shown.`} ${wordsOf(run, place(turn))}`);
     };
     const act = (result: { turn: Turn; said: string }) => {
       const isOn = result.turn.at > turn.at;
       turn = result.turn;
+      furthest = Math.max(furthest, place(turn));
       said.textContent = result.said;
       said.classList.toggle("bad", !isOn);
       keepTurn();
@@ -184,12 +186,13 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
       };
       most(ask, (decision) => (ask.textContent = decision?.ask ?? "All done"));
       most(options, (decision) => options.replaceChildren(...choicesOf(decision)));
-      most(reply, (decision) => (said.textContent = decision ? `It is ${nameOf(run, decision.right)}. ${decision.rule} ${decision.note ?? ""}` : ""));
+      most(reply, (decision) => (said.textContent = decision ? [given(run, { ...turn, at: decisions.indexOf(decision) }).said, `Right. ${decision.note ?? ""}`, `Not that one. ${decision.rule}`].reduce((one, other) => (other.length > one.length ? other : one)) : ""));
       [ask.textContent, said.textContent] = now as [string, string];
     };
-    return { element, measure, draw: drawTurn, stop: () => window.clearTimeout(timer) };
+    return { element, measure, draw: drawTurn, keepTurn, stop: () => window.clearTimeout(timer) };
   }
 
+  const keepStep = () => keep(`The learner is at step ${cursor.index + 1} of ${steps.length}, and has seen ${furthest + 1 === steps.length ? "them all" : `none after step ${furthest + 1}`}. ${wordsOf(run, cursor.index)}`);
   if (!graded) {
     const bar = find(".bar");
     if (decisions.length) {
@@ -217,7 +220,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
       say.after(timeline("Step", cursor, () => {
         drawStep(cursor.index);
         furthest = Math.max(furthest, cursor.index);
-        keep(`The learner is at step ${cursor.index + 1} of ${steps.length}, and has seen ${furthest + 1 === steps.length ? "them all" : `none after step ${furthest + 1}`}. ${wordsOf(run, cursor.index)}`);
+        keepStep();
       }).element);
     }
   } else find(".bar").hidden = true;
@@ -236,9 +239,12 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     redraw();
   });
   sizes.observe(board);
-  return () => {
-    stop();
-    sizes.disconnect();
+  return {
+    close: () => {
+      stop();
+      sizes.disconnect();
+    },
+    remember: isPlay ? keepTurn : keepStep,
   };
 }
 
@@ -255,15 +261,15 @@ function keptBlock({ block }: Kept): string | null {
 
 openmente.onShow((root, shown) => {
   const kept = (shown.graded ? {} : shown.kept ?? {}) as Kept;
-  let close: () => void;
+  let now: ReturnType<typeof show> | undefined;
   const open = (block: string, from: Kept) => {
-    const focused = document.activeElement?.textContent;
-    close?.();
-    close = show(root, shown, block, from, (next, nextKept) => {
+    now?.close();
+    now = show(root, shown, block, from, (next, nextKept) => {
+      const pressed = document.activeElement!.textContent;
       open(next, nextKept);
-      // What was pressed is there again: the keyboard stays on it.
-      const same = [...root.querySelectorAll<HTMLElement>("button, select")].find((each) => each.textContent === (document.activeElement === document.body ? focused : ""));
-      same?.focus();
+      now!.remember();
+      // What was pressed is there again, and the keyboard stays on it; or else it goes to what is asked.
+      ([...root.querySelectorAll<HTMLElement>(".bar button, select")].find((each) => each.textContent === pressed) ?? root.querySelector<HTMLElement>(".ask"))?.focus({ preventScroll: true });
     });
   };
   const block = keptBlock(kept);

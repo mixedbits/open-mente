@@ -32,10 +32,11 @@ export function moved({ decisions }: Run, turn: Turn, move: string): { turn: Tur
 /** A cell or a list as the learner would name it. */
 export const nameOf = ({ steps }: Run, move: string): string => {
   const [, list, place] = /^(?:l(\d+)|r\d+:(\d+))$/.exec(move) ?? [];
-  return list ? `${steps[0]!.lists!.name === "buckets" ? "bucket" : "slot"} ${list}` : place ? `place ${place}` : move;
+  const { lists, rows } = steps[0]!;
+  return list ? `${lists!.name === "buckets" ? "bucket" : "slot"} ${list}` : place ? `${rows[0]!.name === "table" ? "slot" : "place"} ${place}` : `"${move}"`;
 };
 /** The answer, for who asks to be shown it: it doesn't count as theirs. */
 export function given(run: Run, turn: Turn): { turn: Turn; said: string } {
   const { right, rule } = run.decisions[turn.at]!;
-  return { turn: { ...turn, at: turn.at + 1, tried: [] }, said: `It is ${nameOf(run, right)}. ${rule}` };
+  return { turn: { ...turn, at: turn.at + 1, tried: [] }, said: `The answer: ${nameOf(run, right)}. ${rule}` };
 }
