@@ -14,7 +14,7 @@ export function deepControl(
   const table = readTable(block);
   if (table.drill || table.hand.frames[0]!.seats.length !== 2) return;
   const spot = spotAt(table.hand, table.hand.frames.length - 1, true);
-  if (!spot || spot.hand.includes("??") || spot.start.street !== 1 || spot.start.raises > 1) return;
+  if (!spot || spot.game !== "holdem" || spot.hand.includes("??") || spot.start.street !== 1 || spot.start.raises > 1) return;
   const [small, big] = spot.streets[0]!.words.map(move => Number(move.split(":p")[1]));
   if (!small || !big || small >= big || spot.streets[0]!.words.some(move => move.includes(":a"))) return;
   const note = made("small", "", "Up to two minutes. Uses several GB of memory.");
