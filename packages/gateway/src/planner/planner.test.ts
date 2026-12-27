@@ -128,6 +128,14 @@ describe("extractJson", () => {
     expect(() => extractJson("no json here")).toThrow(/no JSON/);
     expect(() => extractJson("```json\n{bad}\n```")).toThrow(/doesn't parse/);
   });
+
+  it("reads LaTeX written with one backslash, and leaves what was right alone", () => {
+    expect(extractJson(String.raw`{"a": "$\Theta(n)$, $\theta$, $\frac{1}{2}$ and $\upsilon$", "b": "One\nnew line, a \"quote\", $\\Omega$ and \u00e9"}`)).toEqual({ a: String.raw`$\Theta(n)$, $\theta$, $\frac{1}{2}$ and $\upsilon$`, b: 'One\nnew line, a "quote", $\\Omega$ and é' });
+    expect(extractJson(String.raw`{"a": "$\\theta$\tand a tab"}`)).toEqual({ a: "$\\theta$\tand a tab" });
+    expect(extractJson(String.raw`{"a": "$\nu = c/\lambda$ and $E = h\nu = hc$", "code": "a = 2\nu = 3"}`)).toEqual({ a: String.raw`$\nu = c/\lambda$ and $E = h\nu = hc$`, code: "a = 2\nu = 3" });
+    // Commands and patterns that begin as JSON's own escapes do, a quote escaped for nothing, and line breaks in code.
+    expect(extractJson(String.raw`{"a": "$\Theta \boldsymbol{v} \bigcup \rbrace \tfrac12 \nmid$", "re": "\b\d+\b", "say": "it\'s", "code": "x = 2\nu = x\ne = 3\n\ttotal = 1"}`)).toEqual({ a: String.raw`$\Theta \boldsymbol{v} \bigcup \rbrace \tfrac12 \nmid$`, re: String.raw`\b\d+\b`, say: "it's", code: "x = 2\nu = x\ne = 3\n\ttotal = 1" });
+  });
 });
 
 describe("time fit", () => {

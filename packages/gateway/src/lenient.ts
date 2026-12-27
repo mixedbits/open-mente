@@ -40,6 +40,10 @@ export const optionalText = (max: number) =>
 /** A list that keeps its first `max` items. */
 export const atMost = <T extends z.ZodType>(max: number, item: T) => z.array(item).transform((a) => a.slice(0, max));
 
+/** A rubric's points, up to `max`: a list, or one text whose lines or numbered points they are. */
+export const points = (max: number, item: z.ZodType<string, string>) =>
+  z.preprocess((all) => (typeof all === "string" ? all.split(/\n+|(?<=[.;:!?])\s+(?=\d[.)]\s)/).filter((point) => point.trim()) : all), atMost(max, item));
+
 /** A list whose items are kept when they parse and dropped when they don't, up to `max`. */
 export const validItems = <T extends z.ZodType>(max: number, item: T) =>
   z.array(z.unknown()).transform((a) =>

@@ -410,8 +410,8 @@ export function recordById(db: Db, id: number): BuildRecord | null {
 /** (A lesson guided by its reading is written by its own call, GU1b.) */
 const MAIN_PURPOSE: Partial<Record<RecordKind, readonly string[]>> = { lesson: ["lesson", "lesson_guided"], plan: ["plan"] };
 
-function promptOfStep(step: ModelStep): { system: string; user: string; pdf: boolean } {
-  return { system: step.system, user: step.messages.map((m) => m.text).join("\n\n"), pdf: !!step.pdf };
+function promptOfStep(step: ModelStep): { system: string; user: string; pdf: boolean; guided: boolean } {
+  return { system: step.system, user: step.messages.map((m) => m.text).join("\n\n"), pdf: !!step.pdf, guided: step.purpose === "lesson_guided" };
 }
 
 /** The calls marked as a main step's first (PX4), in order. */
@@ -420,11 +420,12 @@ function markedSteps(record: BuildRecord): ModelStep[] {
 }
 
 /**
- * A record's main step's prompt (PX3), as it was sent; `pdf`: a PDF was sent with it. A lesson's or a roadmap's: its
+ * A record's main step's prompt (PX3), as it was sent; `pdf`: a PDF was sent with it; `guided`: it
+ * asks for a guided lesson, whose answer has another form than a written one's. A lesson's or a roadmap's: its
  * first call for the kind's own purpose (the lesson's writer, the planner) that answered, else its first. Any other
  * kind's: the call marked as its main step's first (PX4). Null when it has none.
  */
-export function mainPromptOf(record: BuildRecord): { system: string; user: string; pdf: boolean } | null {
+export function mainPromptOf(record: BuildRecord): { system: string; user: string; pdf: boolean; guided: boolean } | null {
   const purpose = MAIN_PURPOSE[record.kind];
   if (!purpose) {
     const marked = markedSteps(record)[0];

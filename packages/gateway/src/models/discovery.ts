@@ -26,6 +26,9 @@ type Fetch = typeof fetch;
 /** Model ids that can't hold a tutoring conversation (embeddings, speech, images, moderation). */
 const NON_CHAT = /embed|tts|whisper|dall-e|moderation|transcribe|audio|realtime|image|search-preview/i;
 
+/** OpenRouter lists models that only take batch jobs (":batch") beside the others: a chat with one is refused. */
+const canChat = ({ endpoints }: Record<string, unknown>): boolean => !Array.isArray(endpoints) || endpoints.some((path) => String(path).endsWith("/chat/completions"));
+
 const TIMEOUT_MS = 8000;
 
 async function getJson(fetchImpl: Fetch, url: string, headers: Record<string, string>, label: string): Promise<unknown> {
@@ -122,7 +125,7 @@ export async function listModels(
       });
       models = arrayAt(body, "data").flatMap((m) => {
         const id = str(m.id);
-        return id ? [{ id, label: str(m.name) ?? id, ...thinkingOf(provider, m) }] : [];
+        return id && canChat(m) ? [{ id, label: str(m.name) ?? id, ...thinkingOf(provider, m) }] : [];
       });
       break;
     }

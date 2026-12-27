@@ -155,6 +155,15 @@ describe("listModels", () => {
     await listModels(resolveProvider("lmstudio")!, "lm-key", f);
     expect(seen).toEqual({ "8000": "Bearer om-key", "1234": undefined });
   });
+
+  it("leaves out OpenRouter's models that only take batch jobs", async () => {
+    const f = (async () => Response.json({ data: [
+      { id: "d/one", name: "One", endpoints: ["/api/v1/chat/completions", "/api/v1/messages"] },
+      { id: "d/one:batch", name: "One (batch)", endpoints: ["/api/v1/batches"] },
+      { id: "d/two", name: "Two" },
+    ] })) as unknown as typeof fetch;
+    expect((await listModels(resolveProvider("openrouter")!, "k", f)).map(({ id }) => id)).toEqual(["d/one", "d/two"]);
+  });
 });
 
 describe("detectExistingAccess", () => {
@@ -185,6 +194,9 @@ describe("failover", () => {
   it("builds role chains without duplicates", () => {
     expect(chainFor(config)).toEqual(["a/one", "b/two"]);
     expect(chainFor(config, "grader")).toEqual(["c/three", "a/one", "b/two"]);
+    // A batch model can't chat: a job set to one goes to the main model, and a main model that is one to the one it is a variant of.
+    expect(chainFor(ConfigSchema.parse({ models: { primary: "openrouter/d/one", roles: { tutor: "openrouter/e/two:batch" } } }), "tutor")).toEqual(["openrouter/d/one"]);
+    expect(chainFor(ConfigSchema.parse({ models: { primary: "openrouter/d/one:batch", roles: { grader: "openrouter/e/two:free" } } }), "grader")).toEqual(["openrouter/e/two:free", "openrouter/d/one"]);
   });
 
   it("falls back when a model fails before any output", async () => {

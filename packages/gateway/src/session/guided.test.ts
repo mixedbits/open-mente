@@ -155,6 +155,27 @@ describe("a guided lesson (GU1b)", () => {
     expect((await (await fetch(`${base}/api/sessions/${ready.id}/lesson-mode`)).json()).canSwitch).toBe(false);
   });
 
+  it("is read as a guided one when it is built again with the same prompt, whatever the concept's way is now", async () => {
+    keepReading();
+    asCsvCourse();
+    const first = await preparer.prepare(goal.id, undefined, conceptId);
+    const from = recordOfSession(store.db, first.id)!;
+    const { system, user } = mainPromptOf(from)!;
+    const again = () => preparer.build(goal.id, conceptId, null, () => {}, new AbortController().signal, { how: "same", fromRecordId: from.id, system, user: `${user}\nFocus on the base case.` });
+    const guided = { guided: true, sections: [], intro: GUIDED.read };
+    expect(((await again()).assets as unknown as SessionAssets).lesson).toMatchObject(guided);
+    // Its own prompt was sent, once.
+    expect(streamer.sent).toHaveLength(2);
+    expect(streamer.sent[1]).toMatchObject({ system, user: `${user}\nFocus on the base case.` });
+    setLessonMode(store, conceptId, "written");
+    expect(((await again()).assets as unknown as SessionAssets).lesson).toMatchObject(guided);
+    // Nor does it need the version it was taken from; but it does need its reading.
+    store.db.run("DELETE FROM build_records");
+    expect(((await again()).assets as unknown as SessionAssets).lesson).toMatchObject(guided);
+    store.db.run("DELETE FROM source_concepts");
+    await expect(again()).rejects.toThrow(/no longer has the reading/);
+  });
+
   it("asks again when the reply is short of what a lesson needs (no card)", async () => {
     keepReading();
     asCsvCourse();
@@ -486,6 +507,18 @@ describe("a lesson guided by a scan (GU3c)", () => {
 
       // Guided, it can be switched to written; and back, while a model sees the pictures.
       expect(await (await fetch(`${base}/api/sessions/${ready.id}/lesson-mode`)).json()).toMatchObject({ mode: "guided", guidable: true });
+
+      // Built again with the same prompt, it is sent the pictures again, without the lines that stand for them in the kept prompt.
+      const kept = recordOfSession(store.db, ready.id)!;
+      const again = () => preparer.build(goal.id, conceptId, null, () => {}, new AbortController().signal, { how: "same", fromRecordId: kept.id, ...mainPromptOf(kept)! });
+      await again();
+      expect((streamer.sent.at(-1)!.content as { type: string }[]).map((c) => c.type)).toEqual(["image", "image", "text"]);
+      expect(streamer.sent.at(-1)!.user).toBe(sent.user);
+      vision = false;
+      forgetVision();
+      await expect(again()).rejects.toThrow(/guided by a scan/);
+      vision = true;
+      forgetVision();
 
       // None of the tutor's models sees pictures: it isn't guided by the scan (a lesson is written instead), nor offered so.
       vision = false;

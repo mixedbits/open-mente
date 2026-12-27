@@ -22,13 +22,13 @@ import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
 import { generateLesson, lessonPrompt, type CheckQuestion, type VerifiedLesson } from "./lesson.ts";
 import { lengthFor, lessonMinutes } from "./lesson-length.ts";
-import { guidedReadings, lessonModeFor, writeGuidedLesson, type GuidedScans, type LessonMode } from "./guided.ts";
+import { asksForGuided, guidedReadings, hadPictures, lessonModeFor, writeGuidedLesson, type GuidedScans, type LessonMode } from "./guided.ts";
 import type { PromptOverrides } from "../prompts/overrides.ts";
 import type { LessonOptions } from "./lesson-prompt.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import { withUsage } from "../usage/scope.ts";
 import { withBuildRecord, type BuildStep } from "../models/build-record.ts";
-import { keepBatchRecord, keepRecord, recordById, recordOfSession } from "../state/build-records.ts";
+import { keepBatchRecord, keepRecord, mainPromptOf, recordById, recordOfSession } from "../state/build-records.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 
 export type PrepareProgress =
@@ -691,14 +691,21 @@ export class SessionPreparer {
         const own = sourcesFor(store, concept.id);
         assets.sources = own.sources.map(forSession);
         assets.reading = own.reading ? forSession(own.reading) : null;
-        // A lesson guided by its readings (GU1b) is only its frame; a prompt chosen to build again is a written lesson's.
+        // A lesson guided by its readings (GU1b) is only its frame; a prompt chosen to build again asks for the
+        // kind of lesson it was taken from, whatever the concept's is now.
         // (A lesson whose only reading is a scan no model of the tutor's can see is written instead, GU3c.)
-        const read = !prompt && lessonModeFor(store, goalId, concept.id).mode === "guided" ? await guidedScans(store, this.#deps.home, goalId, concept.id, llm.config, this.#deps.openrouter) : null;
+        const from = prompt?.fromRecordId ? recordById(store.db, prompt.fromRecordId) : null;
+        const guide = prompt ? asksForGuided(prompt) || (!!from && !!mainPromptOf(from)?.guided) : lessonModeFor(store, goalId, concept.id).mode === "guided";
+        const read = guide ? await guidedScans(store, this.#deps.home, goalId, concept.id, llm.config, this.#deps.openrouter) : null;
+        if (prompt && read) {
+          if (!guidedReadings(store, goalId, concept.id).length) throw new StateError("invalid", "This lesson no longer has the reading it was guided by: build it again with a fresh prompt.");
+          if (!read.readable || (hadPictures(prompt) && !read.scans)) throw new StateError("invalid", "This lesson was guided by a scan whose pages can't be shown to your tutor's models now: build it again with a fresh prompt.");
+        }
         const guided = !!read?.readable;
         const opts = lessonOptions(store, goal, concept, concepts, blueprint, own, guided);
         const proving = { ...llm, ...(this.#deps.verifier ? { verifier: this.#deps.verifier } : {}) };
         // Every step of writing it is recorded (PX1), and kept with it once it is saved.
-        const built = await withBuildRecord(async () => withFigureQuestion(proving, goal, concept, await (guided ? writeGuidedLesson(proving, goal, concept, opts, read!.scans) : generateLesson(proving, goal, concept, opts, prompt))));
+        const built = await withBuildRecord(async () => withFigureQuestion(proving, goal, concept, await (guided ? writeGuidedLesson(proving, goal, concept, opts, read!.scans, prompt) : generateLesson(proving, goal, concept, opts, prompt))));
         const { lesson, model } = built.value;
         steps = built.steps;
         stopIfCancelled();
