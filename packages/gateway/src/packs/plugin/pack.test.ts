@@ -33,7 +33,8 @@ const LESSON = { title: "Forks", intro: "Two things at once.", sections: [{ head
 /** As many coding problems as were asked for, and one of the few extra. */
 const coding = (prompt: string) => ({ items: Array.from({ length: Number(/Write (\d+) exercises/.exec(prompt)![1]) }, (_, n) => ({ type: "code", prompt: `Coding problem ${++written}, number ${n}.`, starter: "def f():\n    pass", reference: "def f():\n    return 1", tests: "assert f() == 1", solution: "Return it.", hints: [], difficulty: 1 })) });
 let written = 0;
-const verifier = { call: async (_: string, [code]: [string]) => ({ passed: code.includes("return") ? 3 : 0, total: 3 }) } as unknown as Verifier;
+let failsProof = false;
+const verifier = { call: async (_: string, [code]: [string]) => ({ passed: code.includes("return") && !failsProof ? 3 : 0, total: 3 }) } as unknown as Verifier;
 
 let calls = 0;
 const streamer: Streamer = {
@@ -151,6 +152,7 @@ describe("a programming concept, which has practice of its own (ALG5)", () => {
   const packs = (ids: string[]) => ids.map((id) => store.item(id).pack);
   beforeEach(() => {
     written = 0;
+    failsProof = false;
     coded = store.addConcept(goalId, { title: "Fork in code", pack: "programming", masteryCriteria: "Writes one" });
   });
 
@@ -173,6 +175,21 @@ describe("a programming concept, which has practice of its own (ALG5)", () => {
     const { itemIds } = (await preparer.practice(id)).assets as unknown as { itemIds: string[] };
     expect(packs(itemIds)).toContain("plugin");
     expect(packs(itemIds).filter((pack) => pack === "programming").length).toBeGreaterThan(itemIds.length / 2);
+  });
+
+  it("is never asked the plugin's alone: with no coding problem that holds, nothing is made, and it is said", async () => {
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m', ?, 'Code', 'Writes it', 0)", goalId);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m', ?)", coded);
+    failsProof = true;
+    expect(await (await post(`/api/goals/${slug}/assessments`, { kind: "checkpoint", milestoneId: "m" })).text()).toContain("event: error");
+    expect((await done(await post(`/api/concepts/${coded}/practice`, { count: 5, difficulty: 1 }))).items).toEqual([]);
+  });
+
+  it("doesn't tell the writer of the plugin's questions the learner had", async () => {
+    await post(`/api/concepts/${coded}/practice`, { count: 3, difficulty: 1 }).then(done);
+    const { user } = freshPracticePrompt(store, coded, 1, undefined)!;
+    expect(user).toContain("- Coding problem 1");
+    expect(user).not.toMatch(/interactive|Find square/);
   });
 
   it("has coding problems alone when the plugin has none to give, is off, or knows nothing of it", async () => {

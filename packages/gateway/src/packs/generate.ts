@@ -111,6 +111,9 @@ function aboutLearner(ctx: PromptContext): string {
   return line ? `\n\n${line}` : "";
 }
 
+/** What the learner had, for a writer not to repeat: a plugin's questions, each ending in its figure, are nothing it would write. */
+const notPlugins = (prompts: readonly string[] = []) => prompts.filter((prompt) => !/```interactive\n[^`]*```$/.test(prompt));
+
 /** What a round of writing asks for besides the concept: how many, of which types, what not to repeat. */
 interface RoundAsk {
   need: number;
@@ -183,7 +186,7 @@ function typesAsked<I extends BaseItem>(pack: Pack<I>, ctx: PromptContext, opts:
 export function practicePrompt<I extends BaseItem>(pack: Pack<I>, ctx: PromptContext, opts: GenerateOptions, overrides: PromptOverrides | undefined): PromptPair | null {
   if (pack.gather || pack.supply) return null;
   const system = practiceSystem(pack, opts.use, overrides);
-  const ask: RoundAsk = { need: opts.count, types: typesAsked(pack, ctx, opts), avoid: [...(opts.avoid ?? [])], gathered: null, round: 1, kept: [], system };
+  const ask: RoundAsk = { need: opts.count, types: typesAsked(pack, ctx, opts), avoid: notPlugins(opts.avoid), gathered: null, round: 1, kept: [], system };
   return madePrompt(pack, ctx, opts, ask);
 }
 
@@ -224,8 +227,8 @@ async function generate<I extends BaseItem>(
   const types = typesAsked(pack, ctx, opts);
   const verified: I[] = [];
   const rejected: Rejection[] = [];
-  const avoid = [...(opts.avoid ?? [])];
-  const seen = new Set(avoid.map(norm));
+  const avoid = notPlugins(opts.avoid);
+  const seen = new Set((opts.avoid ?? []).map(norm));
   let model: string | null = null;
 
   // Packs that work from real material (artworks) find it once, before any writing.

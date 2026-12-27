@@ -20,7 +20,7 @@ const PACKS: Record<string, Pack<BaseItem>> = {
   skill: skillPack as unknown as Pack<BaseItem>,
 };
 
-/** Not a subject: what the plugins set, for concepts of any subject without practice of its own. */
+/** Not a subject: what the plugins set, for concepts whose subject has no practice of its own, and among a programming concept's. */
 const fromPlugins = pluginPack as unknown as Pack<BaseItem>;
 
 /** The pack an item was made with (items store their pack id). */
@@ -65,6 +65,8 @@ export async function makeItems(
   // What a plugin didn't have, the concept's own pack writes.
   const { items: written, rejected, model } = await generateItems(pack, ctx, { ...opts, count: opts.count - set.length });
   const items = written.map((item) => ({ item, pack: pack.id, model }));
+  // A plugin's stand beside the pack's, not in their place: where none could be written, that is what the caller must see.
+  if (!items.length) return { items, rejected, model };
   // One of a plugin's, then two of the pack's.
   set.forEach((item, i) => items.splice(3 * i, 0, { item, pack: fromPlugins.id, model: null }));
   return { items, rejected, model };
