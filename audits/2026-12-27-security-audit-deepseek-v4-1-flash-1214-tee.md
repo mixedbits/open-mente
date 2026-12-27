@@ -27,7 +27,7 @@ The remaining weaknesses are concentrated in **trust labelling at the prompt bou
 | 1 | Grading prompts do not consistently treat learner answers and rubric material as untrusted data | High |
 | 2 | Session tutor puts lesson-derived text and the full editable lesson into the system prompt | High |
 | 3 | Saved provider API keys can be reused with a caller-supplied `baseUrl` | Medium |
-| 4 | Phone links still transport the page and key over plain HTTP on the LAN | Medium (accepted in D78) |
+| 4 | Phone page is served over plain HTTP on the LAN, allowing an active attacker to alter the script and recover the link key | Medium (accepted in D78) |
 | 5 | Official plugins run as user processes without OS-level filesystem confinement | Medium trust assumption |
 | 6 | Launch token appears in URLs for element routes | Low / hardening |
 | 7 | No dedicated prompt-injection regression or evaluation suite | Low / assurance |
@@ -188,7 +188,7 @@ This is not directly reachable by prompt injection because it requires local API
 
 ---
 
-### 4. Medium (accepted) — Phone links transport the page and encryption key over plain HTTP on the LAN
+### 4. Medium (accepted) — Phone page is served over plain HTTP on the LAN
 
 **Evidence**
 
