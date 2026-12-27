@@ -274,4 +274,6 @@ openmente.onShow((root, shown) => {
   };
   const block = keptBlock(kept);
   open(block ?? shown.block, block || !kept.block ? kept : {});
+  // One opened by itself is what the learner is at, also before they press anything, so the tutor is told. What was kept before stays.
+  if (shown.started && !shown.kept) now!.remember();
 });
