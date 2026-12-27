@@ -137,6 +137,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   let deepRow: HTMLElement | undefined;
   let isBusy = false;
   let wasPicking = false;
+  let shown: { level: Level; game: Reply["game"] } | undefined;
   const leaving = () => (leave ? [button(leave.text, leave.act)] : []);
 
   /** The buttons are made anew: the keyboard goes on from the main one, never from Fold, or from the cards to choose, or the list of games it was on. */
@@ -189,8 +190,14 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       if (!main.isConnected) return;
       opponent.open = false;
       method.textContent = "";
+      if (shown) {
+        for (const input of inputs) {
+          input.disabled = false;
+          input.checked = input.value === shown.level;
+        }
+      }
       status.textContent = (error as Error).message;
-      offer(hadFocus, row("moves", button("Try again", () => void send(action, game, more), "main"), ...(action === "resume" && !leave ? [button("New table", () => void send("deal"))] : []), ...leaving()));
+      offer(hadFocus || !!selected, row("moves", button("Try again", () => void send(action, game, more), "main"), ...(action === "resume" && !leave ? [button("New table", () => void send("deal"))] : []), ...leaving()));
     } finally {
       clearTimeout(thinking);
       isBusy = false;
@@ -375,6 +382,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     opponent.hidden = game.deal.game !== "holdem";
     if (opponent.hidden) opponent.open = false;
     const level = game.level ?? "standard";
+    shown = { level, game };
     current.textContent = "Opponent · " + levels[level];
     const samples = game.reads ? game.reads.pre.leads + game.reads.pre.faced + game.reads.post.leads + game.reads.post.faced : 0;
     method.textContent = level === "adaptive"

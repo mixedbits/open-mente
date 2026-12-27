@@ -122,6 +122,7 @@ type Reply = ReturnType<typeof show>;
 /** The opponent may close one street and open the next in a single
  * request. Share a deadline across both moves inside the host’s six seconds. */
 function advance(game: Session, from: number) {
+  delete game.method;
   const deadline = performance.now() + 4400;
   const spot = spotOf(game);
   const gto = game.deal.game === "holdem" && game.level === "gto";

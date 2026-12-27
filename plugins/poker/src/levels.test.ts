@@ -170,6 +170,13 @@ test.runIf(hasSolver())(
   6000,
 );
 
+test("a reply with no opponent move does not carry the previous method", async () => {
+  const state = { ...session(deal("r5 c k k k k b10")), level: "gto" as const, method: "solver" as const };
+  const reply = (await practice({ action: "c", state }))!;
+  expect(reply.game.method).toBeUndefined();
+  expect(reply.game.deal.log.at(-1)).toBe("c");
+});
+
 test("Adaptive learns from lesson retries without counting scripted moves", async () => {
   const block = 'kind: poker.table\nseat A 200 AsKd\nseat B 200\nstreet pre "A:p1 B:p2 A:r5 B:r20 A:f"';
   const at = (await practice({ action: "from", block, step: 5 }))!;
