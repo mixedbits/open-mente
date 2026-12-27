@@ -210,3 +210,18 @@ The topics **poker call cost**, **poker hand rankings** and **omaha hi lo split 
 each have four exercises. Enter a whole chip count or A, B or Tie. Only the worker
 loads solutions. Regenerate them offline with PokerKit using
 `python3 scripts/questions.py`. Keep old keys and their answers stable for saved work.
+
+### Solve a spot
+
+For heads-up Hold’em played from standard blinds, `solve-spot` accepts a table block
+and a zero-based step (−1 for the last). The player to act needs two known cards.
+Only those cards, the board so far, effective stacks, blinds and earlier actions go
+to GTOpen. Other hands are inferred from play, even if their cards are face up.
+
+Practice and hand building also work in the background. The tutor can explain the
+reported mix, chip EV relative to folding and assumptions. A rare line weakens the
+range estimate. The fast flop model checks down the river. If there is no reliable
+answer in time, stick to verifiable facts such as the price of a call. Multiway
+starts, antes and positions without a betting history are outside this model.
+Run `CHECK_SOLVER=1 node plugins/poker/scripts/play.mjs` from the repository root
+to verify a real background answer on a supported computer.

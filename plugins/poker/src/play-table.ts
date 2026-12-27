@@ -1,3 +1,4 @@
+import { background } from "./background.ts";
 import { controlStyles } from "@openmente/simulation-sdk/controls";
 import { buildTable } from "./build-table.ts";
 import { bin, button, cardsOf, made, row, SUITS } from "./dom.ts";
@@ -87,6 +88,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   let looked = { session: "", page: 0, ...opened, isAsked: false };
   // A key held down presses once, and doesn't go on to the next decision.
   main.addEventListener("keydown", (event) => event.repeat && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement && event.preventDefault());
+  const analyze = background(app.ask);
   let isBusy = false;
   let wasPicking = false;
   const leaving = () => (leave ? [button(leave.text, leave.act)] : []);
@@ -102,6 +104,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   async function send(action: string, game?: unknown, more = {}) {
     if (isBusy) return;
     isBusy = true;
+    analyze(main, "", -1, "", () => {});
     const hadFocus = controls.contains(document.activeElement);
     wasPicking = hadFocus && document.activeElement instanceof HTMLSelectElement;
     const chosen = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
@@ -111,7 +114,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       if (!reply) throw Error("This table can't be read any more.");
       // Drawn anew meanwhile, from what was kept before: that hand is the one that counts.
       if (!main.isConnected) return;
-      app.keep({ game: reply.game }, reply.words);
+      const keep = (words: string) => app.keep({ game: reply.game }, words);
+      keep(reply.words);
+      if (!reply.result && reply.game.deal.game === "holdem") analyze(main, reply.block, -1, reply.words, keep);
       // A hand is kept once it is over, before it is played out, and not when a move of it is taken back. Playing on from a lesson isn't a session.
       if (!leave && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
       const news = await show(reply, action === "resume");

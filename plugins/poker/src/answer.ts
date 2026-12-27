@@ -1,3 +1,4 @@
+import { advice } from "./tutor.ts";
 import { numeric, oneOf } from "@openmente/simulation-sdk/grading";
 import { decision, claims } from "./decision.ts";
 import { build } from "./build.ts";
@@ -75,6 +76,8 @@ export function answer(request: PluginRequest) {
       }
       case "tool": {
         const a = request.args;
+        if (request.name === "solve-spot" && typeof a.block === "string" && typeof a.step === "number" && Number.isInteger(a.step))
+          return advice(a.block, a.step, 1550).catch(() => null);
         if (
           request.name === "range-equity" &&
           typeof a.hero === "string" &&
@@ -116,8 +119,10 @@ export function answer(request: PluginRequest) {
         if (request.kind !== "table" || request.task !== "river-decision") return null;
         return request.description === KEY ? grade(request.answer) : checkQuestion(request.description, request.answer);
       case "ask": {
-        const data = request.data as { spot?: unknown; given?: unknown; action?: unknown; hand?: unknown } | null;
+        const data = request.data as { spot?: unknown; given?: unknown; action?: unknown; hand?: unknown; block?: unknown; step?: unknown } | null;
         if (request.kind !== "table") return null;
+        if (data?.action === "solve" && typeof data.block === "string" && typeof data.step === "number" && Number.isInteger(data.step))
+          return advice(data.block, data.step, 5100).catch(() => null);
         if (data?.action === "build") return build(data.hand);
         if (data?.spot !== KEY) return practice(data);
         const result = grade(data.given);
