@@ -308,9 +308,8 @@ export function SpaceTutor({
     const page = readingPage();
     // Seen as a picture too when the question is about what the page shows, as in a lesson (GU3b).
     const picture = page !== null && sendsPicture(question, false) ? pagePicture(page) : null;
-    if (page !== null) return { reading: { sourceId: current.sourceId, page, ...(picture ? { picture } : {}) } };
     const block = readingBlock();
-    return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }) } };
+    return { reading: { sourceId: current.sourceId, ...(block === null ? {} : { block }), ...(page === null ? {} : { page }), ...(picture ? { picture } : {}) } };
   }
   async function send(turn: { question?: string; selection?: { sourceId: number; text: string }; explain?: boolean; mayChange?: PricedChange }) {
     if (waiting || changingCopy) return;

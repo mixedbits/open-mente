@@ -5,6 +5,7 @@ import { copyHistory, copyVersion, copyVersions, restoreVersion, undoChange, ver
 import { changeMarks, highlightFinder } from "../library/copy-marks.ts";
 import { leaveKeptChanges, replayChanges, replayOffer } from "../library/copy-replay.ts";
 import { toMarkdown } from "../library/markdown.ts";
+import { withPages } from "../course/documents.ts";
 import { getSnapshot, isUnreadPaste, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
@@ -64,7 +65,7 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     if (versionId !== null && route[4] && method === "POST") {
       const { version } = UndoSchema.parse(await readJsonBody(req));
       const snapshot = restoreVersion(store, source.id, versionId, version);
-      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      sendJson(res, 200, { snapshot: withPages(store, snapshot), ...copyState(store, source.id) });
       return true;
     }
     if (sub === "/text" && method === "GET") {
@@ -76,13 +77,13 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     if (sub === "/text" && method === "PUT") {
       const { text, version } = TextSchema.parse(await readJsonBody(req, 2_500_000));
       const snapshot = writeCopy(store, source.id, text, version);
-      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      sendJson(res, 200, { snapshot: withPages(store, snapshot), ...copyState(store, source.id) });
       return true;
     }
     if (sub === "/undo" && method === "POST") {
       const { version } = UndoSchema.parse(await readJsonBody(req));
       const snapshot = undoChange(store, source.id, version);
-      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      sendJson(res, 200, { snapshot: withPages(store, snapshot), ...copyState(store, source.id) });
       return true;
     }
     if (sub === "/estimate" && method === "GET") {
@@ -96,7 +97,7 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     if (sub === "/replay" && method === "POST") {
       const { version } = UndoSchema.parse(await readJsonBody(req));
       const snapshot = replayChanges(store, source.id, version);
-      sendJson(res, 200, { snapshot, ...copyState(store, source.id) });
+      sendJson(res, 200, { snapshot: withPages(store, snapshot), ...copyState(store, source.id) });
       return true;
     }
     if (sub === "/replay" && method === "DELETE") {

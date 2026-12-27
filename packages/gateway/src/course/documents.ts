@@ -2,6 +2,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { addFigure, figures, pagesAbout, removeFigureFiles, type Figure, MAX_PAGES, type OfferedFigure } from "../goal/document.ts";
 import { pdfsDir } from "../goal/pdf.ts";
+import { pdfPageBlocks, type Snapshot } from "../library/reader.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 import { StateError, type Store } from "../state/store.ts";
 
@@ -99,9 +100,15 @@ function insertDocument(store: Store, goalId: string, sourceId: number, doc: { t
 /** Keep a PDF added to a research space (PD1) with its source: the file, shown as its pages, and each page's text. */
 export async function saveSpacePdf(store: Store, home: string, goalId: string, sourceId: number, doc: { title: string; pages: readonly string[] }, bytes: Uint8Array, now: Date): Promise<void> {
   const file = `s${sourceId}.pdf`;
-  await mkdir(courseDocsDir(home, goalId), { recursive: true, mode: 0o700 });
-  await writeFile(join(courseDocsDir(home, goalId), file), bytes, { mode: 0o600 });
-  insertDocument(store, goalId, sourceId, doc, file, bytes.length, now);
+  const path = join(courseDocsDir(home, goalId), file);
+  try {
+    await mkdir(courseDocsDir(home, goalId), { recursive: true, mode: 0o700 });
+    await writeFile(path, bytes, { mode: 0o600 });
+    insertDocument(store, goalId, sourceId, doc, file, bytes.length, now);
+  } catch (err) {
+    await rm(path, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 /** One figure cut from a course document's PDF. */
@@ -170,6 +177,12 @@ export const documentPagesTo = (store: Store, sourceId: number, page: number): s
   store.db
     .all<{ text: string }>("SELECT p.text FROM course_document_pages p JOIN course_documents d ON d.id = p.document_id WHERE d.source_id = ? AND p.page <= ? ORDER BY p.page", sourceId, page)
     .map((r) => r.text);
+
+/** A copy as the reader shows it: whether its PDF is kept, and the block of the copy each page starts in (PD1). */
+export function withPages(store: Store, snapshot: Snapshot): Snapshot & { pdf: boolean; pageBlocks?: (number | null)[] } {
+  const pdf = !!store.db.get("SELECT 1 FROM course_documents WHERE source_id = ? AND file IS NOT NULL", snapshot.sourceId);
+  return { ...snapshot, pdf, ...(pdf ? { pageBlocks: pdfPageBlocks(snapshot.blocks, documentPagesTo(store, snapshot.sourceId, Number.MAX_SAFE_INTEGER)) } : {}) };
+}
 
 /** A page of a source's document, as kept: what the learner has on screen when its PDF is shown as pages (GU1a). */
 export function documentPageOfSource(store: Store, sourceId: number, page: number): string | null {

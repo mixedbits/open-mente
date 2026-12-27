@@ -19,7 +19,7 @@ import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prom
 import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
-import { documentFileOfSource, documentFilesOfSource, documentPageOfSource, documentPagesTo, isScanSource, removeDocumentFiles } from "../course/documents.ts";
+import { documentFileOfSource, documentFilesOfSource, documentPageOfSource, documentPagesTo, isScanSource, removeDocumentFiles, withPages } from "../course/documents.ts";
 import { readFile } from "node:fs/promises";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
@@ -238,7 +238,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
       const snapshot = getSnapshot(store, source.id);
       // A course PDF kept with its file (SC2b) is shown as its pages too (GU1a); a scan's pages are all there is (GU3a).
       const pdf = documentFileOfSource(store, deps.home ?? openmenteHome(), source.id) !== null;
-      const shown = snapshot ? { ...snapshot, pdf } : pdf && isScanSource(store, source.id) ? scanCopy(source) : null;
+      const shown = snapshot ? withPages(store, snapshot) : pdf && isScanSource(store, source.id) ? scanCopy(source) : null;
       if (!shown) throw new HttpError(404, "not_found", "This resource has no saved copy yet.");
       sendJson(res, 200, { source: { id: source.id, title: source.title, url: source.url, goalSlug: store.getGoal(source.goalId).slug }, snapshot: shown, bookmark: bookmarkOf(store, source.id, snapshot) });
       return true;

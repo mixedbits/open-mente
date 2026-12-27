@@ -5,7 +5,7 @@ import { lookAtFigure, tutorFigureLook } from "../draw/figure-look.ts";
 import { keepSpaceSketch } from "../draw/sketchbook.ts";
 import { figureInSentence, readReplyEnd, sketchInSentence } from "./reply-end.ts";
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
-import { getSnapshot, pdfBookmarkBlock, quoteFrom, quoteInSnapshot, quoteInText, snapshotText, type Snapshot } from "../library/reader.ts";
+import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText, snapshotText, type Snapshot } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
 import { gradeOpenAnswer } from "../session/grading.ts";
 import { openingPassages, passagesFor, type Passage } from "./passages.ts";
@@ -13,7 +13,7 @@ import { copyTokenLimit, isCopyOf, namedSections, noteCached, sectionAt, section
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { jsonCall, type LlmDeps } from "../session/llm.ts";
 import { visionChain } from "../models/vision.ts";
-import { documentPageOfSource, documentPagesTo } from "../course/documents.ts";
+import { documentPageOfSource } from "../course/documents.ts";
 import { checkedNote, isTooLong, CancelledError, chainFor, ModelCallError, resolveTarget, streamWithFallback } from "../models/runtime.ts";
 import { escapeControlCharsInStrings, extractJson } from "../planner/draft.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -269,9 +269,15 @@ Rules:
 /**
  * What a question needs besides the copies, at most, in tokens: the instructions, what the question adds (`TUTOR_CHARS`
  * and its lines, counted as Latin text, about four characters a token, with the figures help a question that asks for a
- * picture carries, SK2, FE4) and the reply. The copies get the rest of the window.
+ * picture carries, SK2, FE4) and the reply. The copies get the rest of the window. A PDF's page on screen (PD1) isn't
+ * added: its text takes the place of others (`tutorPrompt`), and its picture fits in the figures help's room.
  */
 export const TUTOR_RESERVE_TOKENS = tokensOf(SYSTEM) + Math.ceil((TUTOR_CHARS + QUESTION_LINES_CHARS) / 4) + FIGURE_HELP_TOKENS + REPLY_TOKENS;
+
+/** The most of a PDF page's text sent with a question (PD1), in tokens; and with its picture, about 1,600 at the size sent. */
+export const PAGE_TEXT_TOKENS = 1500;
+export const PAGE_TOKENS = PAGE_TEXT_TOKENS + 1600;
+export const hasPages = (store: Store, sourceId: number): boolean => documentPageOfSource(store, sourceId, 1) !== null;
 
 /** Sentence punctuation, quotes and spaces: what can sit around a term without being part of it. */
 const AROUND = String.raw`\s.,;:!?"'“”‘’«»—–`;
@@ -332,9 +338,6 @@ export interface TutorInput {
   mayChange?: PricedChange | null;
 }
 
-/** The most of a PDF page's text sent with a question (PD1). */
-export const PAGE_CHARS = 6000;
-
 /** The text before a document's first heading, when a passage is picked by its words. */
 const where = (heading: string | null) => heading ?? OPENING;
 
@@ -379,23 +382,24 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
     passages.push({ id: selection.sourceId, title: source.title, where: null, passage: selection.text });
   }
   const here = copy.open && reading?.sourceId === copy.open.id ? reading : null;
-  // On a PDF's pages (PD1): the page on screen is a passage; for a copy sent in parts, where it is says the section too.
+  // On a PDF's pages (PD1): the page on screen is a passage.
   const pageText = here?.page ? documentPageOfSource(store, here.sourceId, here.page) : null;
   const pageShown: PageShown | null = here?.page && pageText !== null ? { page: here.page, passage: pageText.trim() ? passages.length : null, seen: !!picture } : null;
-  if (pageShown && pageShown.passage !== null) passages.push({ id: here!.sourceId, title: copy.open!.title, where: `page ${pageShown.page}`, passage: pageText!.trim().slice(0, PAGE_CHARS) });
-  const pageBlock = () => (copy.reads === "parts" ? pdfBookmarkBlock(getSnapshot(store, here!.sourceId)?.blocks ?? [], documentPagesTo(store, here!.sourceId, pageShown!.page)) : null);
-  const block = pageShown ? pageBlock() : (here?.block ?? null);
-  const readingAt = copy.open && block !== null ? sectionAt(copy.open, block) : null;
+  const pagePart = pageShown && pageShown.passage !== null ? sectionPart(pageText!.trim(), PAGE_TEXT_TOKENS) : "";
+  const pageTokens = tokensOf(pagePart);
+  if (pagePart) passages.push({ id: here!.sourceId, title: copy.open!.title, where: `page ${pageShown!.page}`, passage: pagePart, page: pageShown!.page });
+  const readingAt = copy.open && here?.block != null ? sectionAt(copy.open, here.block) : null;
   if (copy.reads === "parts" && copy.open) {
     // Too long to send whole: the section being read and the sections the question names.
     const open = copy.open;
     const wanted = [...new Set([...(readingAt === null ? [] : [readingAt]), ...namedSections(input.question ?? "", open)])];
-    const share = Math.floor(copy.sectionsTokens / Math.max(1, wanted.length));
-    for (const i of wanted) passages.push({ id: open.id, title: open.title, where: open.sections[i]!.heading, passage: sectionPart(open.sections[i]!.text, share) });
+    const share = Math.floor(Math.max(0, copy.sectionsTokens - pageTokens) / Math.max(1, wanted.length));
+    if (share > 0) for (const i of wanted) passages.push({ id: open.id, title: open.title, where: open.sections[i]!.heading, passage: sectionPart(open.sections[i]!.text, share) });
   }
   // The passages that share the question's words, from the copies not sent whole: as many as before RT1, a selection counting as one.
   const query = [input.question?.trim(), selection?.text.slice(0, 300)].filter(Boolean).join(" ");
-  const room = PASSAGES - (selected === null ? 0 : 1);
+  // With a copy sent whole, the page on screen takes the place of as many as it is long (of about 300 tokens each).
+  const room = PASSAGES - (selected === null ? 0 : 1) - (copy.reads === "whole" ? Math.ceil(pageTokens / 300) : 0);
   let picked = 0;
   for (const h of passagesFor(store, goal.id, query, PASSAGES)) {
     const fresh = !copy.whole.includes(h.id) && !passages.some((p) => p.passage === h.passage);
@@ -470,7 +474,9 @@ function checkedQuote(store: Store, passages: Passage[], passage: number | null 
   const p = long ? (named && quoteInText(named.passage, quote) ? named : passages.find((x) => quoteInText(x.passage, quote))) : undefined;
   // Checked once more against the copy itself: the index can lag behind a copy that was refreshed.
   const snapshot = p ? getSnapshot(store, p.id) : null;
-  if (!p || !snapshot || !quoteInText(authorsText(snapshot), quote)) return null;
+  // (A page of the PDF is the document's own words, whatever the copy says since.)
+  const onPage = p?.page ? quoteInText(documentPageOfSource(store, p.id, p.page) ?? "", quote) : false;
+  if (!p || !snapshot || !(onPage || quoteInText(authorsText(snapshot), quote))) return null;
   // Shown, and found again in the reader, as the copy words it: the model may have changed a dash or a capital.
   return { quote: quoteFrom(p.passage, quote) ?? quote, sourceId: p.id, title: p.title, where: p.where };
 }
@@ -581,7 +587,9 @@ export async function askTutor(
     // has been shown, so it is asked for again whole, as before.
     // The copies are read from the cache the first call wrote.
     const { prefix } = prompt.copy;
-    const whole = await jsonCall(deps, "tutor", "tutor", SYSTEM, prompt.rest, ReplySchema, { maxTokens: REPLY_TOKENS, ...(prefix ? { stablePrefix: prefix } : {}) });
+    // (Without the page's picture, and not said to have it.)
+    const { rest } = picture ? tutorPrompt(store, goal, input, prompt.copy, source, null) : prompt;
+    const whole = await jsonCall(deps, "tutor", "tutor", SYSTEM, rest, ReplySchema, { maxTokens: REPLY_TOKENS, ...(prefix ? { stablePrefix: prefix } : {}) });
     for (const s of whole.value.sentences) take(s);
     replyText = whole.text;
     stopReason = undefined;

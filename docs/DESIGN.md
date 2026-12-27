@@ -2182,9 +2182,12 @@ the authors make any edits basically, within reason": the copy is the learner's 
 - `POST /api/spaces` and `…/space/material` take `pdf: { data, pages }` beside the text: the file (base64, at most 30 MB)
   and each page's text, read in the browser. `saveSpacePdf` keeps the file as `s<source>.pdf` with a course's PDFs and its
   pages in `course_documents`, so `GET /api/library/:id/pdf`, the pages view, bookmarks and deleting work as for those.
+- Its text is read as plain paragraphs, not Markdown, so "1. Introduction" reads as on its page. A copy is sent with
+  the block each page starts in (`pageBlocks`), so a change to "this section" asked on **Pages** is made there. When the
+  file can't be kept, nothing is added.
 - It opens on **Pages**: select to ask, explain or note; a quote or a section picked goes to its page. **Text** is the
   copy, where changes, versions and **Edit text** are. A change to the copy never touches the pages.
-- With a question asked on **Pages** goes the page's number. The page's text is a passage of the prompt ("page 4"), and
+- With a question asked on **Pages** goes the page's number. The page's text is a passage of the prompt ("page 4"), quotable whatever the copy says since, and
   its picture is attached by GU3b's rule, after the copies, so they stay in the cache. The estimate counts both.
 - A lesson made from a space's PDF still reads the sections its "where to look" names, not pages.
 

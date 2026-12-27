@@ -526,7 +526,7 @@ export function Reader({
   /** On a PDF's pages (GU1a): a note picked in the notebook, else the passage asked for, is gone to on its page. */
   const [pagesNote, setPagesNote] = useState<{ text: string; seq: number } | null>(null);
   useEffect(() => setPagesNote(null), [goto?.seq, find]);
-  const pagesFind = pagesNote ?? (goesTo?.quotes[0] ? { text: goesTo.quotes[0], seq: goesTo.seq } : null);
+  const pagesFind = pagesNote ?? (goesTo?.quotes[0] ? { text: goesTo.quotes[0], or: goesTo.quotes[1], seq: goesTo.seq } : null);
   function widen(full: boolean) {
     setFullWidth(full);
     keepFullWidth(full);
@@ -631,6 +631,8 @@ export function Reader({
     try {
       setViewing({ version, blocks: await api.getCopyVersion(data.source.id, id) });
       setVersionsOpen(false);
+      // A version is of the text: it shows in place of that, not under a PDF's pages.
+      setWantsPages(false);
     } catch (e) {
       setSaid({ ok: false, text: (e as Error).message });
     }
@@ -787,7 +789,10 @@ export function Reader({
           startPage={firstPageOf(heading)}
           find={pagesFind}
           onSelect={selectOnOriginal}
-          onPage={(page) => onPage?.(page)}
+          onPage={(page) => {
+            onPage?.(page);
+            onPlace?.(page === null ? null : (snapshot.pageBlocks?.[page - 1] ?? null));
+          }}
           bookmark={{
             mark: bookmark,
             save: async (page) => {

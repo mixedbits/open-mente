@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { loadConfig, openmenteHome, type Config } from "../config.ts";
 import { FIGURE_HELP_TOKENS, FIGURE_RULE_TOKENS } from "../draw/figure-rule.ts";
-import { addSource, SourceInputSchema } from "../library/library.ts";
+import { addSource, deleteSource, SourceInputSchema } from "../library/library.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { withBuildRecord } from "../models/build-record.ts";
 import { UNREADABLE_AFTER_EDIT, type ChosenPrompt } from "../models/chosen-prompt.ts";
@@ -11,8 +11,8 @@ import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { startedFrom, startSuggestedGoal } from "../session/suggested.ts";
 import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPlaces, sectionsDocument } from "../space/recommend.ts";
 import { UnreadableReplyError } from "../session/llm.ts";
-import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, archivedSpace, archivedSpaceMessages, archiveSpace, deleteArchivedSpace, goalsSuggestedIn, unarchiveSpace, PAGE_CHARS, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
-import { addFromLink, pastedBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
+import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, archivedSpace, archivedSpaceMessages, archiveSpace, deleteArchivedSpace, goalsSuggestedIn, unarchiveSpace, hasPages, PAGE_TEXT_TOKENS, PAGE_TOKENS, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
+import { addFromLink, pastedBlocks, pdfBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
 import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, orderMaterial, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
@@ -22,7 +22,7 @@ import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/feat
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
 import { withUsage } from "../usage/scope.ts";
-import { documentPageOfSource, saveSpacePdf } from "../course/documents.ts";
+import { saveSpacePdf } from "../course/documents.ts";
 import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 import { HttpError, pdfOf, readJsonBody, sendJson } from "./http.ts";
 import { sendTurnEvents, spaceConversation, StopSchema, tutorTurnsFor, TurnKeySchema, type TurnEvent } from "./tutor-turns.ts";
@@ -249,7 +249,13 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
     saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images, original);
     return { slug: goal.slug, goalId: goal.id, sourceId: source.id };
   });
-  if (file && "pdf" in body) await saveSpacePdf(store, home, goalId, sourceId, { title: article.title, pages: body.pdf!.pages }, file, new Date());
+  if (file && "pdf" in body) {
+    await saveSpacePdf(store, home, goalId, sourceId, { title: article.title, pages: body.pdf!.pages }, file, new Date()).catch((err: unknown) => {
+      // Its file couldn't be kept: nothing is, so trying again makes no second space.
+      store.deleteGoal(goalId);
+      throw err;
+    });
+  }
   await writeGoalWorkspace(store, home, store.getGoal(slug).id);
   sendJson(res, 201, { slug });
 }
@@ -257,7 +263,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
 /** What a new space is made from: the page at its link, or the text it was given. */
 async function readNewSpace(body: NewSpace, fetchPageImpl: Fetch): Promise<ReadPage & { url: string | null }> {
   if (!("url" in body)) {
-    const article = { title: body.title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut };
+    const article = { title: body.title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut };
     return { article, images: [], original: null, url: null };
   }
   const page = "html" in body ? await readHandedPage(body.html, body.url, fetchPageImpl) : await readLink(body.url, fetchPageImpl);
@@ -449,10 +455,15 @@ async function addMaterial({ deps, store, home, req, res }: SpaceContext, goal: 
     const file = body.pdf ? pdfOf(body.pdf.data) : null;
     const sourceId = store.db.tx(() => {
       const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: "text", title, concepts: [] }));
-      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: pastedBlocks(body.text), leftOut: body.leftOut }, "paste", null);
+      saveSnapshot(store, source.id, { title, byline: null, site: null, published: null, blocks: body.pdf ? pdfBlocks(body.text) : pastedBlocks(body.text), leftOut: body.leftOut }, "paste", null);
       return source.id;
     });
-    if (file) await saveSpacePdf(store, home, goal.id, sourceId, { title, pages: body.pdf!.pages }, file, new Date());
+    if (file) {
+      await saveSpacePdf(store, home, goal.id, sourceId, { title, pages: body.pdf!.pages }, file, new Date()).catch((err: unknown) => {
+        deleteSource(store, sourceId);
+        throw err;
+      });
+    }
   }
   sendJson(res, 201, { material: spaceMaterial(store, goal.id) });
 }
@@ -484,7 +495,7 @@ async function questionPart(config: Config, store: Store, goal: Goal, open: numb
   // Its instructions say it may draw (until the learner's history has them); what a drawing adds is counted apart (`withDrawing`). The reply has no quotes unless asked (RT7).
   const part: Part = { purpose: "tutor", calls: [1, 1], wholeInput: rest + input.sent, cache: { ...input.cache, measured: !!billed?.exact }, extraOutputUntilCalibrated: -CITATIONS_OUTPUT, extraUntilCalibrated: FIGURE_RULE_TOKENS };
   // A PDF's page on screen goes with the question (PD1), and its picture when it asks what the page shows.
-  if (copy.open && documentPageOfSource(store, copy.open.id, 1) !== null) part.mayAddInput = PAGE_TOKENS;
+  if (copy.open && hasPages(store, copy.open.id)) part.mayAddInput = PAGE_TOKENS;
   return { part, copy, copyTokens: billed?.copy ?? guess, until };
 }
 
@@ -511,15 +522,12 @@ function billedQuestion(store: Store, goalId: string, ref: string, prefix: strin
   return { copy, rest: Math.round(alike.reduce((sum, c) => sum + c.input, 0) / alike.length), exact: exact !== null };
 }
 
-/** What a PDF's page on screen may add to a question: its text, and its picture (about 1,600 tokens at the size sent). */
-const PAGE_TOKENS = Math.ceil(PAGE_CHARS / 4) + 1600;
-
 /** The same question asking for a picture: it carries the figures help, its reply a figure (SK2, FE4), and the tutor looks at it (D166). */
 const withDrawing = (question: Part): Part[] => [{ ...question, mayAddInput: (question.mayAddInput ?? 0) + FIGURE_HELP_TOKENS, mayAddOutput: DRAWING_OUTPUT_TOKENS }, figureLooks()];
 
 /** **Sources** on an answer (RT7): one call reading what a question reads (at most), and writing the answer's quotes. */
 function sourcesPart(question: Part): Part {
-  return { purpose: "tutor_sources", calls: [1, 1], ...(question.wholeInput !== undefined ? { wholeInput: question.wholeInput } : {}), ...(question.cache ? { cache: question.cache } : {}) };
+  return { purpose: "tutor_sources", calls: [1, 1], ...(question.mayAddInput ? { mayAddInput: PAGE_TEXT_TOKENS } : {}), ...(question.wholeInput !== undefined ? { wholeInput: question.wholeInput } : {}), ...(question.cache ? { cache: question.cache } : {}) };
 }
 
 /** How the copies' tokens are paid for: read from the cache, written to it, or sent as plain input. */
