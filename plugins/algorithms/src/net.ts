@@ -50,7 +50,7 @@ function drawChain({ name, nodes, links, at = {} }: Net, most: number, y: number
 function drawTree({ as, name, nodes, links }: Net, most: number, levels: number, y: number, width: number, c: Colors) {
   const isHeap = as === "heap";
   const wide = isHeap ? Math.min(width, 2 ** levels * 30) : width;
-  const cell = isHeap ? wide / 2 ** Math.max(0, levels - 1) : Math.min(46, width / Math.max(1, most));
+  const cell = isHeap ? wide / 2 ** Math.max(0, levels - 1) : Math.min(46, (width - 24) / Math.max(1, most));
   const radius = Math.min(17, isHeap ? cell / 2 - 1 : cell - 2);
   const gap = levels > 6 ? 34 : 46;
   const left = (width - (isHeap ? wide : cell * nodes.length)) / 2;
@@ -67,11 +67,10 @@ function drawTree({ as, name, nodes, links }: Net, most: number, levels: number,
     const size = Math.min(15, (2 * radius - 6) / (0.62 * String(value).length));
     svg += `<g data-k="n:${id}"><circle data-s="n:${id}" cx="${at.x}" cy="${at.y}" r="${radius}" fill="${fill}" stroke="${edge}" stroke-width="${mark === "lit" ? 2 : 1.3}"${mark === "dim" ? ' stroke-dasharray="2 3"' : ""}/>` +
       `${text(at.x, at.y + size * 0.36, Math.round(size * 10) / 10, mark === "dim" ? c.muted : c.text, value, 'text-anchor="middle" font-weight="600"')}</g>`;
-    // On the side its own link doesn't come from.
-    const isLeft = links.some(({ from, to }) => to === id && points.get(from)!.x > at.x);
-    if (note) svg += `<g data-k="h:${id}">${text(at.x + (isLeft ? -1 : 1) * (radius + 1), at.y - radius + 5, 11, c.accent, note, `text-anchor="${isLeft ? "end" : "start"}" font-weight="700"`)}</g>`;
+    // Between the links to its children.
+    if (note) svg += `<g data-k="h:${id}">${text(at.x, at.y + radius + 11, 11, c.accent, note, 'text-anchor="middle" font-weight="700"')}</g>`;
   }
-  return { svg, height: 34 + Math.max(0, levels - 1) * gap + 28 };
+  return { svg, height: 34 + Math.max(0, levels - 1) * gap + 32 };
 }
 
 /** `all` are those it must have the same room as. */
@@ -80,7 +79,7 @@ export function drawNet(net: Net, all: Net[], y: number, width: number, c: Color
   return net.as === "chain" ? drawChain(net, most, y, width, c) : drawTree(net, most, 1 + Math.max(0, ...all.flatMap(({ nodes }) => nodes.map((node) => node.y))), y, width, c);
 }
 
-/** A list as its links, a tree as `8 (3 (1, -), 10)`: under each node its left and its right. */
+/** A list as its links, a tree as `8 (3 (1, -), 10)`: under each node its left and its right. An AVL tree's heights too: `8 [height 3]`. */
 export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
   const node = (id: number | null) => nodes.find((each) => each.id === id);
   const said = (id: number | null) => node(id)?.value ?? "None";
@@ -94,7 +93,8 @@ export function netInWords({ as, name, nodes, links, at = {} }: Net): string {
     const children = links.filter(({ from }) => from === id).map(({ to }) => node(to)!);
     const side = (isLeft: boolean) => children.find(({ x }) => x < node(id)!.x === isLeft);
     const [left, right] = [side(true), side(false)];
-    return `${node(id)!.value}${children.length ? ` (${left ? under(left.id) : "-"}, ${right ? under(right.id) : "-"})` : ""}`;
+    const { value, note } = node(id)!;
+    return `${value}${note ? ` [height ${note}]` : ""}${children.length ? ` (${left ? under(left.id) : "-"}, ${right ? under(right.id) : "-"})` : ""}`;
   };
   const top = nodes.find(({ y }) => y === 0);
   return `${name}: ${top ? under(top.id) : "empty"}.`;

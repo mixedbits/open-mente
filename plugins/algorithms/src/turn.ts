@@ -32,7 +32,8 @@ export function moved({ decisions }: Run, turn: Turn, move: string): { turn: Tur
 /** A cell, a list or a node as the learner would name it, at that step. */
 export const nameOf = ({ steps }: Run, move: string, at: number): string => {
   if (move.startsWith("n:")) {
-    const { nodes } = steps[at]!.net!;
+    // One that was just taken out is still drawn, but isn't in the list.
+    const nodes = steps[at]!.net!.nodes.filter(({ mark }) => mark !== "dim");
     const i = nodes.findIndex(({ id }) => `n:${id}` === move);
     // Kept by an earlier version, it may be of no node.
     if (i < 0) return "another node";

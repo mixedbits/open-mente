@@ -5,7 +5,7 @@ import { namedLines } from "./code.ts";
 import { freshBlock } from "./fresh.ts";
 import type { Run } from "./record.ts";
 import { runOf } from "./runs.ts";
-import { given, isRight, moved, newTurn, turnIn } from "./turn.ts";
+import { given, isRight, moved, nameOf, newTurn, turnIn } from "./turn.ts";
 
 let seed = 11;
 const chance = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) / 2 ** 24;
@@ -158,6 +158,11 @@ describe("what is as good as the code's move", () => {
   it("equal values may go in any of their places, though the code fills the last", () => {
     const { decisions } = runOf(readBlock("run: counting\ninput: 2 1 2 2"));
     expect(decisions.map((decision) => [0, 1, 2, 3].filter((i) => isRight(decision, `r2:${i}`)))).toEqual([[1, 2, 3], [1, 2], [0], [1]]);
+  });
+  it("a node that was just taken out isn't counted among those with its key", () => {
+    const run = runOf(readBlock("run: linked-list\ninput: 5 5 3 delete 5 delete 5"));
+    const last = run.decisions.findLast(({ ask }) => ask.startsWith("Next: delete 5"))!;
+    expect(nameOf(run, last.right, last.at)).toBe("5");
   });
   it("a turn that was kept and makes no sense begins again", () => {
     const run = runOf(readBlock("run: insertion\ninput: 2 1"));

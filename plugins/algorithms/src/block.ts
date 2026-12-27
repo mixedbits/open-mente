@@ -100,7 +100,7 @@ export function readBlock(block: string): Asked {
   }
   if (!/^(play|watch)?$/i.test(rows.get("mode") ?? "")) wrong("mode can only be play, for the learner to make the moves.");
   const row = (name: string) => rows.get(name) || wrong(`The row ${name}: is missing.`);
-  const named = row("run").toLowerCase().replace(/[\s_]+/g, "-").replace(/-sort$/, "");
+  const named = row("run").toLowerCase().replace(/[\s_]+/g, "-").replace(/^(insertion|selection|bubble|merge|quick|counting|radix)-sort$/, "$1");
   const run = Object.hasOwn(ALSO, named) ? ALSO[named]! : named;
   switch (run) {
     case "insertion":
@@ -129,7 +129,7 @@ export function readBlock(block: string): Asked {
       return { run, operations: operations(row("input"), KEYED), size: whole(row("size"), "size", 2, 11) };
     case "linked-list": {
       const all = operations(row("input"), KEYED, 99);
-      return all.filter(({ does }) => does === "put").length > CHAIN_MOST ? wrong(`A list can have ${CHAIN_MOST} nodes at most.`) : { run, operations: all };
+      return all.filter(({ does }) => does === "put").length > CHAIN_MOST ? wrong(`At most ${CHAIN_MOST} keys can be put in a linked list.`) : { run, operations: all };
     }
     case "reverse-list":
       return { run, a: numbers(row("input"), CHAIN_MOST, 0, 99) };

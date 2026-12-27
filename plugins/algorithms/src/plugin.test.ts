@@ -20,9 +20,10 @@ describe("a figure's rows", () => {
 
   it.each([
     ["run: treap\ninput: 1 2", /There is no run "treap"/],
+    ["run: heap sort\ninput: 3 1 2", /There is no run "heap-sort"/],
     ["run: heap\ninput: 1 pop pop 2", /pop when the heap is empty/],
     ["run: avl\ninput: 1 delete 1", /can only put: not "delete"/],
-    ["run: linked-list\ninput: 1 2 3 4 5 6 7", /6 nodes at most/],
+    ["run: linked-list\ninput: 1 2 3 4 5 6 7", /At most 6 keys/],
     ["run: brackets\ninput: (a)", /1 to 14 brackets/],
     ["run: constructor\ninput: 1 2", /There is no run/],
     ["run: quick", /input: is missing/],
@@ -111,6 +112,19 @@ describe("what a model and a page are given", () => {
       const heights = new Set(run.steps.map((_, i) => /viewBox="([^"]+)"/.exec(picture(asked, run, i, width, false))![1]));
       expect(heights.size, figure).toBe(1);
       expect(picture(asked, run, 1, width, true)).not.toMatch(/NaN|undefined|Infinity/);
+    }
+  });
+
+  it("no node or number of a tree is cut off at the sides", () => {
+    for (const block of ["run: avl\ninput: 500 250 750 100 300 600 800 50 150 875 200 400", "run: bst\ninput: 101 102 103 104 105 106 107 108 109 110 111 112", "run: heap\ninput: 112 111 110 109 108 107 106 105 104 103 102 101"]) for (const width of [240, 300, 480]) {
+      const asked = readBlock(block);
+      const run = runOf(asked);
+      run.steps.forEach((_, i) => {
+        for (const [, x, r] of picture(asked, run, i, width, false).matchAll(/cx="([^"]+)" cy="[^"]+" r="([^"]+)"/g)) {
+          expect(+x! - +r!, block).toBeGreaterThanOrEqual(1);
+          expect(+x! + +r!, block).toBeLessThanOrEqual(width - 1);
+        }
+      });
     }
   });
 

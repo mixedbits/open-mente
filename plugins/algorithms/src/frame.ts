@@ -163,7 +163,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
         board.append(tap);
       }
     };
-    const keysFor = (pick: NonNullable<Decision["pick"]>) => [...board.querySelectorAll<SVGElement>("[data-s]")].map((each) => each.dataset["s"]!).filter((key) => (pick === "l" ? /^l\d+$/.test(key) : key.startsWith(`${pick}:`)));
+    const keysFor = (pick: NonNullable<Decision["pick"]>) => [...board.querySelectorAll<SVGElement>("[data-s]")].map((each) => each.dataset["s"]!).filter((key) => (pick === "l" ? /^l\d+$/.test(key) : key.startsWith(`${pick}:`) && !steps[drawn]!.net?.nodes.some(({ id, mark }) => mark === "dim" && key === `n:${id}`)));
     const choicesOf = (decision: Decision | undefined): HTMLButtonElement[] => {
       if (!decision) return [button("Start over", restart), ...(shown.started ? [] : [button("New numbers", () => again(freshBlock(asked.run), { mode: "play" }))])];
       const said = (decision.options ?? []).map((option) => Object.assign(button(option, () => act(moved(run, turn, option))), { disabled: turn.tried.includes(option) }));

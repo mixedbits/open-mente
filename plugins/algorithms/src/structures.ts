@@ -39,9 +39,10 @@ export function linkedList({ operations }: { operations: Operation[] }): Run {
     const isGet = does === "get";
     show(isGet ? "look" : "begin", `${isGet ? "Look for" : "Delete"} ${key}: ${list.length ? "a list can only be searched from its head on." : "the list is empty."}`, {}, isGet ? { node: list[0]?.id ?? null } : { before: null, node: list[0]?.id ?? null });
     const seen = at < 0 ? list : list.slice(0, at + 1);
+    // Where it is found, what is before it is asked, so `before` isn't shown.
     seen.forEach((node, i) => {
       r.count("Nodes looked at");
-      show(isGet ? "compare" : "check", `Is ${node.key} the key ${key}? ${i === at ? "Yes." : list[i + 1] ? "No: on to the next." : "No, and there is no next."}`, { [node.id]: "lit" }, isGet ? { node: node.id } : { before: list[i - 1]?.id ?? null, node: node.id });
+      show(isGet ? "compare" : "check", `Is ${node.key} the key ${key}? ${i === at ? "Yes." : list[i + 1] ? "No: on to the next." : "No, and there is no next."}`, { [node.id]: "lit" }, isGet ? { node: node.id } : { ...(i === at ? {} : { before: list[i - 1]?.id ?? null }), node: node.id });
     });
     const node = list[at];
     if (isGet) {
@@ -52,7 +53,7 @@ export function linkedList({ operations }: { operations: Operation[] }): Run {
     else {
       const before = list[at - 1];
       r.decide({ ask: `${key} is found. Whose next changes to take it out? Tap that node.`, pick: "n", options: [HEAD_MOVES], right: before ? `n:${before.id}` : HEAD_MOVES, rule: "The node that points to it must point past it. If no node does, it is the head." });
-      if (before) show("unlink", `The next of ${before.key} is now ${list[at + 1] ? list[at + 1]!.key : "None"}: it points past ${key}, which is out of the list.`, { [before.id]: "lit", [node.id]: "dim" }, { before: before.id, node: node.id }, node);
+      if (before) show("unlink", `The next of ${before.key} is now ${list[at + 1] ? list[at + 1]!.key : "None"}: it points past the node that was found, which is out of the list.`, { [before.id]: "lit", [node.id]: "dim" }, { before: before.id, node: node.id }, node);
       else show("first", `${key} was the head: ${list[1] ? `${list[1].key} is the head now` : "the list is empty now"}.`, { [node.id]: "dim" }, { node: node.id }, node);
       list = list.filter((each) => each !== node);
     }
@@ -78,8 +79,8 @@ export function reverseList({ a }: With<"reverse-list">): Run {
   const place = (i: number) => (i < 0 || i >= a.length ? null : i);
   show("start", "Turn every link round, in one walk and with no second list.", { head: 0 });
   for (let i = 0; i < a.length; i++) {
-    show("after", `Keep the rest of the list in after${i + 1 < a.length ? `, from ${a[i + 1]} on` : ": it is None"}. The link that leads there is about to turn.`, { before: place(i - 1), node: i, after: place(i + 1) }, i);
-    r.decide({ ask: `The link of ${a[i]} turns. Which node does it point to then? Tap it.`, pick: "n", options: [NOTHING], right: i ? `n:${i - 1}` : NOTHING, rule: "It points to the node before it, which before stands at. The first one has none before it." });
+    show("after", `Keep the rest of the list in after${i + 1 < a.length ? `, from ${a[i + 1]} on` : ": it is None"}. The link that leads there is about to turn.`, { node: i, after: place(i + 1) }, i);
+    r.decide({ ask: `The link of ${a[i]} turns. Which node does it point to then? Tap it.`, pick: "n", options: [NOTHING], right: i ? `n:${i - 1}` : NOTHING, rule: "It turns round, to the node that came just before it in the list. The first one has none." });
     turned++;
     r.count("Links turned");
     show("turn", `${a[i]} now points back to ${name(i - 1)}.`, { before: place(i - 1), node: i, after: place(i + 1) }, i);
