@@ -39,10 +39,39 @@ listed from the button on. The
 opponent's cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
 goes back to the same step. It isn't offered in a question.
 
+### Choose a Hold’em opponent
+
+Open **Opponent** below the table. Changes take effect on the next opponent decision and keep the cards, pot and score.
+The setting stays with a saved table. **Stakes → New session** keeps the setting and clears the opponent’s observations.
+
+| Setting | How it plays |
+| --- | --- |
+| Beginner | Calls more hands, bets smaller and rarely raises. |
+| Standard (default) | Samples opening charts and compares the estimated chip value of legal actions after the flop. |
+| Adaptive | Learns from your public betting in this session. It tries more profitable bluffs against frequent folds, bluffs less against frequent calls and calls more bluff catchers against frequent bets. |
+| GTO study | Ignores session habits. Samples a local solver’s mixed strategy, including bluffs, when a reliable solution is available. |
+
+Adaptive keeps aggregate counts of decisions facing a bet and opportunities to open the betting,
+separately before and after the flop. It starts with a neutral prior equivalent to 12 opportunities.
+When starting the next hand it counts completed hands in this session, including those played on another
+setting. Hands with a take-back and moves scripted in a lesson are excluded.
+
+In GTO study, **Opening chart** means a prepared preflop strategy. **Local solver** means a
+GTOpen result. **EV fallback** means at least one move in the reply used the Standard strategy,
+for example on a timeout, an unsupported lesson or a line too rare to solve reliably.
+A reply can include the end of one street and the first bet on the next.
+
+GTO study approximates equilibrium in a restricted game. It has a few bet sizes, usually checks
+down the river in flop solves and estimates both players’ ranges from public actions for turn and
+river solves. Its strategy can differ from deeper tutor analysis. Playing against it cannot
+certify that a move is optimal in unrestricted no-limit Hold’em.
+
+### How practice works
+
 - **The rules** are in `src/rules.ts`. `scripts/rules.py` plays random hands of each game in PokerKit and here: whose turn it is, what may be
   bet, the pot and the payout must agree at every step.
 - **The opponent** (`src/opponent.ts`) sees its own cards and the public table. In heads-up Hold’em,
-  **Solver-assisted opponent** plays automatically, including when continuing a lesson. Before the flop it
+  **Standard** plays by default, including when continuing a lesson. Before the flop it
   samples GTOpen strategies at 20, 50, 100, 200 and 500 big blinds, adjusts bet sizes and uses pot odds
   for unusual lines. After the flop it estimates the value of checking, calling, folding and betting against
   hands consistent with the learner’s play. It models one more bet, so its decisions can differ from
@@ -145,7 +174,7 @@ The host withholds the analysis tools during guarded questions.
 
 ## The solver
 
-The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. The practice opponent and prepared tutor results work without a native executable.
+The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. Practice and prepared tutor results still work without a native executable. GTO study uses its charts and marks any fallback.
 
 ## Optional graded river exercise
 

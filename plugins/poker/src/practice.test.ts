@@ -114,7 +114,7 @@ test("a call that loses all it costs doesn't break even, however small it is bes
   expect(coach(view(state, ["3h", "2d"]), "c").said).toMatch(/Calling loses about 7 chips on average\.$/);
 });
 
-const ask = (data: object) => answer({ id: 1, method: "ask", kind: "table", data: data as never }) as ReturnType<typeof practice>;
+const ask = (data: object) => answer({ id: 1, method: "ask", kind: "table", data: data as never }) as Awaited<ReturnType<typeof practice>>;
 test("a session: dealt, played, kept, and gone on with", () => {
   let reply = ask({ action: "deal" })!;
   expect(reply.can).toMatchObject({ call: 1 });

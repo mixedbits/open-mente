@@ -2,7 +2,10 @@ import { randomInt } from "node:crypto";
 import { deck } from "./equity.ts";
 import { codeOf } from "./code.ts";
 import { boardAt, DEPTHS, GAMES, hasBoard, isStud, lastStreet, PLAIN, sizesOf, TIMES, type Game, type Stakes } from "./games.ts";
-import { decide, shares, sharesThrowing } from "./opponent.ts";
+import { isLevel, levels, methods, observe, readCounts, type Level, type Method, type Reads } from "./levels.ts";
+import { solverPlay } from "./solver-play.ts";
+import { verified } from "./decision.ts";
+import { beginner, decide, shares, sharesThrowing } from "./opponent.ts";
 import type { View } from "./playout.ts";
 import { cardsIn, categoryOf, handOf, legal, netOf, played, thrown, type Deal, type Seat, type State } from "./rules.ts";
 import { isLong, readSpot, type Spot } from "./spot.ts";
@@ -10,6 +13,10 @@ import { isLong, readSpot, type Spot } from "./spot.ts";
 /** What is kept of a table. The cards nobody has seen yet are in it, and never in the words for the tutor. */
 export interface Session {
   deal: Deal;
+  /** Hold’em only. Older saves use Standard. */
+  level?: Level;
+  reads?: Reads;
+  method?: Method;
   /** The game of the next hand. */
   game: Game;
   /** What the next hand is played for. */
@@ -96,11 +103,7 @@ function add(game: Session, move: string): State {
   if (!state) throw Error("That move can't be made here.");
   return state;
 }
-/** The opponent plays until it is the learner's turn or the hand is over. */
-function goOn(game: Session): Session {
-  let state = played(game.deal)!;
-  const spot = spotOf(game);
-  while (state.toAct === 1) state = add(game, decide(viewOf(game.deal, state, 1), random, isLong(tableOf(game.deal, state, spot).steps, lastStreet(state.game) - state.street)));
+function finish(game: Session, state: State, spot?: Spot) {
   if (state.end) {
     const net = netIn(game, state);
     if (!game.isTaken) {
@@ -109,11 +112,58 @@ function goOn(game: Session): Session {
     }
     game.past = [...game.past, `${state.game === "holdem" ? "" : GAMES[state.game].title + ", "}${handOf(game.deal, state, 0).join(" ")}${state.board.length ? " on " + state.board.join(" ") : ""}: ${signed(net)}${game.isTaken ? " (a move taken back)" : ""}. ${game.decisions.join(" ")}`.slice(0, LONGEST_PAST).trim() + (spot ? "" : ` hand: ${codeOf(tableOf(game.deal, state).block)}`)].slice(-MOST_PAST);
   }
-  return game;
 }
+
+function show(game: Session, from: number) {
+  return {game, from, ...seen(game)};
+}
+type Reply = ReturnType<typeof show>;
+
+/** The opponent may close one street and open the next in a single
+ * request. Share a deadline across both moves inside the host’s six seconds. */
+function advance(game: Session, from: number) {
+  const deadline = performance.now() + 4400;
+  const spot = spotOf(game);
+  const gto = game.deal.game === "holdem" && game.level === "gto";
+  const replay = gto && spot?.seats.length === 2 && verified(spot);
+  const blinds = replay && spot ? {
+    small: replay.small,
+    big: spot.start.big,
+    stack: Math.min(...spot.seats.map(s => s.stack)),
+  } : undefined;
+  let fallback = false;
+  function go(state: State): Reply | Promise<Reply> {
+    while (state.toAct === 1) {
+      const view = viewOf(game.deal, state, 1);
+      const calm = isLong(tableOf(game.deal, state, spot).steps, lastStreet(state.game) - state.street);
+      if (gto && (!spot || blinds)) {
+        return solverPlay(view, random, calm, deadline, {blinds}).then(({move,method}) => {
+          fallback ||= method === "estimate";
+          game.method = fallback ? "estimate" : method;
+          return go(add(game,move));
+        });
+      }
+      if (gto) game.method = "estimate";
+      const move = game.level === "beginner" && state.game === "holdem" ? beginner(view,random,calm)
+        : decide(view,random,calm,game.level === "adaptive" ? game.reads : undefined);
+      state = add(game, move);
+    }
+    finish(game, state, spot);
+    return show(game, from);
+  }
+  return go(played(game.deal)!);
+}
+
 function begin(deal: Deal, before?: Partial<Session>): Session {
   const { won = 0, hands = 0, past = [], from, stakes, session = newSession(), dealt = 0 } = before ?? {};
-  return goOn({ deal, game: before?.game ?? deal.game, won, hands, past, session, dealt: dealt + 1, decisions: [], ...(stakes ? { stakes } : {}), ...(from ? { from } : {}) });
+  let reads = before?.reads;
+  const level = before?.level;
+  const prior = before?.deal;
+  if (prior?.game === "holdem" && !before?.isTaken) {
+    const state = played(prior)!;
+    if (state.end) reads = observe(reads, state.moves.slice(prior.start?.moves.length ?? 0));
+  }
+  return { deal, ...(level ? {level} : {}), ...(reads ? {reads} : {}), game: before?.game ?? deal.game, won, hands, past, session, dealt: dealt + 1, decisions: [], ...(stakes ? { stakes } : {}), ...(from ? { from } : {}) };
 }
 /** How many of the moves come before the learner's last one; undefined when there is none to take back. */
 function beforeLast({ log, start }: Deal, { moves }: State): number | undefined {
@@ -124,7 +174,7 @@ function beforeLast({ log, start }: Deal, { moves }: State): number | undefined 
 function takeBack(game: Session, state: State): Session | null {
   const at = beforeLast(game.deal, state);
   if (at === undefined) return null;
-  const { said: _, ...rest } = game;
+  const { said: _, method: ignored, ...rest } = game;
   const isCounted = state.end && !game.isTaken;
   return {
     ...rest,
@@ -150,6 +200,8 @@ export function restore(kept: unknown): Session {
   const s = kept as Session;
   const { game, isButton, cards, log } = s?.deal ?? {};
   if (
+    (s?.level !== undefined && !isLevel(s.level)) ||
+    (s?.method !== undefined && (s.level !== "gto" || game !== "holdem" || typeof s.method !== "string" || !Object.hasOwn(methods, s.method))) ||
     !isGame(game) ||
     !isGame(s.game) ||
     typeof isButton !== "boolean" ||
@@ -176,7 +228,7 @@ export function restore(kept: unknown): Session {
   if (!state || state.toAct === 1) throw Error("This table can't be read any more.");
   // A table kept before its hands were has no session yet.
   const isKept = isText(s.session, 12) && /^[a-z0-9]+$/.test(s.session) && Number.isInteger(s.dealt) && s.dealt > 0;
-  return { deal, game: s.game, ...(next ? { stakes: next } : {}), session: isKept ? s.session : newSession(), dealt: isKept ? s.dealt : s.hands + 1, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
+  return { deal, ...(s.level ? {level:s.level} : {}), ...(s.method ? {method:s.method} : {}), ...(s.reads === undefined ? {} : {reads:readCounts(s.reads)}), game: s.game, ...(next ? { stakes: next } : {}), session: isKept ? s.session : newSession(), dealt: isKept ? s.dealt : s.hands + 1, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
 }
 
 const [YOU, THEM] = ["You", "Opponent"] as const;
@@ -260,6 +312,7 @@ export function seen(game: Session) {
     spot
       ? `Playing on from step ${game.from!.step} of the lesson's hand as ${spot.names[0]} against ${spot.names[1]}, whose cards and those to come are dealt anew. The learner acts ${deal.isButton ? "last" : "first"} after the flop. They have ${holds}`
       : `Playing two-player ${title} for practice chips, ${limit === "fixed" ? "fixed limit" : limit + " limit"}, ${sizes}, ${stack} each at the start of a hand. The learner ${isStud(deal.game) ? "has" : (deal.isButton ? "has the button" : "is in the big blind") + " with"} ${holds}`,
+    deal.game === "holdem" && game.level ? `Opponent setting: ${levels[game.level]}.` : "",
     board.length ? `Board ${board.join(" ")}.` : "",
     up[1].length ? `Of these ${up[0].join(" ")} lie open; the opponent shows ${up[1].join(" ")}.` : "",
     !end && can ? `Legal: ${can.call ? "fold or call " + can.call : "check"}${can.raise ? ", or " + (Math.max(...state.paid) ? "raise to " : "bet ") + can.raise.min + (can.raise.max === can.raise.min ? "" : "–" + can.raise.max) : ""}.` : "",
@@ -301,16 +354,20 @@ export function seen(game: Session) {
 export function practice(data: unknown) {
   const { action, state, block, step, value } = data as { action?: unknown; state?: unknown; block?: unknown; step?: unknown; value?: unknown };
   if (typeof action !== "string") return null;
-  // What was already on the table; the frame plays the rest out step by step.
-  const show = (game: Session, from: number) => ({ game, from, ...seen(game) });
-  const showDealt = (game: Session) => show(game, seen({ ...game, deal: { ...game.deal, log: [] } }).steps - 1);
+  const showDealt = (game: Session) => advance(game, seen(game).steps - 1);
   if (action === "deal") return showDealt(begin(fresh("holdem", true)));
   if (action === "from") return typeof block === "string" && Number.isInteger(step) ? showDealt(begin(freshFrom(readSpot(block, step as number)), { from: { block, step: step as number } })) : null;
   let game = restore(state);
   const { steps } = seen(game);
   if (action === "resume") return show(game, steps - 1);
   const now = played(game.deal)!;
-  if (action === "new") return game.from ? null : showDealt(begin(fresh(game.game, !game.deal.isButton, game.stakes), { game: game.game, ...(game.stakes ? { stakes: game.stakes } : {}) }));
+  if (action === "level") {
+    if (game.deal.game !== "holdem" || !isLevel(value)) return null;
+    if (value !== game.level) delete game.method;
+    game.level = value;
+    return show(game, steps - 1);
+  }
+  if (action === "new") return game.from ? null : showDealt(begin(fresh(game.game, !game.deal.isButton, game.stakes), { game: game.game, level: game.level, ...(game.stakes ? { stakes: game.stakes } : {}) }));
   if (action === "game" || action === "stakes") {
     if (game.from) return null;
     if (action === "stakes") {
@@ -335,5 +392,5 @@ export function practice(data: unknown) {
   const { said, short } = coach(viewOf(game.deal, now, 0), action);
   game.said = said;
   game.decisions = [...game.decisions, short];
-  return show(goOn(game), steps);
+  return advance(game, steps);
 }

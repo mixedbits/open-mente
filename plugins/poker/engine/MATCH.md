@@ -1,6 +1,6 @@
 # The Hold’em practice opponent
 
-The default opponent beat the previous practice policy by **12,018 chips in
+The Standard opponent beat the previous practice policy by **12,018 chips in
 12,000 hands** at 100 big blinds with blinds of 1 and 2. Its mean gain of
 1.0015 chips per hand exceeded the switch criterion of twice the paired
 standard error (0.2526). The approximate 95% interval is +0.51 to +1.50
@@ -70,3 +70,37 @@ This run provides insufficient evidence to replace the practice opponent.
 The comparison used the original quick native solver, before the separate
 opt-in extended analysis build. The slower streets frequently fell back to
 the existing policy. The new policy removes that timeout from the practice path.
+
+
+## Adaptive play
+
+Run `node scripts/levels.ts 600 24806` from `plugins/poker`. For each pattern, Standard and Adaptive
+get the same 600 deals, alternating the button, with the same initial action seed per hand.
+Adaptive starts fresh for each pattern and learns only from earlier hands against that player.
+The results below are net chips per hand at 100 BB.
+
+| Scripted player | Standard | Adaptive | Difference | Paired standard error |
+| --- | ---: | ---: | ---: | ---: |
+| Always checks or calls | 42.770 | 42.975 | +0.205 | 2.656 |
+| Folds to any voluntary bet or raise | 1.465 | 1.945 | +0.480 | 0.052 |
+| Opens for about the pot whenever possible, calls raises | 22.562 | 31.883 | +9.322 | 4.435 |
+
+These are diagnostics against simple strategies. The calling result is inconclusive.
+The paired errors describe the spread of hand differences in each run. Learning links
+successive hands, so they are descriptive. These runs do not rank the settings against
+people or measure exploitability.
+
+Adaptive uses a prior of 40% folds and 45% leads, each with the weight of 12 observations.
+It adjusts the likelihood of bluffs in the learner’s range and the chance of being called.
+For a bet of B into a pot of P with no call outstanding, its modeled return is
+`Pr(fold) × P + Pr(call) × (equity when called × (P + 2B) − B)` before a discount on
+overbets. It compares this with checking. Facing a bet, it includes the cost of calling
+and the option of folding. Only bets favored by this comparison enter its postflop bluff mix.
+
+GTO study samples chart frequencies directly for matching preflop lines. Otherwise it gives
+the solver a shared budget of 4.4 seconds per response. It solves from the blinds on the flop
+and from public ranges on the turn and river. Both ranges are formed before any action on
+that street. The solver sees the actor’s cards and applies the current street’s actions once.
+Moves must be legal, have frequencies summing to one within 0.001, match the street and pot,
+and pass the solver's quality checks including a gap at most 5% of the pot and a minimum
+line frequency of 0.1. If any check fails, the table indicates the fallback.

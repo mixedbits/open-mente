@@ -4,7 +4,8 @@ import { deck, rank, holdemBoard } from "./equity.ts";
 import heads from "./heads.json" with { type: "json" };
 import { boardAt, lastStreet, sizesOf } from "./games.ts";
 import { estimate, standing, toThrow, type View } from "./playout.ts";
-import { legal } from "./rules.ts";
+import { tendencies, type Reads } from "./levels.ts";
+import { legal, type Seat, type State } from "./rules.ts";
 import preflop from "./preflop.json" with { type: "json" };
 
 /** How often the opponent raises on one street, so that a hand comes to an end. */
@@ -133,9 +134,33 @@ export function classic(view: View, random: () => number, isCalm = false): strin
 type Node = { moves: string[]; rows: number[][] };
 const charts = heads.tables as unknown as Record<number, Record<string, Node>>;
 
+function startingEquity(hand: readonly string[]) {
+  return preflop[nameOf(hand) as keyof typeof preflop];
+}
+
+/** Follow a chart exactly, without any of the practice opponent’s sizing adjustments. */
+export function chartMove({ state, hand }: View, random: () => number): string | undefined {
+  const {
+    stack,
+    forced: [, big],
+  } = sizesOf("holdem", state.stakes);
+  const table = charts[stack / big];
+  const path = state.moves.map(({ move }) => (isRaise(move) ? "r" + (2 * Number(move.slice(1))) / big : move)).join("");
+  const node = table?.[path];
+  if (!node) return;
+  const choice = sampleNode(node, nameOf(hand), random);
+  return isRaise(choice) ? "r" + Math.round((Number(choice.slice(1)) * big) / 2) : choice;
+}
+
+function sampleNode(node: Node, name: string, random: () => number) {
+  const weights = node.rows[heads.hands.indexOf(name)]!;
+  let roll = random() * weights.reduce((a, b) => a + b, 0);
+  return node.moves[weights.findIndex((w) => (roll -= w) < 0)]!;
+}
+
 /** Resolve a size to the closest branch of the preflop tree. A raise
  * remains a total on the street, scaled to the actual blinds. */
-function opening({ state, hand }: View, random: () => number, calm: boolean) {
+function opening({ state, hand }: View, random: () => number, calm: boolean, reads?: Reads) {
   const {
     stack,
     forced: [, big],
@@ -147,6 +172,12 @@ function opening({ state, hand }: View, random: () => number, calm: boolean) {
   const price = call ? call / (state.pot + call) : 0;
   const passive = call ? "c" : "k";
   const top = Math.max(...state.paid);
+  const { folding, aggression } = tendencies(reads?.pre);
+  // An open earns the blinds immediately when folds cover the entire risk.
+  if (reads && !calm && raise && !state.raises && call && top === big && equity >= 0.36) {
+    const cost = raise.min - state.paid[state.toAct!]!;
+    if (0.4 + folding > cost / (state.pot + cost) + 0.04 && random() < 0.8) return "r" + raise.min;
+  }
   // A lesson can start with different stacks and dead money.
   const standardStacks = state.stacks.every((chips, i) => chips + state.paid[i]! === stack);
   const posted = state.raises ? top > big : top === big && state.paid.every((paid) => paid === big || paid === big / 2);
@@ -168,22 +199,22 @@ function opening({ state, hand }: View, random: () => number, calm: boolean) {
   }
   // Enormous bets and deep re-raises need a tighter calling range than
   // the nearest ordinary open. Off-tree hands get a price-based decision.
-  const threshold = price + (top >= stack / 3 ? 0.16 : 0.09);
+  const threshold = price + (top >= stack / 3 ? 0.16 : 0.09) - 0.23 * aggression;
   const solvedJam = !raise && path.endsWith("r" + 2 * depth);
   if (!node || (!solvedJam && (!raise || state.raises >= 3))) {
     if (!top && !state.pot) return !calm && raise && equity > 0.6 ? "b" + raise.min : "k";
     if (!calm && raise && equity >= 0.79) return (top ? "r" : "b") + raise.max;
     return equity >= threshold || !call ? passive : "f";
   }
-  const weights = node.rows[heads.hands.indexOf(name)]!;
-  let roll = random() * weights.reduce((a, b) => a + b, 0);
-  const move = node.moves[weights.findIndex((w) => (roll -= w) < 0)] ?? passive;
+  const move = sampleNode(node, name, random);
+  if (move === "f" && call && aggression > 0.12 && equity >= threshold + 0.05) return "c";
   if (!isRaise(move)) return call ? (move === "f" ? "f" : "c") : "k";
   if (!raise || calm) return call && equity < threshold ? "f" : passive;
   if (state.raises && equity < 0.52 && random() < 0.75) return price + 0.09 > equity ? "f" : passive;
   const standard = Math.round((Number(move.slice(1)) * big) / 2);
   // A loose caller can pay a larger price. Keep much of the original mix.
-  const size = equity > 0.6 && random() < 0.7 ? Math.max(standard, top + 3 * (state.pot + call)) : standard;
+  const size =
+    equity > 0.6 && random() < Math.min(1, 0.7 - folding) ? Math.max(standard, top + 3 * (state.pot + call)) : standard;
   return "r" + Math.max(raise.min, Math.min(raise.max, size));
 }
 
@@ -201,10 +232,57 @@ function field(row: Float64Array) {
   return scores;
 }
 
+/** A relative likelihood per holding, conditioned only on actions before the cutoff. */
+function rangeWeights(s: State, actor: Seat, hands: [number, number][], board: number[], until: number, reads?: Reads) {
+  const weights = hands.map(() => 1);
+  for (let at = 0; at < until; at++) {
+    const history = s.moves.filter((m) => m.street === at && m.seat === actor);
+    if (!history.length) continue;
+    const { aggression, folding } = tendencies(at ? reads?.post : reads?.pre);
+    const prior = board.slice(0, boardAt(at));
+    const rated = at ? scores(hands, [prior])[0]! : undefined;
+    const strength = rated ? field(rated) : undefined;
+    hands.forEach((pair, i) => {
+      const power = rated ? strength!.get(rated[i]!)! : preflop[nameOf(pair.map((c) => deck[c]!)) as keyof typeof preflop];
+      for (const { move, raises } of history) {
+        const value = rise(power, at ? (raises ? 0.81 : 0.65) : raises ? 0.65 : 0.52);
+        const bluff = (at && power < 0.38 ? (raises ? 0.055 : 0.2) : 0.04) * Math.exp(3 * aggression);
+        const chance =
+          move === "k"
+            ? 1 - 0.72 * value
+            : move === "c"
+              ? (0.1 + 0.9 * rise(power, (at ? 0.36 : 0.39) + 0.4 * folding)) * (1 - 0.6 * value)
+              : bluff + 0.78 * value;
+        weights[i]! *= chance;
+      }
+    });
+  }
+  return weights;
+}
+
+/** Public ranges at the start of this street. Include both players’ possible
+ * holdings. Removing the actor’s real cards here would disclose them to the other range. */
+export function streetRanges(state: State): [string, string] {
+  const board = state.board.map((card) => deck.indexOf(card));
+  const hands = combos(board);
+  const range = (seat: Seat) => {
+    const weights = rangeWeights(state, seat, hands, board, state.street);
+    const peak = Math.max(...weights);
+    return hands
+      .flatMap(([a, b], i) => {
+        const w = weights[i]! / peak;
+        return w >= 0.025 ? [deck[a]! + deck[b]! + ":" + w.toFixed(4)] : [];
+      })
+      .join(",");
+  };
+  const first = state.moves.find((m) => m.street === state.street)?.seat ?? state.toAct!;
+  return [range(first), range(first ? 0 : 1)];
+}
+
 /** Solve a one-bet game against a weighted calling range. Fold wins
  * the current pot. Called bets pay according to the completed board,
  * averaging over the remaining cards without looking at the deal. */
-export function values({ hand, state: s, seat }: View, calm = false) {
+export function values({ hand, state: s, seat }: View, calm = false, reads?: Reads) {
   const { call, raise } = legal(s)!;
   const top = Math.max(...s.paid);
   const price = s.pot + call;
@@ -217,28 +295,8 @@ export function values({ hand, state: s, seat }: View, calm = false) {
   const board = s.board.map((c) => deck.indexOf(c));
   const known = [...own, ...board];
   const hands = combos(known);
-  const weights = hands.map(() => 1);
-  for (let at = 0; at <= s.street; at++) {
-    const history = s.moves.filter((m) => m.street === at && m.seat !== seat);
-    if (!history.length) continue;
-    const prior = board.slice(0, boardAt(at));
-    const rated = at ? scores(hands, [prior])[0]! : undefined;
-    const strength = rated ? field(rated) : undefined;
-    hands.forEach((pair, i) => {
-      const power = rated ? strength!.get(rated[i]!)! : preflop[nameOf(pair.map((c) => deck[c]!)) as keyof typeof preflop];
-      for (const { move, raises } of history) {
-        const value = rise(power, at ? (raises ? 0.81 : 0.65) : raises ? 0.65 : 0.52);
-        const bluff = at && power < 0.38 ? (raises ? 0.055 : 0.2) : 0.04;
-        const chance =
-          move === "k"
-            ? 1 - 0.72 * value
-            : move === "c"
-              ? (0.1 + 0.9 * rise(power, at ? 0.36 : 0.39)) * (1 - 0.6 * value)
-              : bluff + 0.78 * value;
-        weights[i]! *= chance;
-      }
-    });
-  }
+  const weights = rangeWeights(s, seat ? 0 : 1, hands, board, s.street + 1, reads);
+  const { folding } = tendencies(reads?.post);
   const ends = boards(board, known, 56);
   const wins = new Float64Array(hands.length),
     powers = new Float64Array(hands.length),
@@ -264,7 +322,7 @@ export function values({ hand, state: s, seat }: View, calm = false) {
     for (let i = 0; i < hands.length; i++) {
       if (!count[i]) continue;
       const w = weights[i]!;
-      const match = extra ? rise(powers[i]! / count[i]!, need) : 1;
+      const match = extra ? rise(powers[i]! / count[i]!, need + 0.75 * folding) : 1;
       const showdown = (wins[i]! / count[i]!) * total - call - extra;
       mass += w;
       gain += w * ((1 - match) * s.pot + match * showdown);
@@ -276,17 +334,33 @@ export function values({ hand, state: s, seat }: View, calm = false) {
   return options;
 }
 
-export function decide(view: View, random: () => number, calm = false): string {
+/** A predictable first opponent for learners. It limps too often, calls
+ * slightly too wide and rarely raises. It still folds to bad prices. */
+export function beginner(view: View, random: () => number, calm = false) {
+  const { state, hand } = view;
+  const { call, raise } = legal(state)!;
+  const top = Math.max(...state.paid);
+  const pot = state.pot + call;
+  const equity = state.street ? shares(view).any : startingEquity(hand);
+  if (raise && !calm && !state.raises && equity > 0.68 && random() < 0.65) {
+    return (top ? "r" : "b") + Math.min(raise.max, Math.max(raise.min, top + Math.round(pot / 2)));
+  }
+  return !call ? "k" : equity * pot - call >= -0.06 * pot ? "c" : "f";
+}
+
+export function decide(view: View, random: () => number, calm = false, reads?: Reads): string {
   if (view.state.game !== "holdem") return classic(view, random, calm);
-  if (!view.state.street) return opening(view, random, calm);
-  const options = values(view, calm);
+  if (!view.state.street) return opening(view, random, calm, reads);
+  const options = values(view, calm, reads);
   const passive = options.find((o) => o.move === "k" || o.move === "c")!;
   const best = options.reduce((a, b) => (b.ev > a.ev + 1e-8 ? b : a));
   if (isRaise(best.move)) {
     const { call } = legal(view.state)!;
     const equity = (passive.ev + call) / Math.max(1, view.state.pot + call);
-    if (equity < (call ? 0.65 : 0.55) && random() > (call ? 0.05 : 0.25))
-      return passive.ev > 0 || !call ? passive.move : "f";
+    // A bluff must beat checking/calling AND folding on chip EV before we mix it in.
+    const { folding } = tendencies(reads?.post);
+    const frequency = Math.max(0, Math.min(1, (call ? 0.05 : 0.25) + 1.6 * folding));
+    if (equity < (call ? 0.65 : 0.55) && random() >= frequency) return passive.ev > 0 || !call ? passive.move : "f";
   }
   return best.move;
 }

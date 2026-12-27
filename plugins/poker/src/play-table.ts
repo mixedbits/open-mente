@@ -4,6 +4,7 @@ import { controlStyles } from "@openmente/simulation-sdk/controls";
 import { buildTable } from "./build-table.ts";
 import { bin, button, cardsOf, made, row, SUITS } from "./dom.ts";
 import { DEPTHS, GAMES, isStud, PLAIN, sizesOf, TIMES, type Stakes } from "./games.ts";
+import { levels, methods, type Level } from "./levels.ts";
 import { history, type Finished, type Session } from "./history.ts";
 import { replayTable } from "./lesson-table.ts";
 import { draw } from "./motion.ts";
@@ -11,7 +12,7 @@ import type { practice } from "./practice.ts";
 import { presentation, readTable } from "./table.ts";
 import { theme } from "./theme.ts";
 
-export type Reply = NonNullable<ReturnType<typeof practice>>;
+export type Reply = NonNullable<Awaited<ReturnType<typeof practice>>>;
 export interface App {
   analyze?(data: unknown): Promise<unknown>;
   ask(data: unknown): Promise<unknown>;
@@ -36,9 +37,20 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   root.innerHTML = `<style>
     ${theme(dark)}
     ${controlStyles}
-    .opponent{color:var(--sim-accent);background:var(--soft);border-radius:12px;padding:3px 9px;font-weight:600}
-    .opponent:not([hidden]){display:inline-block;margin-top:10px}
-    .opponent:not([hidden])+.state{margin-top:6px}
+    .opponent{margin-top:10px;font-size:13px}
+    .opponent summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;cursor:pointer;list-style:none;padding:6px 10px;
+      border-radius:10px;color:var(--sim-accent);background:var(--soft);font-weight:600;min-height:24px}
+    .opponent summary::-webkit-details-marker{display:none}
+    .opponent summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 3px 0 auto}
+    .opponent[open] summary::after{transform:rotate(225deg);margin-top:3px}
+    .opponent small{font-size:12px;font-weight:500}
+    .opponent fieldset{padding:0;margin:8px 0;border:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,208px),1fr))}
+    .opponent label{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:1px 8px;border:1px solid var(--line);
+      border-radius:10px;padding:9px;cursor:pointer}
+    .opponent input{margin:0;accent-color:var(--sim-accent)}
+    .opponent label:has(:checked){border-color:var(--sim-accent);background:var(--soft)}
+    .opponent label small{grid-column:2;opacity:.85;font-weight:400}
+    .opponent:not([hidden])+.state{margin-top:8px}
     .state{display:flex;gap:8px;align-items:baseline;margin:14px 0 0;font-weight:600;min-height:3em}
     .state small{margin-left:auto;font-weight:500;opacity:.8;white-space:nowrap}
     .moves,.sizes{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
@@ -74,7 +86,33 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   </style><main class="play"><div></div></main>`;
   const main = root.querySelector("main")!;
   const board = root.querySelector("div")!;
-  const opponent = made("small", "opponent", "Solver-assisted opponent");
+  const opponent = made("details","opponent");
+  const summary = made("summary");
+  const current = made("span");
+  const method = made("small");
+  method.setAttribute("role","status");
+  summary.append(current,method);
+  const options = made("fieldset");
+  options.setAttribute("aria-label","Opponent difficulty");
+  const descriptions: Record<Level,string> = {
+    beginner: "Calls often and rarely raises.",
+    standard: "Uses opening charts and estimates the value of each bet.",
+    adaptive: "Exploits frequent folds, calls and bets across this session.",
+    gto: "Samples local solver strategies. Limited bet sizes and estimated ranges. Uses a quick estimate if a solve fails.",
+  };
+  const inputs = (Object.keys(levels) as Level[]).map(level => {
+    const input = made("input");
+    input.type = "radio";
+    input.name = "difficulty";
+    input.value = level;
+    input.setAttribute("aria-label",levels[level]);
+    input.setAttribute("aria-description", descriptions[level]);
+    const label = made("label");
+    label.append(input,made("strong","",levels[level]),made("small","",descriptions[level]));
+    options.append(label);
+    return input;
+  });
+  opponent.append(summary,options);
   opponent.hidden = true;
   const state = made("p", "state");
   const status = made("span");
@@ -119,6 +157,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     analyze(main, "", -1, "", () => {});
     const hadFocus = controls.contains(document.activeElement);
     wasPicking = hadFocus && document.activeElement instanceof HTMLSelectElement;
+    const selected = options.contains(document.activeElement) ? document.activeElement as HTMLInputElement : undefined;
+    const thinking = action !== "level" && !opponent.hidden && inputs.some(i => i.checked && i.value === "gto")
+      ? setTimeout(() => { method.textContent = "Thinking…"; }, 300) : undefined;
     const chosen = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
     for (const control of main.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select")) control.disabled = true;
     try {
@@ -130,10 +171,12 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       keep(reply.words);
       if (!reply.result && reply.game.deal.game === "holdem") analyze(main, reply.block, -1, reply.words, keep);
       // A hand is kept once it is over, before it is played out, and not when a move of it is taken back. Playing on from a lesson isn't a session.
-      if (!leave && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
-      const news = await show(reply, action === "resume");
+      if (!leave && action !== "level" && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
+      const news = await show(reply, action === "resume" || action === "level");
       if (!main.isConnected) return;
+      clearTimeout(thinking);
       tell(reply, hadFocus);
+      if (selected && opponent.open) selected.focus({preventScroll:true});
       if (!leave && !reply.result) {
         deepRow = deepControl(app.analyze, reply.block, reply.words, keep, () => analyze(main, "", -1, "", () => {}));
         if (deepRow) controls.append(deepRow);
@@ -144,9 +187,12 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       aloud.textContent = [...news, status.textContent].join(" ");
     } catch (error) {
       if (!main.isConnected) return;
+      opponent.open = false;
+      method.textContent = "";
       status.textContent = (error as Error).message;
       offer(hadFocus, row("moves", button("Try again", () => void send(action, game, more), "main"), ...(action === "resume" && !leave ? [button("New table", () => void send("deal"))] : []), ...leaving()));
     } finally {
+      clearTimeout(thinking);
       isBusy = false;
     }
   }
@@ -327,6 +373,18 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   function tell(reply: Reply, hadFocus: boolean) {
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
     opponent.hidden = game.deal.game !== "holdem";
+    if (opponent.hidden) opponent.open = false;
+    const level = game.level ?? "standard";
+    current.textContent = "Opponent · " + levels[level];
+    const samples = game.reads ? game.reads.pre.leads + game.reads.pre.faced + game.reads.post.leads + game.reads.post.faced : 0;
+    method.textContent = level === "adaptive"
+      ? samples ? `${samples} ${samples === 1 ? "move" : "moves"} observed` : "Learning"
+      : game.method ? methods[game.method] : "";
+    for (const input of inputs) {
+      input.disabled = false;
+      input.checked = input.value === level;
+      input.onchange = () => void send("level", game, { value: input.value });
+    }
     tally.textContent = game.hands ? `${signed(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
     const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), opener("stakes", "Stakes", game), opener("hands", "Hands", game), button("Build a hand", () => builder(game))]))];
     void unfold(game);

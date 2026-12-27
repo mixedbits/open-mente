@@ -63,7 +63,7 @@ try {
 
   await show({ dark: true });
   await ready();
-  assert(await frame.getByText("Solver-assisted opponent").isVisible());
+  assert(await frame.getByText("Opponent · Standard").isVisible());
   assert.match(await label(), /You \(dealer\), 199 chips.*Opponent, 198 chips, \?\? \?\?/);
   assert.match(await frame.locator(".state").textContent(), /Your move.* 1 to call, 3 in the pot/);
 
@@ -78,6 +78,25 @@ try {
     assert.deepEqual((await saves()).at(-1).state, opening.state);
   }
 
+  // Changing opponents takes effect without changing the deal or score.
+  const difficulty = frame.locator(".opponent summary");
+  const level = async (title) => {
+    await frame.getByRole("radio", { name: title }).check();
+    await frame.getByText("Opponent · " + title).waitFor();
+    await ready();
+    assert(await frame.getByRole("radio", { name: title }).isChecked());
+    return (await saves()).at(-1).state.game;
+  };
+  await difficulty.press("Enter");
+  await picture("difficulty");
+  for (const title of ["Beginner", "Adaptive", "GTO study", "Standard"]) {
+    const game = await level(title);
+    assert.deepEqual(game.deal, opening.state.game.deal);
+    assert.equal(game.hands, 0);
+    assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+  }
+  await difficulty.click();
+
   // The slider and its shortcuts set the raise; they send nothing.
   const slider = frame.getByRole("slider", { name: "Raise to" });
   assert.equal(await slider.inputValue(), "4");
@@ -90,8 +109,9 @@ try {
   // The keyboard is never on Fold by itself, and what the opponent did is read out in one piece.
   assert.match(await frame.evaluate(() => document.activeElement.textContent), /^(Call|Check|Next hand)/);
   assert.match(await frame.locator(".aloud").textContent(), /^Opponent \w+.*(Your move|The opponent folds)/);
-  // Held down, Enter plays once.
-  const before = (await saves()).length;
+  // Held down, Enter plays once. Tutor analysis can re-save the same move.
+  const actions = () => page.evaluate(() => events.filter(e => e.type === "ask" && e.data.action !== "solve").length);
+  const before = await actions();
   await page.keyboard.down("Enter");
   for (let i = 0; i < 25; i++) {
     await page.waitForTimeout(60);
@@ -99,7 +119,7 @@ try {
   }
   await page.keyboard.up("Enter");
   await ready();
-  assert.equal((await saves()).length, before + 1);
+  assert.equal(await actions(), before + 1);
   save = (await saves()).at(-1);
 
   // Hand after hand: what is unseen stays out of the picture and the words, and the chips add up.
@@ -175,7 +195,7 @@ try {
     await page.waitForFunction((id) => events.filter((e) => e.type === "keep").at(-1).state.game.game === id, id);
     await ready();
     while ((await saves()).at(-1).state.game.deal.game !== id) await press((await has("Next hand")) ? "Next hand" : (await has("Fold")) ? "Fold" : /^Check|^Call/);
-    assert(await frame.getByText("Solver-assisted opponent").isHidden());
+    assert(await frame.locator(".opponent").isHidden());
     let isDrawn = false;
     for (let moves = 0; !(await has("Next hand")) && moves < 20; moves++) {
       assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300), title);
@@ -252,6 +272,13 @@ try {
     } else await press((await has("Fold")) ? "Fold" : "Check");
   }
   while (!(await has("Next hand"))) await press((await has("Fold")) ? "Fold" : "Check");
+  // A button fold gives the learner no decision to take back. Play a hand
+  // from the learner’s button before exercising history and undo.
+  if (!(await has("Take back"))) {
+    assert.deepEqual((await saves()).at(-1).state.game.deal.log, ["f"]);
+    await press("Next hand");
+    await press("Fold");
+  }
   save = (await saves()).at(-1);
   await open("Hands");
   const list = frame.locator(".panel li");
@@ -287,16 +314,21 @@ try {
   await frame.getByRole("combobox", { name: "Each starts with" }).selectOption("1000 chips, 20 big blinds");
   await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1).state.game.stakes?.depth === 0.2);
   await ready();
-  assert.match(await label(), /You[^,]*, (1000|9\d\d) chips/);
+  // If the button opens by folding, the learner has already won the small blind.
+  const changed = (await saves()).at(-1).state.game.deal;
+  const chips = changed.isButton ? 975 : changed.log[0] === "f" ? 1025 : 950;
+  assert.match(await label(), new RegExp("You[^,]*, " + chips + " chips"));
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
   await picture("stakes");
   const { session: old } = (await saves()).at(-1).state.game;
   save = await press("New session");
   await focused("New session");
   assert.notEqual(save.state.game.session, old);
-  assert.deepEqual([save.state.game.hands, save.state.game.stakes], [0, { times: 25, depth: 0.2 }]);
+  assert.deepEqual(save.state.game.stakes, { times:25, depth:0.2 });
+  assert.equal(save.state.game.hands, Number(save.state.game.deal.log[0] === "f"));
   await open("Hands");
-  await frame.getByText("A hand is kept here once it is over.").waitFor();
+  if (save.state.game.hands) await list.first().waitFor();
+  else await frame.getByText("A hand is kept here once it is over.").waitFor();
   await frame.getByRole("combobox", { name: "Session" }).selectOption({ index: 1 });
   await list.first().waitFor();
   await frame.getByRole("button", { name: "Remove this session's hands" }).click();
@@ -355,8 +387,42 @@ try {
   const raised = await press("Raise to 5");
   assert(["r20", "r35"].includes(raised.state.game.deal.log[1]));
   assert(!names(await label(), "Ah") && !names(await label(), "Ad"));
-  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // Beginner calls the open while GTO study uses the actual chart on the same cards.
+  for (const [name, move] of [["Beginner", "c"], ["GTO study", "r20"]]) {
+    await show({ kept: { state: aces } });
+    await frame.getByRole("slider", { name: "Raise to" }).waitFor();
+    await difficulty.click();
+    const game = await level(name);
+    assert.equal(game.level, name === "Beginner" ? "beginner" : "gto");
+    await difficulty.click();
+    await slider.press("ArrowRight");
+    const { state } = await press("Raise to 5");
+    assert.equal(state.game.deal.log[1], move);
+    if (name === "GTO study") {
+      assert.equal(state.game.method, "chart");
+      await frame.getByText("Opening chart", { exact: true }).waitFor();
+      await show({ kept: { state } });
+      await frame.getByText("Opponent · GTO study").waitFor();
+      await ready();
+      await difficulty.click();
+      await picture("difficulty-wide");
+      await difficulty.click();
+    }
+  }
 
+  // Exercise the worker's native solver or its fallback after a saved river.
+  const river = structuredClone(opening.state);
+  river.game.level = "gto";
+  river.game.deal.cards = "7c 2h Js Jd 2c 7d Jh 3s 4h".split(" ");
+  river.game.deal.log = ["c", "k", "k", "k", "k", "k", "k"];
+  await show({ kept: { state: river } });
+  const bet = frame.getByRole("slider", { name: "Bet" });
+  await bet.press("ArrowRight");
+  const riverReply = await press("Bet 3");
+  assert(["solver", "estimate"].includes(riverReply.state.game.method));
+  assert.equal(await frame.locator(".opponent summary small").textContent(), riverReply.state.game.method === "solver" ? "Local solver" : "EV fallback");
+  if (process.env.CHECK_SOLVER) assert.equal(riverReply.state.game.method, "solver");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   // An old solve completes immediately after saving the next action,
   // while the previous controls would still be on screen during playback.
   const flop = structuredClone(opening.state);
