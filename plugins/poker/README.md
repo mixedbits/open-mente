@@ -236,3 +236,13 @@ meet the accuracy threshold, it gives no recommendation.
 
 This requires an app with `openmente.analyze` and an available native solver
 for unprepared positions. The fast background and tutor time limits are unchanged.
+
+### Multi-player preflop practice
+
+Build a Hold’em hand with three to nine players, each starting with 100 big
+blinds, half a blind in the small blind and no antes. Give the acting seat
+its cards. Ask the tutor about an unopened pot or a single raise to 2.5 big
+blinds with no callers. It can compare the precomputed frequencies and chip
+values for that position. The chart assumes no limps and only one re-raise
+size (7.5 big blinds). Other sizes and incomplete information are left
+unpriced. Postflop analysis stays heads-up.

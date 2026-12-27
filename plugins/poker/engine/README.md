@@ -67,3 +67,19 @@ solve. It keeps the 75% pot river bet and omits raises on later streets. The
 plugin limits this to four solver threads and 110 seconds, leaving ten seconds
 for startup and transport. Reproduce the browser check from the project root
 with `CHECK_DEEP=1 node plugins/poker/scripts/builder.mjs`.
+
+### Preflop charts for built hands
+
+Use `python3 scripts/charts.py /path/to/GTOpen` from the plugin in a
+disposable checkout at the revision above. Generation runs offline and can
+take hours. Each chart uses 200 iterations, 100 BB stacks, 0.5/1 blinds, no
+ante and no limping. The model allows opening to 2.5 BB and one re-raise to
+7.5 BB. It uses card removal and GTOpen's calibrated estimates of postflop
+value, which retain the rake in their training data. These are estimates for
+this restricted tree. They cannot grade an unconstrained strategy decision.
+
+The chart includes 169 starting hand classes per decision. The row alternates
+frequency in thousandths and EV in thousandths of a big blind for each action.
+The tutor gets only the acting player's row, with EV measured from folding.
+The hand builder uses the full seat list even if the picture omits a player.
+Nine people can play a hand even though only eight fit in a picture.
