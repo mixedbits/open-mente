@@ -58,6 +58,17 @@ try {
   assert.match(await label(), /You \(dealer\), 199 chips.*Opponent, 198 chips, \?\? \?\?/);
   assert.match(await frame.locator(".state").textContent(), /Your move.* 1 to call, 3 in the pot/);
 
+  // The background request has the public rows only. A response enriches words without changing the deal.
+  const opening = (await saves()).at(-1);
+  await page.waitForFunction(() => events.some(e => e.type === "ask" && e.data.action === "solve"));
+  const request = await page.evaluate(() => events.find(e => e.type === "ask" && e.data.action === "solve").data);
+  assert.deepEqual(Object.keys(request).sort(), ["action", "block", "step"]);
+  for (const card of opening.state.game.deal.cards.slice(2)) assert(!request.block.includes(card));
+  if (process.env.CHECK_SOLVER) {
+    await page.waitForFunction(() => events.some(e => e.type === "keep" && e.words.includes("Local solver")));
+    assert.deepEqual((await saves()).at(-1).state, opening.state);
+  }
+
   // The slider and its shortcuts set the raise; they send nothing.
   const slider = frame.getByRole("slider", { name: "Raise to" });
   assert.equal(await slider.inputValue(), "4");

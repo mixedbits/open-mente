@@ -1,3 +1,4 @@
+import { background } from "./background.ts";
 import { controlStyles } from "@openmente/simulation-sdk/controls";
 import type { build, Built, Draft, Next } from "./build.ts";
 import { bin, button, cardsOf, made, row, SUITS } from "./dom.ts";
@@ -307,10 +308,13 @@ export function buildTable(
   };
   /** For the tutor: the hand, so that they can go over it together, and its rows, to show any part of it. The app cuts words at 2,000
    *  characters, and half the rows would draw another hand: those of a long one are left out. */
-  const tell = (block: string, about: string) => {
+  const analyze = background(app.ask);
+  const tell = (block: string, about: string, step: number) => {
     const words = `The learner ${about}. It is a real hand they saw, not one they played: any player's decision may be gone over.`;
     const rows = ` To show it or its start, the figure is these rows, each on a line of its own, without the slashes: ${block.replaceAll("\n", " / ")}`;
-    app.say(words.length + rows.length < 2000 ? words + rows : words);
+    const save = (text: string) => app.say(text.length + rows.length < 2000 ? text + rows : text);
+    save(words);
+    analyze(main, block, step, words, save);
   };
 
   function table(hand: Kept, reply: Reply, wrong = "") {
@@ -339,7 +343,7 @@ export function buildTable(
     page(board, state, refused, ...rows, row("quiet", undo, button("Players", () => setup(hand)), button("All hands", () => void list())));
     if (reply.out) state.after(made("p", "hint", `${reply.out === 1 ? "1 player without a bet isn’t" : `${reply.out} players without a bet aren’t`} drawn, for room.`));
     draw(board, presentation(shown, shown.frames.length - 1, dark).still.svg, true);
-    tell(block, next.does === "done" ? "has just set up a hand" : "is setting up a hand, and is not done yet");
+    tell(block, next.does === "done" ? "has just set up a hand" : "is setting up a hand, and is not done yet", -1);
     main.querySelector<HTMLElement>(".moves .main,.deck button:enabled")?.focus({ preventScroll: true });
 
     function asks(next: Next): { status: string; rows: HTMLElement[] } {
@@ -396,15 +400,15 @@ export function buildTable(
     const { block } = reply;
     const shown = handIn(block);
     if (!shown) return;
-    const say = (words: string) => tell(block, `goes over a hand they set up, and looks at this step: ${words}`);
+    const say = (words: string, at: number) => tell(block, `goes over a hand they set up, and looks at this step: ${words}`, at);
     const change = button("Change it", () => table(hand, reply));
     const result = reply.next.does === "done" ? reply.next.result : "";
-    replayTable(root, shown, dark, false, { step }, (_, words) => say(words), {
+    replayTable(root, shown, dark, false, { step }, (snapshot, words) => say(words, (snapshot as { step: number }).step), {
       canFrom: (at) => spotAt(shown, at) !== undefined,
       play: (at) => playOn(block, at, () => look(hand, reply, at)),
     }, [made("p", "", `${result} Ask the tutor about any step: it sees the one you are on.`), row("", change, button("All hands", () => void list()), button("Back to the table", back))]);
     main = root.querySelector("main")!;
-    say(presentation(shown, step).still.words);
+    say(presentation(shown, step).still.words, step);
     change.focus({ preventScroll: true });
   }
 

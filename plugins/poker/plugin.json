@@ -49,6 +49,12 @@
     "facts": true,
     "tools": [
       {
+        "name": "solve-spot",
+        "description": "Solve a heads-up Hold’em decision from standard blinds with actor cards known. Use a poker.table block and zero-based step (-1 last). Ignores other holdings. Prefer the table’s background Local solver result for this step, especially postflop. Explain assumptions and uncertainty. If unavailable, never invent frequencies or EV.",
+        "arguments": { "block": "string", "step": "number" },
+        "givesAnswer": true
+      },
+      {
         "name": "decision",
         "description": "Visible made hands at a poker.table step (zero-based, -1 last). Standard two-seat Hold’em from blinds also gives the actor, legal moves and break-even share ignoring future bets. After a fenced table, write standalone claims Pot: 8, To match A: 4 or Hand A: One pair for checking at the final step.",
         "arguments": { "block": "string", "step": "number" },
