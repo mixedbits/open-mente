@@ -1,0 +1,208 @@
+/**
+ * Runs the learner's function in the app's sandbox and writes down what it does: at each line that ran, what the names
+ * then stand for. `own.ts` reads it. The code they typed is a file called "yours", so that nothing else is followed.
+ */
+export const HARNESS = String.raw`
+import ast, contextlib, copy, io, json, opcode, sys
+from collections import deque
+
+MOST_LINES, MOST_STEPS, ROOM = 100000, 400, 44000
+SORTS = ("insertion", "selection", "bubble", "merge", "quick", "counting", "radix")
+class TooLong(BaseException): pass
+
+def short(value, most=60):
+    try:
+        if isinstance(value, (list, tuple, set, dict, str, deque)) and len(value) > 60:
+            return f"{type(value).__name__} of {len(value)}"
+        text = f"a {type(value).__name__}" if type(value).__repr__ is object.__repr__ else repr(list(value) if isinstance(value, deque) else value)
+    except Exception:
+        text = f"a {type(value).__name__}"
+    return text if len(text) <= most else text[:most - 1] + "…"
+
+def cell(value):
+    """What stands in a place of a list; ValueError for what doesn't fit in one."""
+    if value is None: return None
+    if isinstance(value, bool): return "T" if value else "F"
+    if isinstance(value, (int, float)):
+        if value in (float("inf"), float("-inf")): return "∞" if value > 0 else "-∞"
+        if abs(value) < 10**6: return value if isinstance(value, int) else str(round(value, 2) or value and float(f"{value:.1g}"))
+    if isinstance(value, str) and len(value) <= 7: return value or '""'
+    raise ValueError
+
+def shown(value, is_word):
+    if isinstance(value, bool): return str(value)
+    if isinstance(value, int) and abs(value) < 10**15: return value
+    try:
+        if is_word and isinstance(value, str) and 0 < len(value) <= 24: return {"row": list(value)}
+        if isinstance(value, (list, deque)) and len(value) <= 24:
+            if value and len(value) <= 11 and all(isinstance(each, list) and len(each) <= 13 for each in value):
+                return {"grid": [[cell(one) for one in each] for each in value]}
+            return {"row": [cell(each) for each in value]}
+    except ValueError: pass
+    return short(value)
+
+def places(tree):
+    """Where the code looks in a list by a name, as a[i] or a[i - 1]: by line, the list, the name and what is added."""
+    found = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Subscript) or not isinstance(node.value, ast.Name): continue
+        at, more = node.slice, 0
+        if isinstance(at, ast.BinOp) and isinstance(at.op, (ast.Add, ast.Sub)) and isinstance(at.right, ast.Constant) and isinstance(at.right.value, int):
+            at, more = at.left, at.right.value if isinstance(at.op, ast.Add) else -at.right.value
+        if isinstance(at, ast.Name): found.setdefault(node.lineno, []).append([node.value.id, at.id, more])
+    return found
+
+def conditions(tree):
+    """The lines that hold a whole condition, with the first and last line of what is done when it is true."""
+    return {node.lineno: [node.body[0].lineno, node.body[-1].end_lineno] for node in ast.walk(tree)
+            if isinstance(node, (ast.If, ast.While)) and node.lineno == node.test.end_lineno < node.body[0].lineno}
+
+class Watch:
+    """Follows a call: counts its lines, and writes down its steps when asked to."""
+    def __init__(self, words=None):
+        self.words, self.is_on = words, words is not None
+        self.lines, self.room, self.is_cut = 0, ROOM, False
+        self.steps, self.frames, self.ids, self.sent = [], [], {}, {}
+        self.line, self.is_unwinding = None, False
+        # Generators that have begun, by their frame.
+        self.begun = {}
+
+    def settle(self, frame, note=None):
+        """The line before has run: this is what it left."""
+        if self.line is None or not self.is_on: return
+        key = id(frame)
+        if key not in self.ids:
+            depth, up = 1, frame.f_back
+            while up:
+                depth += up.f_code.co_filename == "yours" and up.f_code.co_name[0] != "<"
+                up = up.f_back
+            self.ids[key], self.sent[key] = len(self.frames), {}
+            self.frames.append([frame.f_code.co_name, depth])
+        have, sent, news = frame.f_locals, self.sent[key], {}
+        have = {**{name: value for name, value in frame.f_globals.items() if name[:2] != "__"}, **have}
+        for name, value in have.items():
+            if callable(value) or type(value).__name__ == "module": continue
+            now = shown(value, name in self.words)
+            text = json.dumps(now)
+            if sent.get(name) != text: sent[name], news[name] = text, now
+        for name in [name for name in sent if name not in have]:
+            del sent[name]
+            news[name] = None
+        step = [self.line, self.ids[key], news] + ([note] if note else [])
+        self.room -= len(json.dumps(step))
+        if self.room < 0 or len(self.steps) >= MOST_STEPS: self.is_on, self.is_cut = False, True
+        else: self.steps.append(step)
+
+    def __call__(self, frame, event, value):
+        code = frame.f_code
+        if code.co_filename != "yours" or code.co_name[0] == "<" and code.co_name != "<module>": return None
+        if event == "line":
+            self.lines += 1
+            if self.lines > MOST_LINES: raise TooLong
+            self.settle(frame)
+            self.line, self.is_unwinding = frame.f_lineno, False
+        elif event == "call":
+            if not self.steps: self.line = code.co_firstlineno
+            if id(frame) in self.begun: self.settle(frame, ["on"])
+            else: self.settle(frame, ["call", *code.co_varnames[:code.co_argcount + code.co_kwonlyargcount + bool(code.co_flags & 4) + bool(code.co_flags & 8)]])
+            if code.co_flags & 32: self.begun[id(frame)] = frame
+            self.line = None
+        elif event == "exception" and not self.is_unwinding:
+            # A generator that is left before its end is no error.
+            self.settle(frame, None if value[0] is GeneratorExit else ["error", f"{value[0].__name__}: {value[1]}"[:200]])
+            self.line, self.is_unwinding = None, True
+        elif event == "return":
+            # An error leaves a function too: then the last thing it did wasn't to give something back.
+            did = opcode.opname[code.co_code[frame.f_lasti]]
+            self.is_unwinding = not did.startswith(("RETURN", "YIELD"))
+            self.settle(frame, None if self.is_unwinding else ["yield" if did.startswith("YIELD") else "return", short(value)])
+            up = frame.f_back
+            if not did.startswith("YIELD"): self.ids.pop(id(frame), None)
+            self.line = up.f_lineno if not self.is_unwinding and up and up.f_code.co_filename == "yours" else None
+        return self
+
+    def call(self, act):
+        """How it ends, with what it gives back or what went wrong, and at which line."""
+        sys.settrace(self)
+        try: value = act()
+        except TooLong: end = {"end": "long"}
+        except BaseException as error:
+            sys.settrace(None)
+            line, at = None, error.__traceback__
+            while at:
+                if at.tb_frame.f_code.co_filename == "yours": line = at.tb_lineno
+                at = at.tb_next
+            said = str(error)
+            end = {"end": "error", "error": (type(error).__name__ + (f": {said}" if said else ""))[:200], "line": line}
+        else: end = {"end": "done", "value": value}
+        finally: sys.settrace(None)
+        return end
+
+def is_right(kind, args, got, want):
+    if kind in SORTS: return list(got) == sorted(args[0])
+    if isinstance(want, bool) or isinstance(got, bool): return got is want
+    if kind == "binary-search": return got == want if want == -1 else 0 <= got < len(args[0]) and args[0][got] == args[1]
+    if kind == "pair-sum": return got is None if want is None else len(got) == 2 and got[0] != got[1] and min(got) >= 0 and args[0][got[0]] + args[0][got[1]] == args[1]
+    if kind == "coins" and want == float("inf"): return got in (None, -1, want)
+    if kind == "lcs":
+        def within(word): left = iter(word); return all(letter in left for letter in got)
+        return isinstance(got, str) and len(got) == len(want) and within(args[0]) and within(args[1])
+    if kind == "subsets": return sorted("".join(sorted(each)) for each in got) == sorted("".join(sorted(each)) for each in want)
+    if kind == "permutations": return sorted("".join(each) for each in got) == sorted(want)
+    if kind == "queens" and want is not None: return len(got) == args[0] and all(0 <= c < args[0] for c in got) and all(got[i] != got[j] and abs(got[i] - got[j]) != j - i for j in range(len(got)) for i in range(j))
+    return got == want
+
+def run(given):
+    kind, name, code, known, cases = given["kind"], given["name"], given["code"], given["known"], given["cases"]
+    try:
+        tree = ast.parse(code, "yours")
+        compiled = compile(tree, "yours", "exec")
+    except SyntaxError as error: return {"end": "syntax", "error": f"{type(error).__name__}: {error.msg}", "line": error.lineno}
+    except Exception as error: return {"end": "syntax", "error": f"{type(error).__name__}: {error}"[:200], "line": None}
+    # Going round without an end is told in words, long before there is no room for it.
+    sys.setrecursionlimit(220)
+    shown_code, printed = {}, io.StringIO()
+    if kind not in SORTS: exec(known, shown_code)
+    looks = places(tree)
+    with contextlib.redirect_stdout(printed):
+        def begin():
+            """The learner's names as they are at first: what one run keeps is not there for the next."""
+            names = {"__name__": "yours"}
+            return names, Watch().call(lambda: exec(compiled, names))
+        names, end = begin()
+        if end["end"] != "done": return {**end, "printed": printed.getvalue()[:1500]}
+        f = names.get(name)
+        if not callable(f): return {"end": "missing"}
+        words = {each[0] for all_there in looks.values() for each in all_there}
+        words.update(f.__code__.co_varnames[:f.__code__.co_argcount] if hasattr(f, "__code__") else [])
+        def judged(f, args, watch):
+            own = copy.deepcopy(args)
+            def act():
+                got = f(*own)
+                return list(got) if hasattr(got, "__next__") else got
+            end = watch.call(act)
+            want = sorted(args[0]) if kind in SORTS else shown_code[name](*copy.deepcopy(args))
+            end["should"] = "None" if want == float("inf") else short(want, 160)
+            if end["end"] != "done": return {**end, "right": False}
+            got = end.pop("value")
+            # A sort may put its list in order where it is, and give nothing back.
+            is_there = kind in SORTS and got is None
+            try: right = bool(is_right(kind, args, own[0] if is_there else got, want))
+            except Exception: right = False
+            if is_there and (right or own[0] != args[0]): return {**end, "right": right, "verb": "leaves", "gave": short(own[0], 160)}
+            return {**end, "right": right, "gave": short(got, 160)}
+        watch = Watch(words)
+        first = judged(f, cases[0], watch)
+        printed_first = printed.getvalue()[:1500]
+        others = None
+        if first["right"]:
+            others = {"tried": len(cases) - 1}
+            for i, args in enumerate(cases[1:], 1):
+                each = judged(begin()[0].get(name), args, Watch())
+                if not each["right"]:
+                    others["bad"] = {"at": i, **each}
+                    break
+    told = {**first, "others": others, "printed": printed_first, "steps": watch.steps, "frames": watch.frames, "isCut": watch.is_cut, "looks": looks, "conditions": conditions(tree)}
+    # Half of a character can't be sent.
+    return json.loads(json.dumps(told, ensure_ascii=False).encode("utf-8", "replace"))
+`;

@@ -49,6 +49,14 @@ Then the run goes on by itself to the next decision. **New numbers** makes anoth
 
 **Practice algorithms** on a goal's page opens it with every algorithm to choose from.
 
+## Your code
+
+Under **Your code** the learner writes the function in Python, and the figure plays what it does: the line that runs, the lists as they change, the names under the places they stand for, each call and what it gives back.
+It is held to the right answer on the input shown and on up to 11 others, chosen for where such code goes wrong (one number, equal ones, a target that isn't there) or new each time. The first it fails can be watched. Any right answer is taken: another pair with the sum, subsets in another order.
+An error is shown at its line, and code that goes on for more than 100,000 lines is stopped, with how it began. What it prints is shown too. It is there for the 22 runs that take and give back lists, numbers and words: not yet for hash tables, linked lists, queues, trees, heaps and graphs.
+
+The code runs in the app's sandbox (`openmente.python`), never in the plugin's process, and needs an app after 0.8.1; without it the mode isn't offered. It isn't graded. The tutor is told the code and what came of it, and to help find what is wrong instead of writing it.
+
 ## How the work grows
 
 A second figure, `algorithms.growth`, charts what an algorithm counts against n, beside the curves it is held to:
@@ -100,11 +108,13 @@ A question is a figure with a row `ask`, which only the plugin writes. It is kep
 | `src/growth.ts`, `src/growthFrame.ts` | How the work grows: its rows, its counts, the chart; and that figure on the page |
 | `src/problems.ts`, `src/flaws.ts` | Interview practice: the problems; the code to break, with what it does |
 | `src/interview.ts`, `src/interviewFrame.ts` | A round of cards, and how it is shown |
+| `src/ownPython.ts`, `src/own.ts` | The learner's own code: the Python that follows it line by line, and the steps read from what it wrote down |
+| `src/ownFrame.ts`, `src/editor.ts` | How that is shown, and the editor |
 | `src/questions.ts` | Questions that count: their topics, how each is read off its run, and graded |
 | `src/picture.ts`, `src/net.ts`, `src/tiles.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
 | `src/motion.ts` | One step to the next: a value goes from where it was to where it is |
 | `src/highlight.ts` | The Python's colors |
 | `src/frame.ts`, `src/answer.ts` | The figure on the page; what the app asks |
 
-`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own, and `growth.test.ts` most counts of the charts. `interview.test.ts` needs `python3` too: it holds what is said of each piece of code that gives wrong answers to what the Python does. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
+`turn.test.ts` holds each right move, worked out before the run makes it, to what the run then does. `questions.test.ts` works out every answer a second time, with plain code of its own, and `growth.test.ts` most counts of the charts. `interview.test.ts` needs `python3` too: it holds what is said of each piece of code that gives wrong answers to what the Python does. `own.test.ts` needs it as well: it runs the shown code as if the learner had written it, and code with faults. `code.test.ts` needs `python3`: it runs the code that is shown on random inputs, and holds each run to its result, its lines, its counts and its states.
 To check the built plugin: `node packages/gateway/scripts/conform.ts plugins/algorithms/dist plugins/algorithms/scripts/figures.txt`.
