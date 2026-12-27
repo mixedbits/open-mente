@@ -1,3 +1,4 @@
+import { deck } from "./equity.ts";
 import { GAMES, hasBoard, isStud, lastStreet, type Game } from "./games.ts";
 import type { Move, Seat, Start } from "./rules.ts";
 import { readTable, type Hand } from "./table.ts";
@@ -129,6 +130,15 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
     return { words };
   });
   if (back) streets.at(-1)!.words.push(`${seats[over!].id}:u${back}`);
+  const shown = [
+    ...frame.board,
+    ...(stud || draw
+      ? hand.frames.slice(0, index + 1).flatMap((f) => f.seats.flatMap((seat) => seat.cards))
+      : frame.seats.filter((seat) => seat !== opponent).flatMap((seat) => seat.cards)
+    ).filter((card) => card !== "??"),
+  ];
+  // A draw game needs enough unseen cards for the hidden hand and every remaining draw.
+  if (draw && deck.filter((card) => !shown.includes(card)).length < 5 + 10 * (lastStreet(game) - street)) return undefined;
   return {
     game,
     start: {
@@ -148,13 +158,7 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
     names: [learner.id, opponent.id],
     hand: [...learner.cards],
     isButton: learner.id === second.id,
-    shown: [
-      ...frame.board,
-      ...(stud || draw
-        ? hand.frames.slice(0, index + 1).flatMap((f) => f.seats.flatMap((seat) => seat.cards))
-        : frame.seats.filter((seat) => seat !== opponent).flatMap((seat) => seat.cards)
-      ).filter((card) => card !== "??"),
-    ],
+    shown,
     ...(stud ? { opponent: opponent.cards.map((card) => (card === "??" ? undefined : card)) } : {}),
     title: hand.title ?? "",
     seats: hand.frames[0]!.seats.map(({ id, stack }) => ({ id, stack })),

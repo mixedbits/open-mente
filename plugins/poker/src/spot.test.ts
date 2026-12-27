@@ -233,6 +233,23 @@ street draw1 deal="A:4:5s B:0"`;
   expect(ask({ action: "resume", state: saved })!.game.deal.cards).toEqual(reply.game.deal.cards);
   expect(ask({ action: "resume", state: { ...saved, deal: { ...saved.deal, cards: saved.deal.cards.slice(0, 10) } } })).toBeNull();
 });
+test("a 2–7 spot is refused when known folded cards leave too few unseen cards", () => {
+  const cards = deck.slice(0, 20);
+  const block = (known: string[]) => {
+    const rows = ["A", "B", "C", "D", "E"].map((id) => {
+      const at = known.indexOf(id);
+      return `seat ${id} 500${at < 0 ? "" : " " + cards.slice(at * 5, at * 5 + 5).join("")}`;
+    });
+    return `kind: poker.table\ngame 27\n${rows.join("\n")}\nstreet deal "B:p5 C:p10 D:f E:f A:f"`;
+  };
+  const spot = (known: string[]) => {
+    const table = readTable(block(known));
+    if (table.drill) throw Error();
+    return spotAt(table.hand, table.hand.frames.length - 1);
+  };
+  expect(spot(["B", "D", "E"])).toBeDefined();
+  expect(spot(["B", "D", "E", "A"])).toBeUndefined();
+});
 test("a partial Stud street still finds the player facing a bet or bring-in", () => {
   const bringIn = `kind: poker.table
 game stud
