@@ -201,7 +201,7 @@ describe("a change asked for in the conversation (RT3)", () => {
     reply = (prompt) => (prompt.includes("<<<block 3 ") ? { reason: "Blocks 3 and 4 are the site's sidebar.", ops: [{ op: "remove", block: 3 }, { op: "remove", block: 4 }] } : { reason: "No sidebar here.", ops: [] });
     const proposal = await requested(sourceId, "Drop the sidebar in section 1");
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain("<<<block 0 heading\nSleep and memory");
+    expect(prompts[0]).toContain("<<<block 0 heading 1\nSleep and memory");
     expect(prompts[0]).not.toContain("<<<block 5 ");
     expect(proposal.scope).toBe("section 1, “Sleep and memory”");
     expect(proposal.summary).toBe("Takes out 2 paragraphs");
@@ -212,7 +212,7 @@ describe("a change asked for in the conversation (RT3)", () => {
     prompts = [];
     await requested(sourceId, "Drop the sidebar from this section", 7);
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain("<<<block 5 heading\nMethod");
+    expect(prompts[0]).toContain("<<<block 5 heading 1\nMethod");
     expect(prompts[0]).not.toContain("<<<block 1 ");
   });
 

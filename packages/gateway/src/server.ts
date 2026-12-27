@@ -55,7 +55,7 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
   /** The plugins on this computer, to be removed from it. */
   pluginShelf?: PluginShelf;
   pluginCatalogue?: PluginCatalogue;
-  /** Where a plugin's figure has its Python run (D197). */
+  /** Where a plugin's figure has its Python run (D198). */
   figurePython?: Verifier;
   updateChoices?: UpdateChoices;
   /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */

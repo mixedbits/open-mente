@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { StateError, type Store } from "../state/store.ts";
 import { isGeneralCleanUp } from "../space/clean-up.ts";
 import { applyChange, ChangeOpSchema, ChangeRefused, type ChangeMode, type ChangeOp } from "./copy-changes.ts";
-import { getSnapshot, snapshotText, type Block, type Snapshot } from "./reader.ts";
+import { toMarkdown, type Style, type Styled } from "./markdown.ts";
+import { getSnapshot, isUnreadPaste, pastedBlocks, snapshotText, type Block, type Snapshot } from "./reader.ts";
 import { wordCount } from "./tables.ts";
 
 /**
@@ -122,7 +123,7 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
       throw err;
     }
     if (!result.blocks.some((b) => b.text)) throw new StateError("invalid", "This change would leave the copy with no text.");
-    if (!snapshot.original) store.db.run("INSERT INTO snapshot_originals (source_id, html) VALUES (?, ?)", sourceId, readingAsPage(snapshot.title, snapshot.blocks));
+    keepOriginal(store, snapshot);
     store.db.run(
       "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at, asked, summary, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       sourceId,
@@ -138,6 +139,43 @@ export function makeChange(store: Store, sourceId: number, ops: ChangeOp[], vers
     putBlocks(store, sourceId, snapshot.blocks, result.blocks);
     return getSnapshot(store, sourceId)!;
   });
+}
+
+/**
+ * The learner's own edit of a pasted copy (MD1): its text as Markdown, written over the copy when it is still the one
+ * `version` names. Kept as a version with no operations, so Undo takes it back. A block left as it was stays marked as
+ * the tutor's when it was.
+ */
+export function writeCopy(store: Store, sourceId: number, markdown: string, version: string, now = new Date()): Snapshot {
+  return store.db.tx(() => {
+    const snapshot = currentCopy(store, sourceId);
+    if (snapshot.via !== "paste") throw new StateError("invalid", "Only text you pasted or added as a file can be edited here.");
+    if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "The text changed while you were editing it. Copy what you wrote, then open Edit text again.");
+    const asPasted = isUnreadPaste(store, sourceId);
+    const written = (b: Block, old = false) => `${b.type} ${toMarkdown([b], old)}`;
+    const tutors = new Set(snapshot.blocks.filter((b) => b.tutor).map((b) => written(b, asPasted)));
+    const blocks = pastedBlocks(markdown).map((b): Block => (tutors.has(written(b)) ? { ...b, tutor: true } : b));
+    if (!blocks.some((b) => b.text)) throw new StateError("invalid", "There's no text to save.");
+    if (toMarkdown(blocks) === toMarkdown(snapshot.blocks, asPasted) && blocks.length === snapshot.blocks.length) return snapshot;
+    keepOriginal(store, snapshot);
+    store.db.run(
+      "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at, asked, summary) VALUES (?, '[]', ?, ?, ?, NULL, ?)",
+      sourceId,
+      JSON.stringify(snapshot.blocks),
+      JSON.stringify([YOUR_EDIT]),
+      now.toISOString(),
+      YOUR_EDIT,
+    );
+    putBlocks(store, sourceId, snapshot.blocks, blocks);
+    store.db.run("UPDATE snapshots SET markdown = 1 WHERE source_id = ?", sourceId);
+    return getSnapshot(store, sourceId)!;
+  });
+}
+const YOUR_EDIT = "Your edit of the text";
+
+/** A copy with no original (a PDF or a paste) keeps its first reading as one, at its first change. */
+function keepOriginal(store: Store, snapshot: Snapshot): void {
+  if (!snapshot.original) store.db.run("INSERT INTO snapshot_originals (source_id, html) VALUES (?, ?)", snapshot.sourceId, readingAsPage(snapshot.title, snapshot.blocks));
 }
 
 /**
@@ -184,12 +222,16 @@ export function lineageIds(store: Store, sourceId: number): number[] {
   return lineageOf(changeRows(store, sourceId)).map((r) => r.id);
 }
 
-/** The rows that made each version: a change adds itself to the version before it; a restore takes the restored version's. */
+/**
+ * The rows that made each version: a change adds itself to the version before it; a restore takes the restored
+ * version's; the learner's own edit (no operations) is a copy to begin from again, as one first read is.
+ */
 function lineageOf(rows: ChangeRow[]): ChangeRow[] {
   const made = new Map<number, ChangeRow[]>([[0, []]]);
   let last: ChangeRow[] = [];
   for (const row of rows) {
-    last = row.restores === null ? [...last, row] : [...(made.get(row.restores) ?? [])];
+    if (row.restores !== null) last = [...(made.get(row.restores) ?? [])];
+    else last = row.ops === "[]" ? [] : [...last, row];
     made.set(row.id, last);
   }
   return last;
@@ -225,12 +267,28 @@ export function readingAsPage(title: string, blocks: Block[]): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title><style>${PAGE_STYLE}</style></head><body>\n${body}\n`;
 }
 
+/** A link's address isn't in the page: only that its words were one. */
+const STYLE_TAGS: Record<Style["as"], string> = { bold: "b", italic: "i", strike: "s", code: "code", link: "u" };
+
+/** Text escaped, its styled runs in tags: cut wherever a style starts or ends, so every tag closes in its own piece. */
+function styledHtml({ text, styles = [] }: Styled): string {
+  const cuts = [...new Set([0, text.length, ...styles.flatMap((s) => [s.from, s.to])])].sort((a, b) => a - b);
+  return cuts.slice(1).map((to, i) => {
+    const from = cuts[i]!;
+    const tags = styles.filter((s) => s.from <= from && s.to >= to).map((s) => STYLE_TAGS[s.as]);
+    return `${tags.map((t) => `<${t}>`).join("")}${escape(text.slice(from, to))}${tags.reverse().map((t) => `</${t}>`).join("")}`;
+  }).join("");
+}
+
 function blockHtml(block: Block): string {
-  const text = escape(block.text);
-  if (block.type === "heading") return `<h2>${text}</h2>`;
+  const text = styledHtml(block);
+  if (block.type === "heading") return `<h${block.level ?? 2}>${text}</h${block.level ?? 2}>`;
   if (block.type === "quote") return `<blockquote>${text}</blockquote>`;
   if (block.type === "code") return `<pre>${text}</pre>`;
-  if (block.type === "item") return `<ul><li>${text}</li></ul>`;
+  if (block.type === "item") {
+    const list = block.number === undefined ? ["<ul>", "</ul>"] : [`<ol start="${Number(block.number)}">`, "</ol>"];
+    return `${"<ul>".repeat(block.depth ?? 0)}${list[0]}<li>${text}</li>${list[1]}${"</ul>".repeat(block.depth ?? 0)}`;
+  }
   if (block.type === "figure") return text ? `<figure><figcaption>${text}</figcaption></figure>` : "";
   if (block.type === "table" && block.rows) return tableHtml(block);
   if (block.type === "table") return `<pre>${text}</pre>`;
@@ -243,7 +301,7 @@ function tableHtml(block: Block): string {
     const tag = (header: boolean) => (header || r < head ? "th" : "td");
     const tds = cells.map((cell) => {
       const spans = `${cell.columns ? ` colspan="${Number(cell.columns)}"` : ""}${cell.rows ? ` rowspan="${Number(cell.rows)}"` : ""}`;
-      return `<${tag(!!cell.header)}${spans}>${escape(cell.text)}</${tag(!!cell.header)}>`;
+      return `<${tag(!!cell.header)}${spans}>${styledHtml(cell)}</${tag(!!cell.header)}>`;
     });
     return `<tr>${tds.join("")}</tr>`;
   });

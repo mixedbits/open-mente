@@ -27,6 +27,7 @@
     "htmlparser2": "10.1.0",
     "json5": "^2.2.3",
     "linkedom": "^0.18.15",
+    "marked": "18.4.4",
     "mathjax-full": "3.2.2",
     "pdfkit": "0.21.0",
     "qrcode-generator": "1.4.4",

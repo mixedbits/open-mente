@@ -97,7 +97,7 @@ const ledger = new UsageLedger(store.db, { config: () => loadConfig(home), openr
 setUsageRecorder(ledger.recorder);
 // Started lazily on first use: the checker program (Python and SymPy in WebAssembly, packages/checker).
 const verifier = new Verifier();
-// Plugins' figures have their Python run by one of their own (D197), so that none can keep answers from being checked.
+// Plugins' figures have their Python run by one of their own (D198), so that none can keep answers from being checked.
 const figurePython = new Verifier();
 // Museum public-domain artworks and the learner's own images (visual-art pack).
 const art = new ArtLibrary(store.db, home);

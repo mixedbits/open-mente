@@ -30,8 +30,10 @@ export interface TutorRequest {
 const CHANGE_VERBS = String.raw`keep only|only keep|drop|remove|delete|take out|get rid of|strip|clean up|fix|merge|split|join|rebuild|move|put|turn`;
 /** Cleaning, with what is cleaned after it, or nothing (RT5): "clean section 2", "tidy this up", "tidy up"; not "clean energy". */
 const CLEANS = String.raw`(?:clean|tidy)(?:\s+up)?(?=\s+(?:up|this|that|it|the|my|section|part|copy|text|page)\b|\s*[.!]?\s*$)`;
+/** Styling asked for (MD1): "style this", "format section 2", "make the headings bigger", "make this easier to read". */
+const STYLES = String.raw`(?:re)?style\b|(?:re)?format\b(?! of)|bold\b|italicize\b|emphasize\b|make\b.*\b(?:easier to read|readable|legible|bold|italic|bigger|headings?|titles?|lists?|bullets|stand out)\b`;
 /** The verb at the start, after a "please" or a "can you": "drop…", "please remove…", "can you fix…". */
-const LEADS_WITH_A_CHANGE = new RegExp(String.raw`^\s*(?:(?:please|kindly|now|also|and|then|can you|could you|would you|will you)[\s,]+)*(?:(?:${CHANGE_VERBS})\b|${CLEANS})`, "i");
+const LEADS_WITH_A_CHANGE = new RegExp(String.raw`^\s*(?:(?:please|kindly|now|also|and|then|can you|could you|would you|will you)[\s,]+)*(?:(?:${CHANGE_VERBS})\b|${CLEANS}|${STYLES})`, "i");
 const HAS_A_CHANGE = new RegExp(String.raw`\b(?:(?:${CHANGE_VERBS})\b|${CLEANS})`, "i");
 /** The copy named: "the copy", "this text", "this page", "section 3", "the sidebar", "the translation". */
 const NAMES_THE_COPY = /\b(?:the|this|my) (?:copy|text|page|sidebar|translation)\b|\bsection \d+\b/i;

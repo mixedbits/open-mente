@@ -14,7 +14,7 @@ import type { PluginHost } from "./host.ts";
  * rejects with words for the learner; and `openmente.keep(state, words)`, which is there as `kept` the next time the
  * figure is shown, and as `latest` in the plugin's other figures. `words` is what the tutor is told of it.
  *
- * `openmente.python(code)` has the app run Python in the checker's sandbox (D197): a promise of what the code leaves in
+ * `openmente.python(code)` has the app run Python in the checker's sandbox (D198): a promise of what the code leaves in
  * `result`, plain JSON, which rejects with words for the learner. An app before it has no such function.
  *
  * `openmente.record(id, data)` keeps something for good (a game played), or with `null` removes it, and `openmente.records()`

@@ -38,7 +38,7 @@ const PYTHON_TIME = 3000;
 /** One figure's at a time. */
 let isRunningPython = false;
 
-/** Runs a figure's Python in the checker's sandbox, where it reaches nothing (D197). What goes wrong is told in words for the learner. */
+/** Runs a figure's Python in the checker's sandbox, where it reaches nothing (D198). What goes wrong is told in words for the learner. */
 async function runPython(verifier: Pick<Verifier, "call"> | undefined, code: Data): Promise<Data> {
   if (typeof code !== "string" || code.length > MOST_PYTHON) throw new HttpError(400, "invalid", "That is too much Python for a figure to run.");
   if (!verifier) throw new HttpError(503, "python_unavailable", "Python can't be run just now.");
