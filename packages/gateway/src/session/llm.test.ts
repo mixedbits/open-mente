@@ -45,7 +45,7 @@ describe("a structured call whose reply can't be used", () => {
       streamSimple: (_m, c) =>
         (async function* (): AsyncGenerator<StreamEvent> {
           prompts.push(String(c.messages[0]!.content));
-          yield { type: "text_delta", delta: prompts.length === 1 ? '{"title": "Limits"}' : '{"title": "Limits", "intro": "Why"}' };
+          yield { type: "text_delta", delta: prompts.length === 1 ? '<think>{"plan": 1}</think>{"title": "Limits"}' : '{"title": "Limits", "intro": "Why"}' };
           yield { type: "done", reason: "stop" };
         })(),
     };

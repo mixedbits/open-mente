@@ -42,9 +42,7 @@ export const atMost = <T extends z.ZodType>(max: number, item: T) => z.array(ite
 
 /** A rubric's points, up to `max`: a list, or one text whose lines or numbered points they are. */
 export const points = (max: number, item: z.ZodType<string, string>) =>
-  z
-    .union([z.array(z.string()), z.string().transform((all) => all.split(/\n+|\s+(?=\d[.)]\s)/).filter((point) => point.trim()))])
-    .pipe(atMost(max, item));
+  z.preprocess((all) => (typeof all === "string" ? all.split(/\n+|(?<=[.;:!?])\s+(?=\d[.)]\s)/).filter((point) => point.trim()) : all), atMost(max, item));
 
 /** A list whose items are kept when they parse and dropped when they don't, up to `max`. */
 export const validItems = <T extends z.ZodType>(max: number, item: T) =>

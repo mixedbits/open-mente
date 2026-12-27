@@ -10,6 +10,7 @@ import { LessonSchema, type VerifiedLesson } from "./lesson-schema.ts";
 import { asksForSmallerReply, SMALL_REPLY } from "../space/change-request.ts";
 import { subjectFit } from "./subject-fit.ts";
 import { recordCodeStep } from "../models/build-record.ts";
+import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import type { Verifier } from "../verify/verifier.ts";
 import { estimateCalls, type EstimateContext } from "../usage/estimate.ts";
 
@@ -87,8 +88,15 @@ const GuidedSchema = ReplySchema.transform((v, ctx) => {
   return z.NEVER;
 });
 
+const OPENING = "You set up a guided lesson.";
+/** Whether a kept prompt asks for a guided lesson, told by its text: the version it was taken from may no longer be kept. */
+export const asksForGuided = (prompt: { system: string }): boolean => prompt.system.startsWith(OPENING);
+/** The pictures sent with a kept prompt, each a line at its start. */
+const PICTURES = /^(?:\[image\]\s*)+/;
+export const hadPictures = (prompt: { user: string }): boolean => PICTURES.test(prompt.user);
+
 const system = (goal: Goal, concept: ConceptView, length?: LessonLength) => [
-  "You set up a guided lesson. The learner reads the course's own material for this lesson (given below, page by page) with a tutor beside them: you don't teach it or write a lesson. From that material only, write:",
+  `${OPENING} The learner reads the course's own material for this lesson (given below, page by page) with a tutor beside them: you don't teach it or write a lesson. From that material only, write:`,
   '- "title": the lesson\'s title.',
   '- "objectives": one to three, each "You will be able to …", that the reading teaches.',
   '- "read": two to four sentences saying what to read (each reading by its title, and its pages when they are given) and what to look for while reading it.',
@@ -117,12 +125,13 @@ export interface GuidedScans {
 /**
  * The guided lesson: its frame written from the readings, as a lesson whose sections are its readings (none of its own
  * text) and the worked examples after them, proved as a written lesson's are. A scan's pages go as pictures (GU3c), to the tutor's models that can see them.
+ * `chosen` (PX3): its prompt when it is built again with the last one's, in place of a fresh one.
  */
-export async function writeGuidedLesson(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, opts: LessonOptions, scans: GuidedScans | null = null): Promise<{ lesson: VerifiedLesson; model: string }> {
-  const seen = scans && scans.images.length && scans.chain.length ? scans : null;
-  if (!opts.sources && !seen) throw new Error("This lesson has no reading to be guided by.");
-  const user = seen ? `${request(goal, concept, opts)}\n\n${seen.prompt}`.trim() : request(goal, concept, opts);
-  const call = (maxTokens: number) => jsonCall(deps, "tutor", "lesson_guided", system(goal, concept, opts.length), user, GuidedSchema, { ...LESSON_CALL, maxTokens, ...(seen ? { images: seen.images, chain: seen.chain } : {}) });
+export async function writeGuidedLesson(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, opts: LessonOptions, scans: GuidedScans | null = null, chosen: ChosenPrompt | null = null): Promise<{ lesson: VerifiedLesson; model: string }> {
+  const seen = scans && scans.images.length && scans.chain.length && (!chosen || hadPictures(chosen)) ? scans : null;
+  if (!chosen && !opts.sources && !seen) throw new Error("This lesson has no reading to be guided by.");
+  const user = chosen ? chosen.user.replace(PICTURES, "") : seen ? `${request(goal, concept, opts)}\n\n${seen.prompt}`.trim() : request(goal, concept, opts);
+  const call = (maxTokens: number) => jsonCall(deps, "tutor", "lesson_guided", chosen?.system ?? system(goal, concept, opts.length), user, GuidedSchema, { ...LESSON_CALL, maxTokens, ...(seen ? { images: seen.images, chain: seen.chain } : {}) });
   // A model that writes no reply that long is asked for a shorter one.
   const { value, model } = await call(LESSON_CALL.maxTokens).catch((err: unknown) => {
     if (!asksForSmallerReply(err)) throw err;

@@ -34,6 +34,8 @@ describe("lesson schema", () => {
     const rubricOf = (rubric: unknown) => LessonSchema.parse(lesson({ checkQuestions: [{ question: "Why can't ions cross unaided?", rubric }] })).checkQuestions[0]!.rubric;
     expect(rubricOf("Mentions the hydrophobic core")).toEqual(["Mentions the hydrophobic core"]);
     expect(rubricOf("1. The core is hydrophobic. 2. Ions are charged.\n3) A channel is needed.")).toEqual(["1. The core is hydrophobic.", "2. Ions are charged.", "3) A channel is needed."]);
+    // A number that ends a sentence isn't a point's.
+    expect(rubricOf("Finds x = 9. Shows the substitution.")).toEqual(["Finds x = 9. Shows the substitution."]);
     expect(LessonSchema.safeParse(lesson({ checkQuestions: [{ question: "Why can't ions cross?", rubric: " " }] })).success).toBe(false);
   });
 
