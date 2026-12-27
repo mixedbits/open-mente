@@ -56,10 +56,20 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
     const auth = (init?.headers as Record<string, string> | undefined)?.authorization;
     return Response.json({ data: auth === "Bearer sk-empty" ? [] : [{ id: "gpt-x" }] });
   }
+  if (url.startsWith("http://slow.example/v1/models")) {
+    slowServerAsked();
+    await slowServer;
+    return Response.json({ data: [{ id: "m" }] });
+  }
   // OpenRouter lists its models for anyone, whatever the key.
   if (url.startsWith("https://openrouter.ai/api/v1/models")) return Response.json({ data: [{ id: "vendor/model-x", reasoning: { supported_efforts: ["max", "high", "low", "none"], default_effort: "high", mandatory: false } }] });
   throw new TypeError("fetch failed");
 }) as typeof fetch;
+
+/** A server that answers its listing once `openSlowServer` is called. */
+let slowServer: Promise<void> = Promise.resolve();
+let openSlowServer = () => {};
+let slowServerAsked = () => {};
 
 let openaiGate: Promise<void> = Promise.resolve();
 /** Holds OpenAI's model listing until the returned function is called. */
@@ -197,22 +207,52 @@ describe("setup API", () => {
     expect(back.providers.find((p: { id: string }) => p.id === "omlx").baseUrl).toBe("http://127.0.0.1:8000/v1");
   });
 
-  it("sends a saved key only to the address it was saved for", async () => {
-    await post("/api/setup/save", { provider: "anthropic", model: "claude-x", apiKey: "sk-saved" });
-    const elsewhere = { provider: "anthropic", baseUrl: "https://elsewhere.example" };
-    for (const [path, body] of [["models", elsewhere], ["test", { ...elsewhere, model: "claude-x" }], ["save", { ...elsewhere, model: "claude-x" }]] as const) {
-      const refused = await post(`/api/setup/${path}`, body);
+  it("sends a saved key only to the server it was saved for", async () => {
+    const own = { provider: "myserver", model: "m" };
+    expect((await post("/api/setup/save", { ...own, baseUrl: "https://mine.example/v1", apiKey: "sk-saved" })).status).toBe(200);
+    for (const [path, extra] of [["models", {}], ["test", { model: "m" }], ["save", { model: "m" }]] as const) {
+      const refused = await post(`/api/setup/${path}`, { provider: "myserver", baseUrl: "https://elsewhere.example/v1", ...extra });
       expect(refused.status, path).toBe(400);
       expect(await refused.text(), path).toContain("only used with the address it was saved for");
     }
-    // Nothing was kept of it, and the saved key still works where it belongs.
-    expect(await readFile(join(home, "openmente.json5"), "utf8")).not.toContain("elsewhere");
-    expect((await post("/api/setup/models", { provider: "anthropic" })).status).toBe(200);
-    // With its own key, another address is the person's choice; and the way back needs one again.
-    expect((await post("/api/setup/save", { ...elsewhere, model: "claude-x", apiKey: "sk-other" })).status).toBe(200);
-    expect((await post("/api/setup/save", { provider: "anthropic", model: "claude-x", baseUrl: "https://api.anthropic.com" })).status).toBe(400);
-    // The same host, at another path.
-    expect((await post("/api/setup/save", { provider: "anthropic", model: "claude-x", baseUrl: "https://elsewhere.example/v2" })).status).toBe(200);
+    expect(await readFile(configPath(), "utf8")).not.toContain("elsewhere");
+    // The same server at another path; and another server, with its own key.
+    expect((await post("/api/setup/save", { ...own, baseUrl: "https://mine.example/v2" })).status).toBe(200);
+    expect((await post("/api/setup/save", { ...own, baseUrl: "https://elsewhere.example/v1", apiKey: "sk-other" })).status).toBe(200);
+  });
+
+  it("doesn't take another address for an online provider, with a key or without", async () => {
+    for (const apiKey of [undefined, "junk"]) {
+      for (const path of ["models", "test", "save"]) {
+        const body = { provider: "anthropic", baseUrl: "https://elsewhere.example", ...(path === "models" ? {} : { model: "m" }), ...(apiKey ? { apiKey } : {}) };
+        expect((await post(`/api/setup/${path}`, body)).status, path).toBe(400);
+      }
+    }
+    expect(await readFile(configPath(), "utf8").catch(() => "")).not.toContain("elsewhere");
+  });
+
+  it("takes no address that names an environment variable", async () => {
+    const res = await post("/api/setup/test", { provider: "cloudflare-ai-gateway", apiKey: "junk", model: "m", baseUrl: "http://elsewhere.example/{ANTHROPIC_API_KEY}" });
+    expect(res.status).toBe(400);
+  });
+
+  it("keeps a key set by hand for a local server from another address", async () => {
+    await writeFile(join(home, "credentials.json"), JSON.stringify({ version: 1, apiKeys: { lmstudio: "by-hand" } }));
+    await writeFile(configPath(), JSON.stringify({ auth: { lmstudio: { apiKey: { source: "store" } } } }));
+    for (const path of ["test", "save"]) {
+      expect((await post(`/api/setup/${path}`, { provider: "lmstudio", model: "m", baseUrl: "http://elsewhere.example/v1" })).status, path).toBe(400);
+    }
+  });
+
+  it("doesn't keep a slow listing's address beside a key saved meanwhile", async () => {
+    slowServer = new Promise((r) => (openSlowServer = r));
+    const asked = new Promise<void>((r) => (slowServerAsked = r));
+    const listing = post("/api/setup/models", { provider: "omlx", baseUrl: "http://slow.example/v1" });
+    await asked;
+    await post("/api/setup/models", { provider: "omlx", apiKey: "om-key" });
+    openSlowServer();
+    expect(await (await listing).json()).toMatchObject({ kept: false });
+    expect(await readFile(configPath(), "utf8")).not.toContain("slow.example");
   });
 
   it("keeps a local server's key on this computer", async () => {

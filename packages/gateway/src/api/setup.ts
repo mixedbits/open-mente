@@ -24,7 +24,8 @@ export interface SetupDeps {
 const ConnectionSchema = z.strictObject({
   provider: z.string().max(MAX_PROVIDER_ID).regex(PROVIDER_ID),
   apiKey: z.string().trim().min(1).max(500).optional(),
-  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+  /** No {NAME}: for some providers the model library puts that environment variable's value there, a key among them. */
+  baseUrl: z.url({ protocol: /^https?$/ }).refine((url) => !/[{}]/.test(url), "An address can't have { or } in it.").optional(),
   /** Ollama's keep_alive; empty: none is sent (Ollama's own setting). */
   keepAlive: z
     .string()
@@ -101,6 +102,11 @@ async function loadConfigSafe(home: string): Promise<{ config: Config; error?: s
 
 /** A provider for this request: built-in or custom, with a base URL override if given. */
 function providerFor(conn: Connection, config: Config): ProviderInfo {
+  // An online provider's address isn't asked for on any page, so a changed one would get the next key typed, unseen. (The config file can change it.)
+  const hosted = BUILT_IN_PROVIDERS.find((p) => p.id === conn.provider && p.kind === "api-key");
+  if (hosted && conn.baseUrl && originOf(conn.baseUrl) !== originOf(resolveProvider(hosted.id, config.models.providers)?.baseUrl)) {
+    throw new HttpError(400, "fixed_address", `The address of ${hosted.label} can't be changed here.`);
+  }
   const provider = resolveProvider(conn.provider, {
     ...config.models.providers,
     [conn.provider]: {
@@ -119,8 +125,8 @@ const originOf = (url: string | undefined) => (url && URL.canParse(url) ? new UR
 const onThisComputer = (url: string | undefined) => !!url && URL.canParse(url) && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
 
 /**
- * A saved key goes only to the address it was saved for: an address typed now needs its key typed too, so that no
- * request can send a saved key somewhere else. (A local server may change its port on this computer.)
+ * A saved key goes only to the server it was saved for: an address on another one, typed now, needs its key typed
+ * too. (A local server may change its port on this computer.)
  */
 function mayUseSavedKey(provider: ProviderInfo, config: Config): boolean {
   const saved = resolveProvider(provider.id, config.models.providers)?.baseUrl;
@@ -128,11 +134,15 @@ function mayUseSavedKey(provider: ProviderInfo, config: Config): boolean {
   return provider.kind === "local" && onThisComputer(saved) && onThisComputer(provider.baseUrl);
 }
 
-/** Refuses a changed address that comes without a key, where a saved key would go to it. */
-async function refuseSavedKeyElsewhere(conn: Connection, provider: ProviderInfo, config: Config, home: string): Promise<void> {
-  if (conn.apiKey || !takesKey(provider) || mayUseSavedKey(provider, config)) return;
+/** Whether a changed address came without a key, and a saved key would go to it. */
+async function sendsSavedKeyElsewhere(conn: Connection, provider: ProviderInfo, config: Config, home: string): Promise<boolean> {
+  if (conn.apiKey || mayUseSavedKey(provider, config)) return false;
   const saved = await resolveApiKey(provider, config, home);
-  if (!saved || saved === LOCAL_KEY) return;
+  return !!saved && saved !== LOCAL_KEY;
+}
+
+async function refuseSavedKeyElsewhere(conn: Connection, provider: ProviderInfo, config: Config, home: string): Promise<void> {
+  if (!(await sendsSavedKeyElsewhere(conn, provider, config, home))) return;
   throw new HttpError(400, "key_for_another_address", `Enter your ${provider.label} key again: the one saved is only used with the address it was saved for.`);
 }
 
@@ -284,6 +294,8 @@ async function keepListedConnection(home: string, provider: ProviderInfo, conn: 
   const { config, error } = await loadConfigSafe(home);
   // A config file that can't be read would be overwritten.
   if (error || isInUse(config, provider.id)) return false;
+  // A key saved while the listing was under way isn't this address's.
+  if (await sendsSavedKeyElsewhere(conn, provider, config, home)) return false;
 
   const keyIsNew = !!conn.apiKey && takesKey(provider) && (await resolveApiKey(provider, config, home)) !== conn.apiKey;
   const settingsBefore = JSON.stringify(config.models.providers[provider.id] ?? {});
