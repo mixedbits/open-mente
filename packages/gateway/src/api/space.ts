@@ -43,8 +43,8 @@ const NewSpaceSchema = z.union([
   z.strictObject({ url: z.string().trim().min(1).max(2000), depth }),
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
   z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().max(600_000), leftOut, pdf, depth })
-    // A PDF is read as its pages, whatever text it has: a scan has none (PD2).
-    .refine((d) => d.pdf || d.text.length >= 400, "That document has too little text to study."),
+    // A scan has none (PD2): the page says which PDFs are.
+    .refine((d) => (d.pdf && !d.text) || d.text.length >= 400, "That document has too little text to study."),
 ]);
 /** What a request adding material may hold: a PDF's bytes and its text, or a handed page. */
 const MAX_MATERIAL_BODY = Math.ceil(MAX_PDF_BYTES * 1.5) + MAX_PAGE_BODY;
@@ -133,7 +133,7 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
     if (path === "/api/spaces/pdf" && method === "POST") {
       const { url } = z.strictObject({ url: z.string().trim().min(1).max(2000) }).parse(await readJsonBody(req));
       const file = await downloadPdf(url, learnerLinkFetch(req, deps.fetchPage));
-      res.writeHead(200, { "content-type": "application/pdf", "content-length": file.bytes.length, "x-resource-url": encodeURI(file.url), "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      res.writeHead(200, { "content-type": "application/pdf", "content-length": file.bytes.length, "x-resource-url": new URL(file.url).href, "cache-control": "no-store", "x-content-type-options": "nosniff" });
       res.end(file.bytes);
       return true;
     }
@@ -271,7 +271,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
   sendJson(res, 201, { slug });
 }
 
-/** A PDF sent with no text (PD2). A scanner's stamp may be on its pages: it isn't kept as their text. */
+/** A PDF sent with no text (PD2). What little is on its pages (a scanner's stamp) isn't kept as their text. */
 const isScan = (doc: { text: string; pdf?: unknown }): boolean => !!doc.pdf && !doc.text;
 const pagesOf = (doc: { text: string; pdf?: { pages: string[] } | undefined }): string[] => (isScan(doc) ? doc.pdf!.pages.map(() => "") : doc.pdf!.pages);
 

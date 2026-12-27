@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPdfPages, FileTextError, isUnseenPdfText, keepLeftOut, MAX_PDF_PAGES } from "./fileText.ts";
+import { checkPdfPages, FileTextError, isUnseenPdfText, keepLeftOut, MAX_PDF_PAGES, isScannedPdf } from "./fileText.ts";
 
 /** A US Letter page's box: left, bottom, right, top, in points. */
 const PAGE = [0, 0, 612, 792];
@@ -49,5 +49,17 @@ describe("how many pages a PDF read for its text may have (PI7)", () => {
     expect(() => checkPdfPages(MAX_PDF_PAGES)).not.toThrow();
     expect(() => checkPdfPages(MAX_PDF_PAGES + 1)).toThrow(FileTextError);
     expect(() => checkPdfPages(1_000_000)).toThrow("That PDF has over 2,000 pages. Try a shorter one, or paste the part you need.");
+  });
+});
+
+describe("isScannedPdf (PD2)", () => {
+  it("takes a scanner app's stamp on every page for no text, and a document's for text", () => {
+    const stamped = Array.from({ length: 200 }, () => "Scanned with CamScanner");
+    expect(isScannedPdf(stamped)).toBe(true);
+    expect(isScannedPdf(stamped.map((t, i) => `${t}\n${i + 1}`))).toBe(true);
+    expect(isScannedPdf(["", "", ""])).toBe(true);
+    const words = "Tides rise and fall twice a day, pulled by the moon. ".repeat(10);
+    expect(isScannedPdf([words])).toBe(false);
+    expect(isScannedPdf([`Tides\n${words}`, "Tides\nThe end."])).toBe(false);
   });
 });

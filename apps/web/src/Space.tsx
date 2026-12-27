@@ -3,7 +3,7 @@ import * as api from "./api.ts";
 import type { DocumentInput, Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
-import { readFileText } from "./fileText.ts";
+import { isScannedPdf, readFileText } from "./fileText.ts";
 import type { ChosenPdf } from "./pdfChoice.ts";
 import { base64 } from "./phone/encoding.ts";
 import { SaveFromWindow, usePageSaved, type SaveTo } from "./SaveFromWindow.tsx";
@@ -39,6 +39,14 @@ async function documentInput(doc: AddedDocument): Promise<DocumentInput> {
   return input;
 }
 
+/** What was read of a file, and how it will open. */
+function readNote({ text, truncated, pdf }: AddedDocument & { truncated: number }): string {
+  if (pdf && !text) return `A scan of ${pdf.pages} page${pdf.pages === 1 ? "" : "s"}. It opens as its pages in the space. Your tutor sees the page you're on, if its model can see pictures.`;
+  const read = `Read ${text.length.toLocaleString()} characters${truncated ? ` (the last ${truncated.toLocaleString()} didn't fit and were left out)` : ""}.`;
+  if (text.trim().length < 400) return `${read} That's too little text to study.`;
+  return `${read} ${pdf ? "It opens as its pages in the space, with your tutor reading its text." : "You can read and check it in the space."}`;
+}
+
 /**
  * Something to study, three ways in: a link, a file, or pasted text. Used to start a space and to
  * add more material to one. Each way keeps what was put there, so switching by mistake loses nothing.
@@ -47,12 +55,17 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<(AddedDocument & { truncated: number }) | null>(null);
+  /** The PDF at the link, once read (PD2): to be named and added. */
+  const [linked, setLinked] = useState<(AddedDocument & { truncated: number }) | null>(null);
   const [pasted, setPasted] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const doc: AddedDocument | null = how === "file" ? file : how === "text" ? pasted : null;
-  const setTitle = (title: string) => (how === "file" ? setFile((f) => (f ? { ...f, title } : f)) : setPasted((p) => ({ ...p, title })));
+  const doc: AddedDocument | null = { link: linked, file, text: pasted }[how];
+  const setTitle = (title: string) => {
+    if (how === "text") setPasted((p) => ({ ...p, title }));
+    else (how === "link" ? setLinked : setFile)((f) => (f ? { ...f, title } : f));
+  };
   async function send() {
     setBusy(true);
     setError(null);
@@ -70,11 +83,12 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
   async function fromPdfLink() {
     const got = await api.downloadPdf(url.trim());
     const r = await readFileText(got, MAX_CHARS, true);
-    const title = got.name.replace(/\.pdf$/i, "");
-    setFile({ title, text: r.text, truncated: r.truncated, leftOut: r.leftOut, pdf: { file: got, pages: r.pages!, pageTexts: r.pageTexts ?? [], encrypted: !!r.encrypted, text: r.text, longer: r.truncated > 0, send: "pdf" } });
-    setHow("file");
+    const title = got.name.replace(/\.pdf$/i, "").slice(0, 300);
+    const text = isScannedPdf(r.pageTexts ?? []) ? "" : r.text;
+    setLinked({ title, text, truncated: r.truncated, leftOut: r.leftOut, pdf: { file: got, pages: r.pages!, pageTexts: r.pageTexts ?? [], encrypted: !!r.encrypted, text, longer: r.truncated > 0, send: "pdf" } });
   }
-  const tooShort = !!doc && !doc.pdf && doc.text.trim().length < 400;
+  const isScan = !!doc?.pdf && !doc.text;
+  const tooShort = !!doc && !isScan && doc.text.trim().length < 400;
   const unnamed = !!doc && !tooShort && doc.title.trim().length < 2;
   const ready = doc ? !tooShort && !unnamed : url.trim().length > 0;
 
@@ -99,6 +113,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
             type="button"
             role="tab"
             aria-selected={how === id}
+            disabled={busy}
             className={how === id ? "active" : ""}
             onClick={() => {
               setHow(id);
@@ -112,19 +127,21 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
       {how === "link" && (
         <label className="field">
           <span>Link <em>the page's text and figures, or the PDF, are saved so you can read it here</em></span>
-          <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus onChange={(e) => setUrl(e.target.value)} />
+          <input type="url" value={url} maxLength={2000} placeholder="https://…" autoFocus disabled={busy} onChange={(e) => {
+            setUrl(e.target.value);
+            setLinked(null);
+          }} />
+          {linked && <span className="hint" role="status">That's a PDF. {readNote(linked)}</span>}
         </label>
       )}
       {how === "file" && (
         <div className="field">
           <span>File <em>a PDF or text file; it's read on this computer</em></span>
           {!file ? (
-            <FileTextButton maxChars={MAX_CHARS} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} onPdf={(pdf) => setFile((f) => (f ? { ...f, pdf } : f))} />
+            <FileTextButton maxChars={MAX_CHARS} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} onPdf={(pdf) => setFile((f) => (f ? { ...f, pdf, ...(pdf && isScannedPdf(pdf.pageTexts ?? []) ? { text: "" } : {}) } : f))} />
           ) : (
             <p className="hint" role="status">
-              {file.pdf && !file.text ? `A scan of ${file.pdf.pages} page${file.pdf.pages === 1 ? "" : "s"}` : `Read ${file.text.length.toLocaleString()} characters`}
-              {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
-              {tooShort ? "That's too little text to study." : file.pdf && !file.text ? "It opens as its pages in the space. Your tutor sees the page you're on, if its model can see pictures." : file.pdf ? "It opens as its pages in the space, with your tutor reading its text." : "You can read and check it in the space."}{" "}
+              {readNote(file)}{" "}
               <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
             </p>
           )}
@@ -145,7 +162,7 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
         </label>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}
-      {how === "link" && <SaveFromWindow to={saveTo} url={url} />}
+      {how === "link" && !linked && <SaveFromWindow to={saveTo} url={url} />}
       <p className="hint">Saving it costs nothing: no model is called until you ask the tutor something.</p>
       <div className="actions">
         <button type="submit" className="btn" disabled={!ready || busy}>{busy ? "Reading it…" : submit}</button>

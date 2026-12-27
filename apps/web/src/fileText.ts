@@ -154,6 +154,19 @@ async function pdfText(data: ArrayBuffer, maxChars: number): Promise<{ text: str
   }
 }
 
+/** Less text than this in all, or a page, isn't a document's: a scanner's stamp, page numbers. */
+const SCAN_TEXT = 400;
+const SCAN_PAGE_TEXT = 20;
+
+/** Whether a PDF is a scan to a research space (PD2): next to no text but the lines every page has (a scanner app's stamp). */
+export function isScannedPdf(pageTexts: readonly string[]): boolean {
+  const pages = pageTexts.map((t) => t.split("\n").map((l) => l.trim()));
+  const seen = new Map<string, number>();
+  for (const lines of pages) for (const line of new Set(lines)) seen.set(line, (seen.get(line) ?? 0) + 1);
+  const own = pages.flat().filter((l) => pages.length === 1 || seen.get(l)! < pages.length).join("").length;
+  return own < Math.max(SCAN_TEXT, SCAN_PAGE_TEXT * pages.length);
+}
+
 /** The least text a roadmap is planned from (the gateway asks for as much). */
 export const MIN_TEXT = 20;
 

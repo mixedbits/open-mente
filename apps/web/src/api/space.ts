@@ -306,7 +306,7 @@ export async function downloadPdf(url: string): Promise<File> {
   const from = res.headers.get("x-resource-url") ?? url;
   let name = from.split(/[?#]/)[0]!.split("/").filter(Boolean).at(-1) ?? "document.pdf";
   try {
-    name = decodeURIComponent(decodeURI(name));
+    name = decodeURIComponent(name);
   } catch {
     // Named as its address has it.
   }

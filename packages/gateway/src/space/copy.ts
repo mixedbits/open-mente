@@ -100,9 +100,13 @@ export interface TutorCopy {
 const clean = (t: string) => t.replace(/[<>]{3,}/g, " ");
 const flat = (t: string) => clean(t).replace(/\s+/g, " ").trim();
 
+/** A scan's copy (PD2): kept with no blocks, its pages being pictures. */
+export const isScanCopy = (copy: Copy): boolean => copy.blocks?.length === 0;
+const scanLine = (copy: Copy, isOpen: boolean) => `${isOpen ? "The document open beside the learner" : "Another document in this space"}, "${flat(copy.title)}", is a scan: its pages are pictures, and there is no text of it here.`;
+
 /** Whether a source is one of the space's copies, with text to change: a change is only made to the copy of the goal it is asked in (RT6). */
 export function isCopyOf(store: Store, goalId: string, sourceId: number): boolean {
-  return copiesOf(store, goalId).some((c) => c.id === sourceId && c.sections.length > 0);
+  return copiesOf(store, goalId).some((c) => c.id === sourceId && !isScanCopy(c));
 }
 
 /** The space's copies, in the order of its contents. */
@@ -164,7 +168,7 @@ function headingMark(section: CopySection, blocks: Block[] | null): string {
  */
 function wholeCopy(copy: Copy, firstPassage: number, isOpen: boolean): { text: string; passages: Passage[] } {
   const name = flat(copy.title);
-  if (!copy.sections.length) return { text: `${isOpen ? "The document open beside the learner" : "Another document in this space"}, "${name}", is a scan: its pages are pictures, and there is no text of it here.`, passages: [] };
+  if (isScanCopy(copy)) return { text: scanLine(copy, isOpen), passages: [] };
   const marked = isOpen && copy.blocks ? copy.blocks : null;
   const intro = isOpen
     ? `The document open beside the learner, "${name}", whole: its map, then each of its sections as a numbered passage${marked ? ", each block in it on a line of its own after its number, as {#12}; a block marked tutor, as {#12 tutor}, holds words the tutor wrote at the learner's request, not the author's" : ""}.`
@@ -196,7 +200,7 @@ function mapOnly(copy: Copy, maxTokens: number): string {
 
 /** A copy too long to send whole, or not to be: its map, and room for the sections a question needs, both within `limitTokens`. */
 function partsOf(open: Copy, limitTokens: number): TutorCopy {
-  const prefix = [NOTE, mapOnly(open, Math.min(MAP_TOKENS, Math.floor(limitTokens / 2)))].join("\n\n");
+  const prefix = [NOTE, isScanCopy(open) ? scanLine(open, true) : mapOnly(open, Math.min(MAP_TOKENS, Math.floor(limitTokens / 2)))].join("\n\n");
   const sectionsTokens = Math.max(0, Math.min(SECTIONS_TOKENS, limitTokens - tokensOf(prefix)));
   return { reads: "parts", open, prefix, passages: [], whole: [], sectionsTokens };
 }

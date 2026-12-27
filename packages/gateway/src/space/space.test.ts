@@ -1448,7 +1448,20 @@ describe("a PDF in a space (PD1)", () => {
       forgetVision();
       const unseen = await ask("What does it say?", { page: 2, picture });
       expect(unseen.prompt).toContain("page 2 of the scan on screen, and you can't see it");
-      // Text too short is still refused without a PDF.
+      // A reply that can't be read is asked for again with the picture; too long a prompt says the same of the scan.
+      vision = true;
+      forgetVision();
+      replies.push("no JSON at all");
+      const again = await ask("What does it say?", { page: 2, picture });
+      expect((again.content as { type: string }[]).some((c) => c.type === "image")).toBe(true);
+      expect(again.prompt).toContain("is a scan");
+      const parts = tutorCopy(store, store.getGoal(slug).id, sourceId, 10_000, false);
+      expect(parts.prefix).toContain("is a scan");
+      expect(parts.prefix).not.toContain("too long");
+      // No path from nothing.
+      expect((await post(`/api/goals/${slug}/plan`, {})).status).toBe(409);
+      // Text too short is still refused, without a PDF or as its text.
+      expect((await post("/api/spaces", { ...input, text: "Too short." })).status).toBe(400);
       expect((await post("/api/spaces", { title: "Short", text: "Too short." })).status).toBe(400);
     } finally {
       forgetVision();
@@ -1459,6 +1472,7 @@ describe("a PDF in a space (PD1)", () => {
   it("hands over the PDF at a link, for the page to read (PD2), and nothing else", async () => {
     const pages: Record<string, Response> = {
       "https://example.org/tides.pdf": new Response(bytes, { headers: { "content-type": "application/octet-stream" } }),
+      "https://example.org/untyped": new Response(bytes),
       "https://example.org/other": new Response("PK zip", { headers: { "content-type": "application/octet-stream" } }),
       "https://example.org/gone.pdf": new Response("no", { status: 403 }),
     };
@@ -1467,6 +1481,7 @@ describe("a PDF in a space (PD1)", () => {
     expect(got.headers.get("content-type")).toBe("application/pdf");
     expect(got.headers.get("x-resource-url")).toBe("https://example.org/tides.pdf");
     expect(Buffer.from(await got.arrayBuffer())).toEqual(bytes);
+    expect((await (await post("/api/spaces", { url: "https://example.org/untyped" })).json()).message).toContain("is a PDF");
     for (const [url, said] of [["https://example.org/other", "isn't a page or a PDF"], ["https://example.org/gone.pdf", "sign-in"], ["http://127.0.0.1/x.pdf", "on this computer"]] as const) {
       const res = await post("/api/spaces/pdf", { url });
       expect(res.status).toBeGreaterThanOrEqual(400);

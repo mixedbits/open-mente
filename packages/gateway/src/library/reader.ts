@@ -495,7 +495,7 @@ async function downloadPage(url: string, fetchImpl: Fetch): Promise<{ html: stri
         : `The page couldn't be downloaded (it answered ${res.status}). Check the link, or paste the article's text instead.`,
     );
   }
-  if (res.type.includes("pdf")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
+  if (res.type.includes("pdf") || (res.bytes && String.fromCharCode(...res.bytes.subarray(0, 5)) === "%PDF-")) throw new ReaderError("That link is a PDF. Download it and upload it as a resource instead.");
   if (!res.bytes) throw new ReaderError("That link isn't a web page with text.");
   return { html: pageText(res.type, res.bytes), url: res.url };
 }

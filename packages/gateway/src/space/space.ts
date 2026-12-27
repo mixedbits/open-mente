@@ -166,7 +166,7 @@ export function spaceMaterial(store: Store, goalId: string): SpaceMaterial[] {
     words: r.words,
     retrievedAt: r.retrieved_at,
     sections: sectionsOf(r.parsed).map(({ heading, words, block }) => ({ heading, words, block })),
-    ...(isScanSource(store, r.source_id) ? { scanPages: documentPagesTo(store, r.source_id, Number.MAX_SAFE_INTEGER).length } : {}),
+    ...(!r.parsed.length && isScanSource(store, r.source_id) ? { scanPages: documentPagesTo(store, r.source_id, Number.MAX_SAFE_INTEGER).length } : {}),
   }));
 }
 

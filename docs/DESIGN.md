@@ -2193,11 +2193,11 @@ the authors make any edits basically, within reason": the copy is the learner's 
 - With a question asked on **Pages** goes the page's number. The page's text is a passage of the prompt ("page 4"), quotable whatever the copy says since, and
   its picture is attached by GU3b's rule, after the copies, so they stay in the cache. The estimate counts both.
 - A lesson made from a space's PDF still reads the sections its "where to look" names, not pages.
-- **Scans (PD2, built; D200):** a PDF with no text is kept with an empty copy (`scan`, from its pages being empty) and
+- **Scans (PD2, built; D200):** a PDF with next to no text but what every page repeats (a scanner app's stamp) is kept with an empty copy (`scan`, from its pages being empty) and
   shows only its pages; its material has `scanPages` and no sections. The page on screen goes as a picture with every
   question; a model that sees none is told so, and to ask for the words. A change, a path and recommended goals need text.
 - **Links to PDFs (PD2, built):** `POST /api/spaces/pdf` downloads one under the rules of any link; the browser reads it and
-  fills in **A file**, to be named and added.
+  asks for its name before it is added. The address isn't kept with it: the same link again makes another copy.
 
 ## 13l. The sketchbook (SK1–SK13; D139, D143, D147, D160; the figures engine planned, FE1–FE16, D161, D162)
 
