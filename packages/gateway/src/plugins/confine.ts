@@ -9,7 +9,7 @@ import { basename, dirname, join } from "node:path";
  * `system.sb` is Apple's list of what every program needs, and is wider than that. Taken back from it: asking the
  * system's services (the one for certificates fetches an address a certificate names, so it would send out what a plugin
  * puts there; a rule without those filters doesn't undo the names allowed there), other processes and what they were started
- * with (keys and tokens are in some environments; that takes both rules), sharing memory, and leaving a file in /cores
+ * with (keys and tokens are in some environments; that takes both rules), sharing memory, writing to the system's log, and leaving a file in /cores
  * (a rule for `file-write*` doesn't undo one for `file-write-create`). `confine.test.ts` tries them.
  */
 const PROFILE = `(version 1)
@@ -25,6 +25,7 @@ const PROFILE = `(version 1)
 (deny process-info*)
 (allow process-info* (target same-sandbox))
 (deny file-write-create (prefix "/cores/"))
+(deny network-outbound (literal "/private/var/run/syslog"))
 (deny ipc-sysv*)
 (deny sysctl-read (sysctl-name-prefix "kern.procargs"))`;
 /** Run from the source, Node may be Homebrew's, whose libraries and their settings are files of their own. The app's program has none. */

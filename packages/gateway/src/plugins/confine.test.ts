@@ -76,7 +76,7 @@ describe.runIf(process.platform === "darwin")("a plugin's process on a Mac (D202
   }, 10_000);
 
   // (Needs Apple's compiler, as building the checker does.)
-  it.runIf(spawnSync("/usr/bin/xcode-select", ["-p"]).status === 0)("can't read another program's keys, have the system fetch an address, or leave something behind", async () => {
+  it.runIf(spawnSync("/usr/bin/xcode-select", ["-p"]).status === 0)("can't read another program's keys, have the system fetch an address, or leave a file in /cores", async () => {
     const [probe, core] = [join(home, "probe"), `/cores/om-${process.pid}`];
     execFileSync("/usr/bin/cc", [fileURLToPath(new URL("./test-probe.c", import.meta.url)), "-o", probe, "-framework", "Security", "-framework", "CoreFoundation"]);
     const fetched: string[] = [];
@@ -108,6 +108,7 @@ describe.runIf(process.platform === "darwin")("a plugin's process on a Mac (D202
       // Without the sandbox the probe gets the lot (/cores is for administrators only): what follows isn't refused for nothing.
       const free = `free-${Date.now()}`;
       expect(await got(free, false)).toEqual(expect.arrayContaining(["environment", "ran"]));
+      // (Fails here for a while if something made the system wait for 127.0.0.1 too often: its log says "skipping host".)
       await expect.poll(() => fetched).toContain(`/${free}`);
       expect(await got(`held-${Date.now()}`, true)).toEqual(["ran"]);
       await new Promise((done) => setTimeout(done, 500));
