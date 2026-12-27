@@ -1,6 +1,7 @@
 import { audienceLines } from "../learner/band.ts";
 import { aboutLearnerLine, optionalLine } from "../learner/about.ts";
 import { SUGGEST_GOALS_RULE } from "../session/suggested.ts";
+import type { ArchivedConversation } from "./tutor.ts";
 import { StateError, type Goal, type Learner, type Store } from "../state/store.ts";
 
 /**
@@ -33,19 +34,64 @@ const message = (r: Row): AdvisorMessage => {
   return { role: r.role === "advisor" ? "assistant" : "user", text: [r.text, ...lines].join("\n"), ts: r.created_at };
 };
 
+const SELECT = "SELECT role, text, data, created_at FROM advisor_messages WHERE learner_id = ?";
+
 export function advisorMessages(store: Store, learnerId: string): AdvisorMessage[] {
-  return store.db.all<Row>("SELECT role, text, data, created_at FROM advisor_messages WHERE learner_id = ? ORDER BY id", learnerId).map(message);
+  return store.db.all<Row>(`${SELECT} AND archived_at IS NULL ORDER BY id`, learnerId).map(message);
+}
+
+/** The last message of the conversation going on, which names it to `keepAdvisorTurn`. */
+export function lastAdvisorMessage(store: Store, learnerId: string): number | null {
+  return store.db.get<{ id: number | null }>("SELECT MAX(id) AS id FROM advisor_messages WHERE learner_id = ? AND archived_at IS NULL", learnerId)?.id ?? null;
 }
 
 export function clearAdvisor(store: Store, learnerId: string): void {
-  store.db.run("DELETE FROM advisor_messages WHERE learner_id = ?", learnerId);
+  store.db.run("DELETE FROM advisor_messages WHERE learner_id = ? AND archived_at IS NULL", learnerId);
 }
 
-/** Keep one turn: the learner's words and the advisor's reply, both or neither. */
-export function keepAdvisorTurn(store: Store, learnerId: string, asked: string, reply: string, now = new Date()): void {
+/** The learner's archived conversations (AR2), the last put away first. The advisor isn't told of them. */
+export function archivedAdvisor(store: Store, learnerId: string): ArchivedConversation[] {
+  return store.db.all<{ at: string; title: string | null; started_at: string; questions: number }>(
+    `SELECT archived_at AS at, MIN(created_at) AS started_at, SUM(role = 'user') AS questions,
+       (SELECT text FROM advisor_messages f WHERE f.learner_id = m.learner_id AND f.archived_at = m.archived_at AND f.role = 'user' ORDER BY f.id LIMIT 1) AS title
+     FROM advisor_messages m WHERE learner_id = ? AND archived_at IS NOT NULL GROUP BY archived_at ORDER BY archived_at DESC`,
+    learnerId,
+  ).map(({ at, title, started_at, questions }) => ({ at, title: (title ?? "").replace(/\s+/g, " ").slice(0, 120), startedAt: started_at, questions }));
+}
+
+export function archivedAdvisorMessages(store: Store, learnerId: string, at: string): AdvisorMessage[] {
+  const messages = store.db.all<Row>(`${SELECT} AND archived_at = ? ORDER BY id`, learnerId, at).map(message);
+  if (messages.length === 0) throw new StateError("not_found", "That conversation isn't there any more.");
+  return messages;
+}
+
+/** Puts the conversation going on away, and leaves a new one; with none going on, nothing happens. */
+export function archiveAdvisor(store: Store, learnerId: string, now: Date = new Date()): void {
+  // Its moment is its name: two in one instant would become one.
+  let at = now;
+  while (store.db.get("SELECT 1 FROM advisor_messages WHERE learner_id = ? AND archived_at = ?", learnerId, at.toISOString())) at = new Date(at.getTime() + 1);
+  store.db.run("UPDATE advisor_messages SET archived_at = ? WHERE learner_id = ? AND archived_at IS NULL", at.toISOString(), learnerId);
+}
+
+/** Goes on with an archived conversation; the one going on is put away in its place. */
+export function unarchiveAdvisor(store: Store, learnerId: string, at: string): void {
+  store.db.tx(() => {
+    archivedAdvisorMessages(store, learnerId, at);
+    archiveAdvisor(store, learnerId);
+    store.db.run("UPDATE advisor_messages SET archived_at = NULL WHERE learner_id = ? AND archived_at = ?", learnerId, at);
+  });
+}
+
+export function deleteArchivedAdvisor(store: Store, learnerId: string, at: string): void {
+  store.db.run("DELETE FROM advisor_messages WHERE learner_id = ? AND archived_at = ?", learnerId, at);
+}
+
+/** A finished turn is kept: the question and the reply. `after`: the last message before it (`lastAdvisorMessage`), whose conversation another window may have put away meanwhile. */
+export function keepAdvisorTurn(store: Store, learnerId: string, asked: string, reply: string, after: number | null = null, now = new Date()): void {
   const at = now.toISOString();
   store.db.tx(() => {
-    for (const [role, text] of [["user", asked], ["advisor", reply]] as const) store.db.run("INSERT INTO advisor_messages (learner_id, role, text, data, created_at) VALUES (?, ?, ?, NULL, ?)", learnerId, role, text, at);
+    const archivedAt = store.db.get<{ archived_at: string | null }>("SELECT archived_at FROM advisor_messages WHERE id = ?", after ?? -1)?.archived_at ?? null;
+    for (const [role, text] of [["user", asked], ["advisor", reply]] as const) store.db.run("INSERT INTO advisor_messages (learner_id, role, text, data, created_at, archived_at) VALUES (?, ?, ?, NULL, ?, ?)", learnerId, role, text, at, archivedAt);
   });
 }
 

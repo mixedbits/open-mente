@@ -2,12 +2,27 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuCompass } from "react-icons/lu";
 import * as api from "./api.ts";
 import { useActionEstimates, useModelsChanged } from "./CostEstimate.tsx";
+import { EarlierConversations } from "./EarlierConversations.tsx";
+import { InlineText, MathText } from "./MathText.tsx";
+import { replyParts } from "./suggested.ts";
 import { PanelResizer, panelFitsBesideSidebar, useLessonPanel } from "./LessonPanel.tsx";
 import { stopsWithEither } from "./StopReply.tsx";
 import { TutorDrawer, type TutorSend } from "./TutorDrawer.tsx";
 
 /** A goal's name as a GOAL line's title is read. */
 const goalName = (s: string) => s.replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+
+/** A message of an archived conversation: what it says, and the courses it proposed. */
+function ArchivedMessage({ message }: { message: api.AdvisorView["messages"][number] }) {
+  if (message.role === "user") return <MathText text={message.text} />;
+  const { rest, goals } = replyParts(message.text);
+  return (
+    <>
+      <MathText text={rest} />
+      {goals.length > 0 && <ul>{goals.map((g, i) => <li key={i}><InlineText text={g.why ? `${g.title}: ${g.why}` : g.title} /></li>)}</ul>}
+    </>
+  );
+}
 
 /**
  * The advisor beside Home (AD1, AD2): a tutor for planning what to learn, in the strip and docked panel every tutor
@@ -52,6 +67,7 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
       stop.release();
     }
   };
+  const keepArchived = (archived: api.ArchivedConversation[]) => setView((v) => (v ? { ...v, archived } : v));
   // What it proposes and the learner already has (a goal still being studied) offers Open goal: names compared as a
   // GOAL line's are read (spaces and a closing full stop aside), as the gateway compares them.
   const started = goals.filter((g) => g.status !== "done" && !g.space).map((g) => ({ title: goalName(g.statement), slug: g.slug }));
@@ -86,6 +102,31 @@ export function useAdvisor({ goals, onOpenGoal, onGoalStarted }: { goals: { stat
           onGoalStarted={onGoalStarted}
           onOpenGoal={onOpenGoal}
           onClear={() => api.clearAdvisor().then(() => {})}
+          onArchive={async () => keepArchived((await api.archiveAdvisor()).archived)}
+          earlier={{
+            count: view.archived.length,
+            list: ({ busy, onContinued, onClose }) => (
+              <EarlierConversations
+                archived={view.archived}
+                show={(m) => <ArchivedMessage message={m} />}
+                busy={busy}
+                onClose={onClose}
+                archive={{
+                  read: api.archivedAdvisor,
+                  goOn: async (at) => {
+                    const now = await api.unarchiveAdvisor(at);
+                    keepArchived(now.archived);
+                    onContinued(now.messages);
+                  },
+                  remove: async (at) => {
+                    const { archived } = await api.deleteArchivedAdvisor(at);
+                    keepArchived(archived);
+                    return archived;
+                  },
+                }}
+              />
+            ),
+          }}
           open={open}
           onClose={() => setOpen(false)}
           quote={null}

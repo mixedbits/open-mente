@@ -5,7 +5,7 @@ import { drawingTurn, figureHelpFor } from "../draw/figure-rule.ts";
 import { holdBackFigures } from "../draw/figure-revise.ts";
 import { lookAtFigures, tutorFigureLook } from "../draw/figure-look.ts";
 import { pluginsForAdvisor } from "../plugins/taking-part.ts";
-import { ADVISOR_CHARS, ADVISOR_HISTORY, advisorMessages, advisorSystemPrompt, clearAdvisor, keepAdvisorTurn, startAdvisedGoal } from "../goal/advisor.ts";
+import { ADVISOR_CHARS, ADVISOR_HISTORY, advisorMessages, advisorSystemPrompt, archiveAdvisor, archivedAdvisor, archivedAdvisorMessages, clearAdvisor, deleteArchivedAdvisor, keepAdvisorTurn, lastAdvisorMessage, startAdvisedGoal, unarchiveAdvisor } from "../goal/advisor.ts";
 import { chainFor, ModelCallError, resolveTarget, streamWithFallback, type Streamer } from "../models/runtime.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { estimateCalls, type Part } from "../usage/estimate.ts";
@@ -29,7 +29,8 @@ const StartSchema = z.object({ title: z.string().trim().min(3).max(200), why: z.
 /**
  * The advisor (AD1, AD2). `GET /api/advisor`: the conversation, and what a reply costs. `POST`: ask;
  * the reply is streamed as a tutor's is (`delta`, then `done` or `error`), and the turn is kept once it
- * has finished. `DELETE`: clear the conversation. `POST /api/advisor/goals`: start a course a reply
+ * has finished. `DELETE`: clear the conversation. `POST /api/advisor/archive`: put it away and begin a new one (AR2);
+ * `GET`, `POST` and `DELETE` of `…/archive/:at` read one put away, go on with it, and delete it. `POST /api/advisor/goals`: start a course a reply
  * proposed (a GOAL line); no model is called.
  */
 export async function handleAdvisor(deps: AdvisorDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
@@ -45,7 +46,8 @@ export async function handleAdvisor(deps: AdvisorDeps, req: IncomingMessage, res
 const ADVISOR_REPLY_TOKENS = 4000;
 
 async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  if (path !== "/api/advisor" && path !== "/api/advisor/goals") return false;
+  const archive = /^\/api\/advisor\/archive(?:\/((?:[0-9TZ.-]|:|%3A){20,40}))?$/.exec(path);
+  if (path !== "/api/advisor" && path !== "/api/advisor/goals" && !archive) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "The advisor isn't available.");
   const home = deps.home ?? openmenteHome();
@@ -58,6 +60,19 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     sendJson(res, 200, { slug: goal.slug });
     return true;
   }
+  if (archive) {
+    if (!learner) throw new HttpError(409, "profile_required", "Set up your profile first.");
+    const at = archive[1] && decodeURIComponent(archive[1]);
+    if (method === "GET" && at) {
+      sendJson(res, 200, { messages: archivedAdvisorMessages(store, learner.id, at) });
+      return true;
+    }
+    if (method === "POST") at ? unarchiveAdvisor(store, learner.id, at) : archiveAdvisor(store, learner.id);
+    else if (method === "DELETE" && at) deleteArchivedAdvisor(store, learner.id, at);
+    else throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+    sendJson(res, 200, { messages: advisorMessages(store, learner.id), archived: archivedAdvisor(store, learner.id) });
+    return true;
+  }
   if (method === "GET") {
     const config = await loadConfig(home);
     const model = chainFor(config, "tutor")[0] ?? null;
@@ -67,7 +82,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     const reply: Part = { purpose: "tutor", calls: [1, 1], among: "plain", extraInput };
     const ectx = { db: store.db, config, openrouter: deps.openrouterPrices };
     const [estimate, more] = model ? await Promise.all([quickEstimate(() => estimateCalls(ectx, [reply])), quickEstimate(() => estimateCalls(ectx, withDrawing(reply)))]) : [null, null];
-    sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], ask: model ? { estimate, more, model } : null });
+    sendJson(res, 200, { messages: learner ? advisorMessages(store, learner.id) : [], archived: learner ? archivedAdvisor(store, learner.id) : [], ask: model ? { estimate, more, model } : null });
     return true;
   }
   if (method === "DELETE") {
@@ -84,6 +99,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const abort = abortOnClose(res);
   try {
+    const before = lastAdvisorMessage(store, learner.id);
     const transcript = advisorMessages(store, learner.id)
       .slice(-ADVISOR_HISTORY)
       .map((m) => `${m.role === "user" ? "Learner" : "Advisor"}: ${m.text.slice(0, 4000)}`)
@@ -106,7 +122,7 @@ async function handle(deps: AdvisorDeps, req: IncomingMessage, res: ServerRespon
     const { text } = await lookAtFigures(answer.text, look);
     figures.finish(text);
     // A reply stopped half way (the learner left the page) isn't kept.
-    if (!abort.signal.aborted && text.trim()) keepAdvisorTurn(store, learner.id, question, text.trim());
+    if (!abort.signal.aborted && text.trim()) keepAdvisorTurn(store, learner.id, question, text.trim(), before);
     send("done", {});
   } catch (err) {
     const msg = err instanceof ModelCallError ? friendlyModelError(err.message, err.ref.split("/")[0] ?? "The model") : "The advisor couldn't answer.";

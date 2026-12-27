@@ -1,9 +1,12 @@
 import { ApiError, call, readEvents, type OnDelta, sendAs } from "./http.ts";
+import type { ArchivedConversation } from "./goalTutor.ts";
 import type { Estimate } from "./usage.ts";
 
 /** The advisor (AD1, AD2): a tutor for planning what to learn. Its conversation, kept per learner, and what a reply costs (null without a model). */
 export interface AdvisorView {
   messages: { role: "user" | "assistant"; text: string; ts: string }[];
+  /** The conversations put away (AR2), the last first. */
+  archived: ArchivedConversation[];
   /** `more`: at its most, with a drawing in the reply (FX7). */
   ask: { estimate: Estimate | null; more?: Estimate | null; model: string } | null;
 }
@@ -23,3 +26,12 @@ export async function askAdvisor(question: string, onDelta: OnDelta, signal?: Ab
 /** Start a course the advisor proposed. No model is called. */
 export const startAdvisedGoal = (g: { title: string; why: string }) => call<{ slug: string }>("/api/advisor/goals", { title: g.title, why: g.why });
 export const clearAdvisor = () => sendAs<{ messages: [] }>("DELETE", "/api/advisor", {});
+
+type Conversations = Pick<AdvisorView, "messages" | "archived">;
+const archivePath = (at: string) => `/api/advisor/archive/${encodeURIComponent(at)}`;
+/** Put the conversation away and begin a new one. */
+export const archiveAdvisor = () => sendAs<Conversations>("POST", "/api/advisor/archive", {});
+export const archivedAdvisor = (at: string) => call<Pick<AdvisorView, "messages">>(archivePath(at)).then((r) => r.messages);
+/** Go on with one put away; the one going on is put away instead. */
+export const unarchiveAdvisor = (at: string) => sendAs<Conversations>("POST", archivePath(at), {});
+export const deleteArchivedAdvisor = (at: string) => sendAs<Conversations>("DELETE", archivePath(at), {});

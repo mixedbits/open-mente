@@ -8,6 +8,7 @@ import { FIGURES_HELP } from "figurefactory";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigSchema, loadConfig, saveConfig } from "../config.ts";
 import type { StreamEvent, Streamer } from "../models/runtime.ts";
+import { advisorMessages, archiveAdvisor, archivedAdvisor, keepAdvisorTurn, lastAdvisorMessage } from "./advisor.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
@@ -138,5 +139,53 @@ describe("the advisor (AD1, AD2)", () => {
     expect(view.messages[0]).toMatchObject({ role: "assistant", text: "Try this.\nGOAL: Draw portraits | You like faces." });
     expect((await (await fetch(`${base}/api/advisor`, { method: "DELETE", headers: json, body: "{}" })).json()).messages).toEqual([]);
     expect((await (await fetch(`${base}/api/advisor`)).json()).messages).toEqual([]);
+  });
+
+  it("archives the conversation, which goes with no later question, and reads, goes on with and deletes one (AR2)", async () => {
+    const send = async (method: string, path: string) => {
+      const response = await fetch(`${base}${path}`, { method, headers: json, ...(method === "GET" ? {} : { body: "{}" }) });
+      return { status: response.status, ...((await response.json()) as { messages: { text: string }[]; archived: { at: string; title: string; questions: number }[] }) };
+    };
+    const texts = ({ messages }: { messages: { text: string }[] }) => messages.map(({ text }) => text);
+    expect((await send("POST", "/api/advisor/archive")).archived).toEqual([]); // nothing said yet
+    replies.push("Try chemistry.", "Then biology.", "Drawing is good.");
+    await ask("What first?");
+    await ask("And then?");
+    const { messages, archived } = await send("POST", "/api/advisor/archive");
+    expect(messages).toEqual([]);
+    expect(archived).toMatchObject([{ title: "What first?", questions: 2 }]);
+    const first = `/api/advisor/archive/${encodeURIComponent(archived[0]!.at)}`;
+
+    await ask("Something new?");
+    expect(prompts.at(-1)!.user).not.toContain("What first?");
+    expect(texts(await send("GET", first))).toEqual(["What first?", "Try chemistry.", "And then?", "Then biology."]);
+    expect((await send("GET", "/api/advisor")).archived).toHaveLength(1);
+    // Another learner has none of it.
+    const own = store.currentLearner()!.id;
+    store.addLearner({ name: "Maya", language: "en-US", timezone: "UTC", slots: [] });
+    expect((await send("GET", "/api/advisor")).archived).toEqual([]);
+    expect((await send("GET", first)).status).toBe(404);
+    store.switchLearner(own);
+
+    // Going on with one puts the other away; starting over leaves what was archived.
+    const back = await send("POST", first);
+    expect(texts(back)[0]).toBe("What first?");
+    expect(back.archived).toMatchObject([{ title: "Something new?", questions: 1 }]);
+    await send("DELETE", "/api/advisor");
+    const other = `/api/advisor/archive/${encodeURIComponent(back.archived[0]!.at)}`;
+    expect(texts(await send("GET", other))).toHaveLength(2);
+    expect((await send("DELETE", other)).archived).toEqual([]);
+    expect((await send("GET", other)).status).toBe(404);
+    expect((await send("POST", other)).status).toBe(404);
+  });
+
+  it("keeps a turn with the conversation it was asked in (AR2)", () => {
+    const learner = store.currentLearner()!.id;
+    keepAdvisorTurn(store, learner, "First?", "One.");
+    const before = lastAdvisorMessage(store, learner);
+    archiveAdvisor(store, learner); // from another window, while the advisor answers
+    keepAdvisorTurn(store, learner, "Second?", "Two.", before);
+    expect(advisorMessages(store, learner)).toEqual([]);
+    expect(archivedAdvisor(store, learner)).toMatchObject([{ title: "First?", questions: 2 }]);
   });
 });

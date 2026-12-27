@@ -17,6 +17,22 @@ const SETTLED: Record<Exclude<api.RoadmapProposal["status"], "proposed">, string
   stale: "Not applied: the roadmap has changed since this was proposed.",
 };
 
+/** A message of an archived conversation: what it says, and what was made of a change it proposed. */
+function ArchivedMessage({ message: m }: { message: api.GoalMessage }) {
+  return (
+    <>
+      <MathText text={m.text} />
+      {m.couldNot && <p className="hint">No change is proposed: {m.couldNot}</p>}
+      {m.proposal && (
+        <div className={`roadmap-proposal ${m.proposal.status}`}>
+          <strong>{{ applied: "Changes made", proposed: "Proposed changes", discarded: "Proposed, and put aside", stale: "Proposed, and not applied" }[m.proposal.status]}</strong>
+          <ul>{m.proposal.lines.map((l, i) => <li key={i}><InlineText text={l} /></li>)}</ul>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The conversation with a new turn after it; a turn that didn't come (a reply cut off) changes nothing. */
 export function withTurn(view: api.GoalTutorView | null, turn: api.GoalMessage[] | undefined): api.GoalTutorView | null {
   if (!view || !turn) return view;
@@ -147,14 +163,24 @@ export function GoalTutor({ slug, open, beside, onChanged }: { slug: string; /**
   const latest = useLatestMessage(thread, `${messages.length}|${waiting ?? ""}|${figureStage ?? ""}`, sent, open && !showsEarlier);
 
   const archived = view?.archived ?? [];
+  const earlier = {
+    read: (at: string) => api.archivedGoalTutor(slug, at),
+    goOn: async (at: string) => {
+      const now = await api.unarchiveGoalTutor(slug, at);
+      setView((v) => (v ? { ...v, ...now } : v));
+      setStopped(null);
+      setError(null);
+    },
+    remove: async (at: string) => {
+      const { archived: left } = await api.deleteArchivedGoalTutor(slug, at);
+      setView((v) => (v ? { ...v, archived: left } : v));
+      return left;
+    },
+  };
   if (showsEarlier) {
     return (
       <div className="goal-tutor">
-        <EarlierConversations slug={slug} archived={archived} busy={waiting !== null} onDeleted={(left) => setView((v) => (v ? { ...v, archived: left } : v))} onContinued={(now) => {
-          setView((v) => (v ? { ...v, ...now } : v));
-          setStopped(null);
-          setError(null);
-        }} onClose={() => setShowsEarlier(false)} />
+        <EarlierConversations archive={earlier} archived={archived} show={(m) => <ArchivedMessage message={m} />} busy={waiting !== null} onClose={() => setShowsEarlier(false)} />
       </div>
     );
   }

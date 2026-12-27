@@ -1618,4 +1618,8 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE assignment_questions ADD COLUMN grade TEXT;
   `,
+  // A conversation with the advisor put away, as one with a goal's tutor is.
+  `
+  ALTER TABLE advisor_messages ADD COLUMN archived_at TEXT;
+  `,
 ];
