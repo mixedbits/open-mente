@@ -267,6 +267,7 @@ export function SpaceRoom({
                 refreshAsk();
               }}
               embedded
+              editable
               onNoted={() => setNotes((n) => ({ ...n, refresh: n.refresh + 1 }))}
               askCost={askEstimate ? costText(askEstimate) : null}
               onPlace={(block) => {

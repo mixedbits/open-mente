@@ -23,7 +23,7 @@ export interface Block {
   type: "heading" | "paragraph" | "quote" | "code" | "item" | "figure" | "table";
   /** What it says. A table's is the table in Markdown, under its caption. */
   text: string;
-  /** Where its text is bold, italic, code or a link (MD1): places in `text`, which holds the words alone. */
+  /** Where its text is bold, italic, struck out, code or a link (MD1): places in `text`, which holds the words alone. */
   styles?: Style[];
   /** A heading's level in its Markdown, from 1; an item's depth in its list (none: 0) and its number (none: a bullet); code's language. */
   level?: number;
@@ -382,6 +382,9 @@ export function readArticle(html: string, url: string, timeoutMs = READ_TIMEOUT_
   });
 }
 
+/** Whether a copy was pasted before Markdown was read (MD1): its marks are still in its words. */
+export const isUnreadPaste = (store: Store, sourceId: number): boolean => !!store.db.get("SELECT 1 FROM snapshots WHERE source_id = ? AND via = 'paste' AND markdown = 0", sourceId);
+
 /** Text the learner pasted, as blocks: read as Markdown (MD1). */
 export const pastedBlocks = (text: string): Block[] => readMarkdown(text).slice(0, MAX_BLOCKS);
 
@@ -600,9 +603,9 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
   store.db.tx(() => {
     const before = getSnapshot(store, sourceId);
     store.db.run(
-      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words, left_out) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words, left_out, markdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
        ON CONFLICT (source_id) DO UPDATE SET url = excluded.url, title = excluded.title, byline = excluded.byline, site = excluded.site, published = excluded.published,
-         retrieved_at = excluded.retrieved_at, via = excluded.via, blocks = excluded.blocks, words = excluded.words, left_out = excluded.left_out`,
+         retrieved_at = excluded.retrieved_at, via = excluded.via, blocks = excluded.blocks, words = excluded.words, left_out = excluded.left_out, markdown = 1`,
       sourceId,
       url,
       article.title,

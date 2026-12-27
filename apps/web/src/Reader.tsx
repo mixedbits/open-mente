@@ -188,6 +188,9 @@ export function ReaderFigure({ block, sourceId, version, className, mark }: { bl
   );
 }
 
+/** Edits of pasted text not saved yet, by source (MD1): another document can be read and the edit gone on with. */
+const drafts = new Map<number, api.TextDraft>();
+
 function ViewSwitch({ original, onPick, labels = ["Original", "Reader"] }: { original: boolean; onPick: (original: boolean) => void; labels?: [string, string] }) {
   return (
     <div className="segmented" role="tablist" aria-label="How to show the page">
@@ -222,6 +225,7 @@ export function Reader({
   heading = null,
   goto = null,
   embedded = false,
+  editable = false,
   marksVersion = 0,
   copyChanged = 0,
   onCopyChanged,
@@ -244,6 +248,8 @@ export function Reader({
   goto?: { block: number | null; seq: number } | null;
   /** Inside a research space: the page around it has the way back and the notebook, so the reader shows neither. */
   embedded?: boolean;
+  /** In a research space: text that was pasted, or added as a file, can be edited here (MD1). */
+  editable?: boolean;
   /** Changes when the notebook changed outside the reader: the marks are read again. */
   marksVersion?: number;
   /** Changes when the copy was changed outside the reader (a change asked for in the conversation, RT3): it is read again. */
@@ -289,7 +295,7 @@ export function Reader({
   })();
   const [undoing, setUndoing] = useState(false);
   /** The text the learner pasted, being edited in place of the copy (MD1), and which copy it was read from. */
-  const [editing, setEditing] = useState<{ text: string; version: string } | null>(null);
+  const [editing, setEditing] = useState<api.TextDraft | null>(() => (editable ? drafts.get(sourceId) : null) ?? null);
   /** The old copy's changes offered to this one (RT4), and Make it on them under way. */
   const [replay, setReplay] = useState<ReplayOffer | null>(null);
   const [replaying, setReplaying] = useState(false);
@@ -596,6 +602,10 @@ export function Reader({
       setSaid({ ok: false, text: (e as Error).message });
     }
   }
+  function endEdit() {
+    drafts.delete(sourceId);
+    setEditing(null);
+  }
   /** Undo the last change, a restore too. */
   async function undo() {
     if (!data || undoing || !copyState.version) return;
@@ -704,7 +714,7 @@ export function Reader({
       <div className="page-head">
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
-          {snapshot.original && <ViewSwitch original={original} onPick={show} />}
+          {snapshot.original && !editing && <ViewSwitch original={original} onPick={show} />}
           {snapshot.pdf && !snapshot.scan && (
             <ViewSwitch
               original={pages}
@@ -716,7 +726,7 @@ export function Reader({
               }}
             />
           )}
-          {copyState.versions.length > 0 && (
+          {copyState.versions.length > 0 && !editing && (
             <VersionsMenu
               versions={copyState.versions}
               open={versionsOpen}
@@ -742,7 +752,7 @@ export function Reader({
             </button>
           )}
           <span className="row-end">
-            {embedded && snapshot.via === "paste" && !original && !pages && !editing && <button type="button" className="btn ghost small" onClick={() => void editText()}>Edit text</button>}
+            {editable && snapshot.via === "paste" && !original && !pages && !editing && <button type="button" className="btn ghost small" onClick={() => void editText()}>Edit text</button>}
             {!embedded && highlights.length > 0 && <button type="button" className="btn ghost small" onClick={onNotebooks}>{highlights.length === 1 ? "1 highlight" : `${highlights.length} highlights`} in your notebook</button>}
             {source.url && <a {...appLink} className="btn ghost small" href={source.url} target="_blank" rel="noreferrer noopener">Open on the web</a>}
             {!embedded && notebookId && <button type="button" className="btn secondary small" onClick={() => setNotes((n) => ({ ...n, open: !n.open }))}>Notes</button>}
@@ -800,12 +810,14 @@ export function Reader({
       {editing && !viewing && (
         <CopyTextEditor
           text={editing.text}
+          written={editing.draft ?? editing.text}
+          onWrite={(draft) => drafts.set(source.id, { ...editing, draft })}
           onSave={async (text) => {
             const saved = await api.putCopyText(source.id, text, editing.version);
             changed(saved.snapshot, saved, "Your edit is saved");
-            setEditing(null);
+            endEdit();
           }}
-          onCancel={() => setEditing(null)}
+          onCancel={endEdit}
         />
       )}
       <div className="panel reader-body" ref={body} hidden={original || pages || !!viewing || !!editing}>

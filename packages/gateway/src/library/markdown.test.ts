@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { movedStyles, readMarkdown, toMarkdown } from "./markdown.ts";
+import { editedStyles, movedStyles, readInline, readMarkdown, toMarkdown } from "./markdown.ts";
 import type { Block } from "./reader.ts";
 
 const DOC = `# Sleep and *memory*
@@ -76,7 +76,7 @@ describe("Markdown and a copy's blocks (MD1)", () => {
   });
 
   it("leaves the marks of a copy pasted before Markdown was read to be read", () => {
-    expect(toMarkdown([{ type: "heading", text: "T" }, { type: "paragraph", text: "**Sleep** helps." }])).toBe("## T\n\n**Sleep** helps.");
+    expect(toMarkdown([{ type: "heading", text: "T" }, { type: "paragraph", text: "**Sleep** helps." }], true)).toBe("## T\n\n**Sleep** helps.");
   });
 
   it("keeps plain text as it was read: lines without blank ones are paragraphs, a first line set in is no code", () => {
@@ -93,6 +93,57 @@ describe("Markdown and a copy's blocks (MD1)", () => {
     const styles = [{ from: 0, to: 5, as: "bold" as const }, { from: 12, to: 25, as: "italic" as const }];
     expect(movedStyles({ text, styles }, "Sleep memory settle.")).toEqual([{ from: 0, to: 5, as: "bold" }, { from: 6, to: 19, as: "italic" }]);
     expect(movedStyles({ text, styles }, "Sleep helps memory to settle.")).toEqual([{ from: 0, to: 5, as: "bold" }, { from: 12, to: 28, as: "italic" }]);
+  });
+
+  const same = (markdown: string) => {
+    const blocks = readMarkdown(markdown);
+    expect(readMarkdown(toMarkdown(blocks)), markdown).toEqual(blocks);
+    return blocks;
+  };
+  const texts = (markdown: string) => same(markdown).map((b) => b.text);
+
+  it("leaves formulas, products and names as they are written", () => {
+    expect(texts("Let $\\{x\\}$, \\(x^2\\) and $a*b*c$ be *so*, at 2*3*4.\n\n\\[a \\\\ b\\]")).toEqual(["Let $\\{x\\}$, \\(x^2\\) and $a*b*c$ be so, at 2*3*4.", "\\[a \\\\ b\\]"]);
+    // Two prices are no formula.
+    expect(same("From $5 for *one* to US$ six.\n\nx")[0]).toMatchObject({ text: "From $5 for one to US$ six.", styles: [{ as: "italic" }] });
+    // A change to a block that has formulas, and to one whose marks are words.
+    expect(readInline("Now $\\{x\\}$ is $a^*b^*$, \\$5.", { had: "", math: true })).toEqual({ text: "Now $\\{x\\}$ is $a^*b^*$, \\$5." });
+    expect(readInline("Call __init__ with *args and **kw** now.", { had: "Use **kw** here." })).toEqual({ text: "Call __init__ with *args and **kw** now." });
+  });
+
+  it("loses no number, line, address or cell", () => {
+    expect(same("2019. We began.\n2021. We ended.\n2024. Done.").map((b) => b.number)).toEqual([2019, 2021, 2024]);
+    expect(texts("Chapter\n\n1.\n\nIntro text")).toEqual(["Chapter", "1.", "Intro text"]);
+    expect(texts("Refs.\n\n[1]: https://example.com/a\n\n[Note]: important")).toEqual(["Refs.", "[1]: https://example.com/a", "[Note]: important"]);
+    expect(same("See [1].\n\n[1]: https://example.com/a")).toEqual([{ type: "paragraph", text: "See 1.", styles: [{ from: 4, to: 5, as: "link", href: "https://example.com/a" }] }]);
+    expect(same("| a | b |\n|---|---|\n| 1 | 2 | 3 |")[0]!.rows!.map((r) => r.map((c) => c.text))).toEqual([["a", "b", ""], ["1", "2", "3"]]);
+    expect(texts("    Para one.\n\n    Para two.")).toEqual(["Para one.", "Para two."]);
+    expect(texts("- [ ] a\n\n- [x] b")).toEqual(["☐ a", "☑ b"]);
+    expect(texts("a\\*b\\* c\n\n2019\\. A year.\n\n\\# not head\n\none<br>two")).toEqual(["a*b* c", "2019. A year.", "# not head", "one\ntwo"]);
+  });
+
+  it("writes styles that hold or cross each other, and leaves out only one it can't write", () => {
+    const [block] = same("Call **`open`** first, *wait*, read [`docs`](https://a.b).\n\nx");
+    expect(block!.styles).toHaveLength(5);
+    const crossing: Block[] = [{ type: "paragraph", text: "one two three four", styles: [{ from: 0, to: 13, as: "bold" }, { from: 8, to: 18, as: "italic" }] }];
+    expect(readMarkdown(toMarkdown(crossing))[0]!.styles).toEqual([{ from: 0, to: 13, as: "bold" }, { from: 8, to: 13, as: "italic" }, { from: 14, to: 18, as: "italic" }]);
+    const inCode: Block[] = [{ type: "paragraph", text: "one two three four", styles: [{ from: 0, to: 13, as: "code" }, { from: 4, to: 7, as: "bold" }, { from: 14, to: 18, as: "italic" }] }];
+    expect(toMarkdown(inCode)).toBe("`one two three` *four*");
+  });
+
+  it("moves styles past changes at known places", () => {
+    const styles = [{ from: 0, to: 5, as: "bold" as const }, { from: 40, to: 45, as: "italic" as const }];
+    // "Sleep is good for memory. Sleep is bad for work.": the first sentence, bold word and all, taken out.
+    expect(editedStyles(styles, [{ from: 0, to: 26, length: 0, cut: true }])).toEqual([{ from: 14, to: 19, as: "italic" }]);
+    expect(editedStyles(styles, [{ from: 2, to: 4, length: 1 }, { from: 10, to: 20, length: 4 }])).toEqual([{ from: 0, to: 4, as: "bold" }, { from: 33, to: 38, as: "italic" }]);
+  });
+
+  it("reads what is nested too deep as plain text, and writes thousands of styles", () => {
+    expect(readMarkdown(`${">".repeat(20_000)} a`)).toHaveLength(1);
+    const many = readMarkdown(`${"**a** b ".repeat(12_000)}\n\nx`);
+    const start = Date.now();
+    expect(readMarkdown(toMarkdown(many))).toEqual(many);
+    expect(Date.now() - start).toBeLessThan(5000);
   });
 
   it("reads a long text in good time", () => {

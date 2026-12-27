@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { movedStyles, readInline, sliceStyles, withStyles, type Style, type Styled } from "./markdown.ts";
+import { editedStyles, movedStyles, readInline, sliceStyles, withStyles, type Edit, type Style, type Styled } from "./markdown.ts";
 import type { Block } from "./reader.ts";
 import { isTable, tableText, type TableBlock, type TableCell } from "./tables.ts";
 
@@ -203,21 +203,10 @@ function applyOp(list: Placed[], op: ChangeOp, start: Placed[], mode: ChangeMode
     return { ...step, applied: [{ op: "split", block: op.block, at }] };
   }
   if (isRule(op)) {
-    const step = ruleStep(list, op, start, mode);
-    return { ...step, list: keepStyles(list, step.list) };
+    return ruleStep(list, op, start, mode);
   }
   const step = otherStep(list, op, start, mode);
-  return { ...step, list: keepStyles(list, step.list), applied: [op] };
-}
-
-/** Blocks whose words an operation changed in place, with the styles they still hold moved to where those words are now. */
-function keepStyles(before: Placed[], after: Placed[]): Placed[] {
-  const was = new Map(before.map((p) => [p.id, p.block]));
-  return after.map((p) => {
-    const old = p.id === null ? undefined : was.get(p.id);
-    if (!old || !p.block.styles || p.block.styles !== old.styles || p.block.text === old.text) return p;
-    return { id: p.id, block: withStyles(p.block, movedStyles(old, p.block.text)) };
-  });
+  return { ...step, applied: [op] };
 }
 
 function otherStep(list: Placed[], op: Exclude<ChangeOp, { op: "split" } | RuleOp>, start: Placed[], mode: ChangeMode): Step {
@@ -375,11 +364,19 @@ function inOneWord(left: string | undefined, right: string | undefined): boolean
 }
 
 /** A text with a part taken out at `from`: the two sides joined by one space, or none before punctuation. */
-function without(text: string, from: number, length: number): string {
+const without = (text: string, from: number, length: number): string => withoutPart(text, from, length).text;
+
+function withoutPart(text: string, from: number, length: number): { text: string; edit: Edit } {
   const left = text.slice(0, from).trimEnd();
   const right = text.slice(from + length).trimStart();
-  if (!left || !right) return left + right;
-  return /^[.,;:!?)\]}”’]/.test(right) ? left + right : `${left} ${right}`;
+  const gap = !left || !right || /^[.,;:!?)\]}”’]/.test(right) ? "" : " ";
+  return { text: left + gap + right, edit: { from: left.length, to: text.length - right.length, length: gap.length, cut: true } };
+}
+
+/** A block or a cell with a part of its text taken out, the styles of the rest on their words. */
+function cutDown<T extends Styled>(value: T, from: number, length: number): T {
+  const { text, edit } = withoutPart(value.text, from, length);
+  return withStyles({ ...value, text }, editedStyles(value.styles, [edit]));
 }
 
 // ---------- sentences ----------
@@ -555,9 +552,9 @@ function removeSentence(list: Placed[], id: number, sentence: string): Step {
   const endsWell = SENTENCE_END.test(wanted) && !isAbbreviation(tokens(wanted).at(-1) ?? "");
   const endsSentence = endsWell && (after === "" || (/^\s/.test(after) && STARTS_SENTENCE.test(after.trimStart())));
   if (!startsSentence || !startsWell || !endsSentence) throw new ChangeRefused("Only whole sentences can be taken out that way: from the start of one to its full stop.");
-  const text = without(block.text, from, wanted.length);
-  if (!text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
-  return { list: withBlock(list, at, { ...block, text }), line: `Takes out a sentence: ${shortly(wanted)}`, taken: [wanted] };
+  const left = cutDown(block, from, wanted.length);
+  if (!left.text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
+  return { list: withBlock(list, at, left), line: `Takes out a sentence: ${shortly(wanted)}`, taken: [wanted] };
 }
 
 function takeOut(list: Placed[], id: number, run: string, start: Placed[], mode: ChangeMode): Step {
@@ -570,15 +567,12 @@ function takeOut(list: Placed[], id: number, run: string, start: Placed[], mode:
   if (places.length !== 1) throw new ChangeRefused(places.length ? `“${wanted}” is in block ${id} more than once: it can't tell which.` : `Block ${id} doesn't have “${wanted}” as whole words.`);
   const from = places[0]!;
   const kind = runKind(block.text, from, wanted, start, mode);
-  const text = without(block.text, from, wanted.length);
-  if (!text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
+  const left = cutDown(block, from, wanted.length);
+  if (!left.text) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
   // A run that is only taken out because it was asked for ("not") changes what the author said: the tutor's.
-  const next = asTutors({ ...block, text }, kind === ASKED_RUN);
+  const next = asTutors(left, kind === ASKED_RUN);
   return { list: withBlock(list, at, next), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
 }
-
-/** A cell with other words, those that stay styled as they were. */
-const cellWith = (cell: TableCell, text: string): TableCell => withStyles({ ...cell, text }, movedStyles(cell, text));
 
 /** A run taken out of the one cell of a table that has it (RT8): a column or row it leaves empty goes too. */
 function takeOutOfCell(list: Placed[], at: number, table: TableBlock & Placed["block"], run: string, start: Placed[], mode: ChangeMode): Step {
@@ -589,7 +583,7 @@ function takeOutOfCell(list: Placed[], at: number, table: TableBlock & Placed["b
   const { r, c, from } = found[0]!;
   const cellText = table.rows[r]![c]!.text;
   const kind = runKind(cellText, from, wanted, start, mode);
-  const rows = table.rows.map((row, i) => row.map((cell, j) => (i === r && j === c ? cellWith(cell, without(cellText, from, wanted.length)) : cell)));
+  const rows = table.rows.map((row, i) => row.map((cell, j) => (i === r && j === c ? cutDown(cell, from, wanted.length) : cell)));
   const next = tableWith(table, rows, table.caption);
   if (!next) throw new ChangeRefused(`That is all of block ${id}: take out the block instead.`);
   return { list: withBlock(list, at, asTutors(next, kind === ASKED_RUN)), line: `Takes out ${kind}: ${shortly(wanted)}`, taken: [wanted] };
@@ -785,7 +779,8 @@ function joinWord(list: Placed[], id: number, word: string, hyphen: boolean): St
   let text = block.text;
   // From the last place to the first, so the earlier places stay where they were.
   for (const from of [...places].reverse()) text = text.slice(0, from) + joined + text.slice(from + split.length);
-  return { list: withBlock(list, at, { ...block, text }), line: `Joins “${split}” into “${joined}”`, taken: [] };
+  const edits = places.map((from): Edit => ({ from, to: from + split.length, length: joined.length }));
+  return { list: withBlock(list, at, withStyles({ ...block, text }, editedStyles(block.styles, edits))), line: `Joins “${split}” into “${joined}”`, taken: [] };
 }
 
 /** Characters of Windows-1252 whose byte isn't their code point: how UTF-8 read as that encoding shows them. */
@@ -844,8 +839,14 @@ function repairCharacters(list: Placed[], id: number, from: string): Step {
   if (/\p{N}/u.test(to)) throw new ChangeRefused("A repair never makes a digit.");
   if (!block.text.includes(from)) throw new ChangeRefused(`Block ${id} doesn't have “${from}”.`);
   if (isPartOfLonger(block.text, from)) throw new ChangeRefused(`“${from}” is part of longer characters read wrongly in block ${id}: repair those whole.`);
-  const text = block.text.split(from).join(to);
-  return { list: withBlock(list, at, { ...block, text }), line: `Repairs “${from}” to “${to}”`, taken: [] };
+  const kept = block.text.split(from);
+  let end = 0;
+  const edits = kept.slice(1).map((_, i): Edit => {
+    const start = end + kept[i]!.length;
+    end = start + from.length;
+    return { from: start, to: end, length: to.length };
+  });
+  return { list: withBlock(list, at, withStyles({ ...block, text: kept.join(to) }, editedStyles(block.styles, edits))), line: `Repairs “${from}” to “${to}”`, taken: [] };
 }
 
 // ---------- the learner's own edits (RT8) ----------
@@ -862,9 +863,9 @@ function rewritten(block: Placed["block"], text: string): Placed["block"] {
  * What the tutor wrote for a block, its Markdown read (MD1). Without marks of its own, the words that stay keep the
  * styles they had. A link is never the tutor's: only those the block had stay.
  */
-function tutorsText(written: string, block: Styled & Pick<Block, "type">): Styled & { styles: Style[] } {
+export function tutorsText(written: string, block: Styled & Pick<Block, "type" | "math">): Styled & { styles: Style[] } {
   if (block.type === "code") return { text: written, styles: [] };
-  const { text, styles = [] } = readInline(written);
+  const { text, styles = [] } = readInline(written, { had: block.text, math: block.math });
   const kept = movedStyles(block, text);
   const own = styles.filter((s) => s.as !== "link");
   return { text, styles: own.length ? [...kept.filter((s) => s.as === "link"), ...own] : kept };
@@ -1035,12 +1036,15 @@ function repeatedEffect(op: Extract<RuleOp, { op: "remove_repeated" }>, start: B
   return (block) => (same(block) ? { block: null, taken: [block.text] } : { block, taken: [] });
 }
 
+/** Styles after edits made one after the other, each to the text the one before left. */
+const afterEach = (styles: Style[] | undefined, edits: Edit[]) => edits.reduce((now: Style[] | undefined, edit) => editedStyles(now, [edit]), styles) ?? [];
+
 /** A block with every run of text in `script` taken out: prose, and a table's cells and caption. */
 function withoutScript(block: Placed["block"], script: string): RuleEffect {
   if ((TEXT_TYPES as readonly string[]).includes(block.type)) {
-    const { text, runs } = stripScript(block.text, script);
+    const { text, runs, edits } = stripScript(block.text, script);
     if (!runs.length) return { block, taken: [] };
-    return { block: text ? { ...block, text } : null, taken: runs };
+    return { block: text ? withStyles({ ...block, text }, afterEach(block.styles, edits)) : null, taken: runs };
   }
   if (!isTable(block) || !block.rows) return { block, taken: [] };
   const taken: string[] = [];
@@ -1049,7 +1053,13 @@ function withoutScript(block: Placed["block"], script: string): RuleEffect {
     taken.push(...done.runs);
     return done.text;
   };
-  const rows = block.rows.map((row) => row.map((cell) => cellWith(cell, strip(cell.text))));
+  const rows = block.rows.map((row) =>
+    row.map((cell) => {
+      const done = stripScript(cell.text, script);
+      taken.push(...done.runs);
+      return done.runs.length ? withStyles({ ...cell, text: done.text }, afterEach(cell.styles, done.edits)) : cell;
+    }),
+  );
   const caption = block.caption === undefined ? undefined : strip(block.caption);
   if (!taken.length) return { block, taken: [] };
   return { block: tableWith(block, rows, caption), taken };
@@ -1068,7 +1078,7 @@ const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
  * against a word of another script on one side only (a page read with a word of each run together, "یک شبFour") goes
  * when it is more than one word or three letters.
  */
-function stripScript(text: string, script: string): { text: string; runs: string[] } {
+function stripScript(text: string, script: string): { text: string; runs: string[]; edits: Edit[] } {
   const chars = [...text];
   // A digit has a script too: Unicode gives the Arabic-Indic digits the Arabic script.
   const ours = (ch: string) => scriptOf(ch) === script;
@@ -1086,6 +1096,7 @@ function stripScript(text: string, script: string): { text: string; runs: string
     i = end;
   }
   const runs: string[] = [];
+  const edits: Edit[] = [];
   let out = text;
   // From the last run to the first: what is before a run stays where it was. (Offsets in characters, as `without` takes.)
   for (const [from, to] of spans.reverse()) {
@@ -1093,9 +1104,11 @@ function stripScript(text: string, script: string): { text: string; runs: string
     const at = chars.slice(0, from).join("").length;
     const run = chars.slice(from, to).join("");
     runs.unshift(run);
-    out = without(out, at, run.length);
+    const cut = withoutPart(out, at, run.length);
+    out = cut.text;
+    edits.push(cut.edit);
   }
-  return { text: out.trim(), runs };
+  return { text: out.trim(), runs, edits };
 }
 
 /** A run with its closing punctuation after it, and the brackets or quotes around it when it has both. */

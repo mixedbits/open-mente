@@ -3,7 +3,7 @@ import { StateError, type Store } from "../state/store.ts";
 import { isGeneralCleanUp } from "../space/clean-up.ts";
 import { applyChange, ChangeOpSchema, ChangeRefused, type ChangeMode, type ChangeOp } from "./copy-changes.ts";
 import { toMarkdown, type Style, type Styled } from "./markdown.ts";
-import { getSnapshot, pastedBlocks, snapshotText, type Block, type Snapshot } from "./reader.ts";
+import { getSnapshot, isUnreadPaste, pastedBlocks, snapshotText, type Block, type Snapshot } from "./reader.ts";
 import { wordCount } from "./tables.ts";
 
 /**
@@ -151,11 +151,12 @@ export function writeCopy(store: Store, sourceId: number, markdown: string, vers
     const snapshot = currentCopy(store, sourceId);
     if (snapshot.via !== "paste") throw new StateError("invalid", "Only text you pasted or added as a file can be edited here.");
     if (copyVersion(snapshot.blocks) !== version) throw new StateError("conflict", "The text changed while you were editing it. Copy what you wrote, then open Edit text again.");
-    const written = (b: Block) => `${b.type} ${toMarkdown([b])}`;
-    const tutors = new Set(snapshot.blocks.filter((b) => b.tutor).map(written));
+    const asPasted = isUnreadPaste(store, sourceId);
+    const written = (b: Block, old = false) => `${b.type} ${toMarkdown([b], old)}`;
+    const tutors = new Set(snapshot.blocks.filter((b) => b.tutor).map((b) => written(b, asPasted)));
     const blocks = pastedBlocks(markdown).map((b): Block => (tutors.has(written(b)) ? { ...b, tutor: true } : b));
     if (!blocks.some((b) => b.text)) throw new StateError("invalid", "There's no text to save.");
-    if (toMarkdown(blocks) === toMarkdown(snapshot.blocks) && blocks.length === snapshot.blocks.length) return snapshot;
+    if (toMarkdown(blocks) === toMarkdown(snapshot.blocks, asPasted) && blocks.length === snapshot.blocks.length) return snapshot;
     keepOriginal(store, snapshot);
     store.db.run(
       "INSERT INTO snapshot_changes (source_id, ops, before, lines, made_at, asked, summary) VALUES (?, '[]', ?, ?, ?, NULL, ?)",
@@ -166,6 +167,7 @@ export function writeCopy(store: Store, sourceId: number, markdown: string, vers
       YOUR_EDIT,
     );
     putBlocks(store, sourceId, snapshot.blocks, blocks);
+    store.db.run("UPDATE snapshots SET markdown = 1 WHERE source_id = ?", sourceId);
     return getSnapshot(store, sourceId)!;
   });
 }

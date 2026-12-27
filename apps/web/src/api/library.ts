@@ -197,6 +197,12 @@ export const getChangeOffer = (sourceId: number, request: string, at: number | n
 /** Undo the last change to the copy `version` names: one changed elsewhere since is refused. */
 export const undoCopyChange = (sourceId: number, version: string) => send<CopyState & { snapshot: Snapshot }>("POST", `/api/library/${sourceId}/changes/undo`, { version });
 /** A pasted copy as Markdown, to edit (MD1), and which copy it is. */
+/** A pasted copy's text being edited (MD1): as it was read, from which copy, and as written so far. */
+export interface TextDraft {
+  text: string;
+  version: string;
+  draft?: string;
+}
 export const getCopyText = (sourceId: number) => call<{ text: string; version: string }>(`/api/library/${sourceId}/changes/text`);
 /** The learner's edit of it, saved when the copy is still the one `version` names: a version of its own, so Undo takes it back. */
 export const putCopyText = (sourceId: number, text: string, version: string) => send<CopyState & { snapshot: Snapshot }>("PUT", `/api/library/${sourceId}/changes/text`, { text, version });

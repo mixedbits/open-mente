@@ -138,3 +138,15 @@ it("lets a request to style the copy change how it looks, not what it says (MD1)
   expect(heldWhy({ op: "edit", block: 0, text: "Findings" }, styling, blocks)).toBe("kind");
   expect(heldWhy({ op: "remove", block: 0 }, styling, blocks)).toBe("kind");
 });
+
+it("holds a styling's edit of code, and one of a block an earlier step changed; words about looks can name what to remove (MD1)", () => {
+  const blocks: Block[] = [{ type: "paragraph", text: "First part here. Second part there." }, { type: "code", text: "x = 1" }, { type: "paragraph", text: "The style of the writing." }];
+  const whole = [{ from: 0, to: 2 }];
+  const styling = allowanceFor("style this so it is easier to read", whole, false)!;
+  expect(heldWhy({ op: "edit", block: 1, text: "**x** = 1" }, styling, blocks)).toBe("kind");
+  const edit: ChangeOp = { op: "edit", block: 0, text: "**First** part here. Second part there." };
+  expect(heldWhy(edit, styling, blocks)).toBeNull();
+  expect(heldWhy(edit, styling, blocks, [{ op: "retype", block: 0, to: "quote" }])).toBeNull();
+  expect(heldWhy(edit, styling, blocks, [{ op: "split", block: 0, startsWith: "Second" }])).toBe("kind");
+  expect(heldWhy({ op: "remove", block: 2 }, allowanceFor("remove the paragraph about style", whole, false)!, blocks)).toBeNull();
+});

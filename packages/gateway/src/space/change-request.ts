@@ -809,7 +809,7 @@ function sortedByAllowance(ops: ChangeOp[], outside: ChangeOp[], allowance: Allo
   const allowed: ChangeOp[] = [];
   const holding: Holding[] = outside.map((op) => ({ op, note: outsideNote(op) }));
   for (const op of ops) {
-    const why = heldWhy(op, allowance, blocks);
+    const why = heldWhy(op, allowance, blocks, allowed);
     if (why === null) allowed.push(op);
     else holding.push({ op, note: why === "place" ? outsideNote(op) : "" });
   }

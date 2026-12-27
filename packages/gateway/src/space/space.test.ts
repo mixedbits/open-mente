@@ -200,6 +200,14 @@ describe("research spaces (RS1)", () => {
     const undone = await (await post(`/api/library/${sourceId}/changes/undo`, { version: again.version })).json();
     expect(undone.snapshot.blocks[2].text).toBe("Light");
 
+    // A copy pasted before Markdown was read opens with its marks as they were pasted; once saved, they are read.
+    store.db.run("UPDATE snapshots SET markdown = 0, blocks = ? WHERE source_id = ?", JSON.stringify([{ type: "paragraph", text: "Sleep **helps**." }]), sourceId);
+    const old = await (await fetch(`${at}/text`)).json();
+    expect(old.text).toBe("Sleep **helps**.");
+    const read = await (await put({ text: `${old.text}\n\nMore \\*here\\*.`, version: old.version })).json();
+    expect(read.snapshot.blocks.map((b: { text: string }) => b.text)).toEqual(["Sleep helps.", "More *here*."]);
+    expect((await (await fetch(`${at}/text`)).json()).text).toBe("Sleep **helps**.\n\nMore \\*here\\*.");
+
     // A page saved from its link isn't the learner's text to write over.
     const page = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
     const linked = (await (await fetch(`${base}/api/goals/${page.slug}/space`)).json()).material[0].sourceId;

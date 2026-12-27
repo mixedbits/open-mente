@@ -2165,14 +2165,16 @@ the authors make any edits basically, within reason": the copy is the learner's 
   level, `number` and `depth` an item's place in its list. A table's cells have styles too. Nothing is loaded from the
   web: a picture in pasted Markdown is a link to it. A link asks before it opens, as any link the app didn't make.
 - Text pasted or added as a file is read as Markdown. With no blank line in it, each line is a paragraph; text set in from
-  the margin is a paragraph, not code.
+  the margin is a paragraph, not code. Formulas ($…$, \(…\)) are left as written, as is a mark inside a word (2*3*4);
+  an item keeps its own number; an address nothing links to, a number alone and a row's extra cells stay as text.
 - An operation that changes words keeps the styles of the words that stay. The tutor styles with `style` (bold, italic,
   code, plain), `retype` (with a heading's level, an item's number or depth) and inline Markdown in `edit` and `add`,
   where a link of its own is never made. "Style this so it's easier to read" allows these and splitting a block; any
   rewording with them is held back (PI2).
 - **Edit text** in a space, on text that was pasted or added as a file: the copy as Markdown, saved as a version, with
   Undo (`GET/PUT /api/library/:id/changes/text`). Refused when the copy changed meanwhile, with what was written kept.
-  Changes after it are marked against it. A copy pasted before MD1 shows its marks as they were pasted; saving reads them.
+  Changes after it are marked against it. An edit not saved is kept while another document is open. A copy pasted before
+  MD1 (`snapshots.markdown` = 0) shows its marks as they were pasted; saving reads them.
 
 ## 13l. The sketchbook (SK1–SK13; D139, D143, D147, D160; the figures engine planned, FE1–FE16, D161, D162)
 

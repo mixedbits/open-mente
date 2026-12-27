@@ -1394,6 +1394,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.45); }
 .reader-body p > code, .reader-body blockquote > code, .reader-body td code, .reader-body mark code { padding: 1px 5px; border-radius: 4px; background: var(--surface-2); font-size: 0.88em; }
 .reader-body blockquote { margin: 0; padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--muted); }
 .reader-body pre { padding: 12px 14px; border-radius: 8px; background: var(--surface-2); overflow-x: auto; font-size: 14px; line-height: 1.5; }
+.reader-body p, .reader-body blockquote { white-space: pre-line; }
 .reader-item { padding-left: calc(22px + var(--depth, 0) * 24px); position: relative; }
 .reader-item::before { content: "•"; position: absolute; left: calc(6px + var(--depth, 0) * 24px); color: var(--muted); }
 .reader-item[data-number] { padding-left: calc(28px + var(--depth, 0) * 24px); }

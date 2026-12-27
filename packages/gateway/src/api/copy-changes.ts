@@ -5,7 +5,7 @@ import { copyHistory, copyVersion, copyVersions, restoreVersion, undoChange, ver
 import { changeMarks, highlightFinder } from "../library/copy-marks.ts";
 import { leaveKeptChanges, replayChanges, replayOffer } from "../library/copy-replay.ts";
 import { toMarkdown } from "../library/markdown.ts";
-import { getSnapshot, type Snapshot } from "../library/reader.ts";
+import { getSnapshot, isUnreadPaste, type Snapshot } from "../library/reader.ts";
 import { getSource } from "../library/library.ts";
 import { chainFor, ModelCallError, type Streamer } from "../models/runtime.ts";
 import { callSize, MOST_CALLS_A_PART, REQUEST_CALLS, REQUEST_WORDS, requestCalls, type CallTokens } from "../space/change-request.ts";
@@ -25,7 +25,8 @@ export interface CopyChangesDeps {
   openrouterPrices?: OpenRouterPrices;
 }
 
-const TextSchema = z.strictObject({ text: z.string().max(600_000), version: z.string().min(1).max(64) });
+/** (Longer than a paste may be: marks that are words are escaped in it.) */
+const TextSchema = z.strictObject({ text: z.string().max(1_200_000), version: z.string().min(1).max(64) });
 const UndoSchema = z.strictObject({ version: z.string().min(1).max(64) });
 
 /**
@@ -69,7 +70,7 @@ export async function handleCopyChanges(deps: CopyChangesDeps, req: IncomingMess
     if (sub === "/text" && method === "GET") {
       const snapshot = getSnapshot(store, source.id);
       if (snapshot?.via !== "paste") throw new HttpError(404, "not_found", "Only text you pasted or added as a file can be edited here.");
-      sendJson(res, 200, { text: toMarkdown(snapshot.blocks), version: copyVersion(snapshot.blocks) });
+      sendJson(res, 200, { text: toMarkdown(snapshot.blocks, isUnreadPaste(store, source.id)), version: copyVersion(snapshot.blocks) });
       return true;
     }
     if (sub === "/text" && method === "PUT") {

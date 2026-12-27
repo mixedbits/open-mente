@@ -1,5 +1,4 @@
-import { blocksNamed, isPageFurniture, mainScript, scriptNamedBy, scriptsIn, tryChange, type ChangeOp } from "../library/copy-changes.ts";
-import { readInline } from "../library/markdown.ts";
+import { blocksNamed, isPageFurniture, isRule, mainScript, scriptNamedBy, scriptsIn, tryChange, tutorsText, type ChangeOp } from "../library/copy-changes.ts";
 import type { Block } from "../library/reader.ts";
 import { isGeneralCleanUp } from "./clean-up.ts";
 
@@ -98,7 +97,7 @@ export function allowanceFor(request: string, ranges: Range[], namesPlace: boole
   const words = wordsOf(request);
   const has = (set: ReadonlySet<string>) => words.some((w) => set.has(w));
   const scripts = new Set(words.map(scriptNamedBy).filter((s): s is string => s !== null));
-  const kindWords = [REMOVE_WORDS, FURNITURE_WORDS, REWORD_WORDS, PLACED_REWORD_WORDS, ADD_WORDS, STRUCTURE_WORDS, STYLE_WORDS, TRANSLATION_WORDS];
+  const kindWords = [REMOVE_WORDS, FURNITURE_WORDS, REWORD_WORDS, PLACED_REWORD_WORDS, ADD_WORDS, STRUCTURE_WORDS, TRANSLATION_WORDS];
   const content = words.filter((w) => w.length >= 3 && !STOP_WORDS.has(w) && !scriptNamedBy(w) && !kindWords.some((set) => set.has(w)));
   return {
     removes: has(REMOVE_WORDS),
@@ -120,10 +119,10 @@ export function allowanceFor(request: string, ranges: Range[], namesPlace: boole
 /** Why an operation is held back: not a kind asked for, not where asked, or it says what the copy didn't. */
 export type HeldWhy = "kind" | "place" | "claims";
 
-/** Why an operation is held back, or null when the request clearly allows it. */
-export function heldWhy(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy | null {
+/** Why an operation is held back, or null when the request clearly allows it. `made`: those allowed before it in the same change. */
+export function heldWhy(op: ChangeOp, allowance: Allowance, blocks: Block[], made: ChangeOp[] = []): HeldWhy | null {
   if (!isInside(op, allowance.ranges)) return "place";
-  return kindHeld(op, allowance, blocks);
+  return kindHeld(op, allowance, blocks, made);
 }
 
 /** Every block the operation names is in the place asked of. A rule for every block names none. */
@@ -131,7 +130,7 @@ export function isInside(op: ChangeOp, ranges: Range[]): boolean {
   return blocksNamed(op).every((id) => ranges.some((r) => id >= r.from && id <= r.to));
 }
 
-function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy | null {
+function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[], made: ChangeOp[]): HeldWhy | null {
   switch (op.op) {
     case "remove_script":
       return scriptMayGo(op.script, allowance, blocks) ? null : "kind";
@@ -144,8 +143,7 @@ function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy 
     case "remove_repeated":
       return allowance.removes && (allowance.namesPlace || allowance.furniture || mentions(allowance, op.text)) ? null : "kind";
     case "edit":
-      // The same words, styled.
-      if (allowance.styles && op.text !== undefined && !op.cell && readInline(op.text).text === blocks[op.block]?.text) return null;
+      if (allowance.styles && onlyStyles(op, blocks, made)) return null;
       if (!allowance.rewords) return "kind";
       return editHeld(editBefore(op, blocks), op.text ?? op.caption ?? "", allowance) ? "claims" : null;
     case "add":
@@ -156,6 +154,14 @@ function kindHeld(op: ChangeOp, allowance: Allowance, blocks: Block[]): HeldWhy 
     default:
       return (STRUCTURE_OPS.has(op.op) && allowance.structure) || (STYLE_OPS.has(op.op) && allowance.styles) ? null : "kind";
   }
+}
+
+/** An edit that gives a block the words it has, styled. Not of a block whose words an earlier step changed: a split one's own text would come back twice. */
+function onlyStyles(op: Extract<ChangeOp, { op: "edit" }>, blocks: Block[], made: ChangeOp[]): boolean {
+  const block = blocks[op.block];
+  if (!block || block.type === "code" || op.text === undefined || op.cell) return false;
+  const changed = made.some((m) => m.op !== "style" && m.op !== "retype" && (isRule(m) || blocksNamed(m).includes(op.block)));
+  return !changed && tutorsText(op.text.trim(), block).text === block.text;
 }
 
 /**
