@@ -78,6 +78,33 @@ export function style(dark: boolean): string {
   summary{width:max-content;padding:6px 0;color:${c.muted};font-weight:600;cursor:pointer}
   summary:focus-visible,details>div:focus-visible{outline:2px solid ${c.accent};outline-offset:2px}
   details>div{max-height:260px;overflow:auto}
+  .interview .card{flex:1 1 100%;min-width:0}
+  .interview p{margin:0}
+  .problem{font-size:15px;max-width:62ch}
+  .interview .ask{margin-top:14px}
+  .interview .options{justify-content:flex-start;margin:12px 0 0}
+  .interview .tray [aria-disabled=true]{cursor:default}
+  .interview .tray .wrong{border-style:dashed;border-color:${c.bad};background:none;color:${c.muted}}
+  .interview .tray .right{border-color:${c.doneEdge};background:${c.done}}
+  .tray[inert]{opacity:.45}
+  .interview .reply{padding-top:10px}
+  .interview .reply p{padding:8px 11px;border-radius:9px;background:${c.done}}
+  .interview .reply .plain{background:${c.stage};box-shadow:inset 0 0 0 1px ${c.line}}
+  .interview .reply .bad{background:${c.badSoft}}
+  .both{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-start}
+  .both figure{margin-top:14px}
+  .fields{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
+  .field{display:flex;align-items:center;gap:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600}
+  .field input{flex:1;min-width:0;min-height:38px;box-sizing:border-box;padding:0 10px;border:1px solid ${c.edge};border-radius:9px;background:${c.tile};color:inherit;font:inherit;font-weight:500}
+  .field input:focus-visible{outline:2px solid ${c.accent};outline-offset:2px}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:12px 0 0;font-variant-numeric:tabular-nums}
+  dt{color:${c.muted}}
+  dd{margin:0;font-weight:650;overflow-wrap:anywhere}
+  .ends{margin:10px 0 12px;padding:0;list-style:none}
+  .ends li{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid ${c.line}}
+  .ends b{flex:0 0 72px;font-weight:650;color:${c.doneEdge}}
+  .ends .wrong{color:${c.muted}}
   ${codeStyle(c)}${controlStyles}
-  .sim-controls .sim-play,.sim-controls .sim-play:enabled:hover{background:#f5a524}`;
+  .sim-controls .sim-play,.sim-controls .sim-play:enabled:hover{background:#f5a524}
+  .sim-controls .go::before{content:none}`;
 }

@@ -1,9 +1,12 @@
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { NAMES, readBlock, Unreadable } from "./block.ts";
 import { blank, blankWords, growthTrace, isGrowth, readGrowth } from "./growth.ts";
+import { isInterview, readInterview } from "./interview.ts";
 import { exercises, grade, hasAsk, questionIn } from "./questions.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
+import { colors } from "./theme.ts";
+import { text } from "./tiles.ts";
 
 /** What a model is told of a whole run: its end first, then each step, without the comparisons when they don't all fit. */
 export function trace(block: string): string {
@@ -26,14 +29,22 @@ export function trace(block: string): string {
   return [head, ...(isShort ? ["Comparisons left out."] : []), ...left.map(({ line }) => line), ...(more ? [`${more} more left out.`] : [])].join("\n");
 }
 
+const { surface, line, text: ink, muted } = colors(false);
+/** Interview practice deals its cards when it is opened: the picture says only what it is. */
+const INTERVIEW = {
+  svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 120" font-family="ui-sans-serif,system-ui,sans-serif"><rect x="1" y="1" width="478" height="118" rx="12" fill="${surface}" stroke="${line}"/>${text(20, 34, 16, ink, "Interview practice", 'font-weight="650"')}${["Name the pattern that fits a problem", "Say what it costs", "Find the input that breaks the code"].map((said, i) => text(20, 60 + 20 * i, 13, muted, said)).join("")}</svg>`,
+  words: "Interview practice: name the pattern that fits a problem and what it costs, and find the input that breaks a piece of code.",
+};
+
 const blocksIn = (text: string) =>
-  [...text.matchAll(/^[ \t]*```interactive[ \t]*\r?\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1]!).filter((block) => /^\s*kind\s*:\s*algorithms\.(run|growth)\s*$/im.test(block));
+  [...text.matchAll(/^[ \t]*```interactive[ \t]*\r?\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1]!).filter((block) => /^\s*kind\s*:\s*algorithms\.(run|growth|interview)\s*$/im.test(block));
 
 export function answer(request: PluginRequest) {
   try {
     switch (request.method) {
       case "read":
         if (request.kind === "growth") readGrowth(request.text);
+        else if (request.kind === "interview") readInterview(request.text);
         else if (hasAsk(request.text)) questionIn(request.text);
         else readBlock(request.text);
         return { block: request.text };
@@ -43,6 +54,10 @@ export function answer(request: PluginRequest) {
         if (request.kind === "growth") {
           const growth = readGrowth(block);
           return { svg: blank(growth, 480, false), words: blankWords(growth) };
+        }
+        if (request.kind === "interview") {
+          readInterview(block);
+          return INTERVIEW;
         }
         const asked = readBlock(block);
         const run = runOf(asked);
@@ -59,10 +74,14 @@ export function answer(request: PluginRequest) {
       }
       case "check": {
         const notes = blocksIn(request.text).flatMap((block) => {
-          const kind = isGrowth(block) ? "growth" : "run";
+          const kind = isGrowth(block) ? "growth" : isInterview(block) ? "interview" : "run";
           try {
             if (kind === "growth") {
               readGrowth(block);
+              return [];
+            }
+            if (kind === "interview") {
+              readInterview(block);
               return [];
             }
             readBlock(block);

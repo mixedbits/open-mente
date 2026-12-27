@@ -40,6 +40,12 @@
         "tasks": [],
         "asks": true,
         "help": "A chart of how an algorithm's work grows with n (complexity, big O): counts measured by running it, beside curves such as n log n and n², which are added for you. runs: insertion merge. 1 to 4 that count the same: insertion, selection, bubble, merge, quick, heap; or bst, avl; or fib, fib-memo; or subsets, permutations; or one of binary-search, pair-sum, lis, rods, lcs. For sorts and trees, order: sorted, reversed or random, which the learner can switch: quick and bst are slow on sorted input. No other rows, and never in a question that is graded."
+      },
+      {
+        "name": "interview",
+        "tasks": [],
+        "asks": true,
+        "help": "Practice for coding interviews: rounds of cards on which the learner names the pattern for a problem and its cost, and finds the input that breaks or slows a piece of code. It has no rows: the plugin deals the cards and judges them. For a goal or a question about interviews; never in a question that is graded."
       }
     ],
     "exercises": { "kind": "run", "task": "predict", "topics": ["insertion sort", "selection sort", "bubble sort", "merge sort", "mergesort", "quicksort", "quick sort", "counting sort", "radix sort", "linear sorting", "linear time sorting", "binary search", "two pointers", "sliding window", "sliding windows", "hashing", "hash table", "hash tables", "hash map", "hash maps", "separate chaining", "linear probing", "open addressing", "linked list", "linked lists", "stacks and queues", "ring buffer", "circular queue", "binary tree", "binary trees", "binary search tree", "binary search trees", "bst", "bsts", "avl", "tree rotations", "binary heap", "binary heaps", "min heap", "min heaps", "heapsort", "heap sort", "priority queue", "priority queues", "breadth first", "bfs", "depth first", "dijkstra", "bellman ford", "coin change", "coins", "rod cutting", "rods", "lis", "longest increasing subsequence", "lcs", "longest common subsequence", "subset sum", "subset sums", "subsetsum", "subsetsums", "fibonacci", "memoization", "n queens", "sorting", "sorting algorithms", "data structures", "shortest path", "shortest paths", "graph traversal", "graph search", "graph algorithms", "dynamic programming", "recursion", "backtracking"] },
