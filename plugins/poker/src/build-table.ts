@@ -3,7 +3,7 @@ import { background } from "./background.ts";
 import { controlStyles } from "@openmente/simulation-sdk/controls";
 import type { build, Built, Draft, Next } from "./build.ts";
 import { bin, button, cardsOf, made, row, SUITS } from "./dom.ts";
-import { GAMES } from "./games.ts";
+import { GAMES, isStud } from "./games.ts";
 import { replayTable } from "./lesson-table.ts";
 import { draw } from "./motion.ts";
 import type { App } from "./play-table.ts";
@@ -31,12 +31,31 @@ export function chipsIn(text: string): number {
   const [, n, unit] = /^\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*([km]?)\s*$/i.exec(text) ?? [];
   return n ? Math.round(Number(n.replaceAll(",", "")) * (unit ? (unit.toLowerCase() === "k" ? 1e3 : 1e6) : 1)) : NaN;
 }
-/** What a seat is called, from the button on. */
-export function placeOf(seat: number, count: number): string {
+/** What a seat is called, from the button on; in Stud, simply by seat. */
+export function placeOf(seat: number, count: number, game?: Built): string {
+  if (isStud(game ?? "holdem")) return `Seat ${seat + 1}`;
   if (count === 2) return seat ? "Big blind" : "Button, small blind";
   return ["Button", "Small blind", "Big blind"][seat] ?? (seat === count - 1 ? "Cutoff" : seat === 3 ? "Under the gun" : `Under the gun +${seat - 3}`);
 }
+const mostFor = (game: Built) => (isStud(game) || game === "27" ? 8 : MOST_PLAYERS);
 const fresh = (): Draft => ({ title: "", game: "holdem", seats: ["P1", "P2"].map((name) => ({ name, stack: 20_000 })), blinds: [100, 200], ante: 0, log: [] });
+/** A card as typed, or ?? for one nobody saw. */
+function cardIn(text: string): string | undefined {
+  const value = text.trim();
+  if (value === "??") return "??";
+  const match = /^([2-9tjqka])([cdhs])$/i.exec(value);
+  return match ? match[1]!.toUpperCase() + match[2]!.toLowerCase() : undefined;
+}
+/** The known cards in a move of the builder's log. */
+function cardsInMove(move: string): string[] {
+  if (move[0] === "=" || move[0] === "+") return (move.slice(1).match(/../g) ?? []).filter((card) => card !== "??");
+  if (move[0] === "d") {
+    const at = move.indexOf(":");
+    return at < 0 ? [] : (move.slice(at + 1).match(/../g) ?? []).filter((card) => card !== "??");
+  }
+  return [];
+}
+const drawName = (street: string) => (street === "draw1" ? "first draw" : street === "draw2" ? "second draw" : "third draw");
 
 /** Sets up a hand the learner saw somewhere: the players, then every move at the table, and goes over it step by step. */
 export function buildTable(
@@ -80,6 +99,7 @@ export function buildTable(
       .build .main,.build .main:enabled:hover{background:var(--sim-accent);color:var(--sim-on-accent);border-color:transparent}
       .build .moves>*{flex:1 1 90px;min-height:42px}
       .build .moves input{flex:1 1 90px;min-width:0;width:90px}
+      .build .cards button[aria-pressed=true]{background:var(--soft);border-color:var(--sim-accent);opacity:.65;text-decoration:line-through}
       .build .quiet button{font-weight:500;font-size:13px}
       .build .deck{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:8px 0}
       .build .deck button{font:inherit;font-weight:600;color:inherit;padding:4px 0;min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--soft);cursor:pointer}
@@ -152,7 +172,7 @@ export function buildTable(
   }
 
   /** All 52, by suit. Those in play can't be chosen. */
-  function deck(count: number, used: ReadonlySet<string>, chosen: string[], changed: (cards: string[]) => void) {
+  function deck(count: number, used: ReadonlySet<string>, chosen: string[], changed: (cards: string[]) => void, allowUnknown = false) {
     const element = made("div", "deck");
     for (const suit of "shdc") {
       for (const rank of RANKS) {
@@ -171,6 +191,27 @@ export function buildTable(
         element.append(one);
       }
       element.append(made("span", "gap"));
+    }
+    if (allowUnknown) {
+      const unknown = made("button", "", "??");
+      unknown.type = "button";
+      unknown.setAttribute("aria-label", "Unknown card");
+      unknown.title = "A card you didn’t see";
+      unknown.onclick = () => {
+        if (chosen.length >= count) return;
+        chosen.push("??");
+        changed(chosen);
+      };
+      const back = made("button", "", "⌫");
+      back.type = "button";
+      back.setAttribute("aria-label", "Remove last card");
+      back.title = "Remove the last card chosen";
+      back.onclick = () => {
+        if (!chosen.length) return;
+        chosen.pop();
+        changed(chosen);
+      };
+      element.append(unknown, back);
     }
     return element;
   }
@@ -192,22 +233,27 @@ export function buildTable(
     return element;
   }
 
-  /** The players, what they have, and the blinds. `lost` moves would go with the changes, and the learner has been told. */
+  /** The players, what they have, and the blinds or antes. `lost` moves would go with the changes, and the learner has been told. */
   function setup(hand: Kept, wrong = "", lost = 0) {
     const { draft } = hand;
     const amounts = { inputMode: "text", placeholder: "40k" } as const;
     // Nothing is no chips. What can't be read is less than that, and refused: the app passes no NaN on.
     const entered = (text: string) => (text.trim() ? (Number.isNaN(chipsIn(text)) ? -1 : chipsIn(text)) : 0);
     const amount = (label: string, now: number, changed: (n: number) => void) => field(label, now >= 0 ? said(now) : "", (text) => changed(entered(text)), amounts);
+    if (!isStud(draft.game) && !draft.blinds) draft.blinds = draft.game === "27" ? [5, 10] : [100, 200];
     const players = made("div");
     let opened = -1;
     const seats = () => {
       const { dealt } = GAMES[draft.game];
-      const used = new Set([...draft.seats.map(({ cards }) => cards ?? ""), ...draft.log.filter((move) => move[0] === "=").map((move) => move.slice(1))].flatMap((cards) => cards.match(/../g) ?? []));
+      const used = new Set(
+        [...draft.seats.flatMap(({ cards, shown }) => [cards ?? "", shown && shown !== "-" ? shown : ""]), ...draft.log.flatMap(cardsInMove)]
+          .flatMap((cards) => cards.match(/../g) ?? [])
+          .filter((card) => card !== "??"),
+      );
       players.replaceChildren(
         ...draft.seats.map((seat, i) => {
           const box = made("fieldset");
-          box.append(made("legend", "", placeOf(i, draft.seats.length)));
+          box.append(made("legend", "", placeOf(i, draft.seats.length, draft.game)));
           const show = button("", () => {
             opened = opened === i ? -1 : i;
             seats();
@@ -215,9 +261,9 @@ export function buildTable(
           });
           const label = () => show.replaceChildren(...(seat.cards ? cardsOf(seat.cards) : ["Add cards"]));
           label();
-          show.setAttribute("aria-label", `Cards of ${seat.name || placeOf(i, draft.seats.length)}${seat.cards ? `: ${seat.cards}` : ", not seen"}`);
+          show.setAttribute("aria-label", `Cards of ${seat.name || placeOf(i, draft.seats.length, draft.game)}${seat.cards ? `: ${seat.cards}` : ", not seen"}`);
           show.setAttribute("aria-expanded", String(opened === i));
-          const out = bin(`Take out ${seat.name || placeOf(i, draft.seats.length)}`, () => {
+          const out = bin(`Take out ${seat.name || placeOf(i, draft.seats.length, draft.game)}`, () => {
             draft.seats.splice(i, 1);
             opened = -1;
             seats();
@@ -231,20 +277,22 @@ export function buildTable(
               delete seat.shown;
               label();
               if (cards.length === dealt) show.click();
-            }));
+            }, isStud(draft.game) || draft.game === "27"));
           return box;
         }),
       );
-      add.disabled = draft.seats.length >= MOST_PLAYERS;
+      add.disabled = draft.seats.length >= mostFor(draft.game);
     };
+    const unit = () => (isStud(draft.game) ? draft.bets?.[1] ?? 20 : draft.blinds?.[1] ?? 200) * 100 || 20_000;
     const add = button("Add a player", () => {
       let n = draft.seats.length + 1;
       while (draft.seats.some(({ name }) => name.toLowerCase() === `p${n}`)) n++;
-      draft.seats.push({ name: `P${n}`, stack: draft.blinds[1] * 100 || 20_000 });
+      draft.seats.push({ name: `P${n}`, stack: unit() });
       seats();
     });
     const big = (n: number) => {
       // A stack nobody has changed goes with the blinds.
+      if (!draft.blinds) return;
       const stacks = players.querySelectorAll<HTMLInputElement>("[inputmode]");
       for (const [i, seat] of draft.seats.entries()) {
         if (seat.stack !== draft.blinds[1] * 100 || n <= 0) continue;
@@ -253,25 +301,62 @@ export function buildTable(
       }
       draft.blinds[1] = n;
     };
+    const standard = !isStud(draft.game);
     seats();
     page(
       heading(hand.at || draft.log.length ? "The players" : "New hand"),
       row("", field("What is it?", draft.title, (text) => (draft.title = text), { maxLength: 60, placeholder: "Final table, 2026" })),
-      row("", pick<Built>("Game", [["holdem", "Texas Hold’em"], ["omaha", "Omaha, pot limit"], ["omaha8", "Omaha Hi/Lo, fixed limit"]], draft.game, (game) => {
+      row("", pick<Built>("Game", [
+        ["holdem", "Texas Hold’em"],
+        ["omaha", "Omaha, pot limit"],
+        ["omaha8", "Omaha Hi/Lo, fixed limit"],
+        ["stud", "Seven-Card Stud, fixed limit"],
+        ["stud8", "Seven-Card Stud Hi/Lo, fixed limit"],
+        ["27", "2–7 Triple Draw, fixed limit"],
+      ], draft.game, (game) => {
+        const wasStud = isStud(draft.game);
         draft.game = game;
         for (const seat of draft.seats) {
           delete seat.cards;
           delete seat.shown;
         }
+        if (isStud(game)) {
+          if (!wasStud) {
+            draft.ante = GAMES[game].forced[0];
+            draft.bringIn = GAMES[game].forced[1];
+            draft.bets = [GAMES[game].bets![0]!, GAMES[game].bets!.at(-1)!];
+          }
+          delete draft.blinds;
+        } else {
+          if (wasStud || !draft.blinds) draft.blinds = game === "27" ? [5, 10] : [100, 200];
+          if (wasStud) draft.ante = 0;
+          delete draft.bringIn;
+          delete draft.bets;
+        }
         opened = -1;
         seats();
       })),
-      row("", amount("Small blind", draft.blinds[0], (n) => (draft.blinds[0] = n)), amount("Big blind", draft.blinds[1], big)),
-      row("", amount("Ante", draft.ante, (n) => (draft.ante = n)), pick("Paid by", [["all", "Each player"], ["big", "The big blind"]], draft.isBigAnte ? "big" : "all", (who) => {
-        if (who === "big") draft.isBigAnte = true;
-        else delete draft.isBigAnte;
-      })),
-      made("p", "hint", "List the players from the button on, clockwise. Leave the cards out for hands you didn’t see. Amounts can be 40k or 1.2m; a stack you don’t know can stay at 100 big blinds."),
+      ...(standard
+        ? [
+            row("", amount("Small blind", draft.blinds![0], (n) => (draft.blinds![0] = n)), amount("Big blind", draft.blinds![1], big)),
+            row("", amount("Ante", draft.ante, (n) => (draft.ante = n)), pick("Paid by", [["all", "Each player"], ["big", "The big blind"]], draft.isBigAnte ? "big" : "all", (who) => {
+              if (who === "big") draft.isBigAnte = true;
+              else delete draft.isBigAnte;
+            })),
+          ]
+        : [
+            row("", amount("Ante", draft.ante, (n) => (draft.ante = n)), amount("Bring-in", draft.bringIn ?? GAMES[draft.game].forced[1], (n) => (draft.bringIn = n))),
+            row("", amount("Small bet", draft.bets?.[0] ?? GAMES[draft.game].bets![0]!, (n) => {
+              draft.bets ??= [GAMES[draft.game].bets![0]!, GAMES[draft.game].bets!.at(-1)!];
+              draft.bets[0] = n;
+            }), amount("Big bet", draft.bets?.[1] ?? GAMES[draft.game].bets!.at(-1)!, (n) => {
+              draft.bets ??= [GAMES[draft.game].bets![0]!, GAMES[draft.game].bets!.at(-1)!];
+              draft.bets[1] = n;
+            })),
+          ]),
+      made("p", "hint", isStud(draft.game)
+        ? "List the players in seat order, clockwise. Each player’s three cards are two face down and then the up card; use ?? for a down card you didn’t see. Amounts can be 40k or 1.2m."
+        : "List the players from the button on, clockwise. Leave the cards out for hands you didn’t see. Amounts can be 40k or 1.2m; a stack you don’t know can stay at 100 big blinds."),
       players,
       row("", add),
       made("p", "wrong", wrong),
@@ -388,16 +473,133 @@ export function buildTable(
           rows: [deck(count, new Set(used), [], (cards) => cards.length === count && step({ log: [...draft.log, `=${cards.join("")}`] }))],
         };
       }
+      if (next.does === "deal") {
+        const { street, seats: active } = next;
+        const entries = active.map(() => "");
+        const wrong = made("p", "wrong");
+        wrong.setAttribute("role", "alert");
+        const inputs: HTMLInputElement[] = [];
+        const fields = active.map((seat, i) => {
+          const label = made("label", "", `Card for ${name(seat)}`);
+          const input = made("input");
+          Object.assign(input, { value: "", placeholder: "4s or ??", autocomplete: "off", spellcheck: false });
+          input.oninput = () => (entries[i] = input.value);
+          input.onkeydown = (event) => event.key === "Enter" && !event.repeat && (event.preventDefault(), deal.click());
+          label.append(input);
+          inputs.push(input);
+          return label;
+        });
+        const deal = button("Deal", () => {
+          const cards: string[] = [];
+          const usedNow = new Set(used);
+          for (const [i, value] of entries.entries()) {
+            const card = cardIn(value);
+            if (!card) {
+              wrong.textContent = "Each card is like 4s, or ?? if you didn’t see it.";
+              inputs[i]!.focus();
+              return;
+            }
+            if (card !== "??" && usedNow.has(card)) {
+              wrong.textContent = `${card} is already in this hand.`;
+              inputs[i]!.focus();
+              return;
+            }
+            if (card !== "??") usedNow.add(card);
+            cards.push(card);
+          }
+          step({ log: [...draft.log, `+${cards.join("")}`] });
+        }, "main");
+        return { status: `The ${street}: which card did each player get?`, rows: [row("moves", ...fields), wrong, row("moves", deal)] };
+      }
+      if (next.does === "first") {
+        return {
+          status: "Who acts first on this street?",
+          rows: [row("moves", ...next.seats.map((seat) => button(name(seat), () => step({ log: [...draft.log, `~${seat}`] }))))],
+        };
+      }
+      if (next.does === "draw") {
+        const { seat, street, cards } = next;
+        const chosen = new Set<number>();
+        const values = new Map<number, string>();
+        const wrong = made("p", "wrong");
+        wrong.setAttribute("role", "alert");
+        const panel = made("div", "sim-controls");
+        let submit: HTMLButtonElement;
+        const update = () => {
+          const slots = [...chosen].toSorted((a, b) => a - b);
+          panel.replaceChildren(
+            ...slots.map((slot) => {
+              const label = field(`Replacement for card ${slot}`, values.get(slot) ?? "", (text) => values.set(slot, text));
+              label.querySelector("input")!.placeholder = "3h or ??";
+              return label;
+            }),
+          );
+          submit.textContent = slots.length ? `Draw ${slots.length}` : "Stand pat";
+        };
+        const picks = cards.map((card, i) => {
+          const slot = i + 1;
+          const face = card === "??" ? "??" : card[0]! + SUITS[card[1]!]!;
+          const pick = button(`${slot}: ${face}`, () => {
+            if (chosen.has(slot)) chosen.delete(slot);
+            else chosen.add(slot);
+            pick.setAttribute("aria-pressed", String(chosen.has(slot)));
+            update();
+          });
+          pick.setAttribute("aria-pressed", "false");
+          pick.setAttribute("aria-label", `Throw away card ${slot}${card === "??" ? ", unknown" : `, ${card}`}`);
+          return pick;
+        });
+        submit = button("Stand pat", () => {
+          const slots = [...chosen].toSorted((a, b) => a - b);
+          const replacements: string[] = [];
+          const usedNow = new Set(used);
+          for (const slot of slots) {
+            const text = (values.get(slot) ?? "").trim();
+            const card = text ? cardIn(text) : "??";
+            if (!card) {
+              wrong.textContent = "Each replacement is like 3h, or ?? if you didn’t see it.";
+              return;
+            }
+            if (card !== "??" && usedNow.has(card)) {
+              wrong.textContent = `${card} is already in this hand.`;
+              return;
+            }
+            if (card !== "??") usedNow.add(card);
+            replacements.push(card);
+          }
+          step({ log: [...draft.log, slots.length ? `d${slots.join("")}:${replacements.join("")}` : "d"] });
+        }, "main");
+        update();
+        return {
+          status: `The ${drawName(street)}: ${name(seat)} to draw. Which cards did ${name(seat)} throw away?`,
+          rows: [row("moves cards", ...picks), panel, wrong, row("moves", submit)],
+        };
+      }
       const tell = (seat: number, shown: string) => step({ seats: draft.seats.map((each, i) => (i === seat ? { ...each, shown } : each)) });
       if (next.does === "show") {
         const { dealt } = GAMES[draft.game];
+        if (next.missing) {
+          const missing = next.missing;
+          const frame = shown!.frames.at(-1)!.seats.find((seat) => seat.id === name(next.seat));
+          const base = frame ? [...frame.cards] : [];
+          const picked = (cards: string[]) => {
+            const hand = [...base];
+            missing.forEach((slot, i) => (hand[slot] = cards[i]!));
+            tell(next.seat, hand.join(""));
+          };
+          return {
+            status: `What did ${name(next.seat)} have?`,
+            rows: [deck(missing.length, new Set(used), [], (cards) => cards.length === missing.length && picked(cards)), row("moves", button("Not shown", () => tell(next.seat, "-")))],
+          };
+        }
         return {
           status: `What did ${name(next.seat)} have?`,
           rows: [deck(dealt, new Set(used), [], (cards) => cards.length === dealt && tell(next.seat, cards.join(""))), row("moves", button("Not shown", () => tell(next.seat, "-")))],
         };
       }
       if (next.does === "winner") return { status: `Nobody showed. Who won the pot of ${said(next.chips)}?`, rows: [row("moves", ...next.seats.map((seat) => button(name(seat), () => step({ won: [...(draft.won ?? []), seat] }))))] };
-      return { status: next.result, rows: [row("moves", button("Go over it", () => look(hand, reply), "main"))] };
+      if (next.does === "done") return { status: next.result, rows: [row("moves", button("Go over it", () => look(hand, reply), "main"))] };
+      return { status: "", rows: [] };
     }
   }
 

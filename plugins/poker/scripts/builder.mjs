@@ -199,8 +199,132 @@ try {
   await page.waitForFunction(() => [...kept.keys()].filter((id) => id.startsWith("built_")).length === 1);
   await frame.getByRole("button", { name: "Look: World Series, 1988" }).waitFor();
   assert.equal(await frame.locator("li").count(), 1);
+
+  // Seven-Card Stud with three players, an unknown fifth card and a showdown.
+  await press("New hand");
+  await frame.getByLabel("What is it?").fill("Stud at the club");
+  await frame.getByLabel("Game").selectOption({ label: "Seven-Card Stud, fixed limit" });
+  await name.nth(0).fill("A");
+  await name.nth(1).fill("B");
+  await press("Add a player");
+  await name.nth(2).fill("C");
+  const studCards = async (i, cards) => {
+    await frame.getByRole("button", { name: /^Cards of/ }).nth(i).click();
+    for (const card of cards) await press(card);
+  };
+  await studCards(0, ["Ace of spades", "Ace of diamonds", "7 of clubs"]);
+  await studCards(1, ["King of spades", "King of hearts", "3 of hearts"]);
+  await studCards(2, ["Queen of spades", "Queen of diamonds", "9 of clubs"]);
+  await frame.getByRole("button", { name: "Cards of C: QsQd9c" }).waitFor();
+  await press("Deal");
+  await says("C to act. 4 to call, 10 in the pot.");
+  await press("Call 4");
+  await says("A to act. 4 to call, 14 in the pot.");
+  await press("Call 4");
+  await says("The fourth: which card did each player get?");
+  await frame.getByLabel("Card for A").fill("5d");
+  await frame.getByLabel("Card for B").fill("Kc");
+  await frame.getByLabel("Card for C").fill("9d");
+  await press("Deal");
+  await says("C to act. 18 in the pot.");
+  await press("Check");
+  await says("A to act. 18 in the pot.");
+  await press("Check");
+  await says("B to act. 18 in the pot.");
+  await press("Check");
+  await says("The fifth: which card did each player get?");
+  await frame.getByLabel("Card for A").fill("8d");
+  await frame.getByLabel("Card for B").fill("??");
+  await frame.getByLabel("Card for C").fill("2c");
+  await press("Deal");
+  // B's unknown upcard leaves who opens unknown too.
+  await says("Who acts first on this street?");
+  await press("C");
+  await says("C to act. 18 in the pot.");
+  for (const who of ["C", "A", "B"]) {
+    if (who !== "C") await says(`${who} to act. 18 in the pot.`);
+    await press("Check");
+  }
+  await says("The sixth: which card did each player get?");
+  await frame.getByLabel("Card for A").fill("6c");
+  await frame.getByLabel("Card for B").fill("5c");
+  await frame.getByLabel("Card for C").fill("3s");
+  await press("Deal");
+  await says("Who acts first on this street?");
+  await press("C");
+  await says("C to act. 18 in the pot.");
+  await press("Check");
+  await says("A to act. 18 in the pot.");
+  await press("Check");
+  await says("B to act. 18 in the pot.");
+  await press("Check");
+  await says("The seventh: which card did each player get?");
+  await frame.getByLabel("Card for A").fill("2d");
+  await frame.getByLabel("Card for B").fill("4c");
+  await frame.getByLabel("Card for C").fill("Jh");
+  await press("Deal");
+  await says("Who acts first on this street?");
+  await press("C");
+  await says("C to act. 18 in the pot.");
+  await press("Check");
+  await says("A to act. 18 in the pot.");
+  await press("Check");
+  await says("B to act. 18 in the pot.");
+  await press("Check");
+  await says("What did B have?");
+  await press("Queen of hearts");
+  await says("B wins 18 with three of a kind.");
+  await picture("stud-done");
+  await press("All hands");
+
+  // 2–7 Triple Draw: a discard and replacement, stand pat, and the hand read back.
+  await press("New hand");
+  await frame.getByLabel("What is it?").fill("Triple draw");
+  await frame.getByLabel("Game").selectOption({ label: "2–7 Triple Draw, fixed limit" });
+  await frame.getByRole("textbox", { name: "Small blind" }).fill("5");
+  await frame.getByRole("textbox", { name: "Big blind" }).fill("10");
+  await frame.getByRole("textbox", { name: "Ante" }).fill("0");
+  await name.nth(0).fill("A");
+  await name.nth(1).fill("B");
+  await studCards(0, ["2 of clubs", "3 of diamonds", "4 of hearts", "5 of spades", "9 of clubs"]);
+  await studCards(1, ["2 of hearts", "3 of clubs", "4 of diamonds", "6 of spades", "8 of clubs"]);
+  await press("Deal");
+  await says("A to act. 5 to call, 15 in the pot.");
+  await press("Call 5");
+  await says("B to act. 20 in the pot.");
+  await press("Check");
+  await says("The first draw: B to draw.");
+  await press("Stand pat");
+  await says("The first draw: A to draw.");
+  await frame.getByRole("button", { name: "Throw away card 5, 9c" }).click();
+  await frame.getByLabel("Replacement for card 5").fill("7c");
+  await picture("27-draw");
+  await press("Draw 1");
+  await says("B to act. 20 in the pot.");
+  await press("Check");
+  await says("A to act. 20 in the pot.");
+  await press("Check");
+  for (const round of ["second", "third"]) {
+    await says(`The ${round} draw: B to draw.`);
+    await press("Stand pat");
+    await says(`The ${round} draw: A to draw.`);
+    await press("Stand pat");
+    await says("B to act. 20 in the pot.");
+    await press("Check");
+    await says("A to act. 20 in the pot.");
+    await press("Check");
+  }
+  await says("A wins 20 with 7-5-4-3-2.");
+  await press("Go over it");
+  await frame.getByRole("slider", { name: "Hand step" }).waitFor();
+  await page.waitForFunction(() => events.filter((e) => e.type === "keep").at(-1).words.startsWith("The learner goes"));
+  assert.match(await words(), /street draw1 "B:k A:k" deal="A:5:7c B:0"/);
+  assert.match(await words(), /street draw3/);
+  await picture("27-over");
+  await press("All hands");
+
   assert.deepEqual(errors, []);
-  console.log("Built a hand move by move, took one back, left it and went on, went over it, played on from it, cards nobody saw, removed one.");
+  console.log("Built a hand move by move, took one back, left it and went on, went over it, played on from it, cards nobody saw, removed one; built Stud and 2–7 hands.");
 } finally {
   await browser.close();
 }
