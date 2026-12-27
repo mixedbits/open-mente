@@ -1,7 +1,8 @@
-import { NAMES, readBlock } from "./block.ts";
+import { NAMES, readBlock, saidOf } from "./block.ts";
 import { editor } from "./editor.ts";
 import { draw } from "./motion.ts";
-import { argsFor, casesFor, nameIn, outcomeOf, ownInWords, ownRun, pythonFor, stubOf, withCode, type Cell, type Codes, type OwnRun, type OwnStep, type Shown, type Told } from "./own.ts";
+import { casesFor, inputRun, namesIn, outcomeOf, ownInWords, ownRun, pythonFor, stubOf, withCode, type Cell, type Codes, type OwnRun, type OwnStep, type Told } from "./own.ts";
+import { drawNet } from "./net.ts";
 import { drawGrid, drawRow } from "./picture.ts";
 import type { Row } from "./record.ts";
 import { style } from "./style.ts";
@@ -15,9 +16,14 @@ const button = (text: string, act: () => void, className = "") => Object.assign(
 const plain = <T extends Cell>(value: T) => (typeof value === "string" ? value.replace(/[&<>]/g, (each) => `&#${each.charCodeAt(0)};`) : value);
 
 /** The lists of a step under one another, each in the room it needs at its fullest. */
-function ownPicture({ slots, steps }: OwnRun, { drawn }: OwnStep, width: number, dark: boolean): string {
+function ownPicture({ slots, steps }: OwnRun, { drawn, net }: OwnStep, width: number, dark: boolean): string {
   const c = colors(dark);
   let [y, svg] = [4, ""];
+  if (net) {
+    const made = drawNet({ ...net, nodes: net.nodes.map((node) => ({ ...node, value: plain(node.value), ...(node.note ? { note: plain(node.note) } : {}) })) }, steps.map(({ net }) => net!), y, width, c);
+    svg += made.svg;
+    y += made.height;
+  }
   slots.forEach((slot, s) => {
     const each = drawn[s];
     let made: { svg: string; height: number };
@@ -49,15 +55,18 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
 }): { close(): void; remember(): void } {
   const asked = readBlock(block);
   const { run } = asked;
-  const name = nameIn(run);
-  const args = argsFor(asked);
+  const todo = "operations" in asked ? asked.operations.map(saidOf) : [];
+  const rows = block.split(/\r?\n/).filter((row) => !/^\s*(kind|title|mode)\s*:/i.test(row)).join(", ");
   const stub = stubOf(run);
   root.innerHTML = `<style>${style(dark)}</style><main class="own"><header><h1></h1><p class="chips"></p></header><div class="bar"></div>
     <div class="write"><figure><figcaption>Your Python</figcaption></figure><div class="sim-controls options"></div><p class="keys" id="keys">Tab indents. Escape, then Tab, leaves the code.</p><div class="reply" role="status"><p></p></div></div>
-    <div class="run"><div class="stage"><div role="img"></div></div><ul class="chips names" aria-label="Names"></ul><p class="say" aria-live="polite"></p><div class="time"></div><div class="printed" hidden><p>Printed</p><pre tabindex="0" aria-label="Printed"></pre></div></div></main>`;
+    <div class="run"><ul class="chips todo" aria-label="To do"></ul><div class="stage"><div role="img"></div></div><ul class="chips names" aria-label="Names"></ul><p class="say" aria-live="polite"></p><div class="time"></div><div class="printed" hidden><p>Printed</p><pre tabindex="0" aria-label="Printed"></pre></div></div></main>`;
   const find = (at: string) => root.querySelector<HTMLElement>(at)!;
   find("h1").textContent = NAMES[run];
   fillBar(find(".bar"));
+  const tasks = todo.map((task) => made("li", task));
+  find(".todo").append(...tasks);
+  find(".todo").hidden = !tasks.length;
   const [board, say, names, reply] = [find(".stage>div"), find(".say"), find(".names"), find(".reply")];
 
   let outcome = "They haven't run it yet.";
@@ -67,7 +76,7 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
     window.clearTimeout(timer);
     timer = undefined;
     const code = write.area.value;
-    keep(`The learner writes ${name} in Python themselves, for ${NAMES[run]}, and runs it on ${JSON.stringify(args).slice(1, -1)}. Their code, with ⏎ where a line ends: ${(code.length > 1300 ? `${code.slice(0, 1300)}…` : code).replaceAll("\n", "⏎")} That was their code. ${outcome} Help them find what is wrong with a hint or a question: don't write it for them unless they ask.`);
+    keep(`The learner writes ${namesIn(run).join(", ")} in Python themselves, for ${NAMES[run]} (${rows}). Their code, with ⏎ where a line ends: ${(code.length > 1300 ? `${code.slice(0, 1300)}…` : code).replaceAll("\n", "⏎")} That was their code. ${outcome} Help them find what is wrong with a hint or a question: don't write it for them unless they ask.`);
   };
   const talk = (text: string, as: "" | "bad" | "plain" = "", ...more: HTMLElement[]) => {
     const said = made("p", text, as);
@@ -106,7 +115,7 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
   /** The run that is drawn, once there is one. */
   let now: OwnRun | null = null;
   /** Before it runs there is its input to see. */
-  const input: OwnRun = ownRun(run, { end: "done", frames: [[name, 1]], steps: [[1, 0, Object.fromEntries(stub.slice(stub.indexOf("(") + 1, stub.indexOf(")")).split(", ").map((each, i) => { const value = args[i]; return [each, (Array.isArray(value) ? { row: value } : typeof value === "string" ? { row: [...value] } : value) as Shown]; })), ["call", ...stub.slice(stub.indexOf("(") + 1, stub.indexOf(")")).split(", ")]]] });
+  const input = inputRun(asked);
   let cursor = replay(1, null);
   let drawn = -1;
   const fill = ({ names: all, calls }: OwnStep) => {
@@ -121,17 +130,18 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
     const shown = now ?? input;
     const step = shown.steps[cursor.index]!;
     const isNext = cursor.index === drawn + 1 && drawn >= 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (shown.slots.length) draw(board, ownPicture(shown, step, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark), isNext ? step.moved : null);
+    if (shown.slots.length || step.net) draw(board, ownPicture(shown, step, Math.max(240, Math.min(560, Math.floor(board.clientWidth) || 480)), dark), isNext ? step.moved : null);
     board.setAttribute("aria-label", ownInWords(step));
     drawn = cursor.index;
     fill(step);
-    say.textContent = now ? step.say : `It will be called with this: ${step.say.replace(" is called.", "")}.`;
+    say.textContent = now ? step.say : todo.length ? "It will do these, one after another." : `It will be called with this: ${step.say.replace(" is called.", "")}.`;
+    tasks.forEach((each, i) => (now && i === step.doing ? each.setAttribute("aria-current", "step") : each.removeAttribute("aria-current")));
     if (now && !find(".run").classList.contains("old")) write.mark(step.line);
   };
   /** Room for the longest of what will be said, so that what is pressed stays where it is. */
   const redraw = () => {
     const { steps, slots } = now ?? input;
-    find(".stage").hidden = !slots.length;
+    find(".stage").hidden = !slots.length && !steps[0]!.net;
     say.style.minHeight = names.style.minHeight = "";
     const longest = (size: (step: OwnStep) => number) => [...steps].sort((one, other) => size(other) - size(one)).slice(0, 4);
     const high = (element: HTMLElement, all: OwnStep[], put: (step: OwnStep) => void) => (element.style.minHeight = `${Math.max(0, ...all.map((step) => (put(step), element.offsetHeight)))}px`);
@@ -162,7 +172,7 @@ export function showOwn(root: HTMLElement, { dark, block, codes, python, isRun, 
     if (!told) return remember();
     const { isRight, say: said, bad } = outcomeOf(run, told, cases);
     outcome = `They ran it. ${said}`;
-    now = told.steps?.length ? ownRun(run, told) : null;
+    now = told.steps?.length ? ownRun(asked, told) : null;
     talk(`${said}${told.isCut ? ` The first ${now!.steps.length} steps are shown.` : ""}`, isRight ? "" : "bad", ...(bad ? [button("Watch that one", () => watch(bad), "link")] : []));
     find(".run").classList.remove("old");
     cursor = replay(now?.steps.length ?? 1, null);
