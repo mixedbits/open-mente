@@ -3,6 +3,8 @@ import { timeline } from "@openmente/simulation-sdk/controls";
 import { isPlayed, NAMES, readBlock } from "./block.ts";
 import { codeOf, type Algorithm } from "./code.ts";
 import { freshBlock, otherBlock } from "./fresh.ts";
+import { growthBlock, isGrowth, readGrowth } from "./growth.ts";
+import { showGrowth } from "./growthFrame.ts";
 import { highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
@@ -18,8 +20,8 @@ declare const openmente: {
   keep(state: unknown, words: string): void;
   onShow(draw: (root: HTMLElement, shown: Shown) => void): void;
 };
-/** What is kept: the input when it isn't the block's own, and how far the learner is in watching it and in making its moves. */
-interface Kept { block?: unknown; mode?: unknown; step?: unknown; furthest?: unknown; turn?: unknown }
+/** What is kept: the block when it isn't the figure's own, with what a chart was opened from (`back`), and how far the learner is in watching it and in making its moves. */
+interface Kept { block?: unknown; mode?: unknown; step?: unknown; furthest?: unknown; turn?: unknown; n?: unknown; order?: unknown; back?: unknown; growth?: unknown }
 
 function made<K extends keyof HTMLElementTagNameMap>(tag: K, text: string): HTMLElementTagNameMap[K] {
   return Object.assign(document.createElement(tag), { textContent: text });
@@ -30,7 +32,7 @@ function button(text: string, act: () => void): HTMLButtonElement {
 const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Draws one run, to watch or to work through. `again` puts another in its place. */
-function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: (block: string, kept: Kept) => void): { close(): void; remember(): void } {
+function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again: (block: string, kept: Kept, focus?: string) => void): { close(): void; remember(): void } {
   const { dark } = shown;
   // One that asks something stays at its start wherever it is shown, also when it was answered.
   const graded = shown.graded || hasAsk(block);
@@ -226,6 +228,12 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
       which.onchange = () => again(freshBlock(which.value as Algorithm), { mode });
       bar.append(which, button("New numbers", () => again(otherBlock(asked), { mode })));
     }
+    const growth = growthBlock(asked.run);
+    if (growth) {
+      const each = button("Growth", () => again(growth, { ...(kept.growth as Kept | undefined), back: { ...own, ...cursor.snapshot(), furthest, turn, mode: isPlay ? "play" : "watch" } }, BACK));
+      each.title = "How its work grows";
+      bar.append(each);
+    }
     bar.hidden = !bar.childElementCount;
     if (isPlay) say.after(playing);
     else {
@@ -313,28 +321,41 @@ function answerPanel(block: string, { given, isOpen }: NonNullable<Shown["answer
   } };
 }
 
+/** The button that leads from a chart to the run it was opened from. */
+const BACK = "Back to the steps";
+
 /** The input that was kept, when it can still be read. */
 function keptBlock({ block }: Kept): string | null {
   if (typeof block !== "string") return null;
   try {
-    readBlock(block);
+    (isGrowth(block) ? readGrowth : readBlock)(block);
     return block;
   } catch {
     return null;
   }
 }
 
+let now: ReturnType<typeof show> | undefined;
 openmente.onShow((root, shown) => {
   const kept = (shown.graded || hasAsk(shown.block) ? {} : shown.kept ?? {}) as Kept;
-  let now: ReturnType<typeof show> | undefined;
   const open = (block: string, from: Kept) => {
     now?.close();
-    now = show(root, shown, block, from, (next, nextKept) => {
-      const pressed = document.activeElement!.textContent;
+    const again = (next: string, nextKept: Kept, focus?: string) => {
+      const pressed = focus ?? document.activeElement!.textContent;
       open(next, nextKept);
       now!.remember();
       // What was pressed is there again, and the keyboard stays on it; or else it goes to what is asked.
-      ([...root.querySelectorAll<HTMLElement>(".bar button, select")].find((each) => each.textContent === pressed) ?? root.querySelector<HTMLElement>(".ask"))?.focus({ preventScroll: true });
+      ([...root.querySelectorAll<HTMLElement>(".bar button, select")].find((each) => each.textContent === pressed) ?? root.querySelector<HTMLElement>(".ask") ?? root.querySelector<HTMLElement>(".bar button"))?.focus({ preventScroll: true });
+    };
+    if (!isGrowth(block)) {
+      now = show(root, shown, block, from, again);
+      return;
+    }
+    const back = from.back && typeof from.back === "object" ? (from.back as Kept) : null;
+    now = showGrowth(root, {
+      dark: shown.dark, graded: shown.graded, block, kept: from,
+      keep: (state, words) => openmente.keep({ ...(block === shown.block ? {} : { block }), ...state, ...(back ? { back } : {}) }, `An algorithms.growth chart. ${words}`),
+      back: back ? (growth) => again(keptBlock(back) ?? shown.block, { ...back, growth }, "Growth") : undefined,
     });
   };
   const block = keptBlock(kept);

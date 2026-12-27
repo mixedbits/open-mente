@@ -9,5 +9,7 @@ const DARK: typeof LIGHT = {
   accent: "#fbbf4a", onAccent: "#1f1a12", lit: "#4a3510", litEdge: "#fbbf4a", litBar: "#f5a524", done: "#173a26", doneEdge: "#4cc27f", doneBar: "#2f8a57",
   word: "#d9a0e6", name: "#8ab8f2", string: "#7fcf9d", number: "#f2b26a", bad: "#ff7a70", badSoft: "#331a18",
 };
+/** Lines of a chart, in their order: told apart also by who sees few colors, on either `stage`. */
+export const lineColors = (dark: boolean) => (dark ? ["#338ced", "#e76624", "#00a888", "#9887ef"] : ["#257de0", "#dc5a12", "#009673", "#6a4ce2"]);
 export type Colors = typeof LIGHT;
 export const colors = (dark: boolean): Colors => (dark ? DARK : LIGHT);

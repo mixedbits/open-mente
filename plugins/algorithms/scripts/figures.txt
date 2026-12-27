@@ -179,3 +179,20 @@ kind: algorithms.run
 title: queens
 run: queens
 input: 4
+
+kind: algorithms.growth
+title: sorts
+runs: insertion merge quick heap
+
+kind: algorithms.growth
+title: trees
+runs: bst avl
+order: sorted
+
+kind: algorithms.growth
+title: calls
+runs: fib fib-memo
+
+kind: algorithms.growth
+title: search
+runs: binary-search

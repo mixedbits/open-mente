@@ -16,13 +16,13 @@
       "software engineering",
       "python programming"
     ],
-    "about": "Runs sorting, searching, hashing, two pointers, sliding windows, lists, stacks, queues, trees, heaps, graphs, dynamic programming, recursion and backtracking a step at a time, with the code beside each step and its operations counted.",
+    "about": "Runs sorting, searching, hashing, two pointers, sliding windows, lists, stacks, queues, trees, heaps, graphs, dynamic programming, recursion and backtracking a step at a time, with the code beside each step, and charts how work grows.",
     "guidance": "The plugin's code runs the algorithm: never make up the steps, counts or result of a run. Before you say what happens in one, ask the trace tool. Prefer having the learner make the moves to showing them.",
     "checks": true,
     "tools": [
       {
         "name": "trace",
-        "description": "Every step of one run, its result and its operations counted. block: the rows of an algorithms.run figure, each on its own line, such as run: quick and input: 5 2 9 1 7.",
+        "description": "Every step of one run, its result and its operations counted. block: the rows of an algorithms.run figure, each on its own line, such as run: quick and input: 5 2 9 1 7. Or the rows of an algorithms.growth chart: its counts at a few sizes.",
         "arguments": { "block": "string" },
         "givesAnswer": true
       }
@@ -34,6 +34,12 @@
         "asks": true,
         "help": "An algorithm run beside its Python. run: quick, input: 5 2 9 1 7. Up to 12 numbers: insertion, selection, bubble, merge, quick (pivot: last), counting (0-9), radix. Fewer: reverse-list (6), lis (10), rods (8 prices). With target: 7: binary-search, pair-sum (sorted), coins (1-15), subset-sum (1-12). With size: 3: window-sum. longest-unique: abcabcbb. lcs: ABCB BDCA (7 each). brackets: ([]). subsets, permutations: abc (3 at most). fib, queens: 5 at most; fib-memo: 6. Up to 12 operations, 10 24 get 24 delete 10: hash-chaining, hash-probing (size: 7), linked-list (6, at the front), bst; avl only puts; heap (least first), queue (size: 4): put, pop. Graphs (8 nodes), start: A, input: A-B:4 A>C:2 (> one way, :4 weight): bfs, dfs, dijkstra, bellman-ford (12 one-way, negative too). No other rows.",
         "asking": "To have the learner make the moves of a run themselves, add the row mode: play. At each step that is decided they tap the next value, place or slot, and are told at once whether the algorithm would and why. Don't give the moves away in your words. Never in a question that is graded."
+      },
+      {
+        "name": "growth",
+        "tasks": [],
+        "asks": true,
+        "help": "A chart of how an algorithm's work grows with n (complexity, big O): counts measured by running it, beside curves such as n log n and n², which are added for you. runs: insertion merge. 1 to 4 that count the same: insertion, selection, bubble, merge, quick, heap; or bst, avl; or fib, fib-memo; or subsets, permutations; or one of binary-search, pair-sum, lis, rods, lcs. For sorts and trees, order: sorted, reversed or random, which the learner can switch: quick and bst are slow on sorted input. No other rows, and never in a question that is graded."
       }
     ],
     "exercises": { "kind": "run", "task": "predict", "topics": ["insertion sort", "selection sort", "bubble sort", "merge sort", "mergesort", "quicksort", "quick sort", "counting sort", "radix sort", "linear sorting", "linear time sorting", "binary search", "two pointers", "sliding window", "sliding windows", "hashing", "hash table", "hash tables", "hash map", "hash maps", "separate chaining", "linear probing", "open addressing", "linked list", "linked lists", "stacks and queues", "ring buffer", "circular queue", "binary tree", "binary trees", "binary search tree", "binary search trees", "bst", "bsts", "avl", "tree rotations", "binary heap", "binary heaps", "min heap", "min heaps", "heapsort", "heap sort", "priority queue", "priority queues", "breadth first", "bfs", "depth first", "dijkstra", "bellman ford", "coin change", "coins", "rod cutting", "rods", "lis", "longest increasing subsequence", "lcs", "longest common subsequence", "subset sum", "subset sums", "subsetsum", "subsetsums", "fibonacci", "memoization", "n queens", "sorting", "sorting algorithms", "data structures", "shortest path", "shortest paths", "graph traversal", "graph search", "graph algorithms", "dynamic programming", "recursion", "backtracking"] },

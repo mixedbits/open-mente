@@ -1,5 +1,6 @@
 import type { PluginRequest } from "@openmente/plugin-sdk";
 import { NAMES, readBlock, Unreadable } from "./block.ts";
+import { blank, blankWords, growthTrace, isGrowth, readGrowth } from "./growth.ts";
 import { exercises, grade, hasAsk, questionIn } from "./questions.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
 import { runOf } from "./runs.ts";
@@ -26,18 +27,24 @@ export function trace(block: string): string {
 }
 
 const blocksIn = (text: string) =>
-  [...text.matchAll(/^[ \t]*```interactive[ \t]*\r?\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1]!).filter((block) => /^\s*kind\s*:\s*algorithms\.run\s*$/im.test(block));
+  [...text.matchAll(/^[ \t]*```interactive[ \t]*\r?\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1]!).filter((block) => /^\s*kind\s*:\s*algorithms\.(run|growth)\s*$/im.test(block));
 
 export function answer(request: PluginRequest) {
   try {
     switch (request.method) {
       case "read":
-        if (hasAsk(request.text)) questionIn(request.text);
+        if (request.kind === "growth") readGrowth(request.text);
+        else if (hasAsk(request.text)) questionIn(request.text);
         else readBlock(request.text);
         return { block: request.text };
       // How it starts: a figure in a question mustn't show how it ends, and this one stands there until its page has drawn.
       case "still": {
-        const asked = readBlock(String((request.description as { block?: unknown } | null)?.block));
+        const block = String((request.description as { block?: unknown } | null)?.block);
+        if (request.kind === "growth") {
+          const growth = readGrowth(block);
+          return { svg: blank(growth, 480, false), words: blankWords(growth) };
+        }
+        const asked = readBlock(block);
         const run = runOf(asked);
         return { svg: picture(asked, run, 0, 480, false, true), words: `${NAMES[asked.run]}, at its start. ${wordsOf(run, 0)}` };
       }
@@ -45,15 +52,23 @@ export function answer(request: PluginRequest) {
         return exercises(request);
       case "grade":
         return request.kind === "run" && request.task === "predict" ? grade(request.description, request.answer) : null;
-      case "tool":
-        return request.name === "trace" ? trace(String(request.args["block"])) : null;
+      case "tool": {
+        if (request.name !== "trace") return null;
+        const block = String(request.args["block"]);
+        return isGrowth(block) || /^\s*runs\s*:/im.test(block) ? growthTrace(block) : trace(block);
+      }
       case "check": {
         const notes = blocksIn(request.text).flatMap((block) => {
+          const kind = isGrowth(block) ? "growth" : "run";
           try {
+            if (kind === "growth") {
+              readGrowth(block);
+              return [];
+            }
             readBlock(block);
             return hasAsk(block) ? ["algorithms.run: The row ask is only for the plugin's own questions: leave it out."] : [];
           } catch (error) {
-            return [`algorithms.run: ${(error as Error).message}`.slice(0, 300)];
+            return [`algorithms.${kind}: ${(error as Error).message}`.slice(0, 300)];
           }
         });
         return notes.length ? { ok: false, notes: notes.slice(0, 5) } : { ok: true };
