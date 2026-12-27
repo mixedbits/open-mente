@@ -9,7 +9,7 @@ import { MAX_PDF_BYTES } from "../goal/pdf.ts";
 import type { Fetch } from "../library/safe-fetch.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
 import { StateError, type Store } from "../state/store.ts";
-import { HttpError, readJsonBody, sendJson } from "./http.ts";
+import { HttpError, pdfOf, readJsonBody, sendJson } from "./http.ts";
 
 export interface CourseResourcesDeps {
   store?: Store;
@@ -52,13 +52,6 @@ const ChosenSchema = z.strictObject({
   data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)).optional(),
   text: z.string().max(700_000).optional(),
 });
-
-function pdfOf(data: string): Buffer {
-  const bytes = Buffer.from(data, "base64");
-  if (bytes.length > MAX_PDF_BYTES) throw new HttpError(413, "too_large", "That PDF is over 30 MB.");
-  if (!bytes.subarray(0, 1024).includes("%PDF-")) throw new HttpError(400, "invalid", "That file isn't a PDF.");
-  return bytes;
-}
 
 /**
  * A course's resources from its CSV (SC2a): `GET /api/goals/:id/course-resources` (the list),

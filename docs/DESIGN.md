@@ -244,6 +244,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D195 | 2026-12-27 | The app teaches in American English, set in the profile and said in every call to a model (LN1) | Asked for: British spellings turned up in lessons and chats. The language was kept as "en", and nothing said which English, so the model chose, often copying the spelling of what it was given. Now `createStreamer`, where every call leaves the app, adds the rule for the learner's language (`learner/language.ts`) to the instructions, so no prompt can lack it. **Language for teaching** in the profile stays, with English (United States) alone in it: the other languages it offered were never tried, and come back one at a time, each with a rule of its own. Learners and goals already there were all set to en-US, whatever they had. Quotations, names, copied text and code keep their spelling. What is already written isn't changed. |
 | D196 | 2026-12-27 | A conversation with the advisor can be archived (AR2; adds to D186) | Asked for: "the ability to archive chats with the advisor as well". The same as with a goal's tutor: **Archive** puts the conversation away and begins a new one, **Earlier conversations** lists those put away, each to read, go on with or delete, and Start over deletes only the one going on. They are kept per learner, as the conversation is. The advisor is told only of the conversation going on. Not yet: the lesson's tutor. In a research space since 2026-12-27 (AR3), where the goals its tutor suggested stay on the Goals tab. |
 | D197 | 2026-12-27 | A research space reads, shows and edits Markdown, and the tutor can style the copy (MD1; widens D138's operations and D146) | Asked for: the tutor "cannot style it. This make text look all the same heading vs body", "when I paste text I should be able to paste markdown", and to "edit the markdown of that text". A block keeps its words plain, with its bold, italics, code and links beside them as ranges, so quotes, highlights and bookmarks still match words, not marks. Pasted text is read with `marked`; a pasted copy is written back as Markdown for **Edit text**. Styling isn't rewording: the words stay the author's and aren't marked as the tutor's. Known limits: a page saved from a link isn't edited as text (the tutor changes it), and its headings have no levels until the tutor gives them |
+| D198 | 2026-12-27 | A PDF added to a research space is kept and read as its pages, with the tutor knowing the page (PD1; widens D169 to spaces) | Asked for: "when I add a PDF it should work like when a PDF is embedded in a web page. I should be able to read the original document and the tutor should have access to it." Only the PDF's text was kept. Now the file is kept too, as a course's PDF is (`course_documents`), and opens on **Pages**, with **Text** beside it. The tutor still reads the whole text, and is told the page on screen; the page goes as a picture when the question is about what it shows and the model sees pictures (GU3b's rule). The PDF itself isn't sent with each question: its text is already in the prompt's cached start, and a file would cost far more. **Not in it:** scans, which have no text to study or quote; a PDF added before this, whose file wasn't kept: add it again. |
 
 ## 4. Architecture
 
@@ -1960,7 +1961,8 @@ the authors make any edits basically, within reason": the copy is the learner's 
 
 - A space's material is kept as a copy: blocks read from a web page, or text read from a PDF or a text file on the
   learner's side and saved as pasted text (`snapshots.blocks`). Only a web page has an original kept apart (the page
-  as it looks, `snapshot_originals`, OV1–OV5); a PDF or a paste has only its copy. Scans in a space can't be read.
+  as it looks, `snapshot_originals`, OV1–OV5); a PDF's is its file, shown as its pages (PD1); a paste has only its copy.
+  Scans in a space can't be read.
 - The tutor beside it is given the selection, a few passages picked by their words across the goal's copies
   (`space/passages.ts`, no model) or the opening passages, the conversation and notes: never the whole copy, and it
   doesn't know which copy is open or where the learner is in it.
@@ -2175,6 +2177,16 @@ the authors make any edits basically, within reason": the copy is the learner's 
   Undo (`GET/PUT /api/library/:id/changes/text`). Refused when the copy changed meanwhile, with what was written kept.
   Changes after it are marked against it. An edit not saved is kept while another document is open. A copy pasted before
   MD1 (`snapshots.markdown` = 0) shows its marks as they were pasted; saving reads them.
+
+### PDFs as their pages (PD1, built; D198)
+- `POST /api/spaces` and `…/space/material` take `pdf: { data, pages }` beside the text: the file (base64, at most 30 MB)
+  and each page's text, read in the browser. `saveSpacePdf` keeps the file as `s<source>.pdf` with a course's PDFs and its
+  pages in `course_documents`, so `GET /api/library/:id/pdf`, the pages view, bookmarks and deleting work as for those.
+- It opens on **Pages**: select to ask, explain or note; a quote or a section picked goes to its page. **Text** is the
+  copy, where changes, versions and **Edit text** are. A change to the copy never touches the pages.
+- With a question asked on **Pages** goes the page's number. The page's text is a passage of the prompt ("page 4"), and
+  its picture is attached by GU3b's rule, after the copies, so they stay in the cache. The estimate counts both.
+- A lesson made from a space's PDF still reads the sections its "where to look" names, not pages.
 
 ## 13l. The sketchbook (SK1–SK13; D139, D143, D147, D160; the figures engine planned, FE1–FE16, D161, D162)
 

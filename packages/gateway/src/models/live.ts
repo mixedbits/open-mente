@@ -36,11 +36,11 @@ function imagesOf(content: Content) {
  */
 function contentFor(content: Content, stable: boolean) {
   const images = imagesOf(content);
-  if (images.length) return [...images, { type: "text" as const, text: textOf(content) }];
   const parts = typeof content === "string" ? [] : content.flatMap((c) => (c.type === "text" && c.text ? [c.text] : []));
-  if (!stable || parts.length < 2) return textOf(content);
+  if (!stable || parts.length < 2) return images.length ? [...images, { type: "text" as const, text: textOf(content) }] : textOf(content);
   return [
     { type: "text" as const, text: parts[0]!, cache_control: { type: "ephemeral" as const } },
+    ...images,
     { type: "text" as const, text: parts.slice(1).join("\n") },
   ];
 }

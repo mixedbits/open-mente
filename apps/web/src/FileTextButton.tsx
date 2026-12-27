@@ -15,7 +15,7 @@ export function FileTextButton({ maxChars, onText, onPdf, label = "Upload a PDF 
     try {
       const r = await readFileText(file, maxChars, !!onPdf);
       onText(r.text, file.name.replace(/\.[^.]+$/, ""), { truncated: r.truncated ?? 0, leftOut: r.leftOut });
-      onPdf?.(r.pages ? { file, pages: r.pages, encrypted: !!r.encrypted, text: r.text, longer: r.truncated > 0, send: "pdf" } : null);
+      onPdf?.(r.pages ? { file, pages: r.pages, pageTexts: r.pageTexts ?? [], encrypted: !!r.encrypted, text: r.text, longer: r.truncated > 0, send: "pdf" } : null);
       if (r.pages && !r.text) {
         setState({ busy: false, error: null, note: `${file.name} is a scan: ${r.pages} page${r.pages === 1 ? "" : "s"} with no text in ${r.pages === 1 ? "it" : "them"}.` });
         return;

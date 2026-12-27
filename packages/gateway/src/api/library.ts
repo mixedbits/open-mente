@@ -19,7 +19,7 @@ import { PROMPT_BODY_MAX, PromptChoiceSchema, resolvePromptChoice } from "./prom
 import { UnreadableReplyError } from "../session/llm.ts";
 import { friendlyModelError } from "./setup.ts";
 import { learnerLinkFetch } from "../net/egress.ts";
-import { documentFileOfSource, documentFilesOfSource, documentPageOfSource, isScanSource, removeDocumentFiles } from "../course/documents.ts";
+import { documentFileOfSource, documentFilesOfSource, documentPageOfSource, documentPagesTo, isScanSource, removeDocumentFiles } from "../course/documents.ts";
 import { readFile } from "node:fs/promises";
 
 const AssessSchema = z.strictObject({ response: z.string().trim().min(1).max(6000) });
@@ -139,7 +139,7 @@ export async function handleLibrary(deps: LibraryApiDeps, req: IncomingMessage, 
     res.end(img.data);
     return true;
   }
-  // GET /api/library/:id/pdf — a course PDF kept for it (SC2b), shown as its pages in a lesson (GU1a).
+  // GET /api/library/:id/pdf — a PDF kept for it (SC2b, PD1), shown as its pages in a lesson (GU1a) or a research space.
   if (one && one[2] === "pdf" && method === "GET") {
     const file = documentFileOfSource(store, deps.home ?? openmenteHome(), Number(one[1]));
     const bytes = file ? await readFile(file).catch(() => null) : null;
@@ -302,11 +302,7 @@ function bookmarkOf(store: Store, id: number, copy: ReturnType<typeof getSnapsho
   );
   if (!mark) return null;
   if (mark.page !== null && copy) {
-    const pages = store.db.all<{ text: string }>(
-      "SELECT p.text FROM course_document_pages p JOIN course_documents d ON d.id = p.document_id WHERE d.source_id = ? AND p.page <= ? ORDER BY p.page",
-      id, mark.page,
-    );
-    mark.block = pdfBookmarkBlock(copy.blocks, pages.map((p) => p.text));
+    mark.block = pdfBookmarkBlock(copy.blocks, documentPagesTo(store, id, mark.page));
   }
   return mark;
 }

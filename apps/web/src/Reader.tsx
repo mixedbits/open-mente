@@ -323,9 +323,10 @@ export function Reader({
   /** The page as it looks is asked for; it shows when the copy has it. */
   const [wantsOriginal, setWantsOriginal] = useState<boolean | null>(null);
   // The original of pasted text is only its first reading, before any edit: it shows when it is picked.
-  const original = !!data?.snapshot.original && (wantsOriginal ?? (data.snapshot.via === "link" && opensAsOriginal()));
-  /** A course PDF kept with its file (GU1a) opens as its pages; **Text** shows the copy. */
-  const [wantsPages, setWantsPages] = useState(true);
+  // (A PDF's original is its pages.)
+  const original = !!data?.snapshot.original && !data.snapshot.pdf && (wantsOriginal ?? (data.snapshot.via === "link" && opensAsOriginal()));
+  /** A PDF kept with its file (GU1a, PD1) opens as its pages; **Text** shows the copy, and an edit of it not saved yet. */
+  const [wantsPages, setWantsPages] = useState(!editing);
   const pages = (wantsPages || !!data?.snapshot.scan) && !!data?.snapshot.pdf;
   const pagesShown = useRef(false);
   pagesShown.current = pages;
@@ -714,8 +715,8 @@ export function Reader({
       <div className="page-head">
         <div className="head-row">
           {!embedded && <button type="button" className="btn ghost small" onClick={onBack}>← Back</button>}
-          {snapshot.original && !editing && <ViewSwitch original={original} onPick={show} />}
-          {snapshot.pdf && !snapshot.scan && (
+          {snapshot.original && !snapshot.pdf && !editing && <ViewSwitch original={original} onPick={show} />}
+          {snapshot.pdf && !snapshot.scan && !editing && (
             <ViewSwitch
               original={pages}
               labels={["Pages", "Text"]}

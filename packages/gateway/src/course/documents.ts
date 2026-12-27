@@ -67,28 +67,41 @@ export async function saveCourseDocument(store: Store, home: string, goalId: str
     await dropCourseStash(home, goalId, resourceId);
     return had;
   }
-  const pages = doc.pages.slice(0, MAX_PAGES).map((p) => p.replace(/\r\n?/g, "\n").trim().slice(0, MAX_PAGE_CHARS));
   const stash = stashPath(home, goalId, resourceId);
   const bytes = await import("node:fs/promises").then((fs) => fs.stat(stash).then((s) => s.size, () => 0));
-  const id = store.db.tx(() => {
-    const r = store.db.run(
-      "INSERT INTO course_documents (goal_id, source_id, title, file, bytes, created_at) VALUES (?, ?, ?, NULL, ?, ?)",
-      goalId,
-      sourceId,
-      doc.title.replace(/\s+/g, " ").trim().slice(0, 300) || "A course reading",
-      bytes,
-      now.toISOString(),
-    );
-    const docId = Number(r.lastInsertRowid);
-    pages.forEach((text, i) => store.db.run("INSERT INTO course_document_pages (document_id, page, text) VALUES (?, ?, ?)", docId, i + 1, text));
-    return docId;
-  });
+  const id = insertDocument(store, goalId, sourceId, { title: doc.title, pages: doc.pages.slice(0, MAX_PAGES) }, null, bytes, now);
   if (bytes) {
     const file = `d${id}.pdf`;
     await rename(stash, join(courseDocsDir(home, goalId), file));
     store.db.run("UPDATE course_documents SET file = ? WHERE id = ?", file, id);
   }
   return documentOfSource(store, sourceId)!;
+}
+
+/** A document's row and its pages'; its id. */
+function insertDocument(store: Store, goalId: string, sourceId: number, doc: { title: string; pages: readonly string[] }, file: string | null, bytes: number, now: Date): number {
+  return store.db.tx(() => {
+    const r = store.db.run(
+      "INSERT INTO course_documents (goal_id, source_id, title, file, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      goalId,
+      sourceId,
+      doc.title.replace(/\s+/g, " ").trim().slice(0, 300) || "A course reading",
+      file,
+      bytes,
+      now.toISOString(),
+    );
+    const id = Number(r.lastInsertRowid);
+    doc.pages.forEach((p, i) => store.db.run("INSERT INTO course_document_pages (document_id, page, text) VALUES (?, ?, ?)", id, i + 1, p.replace(/\r\n?/g, "\n").trim().slice(0, MAX_PAGE_CHARS)));
+    return id;
+  });
+}
+
+/** Keep a PDF added to a research space (PD1) with its source: the file, shown as its pages, and each page's text. */
+export async function saveSpacePdf(store: Store, home: string, goalId: string, sourceId: number, doc: { title: string; pages: readonly string[] }, bytes: Uint8Array, now: Date): Promise<void> {
+  const file = `s${sourceId}.pdf`;
+  await mkdir(courseDocsDir(home, goalId), { recursive: true, mode: 0o700 });
+  await writeFile(join(courseDocsDir(home, goalId), file), bytes, { mode: 0o600 });
+  insertDocument(store, goalId, sourceId, doc, file, bytes.length, now);
 }
 
 /** One figure cut from a course document's PDF. */
@@ -152,6 +165,12 @@ export function isScanSource(store: Store, sourceId: number): boolean {
   );
 }
 
+/** The text of a source's document up to a page, page by page. */
+export const documentPagesTo = (store: Store, sourceId: number, page: number): string[] =>
+  store.db
+    .all<{ text: string }>("SELECT p.text FROM course_document_pages p JOIN course_documents d ON d.id = p.document_id WHERE d.source_id = ? AND p.page <= ? ORDER BY p.page", sourceId, page)
+    .map((r) => r.text);
+
 /** A page of a source's document, as kept: what the learner has on screen when its PDF is shown as pages (GU1a). */
 export function documentPageOfSource(store: Store, sourceId: number, page: number): string | null {
   return (
@@ -185,6 +204,7 @@ const flat = (s: string) => s.replace(/[<>]{3,}/g, " ");
  * What a lesson on a concept is given from its course documents (the PDFs of its row's resources): from each, the
  * pages its row names, or all of it when it fits, or the pages most about the concept; and the figures on those
  * pages, coded from `firstCode` on. `budget` characters are shared by the documents. Null when it has none.
+ * (Not a research space's PDFs (PD1): its lessons read the sections their "where to look" names, as of any material.)
  */
 export function courseDocumentsForConcept(
   store: Store,
@@ -194,8 +214,8 @@ export function courseDocumentsForConcept(
 ): { prompt: string; figures: (OfferedFigure & { from: string })[] } | null {
   const docs = store.db.all<{ id: number; goal_id: string; title: string; locator: string | null }>(
     `SELECT d.id, d.goal_id, d.title, sc.locator FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
-     JOIN course_documents d ON d.source_id = s.id
-     WHERE sc.concept_id = ? AND s.status = 'active' ORDER BY sc.assign DESC, s.created_at, s.id`,
+     JOIN course_documents d ON d.source_id = s.id JOIN goals g ON g.id = d.goal_id
+     WHERE sc.concept_id = ? AND s.status = 'active' AND g.space = 0 ORDER BY sc.assign DESC, s.created_at, s.id`,
     concept.id,
   );
   if (!docs.length) return null;

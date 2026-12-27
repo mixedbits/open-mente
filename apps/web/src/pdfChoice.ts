@@ -7,6 +7,8 @@ import { base64 } from "./phone/encoding.ts";
 export interface ChosenPdf {
   file: File;
   pages: number;
+  /** Its text page by page (`FileText`). */
+  pageTexts?: string[];
   /** Locked against changes: providers refuse it, so only its text can be sent. */
   encrypted: boolean;
   /** The text read from it, as it was put in the box. */

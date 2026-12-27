@@ -222,7 +222,7 @@ const EXCERPT_FOR_SECTIONS = 9000;
 /** The learner's confirmed sources for a concept, and the one assigned as this concept's reading (if any). */
 export function sourcesFor(store: Store, conceptId: string): { sources: LessonSource[]; reading: LessonSource | null } {
   const rows = store.db.all<Row & { locator: string | null; assign: number; document: number }>(
-    `SELECT s.*, sc.locator, sc.assign, EXISTS (SELECT 1 FROM course_documents d WHERE d.source_id = s.id) AS document FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
+    `SELECT s.*, sc.locator, sc.assign, EXISTS (SELECT 1 FROM course_documents d JOIN goals g ON g.id = d.goal_id WHERE d.source_id = s.id AND g.space = 0) AS document FROM source_concepts sc JOIN library_sources s ON s.id = sc.source_id
      WHERE sc.concept_id = ? AND s.status = 'active' ORDER BY sc.assign DESC, s.created_at, s.id`,
     conceptId,
   );

@@ -3,6 +3,8 @@ import * as api from "./api.ts";
 import type { DocumentInput, Estimate, GoalSummary, SpaceDepth, SpaceView } from "./api.ts";
 import { CostHint, costText, modelsText, tokenRange } from "./CostEstimate.tsx";
 import { FileTextButton } from "./FileTextButton.tsx";
+import type { ChosenPdf } from "./pdfChoice.ts";
+import { base64 } from "./phone/encoding.ts";
 import { SaveFromWindow, usePageSaved, type SaveTo } from "./SaveFromWindow.tsx";
 import { assumedBackground, backgroundGoal } from "./assumes.ts";
 import { useQueue } from "./queueContext.ts";
@@ -12,10 +14,22 @@ const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${
 
 type MaterialInput = { url: string } | DocumentInput;
 
-/** A file or pasted text, as it is sent: with what a PDF hid on its pages and was left out (PI1), when anything was. */
-function documentInput(doc: { title: string; text: string; leftOut?: string[] }): DocumentInput {
+/** A document being added: a file's text or what was pasted, what a PDF hid on its pages (PI1), and the PDF itself (PD1). */
+interface AddedDocument {
+  title: string;
+  text: string;
+  leftOut?: string[];
+  pdf?: ChosenPdf | null;
+}
+
+/** The most of a page's text the gateway takes. */
+const PAGE_TEXT = 20_000;
+
+/** A document as it is sent: a PDF with its file, to be read as its pages. */
+async function documentInput(doc: AddedDocument): Promise<DocumentInput> {
   const input: DocumentInput = { title: doc.title.trim(), text: doc.text };
   if (doc.leftOut?.length) input.leftOut = doc.leftOut;
+  if (doc.pdf) input.pdf = { data: base64(new Uint8Array(await doc.pdf.file.arrayBuffer())), pages: (doc.pdf.pageTexts ?? []).map((t) => t.slice(0, PAGE_TEXT)) };
   return input;
 }
 
@@ -26,18 +40,18 @@ function documentInput(doc: { title: string; text: string; leftOut?: string[] })
 export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What the button says. */ submit: string; /** Where a page saved from a window goes. */ saveTo: SaveTo; onSubmit: (input: MaterialInput) => Promise<void>; onCancel: () => void }) {
   const [how, setHow] = useState<"link" | "file" | "text">("link");
   const [url, setUrl] = useState("");
-  const [file, setFile] = useState<{ title: string; text: string; truncated: number; leftOut?: string[] } | null>(null);
+  const [file, setFile] = useState<(AddedDocument & { truncated: number }) | null>(null);
   const [pasted, setPasted] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const doc = how === "file" ? file : how === "text" ? pasted : null;
+  const doc: AddedDocument | null = how === "file" ? file : how === "text" ? pasted : null;
   const setTitle = (title: string) => (how === "file" ? setFile((f) => (f ? { ...f, title } : f)) : setPasted((p) => ({ ...p, title })));
   async function send() {
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(doc ? documentInput(doc) : { url: url.trim() });
+      await onSubmit(doc ? await documentInput(doc) : { url: url.trim() });
     } catch (e) {
       // Here a PDF link has a better answer than the reader's own.
       const message = (e as Error).message;
@@ -90,12 +104,12 @@ export function MaterialForm({ submit, saveTo, onSubmit, onCancel }: { /** What 
         <div className="field">
           <span>File <em>a PDF or text file; it's read on this computer</em></span>
           {!file ? (
-            <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} />
+            <FileTextButton maxChars={600000} label="Choose a file" onText={(text, title, info) => setFile({ title, text, truncated: info?.truncated ?? 0, leftOut: info?.leftOut })} onPdf={(pdf) => setFile((f) => (f ? { ...f, pdf } : f))} />
           ) : (
             <p className="hint" role="status">
               Read {file.text.length.toLocaleString()} characters
               {file.truncated ? ` (the last ${file.truncated.toLocaleString()} didn't fit and were left out)` : ""}.{" "}
-              {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : "You can read and check it in the space."}{" "}
+              {tooShort ? "That's too little text to study (a scanned PDF has no text to read)." : file.pdf ? "It opens as its pages in the space, with your tutor reading its text." : "You can read and check it in the space."}{" "}
               <button type="button" className="link" onClick={() => setFile(null)}>Choose another</button>
             </p>
           )}
