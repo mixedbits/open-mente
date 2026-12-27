@@ -44,6 +44,7 @@ import { handleRecords } from "./api/records.ts";
 import { handlePrompts } from "./api/prompts.ts";
 import { handlePromptSettings } from "./api/prompt-settings.ts";
 import { APP_CSP } from "./net/csp.ts";
+import type { Verifier } from "./verify/verifier.ts";
 
 export const VERSION = "0.8.1";
 
@@ -54,6 +55,8 @@ export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, Se
   /** The plugins on this computer, to be removed from it. */
   pluginShelf?: PluginShelf;
   pluginCatalogue?: PluginCatalogue;
+  /** Where a plugin's figure has its Python run (D198). */
+  figurePython?: Verifier;
   updateChoices?: UpdateChoices;
   /** Links for answering a lesson from a phone (PH1). Without one, that isn't offered. */
   phone?: import("./phone/phone.ts").PhoneLinks;
@@ -169,7 +172,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       sendJson(res, 200, geometryToMove(url.searchParams.get("block") ?? "", moves, frame));
       return;
     }
-    if (await handlePlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, req, res, url.pathname)) return;
+    if (await handlePlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, opts.figurePython, req, res, url.pathname)) return;
     if (await handleGoalPlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, opts.updateChoices, req, res, url.pathname)) return;
     if (await handleUpdates(opts.updateChoices, opts.pluginCatalogue, { store: opts.store, host: opts.plugins, shelf: opts.pluginShelf }, VERSION, req, res, url.pathname)) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;

@@ -138,9 +138,15 @@ impl Checker {
     }
 }
 
+/// The longest answer that is read, in bytes: what a job checks itself, code it runs may have got round.
+const MOST_ANSWER: usize = 1_000_000;
+
 /// What the guest answered, read as JSON: code a job runs may have tampered with how it is written, so anything
 /// but one JSON object is a failed job, and what is written back is always serialized here, on one line.
 fn guest_answer(text: &str) -> Value {
+    if text.len() > MOST_ANSWER {
+        return serde_json::json!({ "failed": "crashed", "message": "the job's answer is too long" });
+    }
     match serde_json::from_str::<Value>(text) {
         Ok(answer @ Value::Object(_)) => answer,
         _ => serde_json::json!({ "failed": "crashed", "message": "the job's answer couldn't be read" }),

@@ -36,13 +36,14 @@ describe("a plugin's figure on the page", () => {
     expect(readFrameMessage({ om: "widget", type: "size", height: 1e9 })).toEqual({ height: 1600 });
     expect(readFrameMessage({ om: "widget", type: "failed" })).toBe("failed");
     expect(readFrameMessage({ om: "widget", type: "ask", id: 2, data: { elo: 1200 } })).toEqual({ ask: 2, data: { elo: 1200 } });
+    expect(readFrameMessage({ om: "widget", type: "python", id: 2, code: "result = 1" })).toEqual({ python: 2, code: "result = 1" });
     expect(readFrameMessage({ om: "widget", type: "keep", state: [1], words: "A game." })).toEqual({ keep: [1], words: "A game." });
     expect(readFrameMessage({ om: "widget", type: "give", text: "Nf3" })).toEqual({ give: "Nf3" });
     expect(readFrameMessage({ om: "widget", type: "give", text: "N".repeat(3000) })).toBeNull();
     expect(readFrameMessage({ om: "widget", type: "tell", data: { at: 1 } })).toEqual({ tell: { at: 1 } });
     expect(readFrameMessage({ om: "widget", type: "records", id: 3 })).toEqual({ records: 3 });
     expect(readFrameMessage({ om: "widget", type: "record", key: "g1" })).toEqual({ record: "g1", data: null });
-    for (const other of [{ om: "widget", type: "ask", id: "2" }, { om: "widget", type: "keep", state: 1 }, null, "size", { type: "size", height: 3 }, { om: "widget", type: "size", height: "3" }, { om: "widget", type: "size", height: NaN }, { om: "plane", type: "state" }]) expect(readFrameMessage(other)).toBeNull();
+    for (const other of [{ om: "widget", type: "ask", id: "2" }, { om: "widget", type: "python", id: 2 }, { om: "widget", type: "keep", state: 1 }, null, "size", { type: "size", height: 3 }, { om: "widget", type: "size", height: "3" }, { om: "widget", type: "size", height: NaN }, { om: "plane", type: "state" }]) expect(readFrameMessage(other)).toBeNull();
   });
 
   it("stands between the paragraphs round it, and never shows the block's own text", () => {
