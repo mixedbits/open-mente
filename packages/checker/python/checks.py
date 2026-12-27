@@ -1181,3 +1181,18 @@ def om_run_code(code, tests, timeout_hint=None):
         except Exception as err:
             failures.append({"test": src, "error": f"{type(err).__name__}: {err}"})
     return {"passed": passed, "total": len(statements), "failures": failures[:5], "stdout": out.getvalue()[-2000:]}
+
+
+# What a plugin's figure is given back at most: a message to or from a plugin is 64 KB.
+MOST_RESULT = 60_000
+
+
+def om_python(code):
+    """Run the code of a plugin's figure and give back what it leaves in `result`, which must be plain JSON."""
+    ns = {"__name__": "__figure__"}
+    with contextlib.redirect_stdout(io.StringIO()):
+        exec(compile(code, "<figure>", "exec"), ns)
+    result = ns.get("result")
+    if len(json.dumps(result, allow_nan=False)) > MOST_RESULT:
+        raise ValueError("The result is too long.")
+    return result

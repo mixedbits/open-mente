@@ -18,6 +18,7 @@ import { ExerciseSchema, GradeSchema } from "../src/packs/plugin/pack.ts";
 import { sendPluginFrame } from "../src/plugins/frame.ts";
 import { PluginHost } from "../src/plugins/host.ts";
 import { stillIn } from "../src/plugins/widgets.ts";
+import { Verifier } from "../src/verify/verifier.ts";
 
 const [dist, blocks] = parseArgs({ allowPositionals: true }).positionals.map((path) => resolve(path));
 if (!dist) {
@@ -32,6 +33,7 @@ const fresh = () => new PluginHost([{ manifest, worker: resolve(dist, written.wo
 type Ask = PluginRequest extends infer R ? (R extends { id: number } ? Omit<R, "id"> : never) : never;
 const call = (request: Ask) => fresh().call(manifest.id, request, undefined, true);
 
+const python = new Verifier();
 const problems = new Set<string>();
 const notes: string[] = [];
 let tried = 0;
@@ -125,6 +127,11 @@ async function onThePage(page: Page, figures: string[], set: Exercise[]): Promis
     asking++;
     return call({ method: "ask", kind, data }).then((answer) => ({ answer }), (error: Error) => (errors.push(`what it asks fails: ${error.message}`), { error: error.message })).finally(() => asking--);
   });
+  await page.exposeFunction("runIt", async (code: string) => {
+    if (isGraded) return { error: "This waits until you have answered." };
+    asking++;
+    return python.call<Data>("om_python", [code], 3000).then((answer) => ({ answer }), (error: Error) => ({ error: error.message })).finally(() => asking--);
+  });
   /** Shows a figure in a new frame, as a page opened again does, and gives what is wrong with it. */
   const show = async (block: string, more: Record<string, unknown> = {}): Promise<string> => {
     isGraded = more.graded === true;
@@ -134,7 +141,7 @@ async function onThePage(page: Page, figures: string[], set: Exercise[]): Promis
       const seen: unknown[] = ((window as unknown as { seen: unknown[] }).seen = []);
       onmessage = async ({ data, source }) => {
         seen.push(data);
-        const reply = data.type === "ask" ? await (window as unknown as { askIt(kind: string, data: unknown): Promise<object> }).askIt(kind, data.data) : data.type === "records" ? { answer: [] } : null;
+        const reply = data.type === "ask" ? await (window as unknown as { askIt(kind: string, data: unknown): Promise<object> }).askIt(kind, data.data) : data.type === "python" ? await (window as unknown as { runIt(code: string): Promise<object> }).runIt(data.code) : data.type === "records" ? { answer: [] } : null;
         if (reply) (source as Window).postMessage({ om: "widget", type: "answer", id: data.id, ...reply }, "*");
       };
       return new Promise((done) => {

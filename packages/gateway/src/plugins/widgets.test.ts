@@ -2,12 +2,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pluginName, readWidget, widgetNote, type PluginManifest } from "@openmente/plugin-sdk";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 import { createGateway } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { readMarkdown } from "../worksheet/markdown.ts";
 import { PluginHost, pluginsForGoal, setGoalPlugin } from "./host.ts";
 import { setPlugins } from "./taking-part.ts";
@@ -153,6 +154,47 @@ describe("a plugin's figure in a text", () => {
       expect((await fetch(`${address}/api/plugins`, { headers: { "x-openmente-token": "another" } })).status).toBe(403);
     } finally {
       await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("has Python run where it reaches nothing, one figure's at a time, and tells the learner what went wrong", async () => {
+    const store = newStore();
+    const playing: PluginManifest = { ...manifest, contract: 2, kinds: [{ name: "board", help: "A board.", tasks: [], asks: true }, { name: "still", help: "A picture.", tasks: [] }] };
+    let run: (code: string) => Promise<unknown> = async (code) => ({ code });
+    const verifier = { call: (fn: string, [code]: unknown[], time: number) => (expect([fn, time]).toEqual(["om_python", 3000]), run(code as string)) } as unknown as Verifier;
+    const open = async (opts: object) => {
+      const server = createGateway({ token: TEST_TOKEN, store, plugins: new PluginHost([{ manifest: playing, worker }]), ...opts } as Parameters<typeof createGateway>[0]);
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const ask = async (data: unknown, figure = block("e4"), token = TEST_TOKEN) => {
+        const res = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/widget/python`, { method: "POST", headers: { "x-openmente-token": token, "content-type": "application/json" }, body: JSON.stringify({ block: figure, data }) });
+        return { status: res.status, ...((await res.json()) as object) };
+      };
+      return { server, ask };
+    };
+    const { server, ask } = await open({ verifier });
+    const bare = await open({});
+    try {
+      store.createGoal({ kind: "course", statement: "Learn chess", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+      expect(await ask("result = 1")).toEqual({ status: 200, answer: { code: "result = 1" } });
+      for (const [data, status] of [[{ code: "x" }, 400], ["x".repeat(30_001), 400]] as const) expect((await ask(data)).status).toBe(status);
+      expect((await ask("x", block("e4").replace("chess.board", "chess.still"))).status).toBe(404);
+      expect((await ask("x", block("e4"), "another")).status).toBe(403);
+      expect((await bare.ask("x")).status).toBe(503);
+      for (const [kind, status, message] of [["timeout", 422, /more than 3 seconds/], ["crashed", 422, /too much memory/], ["unavailable", 503, /just now/], ["python", 422, /^NameError: x$/]] as const) {
+        run = async () => { throw new VerifierError(kind, "NameError: x"); };
+        expect(await ask("x")).toMatchObject({ status, message: expect.stringMatching(message) });
+      }
+      let finish: ((value: unknown) => void) | undefined;
+      run = () => new Promise((resolve) => (finish = resolve));
+      const first = ask("a");
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      expect(await ask("b")).toMatchObject({ status: 409 });
+      finish!(1);
+      expect(await first).toEqual({ status: 200, answer: 1 });
+      setPluginOff(store, "chess", true);
+      expect((await ask("x")).status).toBe(404);
+    } finally {
+      await Promise.all([server, bare.server].map((each) => new Promise((resolve) => each.close(resolve))));
     }
   });
 

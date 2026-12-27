@@ -169,7 +169,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
       sendJson(res, 200, geometryToMove(url.searchParams.get("block") ?? "", moves, frame));
       return;
     }
-    if (await handlePlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, req, res, url.pathname)) return;
+    if (await handlePlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, opts.verifier, req, res, url.pathname)) return;
     if (await handleGoalPlugins(opts.store, opts.plugins, opts.pluginShelf, opts.pluginCatalogue, opts.updateChoices, req, res, url.pathname)) return;
     if (await handleUpdates(opts.updateChoices, opts.pluginCatalogue, { store: opts.store, host: opts.plugins, shelf: opts.pluginShelf }, VERSION, req, res, url.pathname)) return;
     if (await handlePlan(opts, req, res, url.pathname)) return;

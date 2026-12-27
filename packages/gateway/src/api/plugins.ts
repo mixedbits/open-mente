@@ -8,6 +8,7 @@ import type { PluginShelf } from "../plugins/shelf.ts";
 import { mayAnswerLearner } from "../plugins/taking-part.ts";
 import { keepFigure, keepRecord, leftFigure, MOST_LEFT, pluginIsOff, recordsOf, setPluginOff, widgetView } from "../plugins/widgets.ts";
 import type { Store } from "../state/store.ts";
+import { VerifierError, type Verifier } from "../verify/verifier.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 /** A plugin's id, or a refused folder's name, from the address. It is only ever looked for among those there are. */
@@ -30,11 +31,36 @@ function partsOf({ guidance, facts, checks, tools, kinds, exercises }: PluginMan
   ];
 }
 
+/** The longest Python a figure may have run, in characters, and how long it may take. Answers are checked by the same program, one job at a time. */
+const MOST_PYTHON = 30_000;
+const PYTHON_TIME = 3000;
+/** One figure's at a time, so that none can keep the checker from everything else. */
+let isRunningPython = false;
+
+/** Runs a figure's Python in the checker's sandbox, where it reaches nothing (D197). What goes wrong is told in words for the learner. */
+async function runPython(verifier: Pick<Verifier, "call"> | undefined, code: Data): Promise<Data> {
+  if (typeof code !== "string" || code.length > MOST_PYTHON) throw new HttpError(400, "invalid", "That is too much Python for a figure to run.");
+  if (!verifier) throw new HttpError(503, "python_unavailable", "Python can't be run just now.");
+  if (isRunningPython) throw new HttpError(409, "python_busy", "Other code is still running. Try again in a moment.");
+  isRunningPython = true;
+  try {
+    return await verifier.call<Data>("om_python", [code], PYTHON_TIME);
+  } catch (error) {
+    if (!(error instanceof VerifierError)) throw error;
+    if (error.kind === "timeout") throw new HttpError(422, "python_stopped", `The code was stopped: it ran for more than ${PYTHON_TIME / 1000} seconds.`);
+    if (error.kind === "crashed") throw new HttpError(422, "python_stopped", "The code was stopped: it used too much memory, or went too deep.");
+    if (error.kind === "unavailable") throw new HttpError(503, "python_unavailable", "Python can't be run just now.");
+    throw new HttpError(422, "python_failed", error.message.slice(0, 500));
+  } finally {
+    isRunningPython = false;
+  }
+}
+
 /** The plugins that are here, each on or off for everything, and how a figure of one is shown. */
-export async function handlePlugins(store: Store | undefined, host: PluginHost | undefined, shelf: PluginShelf | undefined, catalogue: PluginCatalogue | undefined, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+export async function handlePlugins(store: Store | undefined, host: PluginHost | undefined, shelf: PluginShelf | undefined, catalogue: PluginCatalogue | undefined, verifier: Pick<Verifier, "call"> | undefined, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const id = nameIn(/^\/api\/plugins\/([^/]{1,600})$/.exec(path)?.[1]);
   const added = nameIn(/^\/api\/plugins\/([^/]{1,600})\/add$/.exec(path)?.[1]);
-  if (!["/api/plugins", "/api/plugin-offers", "/api/widget", "/api/widget/ask", "/api/widget/keep", "/api/widget/record", "/api/widget/records"].includes(path) && !id && !added) return false;
+  if (!["/api/plugins", "/api/plugin-offers", "/api/widget", "/api/widget/ask", "/api/widget/python", "/api/widget/keep", "/api/widget/record", "/api/widget/records"].includes(path) && !id && !added) return false;
   if (!store || !host) throw new HttpError(503, "plugins_unavailable", "Plugins aren't available.");
   await shelf?.ready;
   const list = () => ({
@@ -116,6 +142,10 @@ export async function handlePlugins(store: Store | undefined, host: PluginHost |
     const { start } = manifest;
     if (block !== start?.block && !mayAnswerLearner(store, learner.id, manifest, block)) {
       throw new HttpError(409, "graded_open", `This could answer a question you still have open (this lesson's check, homework or an exam), so it waits until you have answered.${start ? ` ${start.label}, on your goal's page, works meanwhile.` : ""}`);
+    }
+    if (path === "/api/widget/python") {
+      sendJson(res, 200, { answer: await runPython(verifier, data) });
+      return true;
     }
     const answer = await host.call(manifest.id, { method: "ask", kind: widget!.kind, data }, undefined, true).catch(() => {
       throw new HttpError(502, "plugin_failed", host.resting(manifest.id) ? `The ${manifest.title} plugin failed several times in a row, so it is left alone for five minutes. Try again after that.` : `The ${manifest.title} plugin didn't answer. Try again.`);

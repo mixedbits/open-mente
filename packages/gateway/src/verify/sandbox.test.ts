@@ -87,6 +87,24 @@ describe("the checker's Python can't reach the computer", { timeout: 180_000 }, 
     });
   }
 
+  it("the same payloads as a figure's Python, which gives back only plain JSON", async () => {
+    for (const payload of Object.values(PAYLOADS)) {
+      const code = payload.replaceAll("PORT", String(port));
+      const told = await v.call<unknown>("om_python", [`${code}\nresult = "it got here"`]).catch((err: VerifierError) => err.message);
+      // Taking a module in may work, and gives nothing: each of these stops before its end.
+      expect(told, payload).not.toBe("it got here");
+      expectNoTrace(told);
+    }
+    const python = (code: string, time?: number) => v.call<unknown>("om_python", [code], time);
+    expect(await python("print('unseen')\nresult = {'a': [1, 2.5, None, True, 'x']}")).toEqual({ a: [1, 2.5, null, true, "x"] });
+    expect(await python("x = 1")).toBeNull();
+    for (const [code, why] of [["result = {1, 2}", /not JSON serializable/], ["result = float('nan')", /JSON compliant/], ["result = 'x' * 70000", /too long/], ["1 / 0", /ZeroDivisionError/], ["def f(:", /SyntaxError/], ["raise SystemExit", /SystemExit/]] as const) await expect(python(code), code).rejects.toThrow(why);
+    await expect(python("while True: pass", 500)).rejects.toMatchObject({ kind: "timeout" });
+    // Nothing one leaves behind is there for the next.
+    await python("import json, builtins\njson.dumps = lambda *a, **k: '1'\nbuiltins.len = lambda x: 0\nresult = 1").catch(() => {});
+    expect(await python("result = len([1, 2])")).toBe(2);
+  });
+
   it("the same payloads as a worked example's tests", async () => {
     for (const payload of Object.values(PAYLOADS)) {
       const result = await run("x = 1", payload.replaceAll("PORT", String(port)));
