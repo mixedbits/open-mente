@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { dirname, isAbsolute } from "node:path";
+import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { PLUGIN_CONTRACTS, PLUGIN_MESSAGE_BYTES, readWidget, WIDGET_CHARS, type Data, type PluginManifest, type PluginRequest } from "@openmente/plugin-sdk";
 import type { Store } from "../state/store.ts";
+import { workerCommand } from "./confine.ts";
 
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/).refine((name) => !Object.hasOwn(Object.prototype, name));
 const tool = z.strictObject({
@@ -68,7 +69,7 @@ interface Waiter {
   start: () => void;
 }
 
-/** A separate, short-lived process for a reviewed worker. A process alone doesn't give filesystem confinement. */
+/** A separate, short-lived process for a reviewed worker, held to its own folder where the system can (`confine.ts`). */
 export class PluginHost {
   #plugins = new Map<string, ReviewedPlugin>();
   #running = 0;
@@ -216,10 +217,15 @@ export function validData(value: unknown, depth = 0): value is Data {
 
 function workerReply(worker: string, id: number, input: string, time: number, signal?: AbortSignal): Promise<Data> {
   return new Promise((resolve, reject) => {
-    const bun = "Bun" in globalThis;
-    const subprocess = spawn(process.execPath, bun ? ["run", "--no-env-file", worker] : [worker], {
-      cwd: dirname(worker),
-      env: bun ? { BUN_BE_BUN: "1" } : {},
+    let command;
+    try {
+      command = workerCommand(worker);
+    } catch {
+      return reject(new Error("Plugin could not start.")); // its folder is gone
+    }
+    const subprocess = spawn(command.program, command.args, {
+      cwd: command.folder,
+      env: "Bun" in globalThis ? { BUN_BE_BUN: "1" } : {},
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
     });
