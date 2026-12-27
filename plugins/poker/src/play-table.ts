@@ -51,7 +51,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     .opponent[open] summary::after{transform:rotate(225deg);margin-top:3px}
     .opponent small{font-size:12px;font-weight:500}
     .opponent fieldset{padding:0;margin:8px 0;border:0;display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,208px),1fr))}
-    .opponent label{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:1px 8px;border:1px solid var(--line);
+    .opponent label{display:grid;grid-template-columns:auto 1fr;align-content:start;align-items:baseline;gap:1px 8px;border:1px solid var(--line);
       border-radius:10px;padding:9px;cursor:pointer}
     .opponent input{margin:0;accent-color:var(--sim-accent)}
     .opponent label:has(:checked){border-color:var(--sim-accent);background:var(--soft)}
