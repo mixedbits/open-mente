@@ -74,21 +74,36 @@ the existing policy. The new policy removes that timeout from the practice path.
 
 ## Adaptive play
 
-Run `node scripts/levels.ts 600 24806` from `plugins/poker`. For each pattern, Standard and Adaptive
-get the same 600 deals, alternating the button, with the same initial action seed per hand.
-Adaptive starts fresh for each pattern and learns only from earlier hands against that player.
-The results below are net chips per hand at 100 BB.
+Run `node scripts/levels.ts 200 24806 3` from `plugins/poker` (the defaults): 200 hands per block,
+three blocks per pattern, 600 hands per scripted player. Each block is a fresh session with its
+own seeded deals; within a block each deal is played by Standard and Adaptive with the same cards,
+button position and action seeds. Adaptive learns only from earlier hands against that player and
+starts fresh in each block. The scripted Standard row uses the same postflop value model as
+Standard without Adaptive's reads. Results are net chips per hand at 100 BB.
 
-| Scripted player | Standard | Adaptive | Difference | Paired standard error |
-| --- | ---: | ---: | ---: | ---: |
-| Always checks or calls | 42.770 | 42.975 | +0.205 | 2.656 |
-| Folds to any voluntary bet or raise | 1.465 | 1.945 | +0.480 | 0.052 |
-| Opens for about the pot whenever possible, calls raises | 22.562 | 31.883 | +9.322 | 4.435 |
+| Scripted player | Standard | Adaptive | Difference | 95% CI | Paired SE | Run SE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Always checks or calls | 43.938 | 46.772 | +2.833 | -6.912 to +12.578 | 2.376 | 4.972 |
+| Folds to any voluntary bet or raise | 1.515 | 1.915 | +0.400 | +0.377 to +0.423 | 0.049 | 0.012 |
+| Opens for about the pot whenever possible, calls raises | 22.778 | 33.150 | +10.372 | -1.148 to +21.891 | 4.173 | 5.877 |
+| Standard-style value player | 1.790 | 2.285 | +0.495 | -0.577 to +1.567 | 0.602 | 0.547 |
 
-These are diagnostics against simple strategies. The calling result is inconclusive.
-The paired errors describe the spread of hand differences in each run. Learning links
-successive hands, so they are descriptive. These runs do not rank the settings against
-people or measure exploitability.
+The paired standard error treats each hand difference as independent; learning links hands, so the
+run standard error (spread of the three block gains) is the one used in the 95% intervals. With three
+blocks that interval is approximate. Using a positive lower confidence bound as the criterion, only
+the fold-heavy opponent is conclusive; the calling, betting and Standard-style results are
+inconclusive at this sample size. These are diagnostics against scripted strategies, not a ranking
+against people or a measure of exploitability.
+
+The learning curve averages the cumulative gain over the three blocks at three points in each
+session (chips per hand, 95% interval in brackets):
+
+| Scripted player | 50 hands | 100 hands | 200 hands |
+| --- | ---: | ---: | ---: |
+| Always checks or calls | -1.907 [-14.795, +10.982] | +1.047 [-11.430, +13.524] | +2.833 [-6.912, +12.578] |
+| Folds to any voluntary bet or raise | +0.360 [+0.197, +0.523] | +0.383 [+0.281, +0.486] | +0.400 [+0.377, +0.423] |
+| Opens for about the pot whenever possible, calls raises | +3.147 [-6.058, +12.351] | +4.870 [-5.673, +15.413] | +10.372 [-1.148, +21.891] |
+| Standard-style value player | +0.787 [+0.277, +1.296] | +0.827 [+0.504, +1.150] | +0.495 [-0.577, +1.567] |
 
 Adaptive uses a prior of 40% folds and 45% leads, each with the weight of 12 observations.
 It adjusts the likelihood of bluffs in the learner’s range and the chance of being called.
@@ -98,9 +113,15 @@ overbets. It compares this with checking. Facing a bet, it includes the cost of 
 and the option of folding. Only bets favored by this comparison enter its postflop bluff mix.
 
 GTO study samples chart frequencies directly for matching preflop lines. Otherwise it gives
-the solver a shared budget of 4.4 seconds per response. It solves from the blinds on the flop
-and from public ranges on the turn and river. Both ranges are formed before any action on
-that street. The solver sees the actor’s cards and applies the current street’s actions once.
-Moves must be legal, have frequencies summing to one within 0.001, match the street and pot,
-and pass the solver's quality checks including a gap at most 5% of the pot and a minimum
-line frequency of 0.1. If any check fails, the table indicates the fallback.
+the solver a shared budget of 4.4 seconds per response (`src/solver-limits.ts`), inside the host's
+six-second ask timeout. It solves from the blinds on the flop and from public ranges on the turn
+and river. Both ranges are formed before any action on that street. The solver sees the actor’s
+cards and applies the current street’s actions once. Moves must be legal, have frequencies summing
+to one within 0.001, match the street and pot, and pass the solver's quality checks including a gap
+at most 5% of the pot and a minimum line frequency of 0.1. If any check fails, the table indicates
+the fallback and records the reason by street in the plugin's aggregate solve history.
+
+Run `pnpm --filter @openmente/plugin-poker check:solver` for the fixed six-spot native turn/river
+fixture (`src/solver-fixtures.ts`); it fails if the engine is missing, falls back or exceeds the
+host limit. The browser check (`scripts/play.mjs`) requires the native answer by default whenever
+the engine binary for the computer is present.

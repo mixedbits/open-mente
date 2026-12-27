@@ -1,4 +1,5 @@
 import { advice } from "./tutor.ts";
+import { EXTENDED_SOLVE_LIMIT_MS, TUTOR_SOLVE_LIMIT_MS } from "./solver-limits.ts";
 import { numeric, oneOf } from "@openmente/simulation-sdk/grading";
 import { decision, claims } from "./decision.ts";
 import { build } from "./build.ts";
@@ -122,7 +123,7 @@ export function answer(request: PluginRequest) {
         const data = request.data as { spot?: unknown; given?: unknown; action?: unknown; hand?: unknown; block?: unknown; step?: unknown } | null;
         if (request.kind !== "table") return null;
         if (data?.action === "solve" && typeof data.block === "string" && typeof data.step === "number" && Number.isInteger(data.step))
-          return advice(data.block, data.step, request.extended ? 110_000 : 5100, request.extended).catch(() => null);
+          return advice(data.block, data.step, request.extended ? EXTENDED_SOLVE_LIMIT_MS : TUTOR_SOLVE_LIMIT_MS, request.extended).catch(() => null);
         if (data?.action === "build") return build(data.hand);
         if (data?.spot !== KEY) {
           const reply = practice(data);

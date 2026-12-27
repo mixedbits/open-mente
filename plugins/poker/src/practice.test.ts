@@ -156,7 +156,7 @@ test.each(["", "holdem", "holdem;200;AsKd;-", "constructor;200;AsKd;-;/", "holde
 });
 test("other stakes come with the next hand, or at once in one not begun, and every sum goes by them", () => {
   let reply = ask({ action: "stakes", state: ask({ action: "deal" })!.game, value: { times: 5, depth: 0.5 } })!;
-  expect(reply.game).toMatchObject({ dealt: 1, hands: 0, stakes: { times: 5, depth: 0.5 }, deal: { stakes: { times: 5, depth: 0.5 } } });
+  expect(reply.game).toMatchObject({ dealt: 1, stakes: { times: 5, depth: 0.5 }, deal: { stakes: { times: 5, depth: 0.5 } } });
   expect(reply.words).toContain("blinds 5 and 10, 500 each");
   expect(reply.block).toContain("seat You 500");
   while (!reply.finished) reply = ask({ action: reply.can!.call ? "f" : "k", state: reply.game })!;

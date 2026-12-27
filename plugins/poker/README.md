@@ -59,7 +59,15 @@ setting. Hands with a take-back and moves scripted in a lesson are excluded.
 In GTO study, **Opening chart** means a prepared preflop strategy. **Local solver** means a
 GTOpen result. **EV fallback** means at least one move in the reply used the Standard strategy,
 for example on a timeout, an unsupported lesson or a line too rare to solve reliably.
-A reply can include the end of one street and the first bet on the next.
+A reply can include the end of one street and the first bet on the next. The panel also keeps
+an aggregate solve history with the plugin: local solves, charts, and fallback reasons by street,
+without the cards or hands.
+
+GTO study shares a **4.4-second budget** per opponent response (inside the host’s six-second ask
+timeout): flop solves get 4.3 seconds, turn 2.1, river 1.5. The tutor’s quick solve gets 5.1 seconds;
+the explicit extended flop analysis gets 110 seconds. These limits live in `src/solver-limits.ts`.
+The fixed turn and river spots can be checked with `pnpm --filter @openmente/plugin-poker check:solver`
+from the repository root (it requires the native engine and fails on a fallback).
 
 GTO study approximates equilibrium in a restricted game. It has a few bet sizes, usually checks
 down the river in flop solves and estimates both players’ ranges from public actions for turn and
@@ -174,7 +182,7 @@ The host withholds the analysis tools during guarded questions.
 
 ## The solver
 
-The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. Practice and prepared tutor results still work without a native executable. GTO study uses its charts and marks any fallback.
+The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. Practice and prepared tutor results still work without a native executable. GTO study uses its charts and marks any fallback. `pnpm --filter @openmente/plugin-poker check:solver` runs six fixed turn and river spots and fails unless all six get a native answer within the time limit.
 
 ## Optional graded river exercise
 
@@ -254,7 +262,16 @@ range estimate. The fast flop model checks down the river. If there is no reliab
 answer in time, stick to verifiable facts such as the price of a call. Multiway
 starts, antes and positions without a betting history are outside this model.
 Run `CHECK_SOLVER=1 node plugins/poker/scripts/play.mjs` from the repository root
-to verify a real background answer on a supported computer.
+to verify a real background answer on a supported computer. Without `CHECK_SOLVER`, the
+browser check requires the native answer whenever the engine binary for that computer is
+present; set `CHECK_SOLVER=0` to allow a fallback on a computer without one.
+
+Practice responses share a 4.4-second budget (flop 4.3 s, turn 2.1 s, river 1.5 s), inside the
+host's six-second ask timeout. The prompt tutor's quick solve gets 5.1 seconds and the explicit
+extended flop solve 110 seconds; the constants live in `src/solver-limits.ts` and their bounds
+are tested. `pnpm --filter @openmente/plugin-poker check:solver` from the repository root runs
+six fixed turn and river spots and fails if the native engine is missing, falls back, or misses
+the host limit.
 
 ### Include river bets
 

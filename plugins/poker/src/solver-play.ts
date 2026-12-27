@@ -3,7 +3,8 @@ import type { Method } from "./levels.ts";
 import { chartMove, decide, streetRanges } from "./opponent.ts";
 import type { View } from "./playout.ts";
 import { legal, type State } from "./rules.ts";
-import { solve, type Question, type Solved } from "./solver.ts";
+import { attemptSolve, type Question, type SolveMiss, type Solved } from "./solver.ts";
+import { MIN_SOLVE_LEFT_MS, STREET_SOLVE_LIMIT_MS } from "./solver-limits.ts";
 
 interface Blinds {
   small: number;
@@ -58,25 +59,36 @@ export function solverSpot({ state: s, hand }: View, blinds?: Blinds): Question 
   };
 }
 
+export type FallbackReason = SolveMiss | "rejected" | "calm" | "budget";
+export interface SolveEvent {
+  street: number;
+  method: Method;
+  reason?: FallbackReason;
+}
+
 export async function solverPlay(
   view: View,
   random: () => number,
   calm: boolean,
   deadline: number,
-  { ask = solve, blinds }: { ask?: typeof solve; blinds?: Blinds } = {},
-): Promise<{ move: string; method: Method }> {
+  { ask = attemptSolve, blinds }: { ask?: typeof attemptSolve; blinds?: Blinds } = {},
+): Promise<{ move: string; method: Method; reason?: FallbackReason }> {
   const { state } = view;
   if (!state.street && (!blinds || (blinds.big === 2 && blinds.small === 1 && blinds.stack === 200))) {
     const move = chartMove(view, random);
     if (move && allowed(state, move, calm)) return { move, method: "chart" };
   }
   const left = deadline - performance.now();
-  if (!calm && left > 250) {
-    const result = await ask(solverSpot(view, blinds), Math.min(left, [1350, 4300, 2100, 1500][state.street]!)).catch(
-      () => undefined,
+  let reason: FallbackReason = calm ? "calm" : "budget";
+  if (!calm && left > MIN_SOLVE_LEFT_MS) {
+    const result = await ask(solverSpot(view, blinds), Math.min(left, STREET_SOLVE_LIMIT_MS[state.street] ?? 1500)).catch(
+      (): { solved?: undefined; reason: SolveMiss } => ({ reason: "unsupported" }),
     );
-    const move = result && sampleSolution(state, result, random, calm);
-    if (move) return { move, method: "solver" };
+    if (result.solved) {
+      const move = sampleSolution(state, result.solved, random, calm);
+      if (move) return { move, method: "solver" };
+      reason = "rejected";
+    } else reason = result.reason ?? "unsupported";
   }
-  return { move: decide(view, random, calm), method: "estimate" };
+  return { move: decide(view, random, calm), method: "estimate", reason };
 }
