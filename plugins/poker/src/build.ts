@@ -1,3 +1,4 @@
+import { chart } from "./charts.ts";
 import { deck } from "./equity.ts";
 import { GAMES } from "./games.ts";
 import { categoryOf, MOST_BETS, rankOf } from "./rules.ts";
@@ -297,7 +298,20 @@ export function build(value: unknown) {
     const { rows, out } = rowsOf(draft);
     const block = ["kind: poker.table", ...(draft.title ? [`title: ${draft.title}`] : []), ...rows].join("\n");
     readTable(block);
-    return { draft, next, block, used: [...known, ...board], out };
+    // Two blinds end at step 3. Nine-seat pictures can omit players
+    // who folded immediately. Skip their frames but retain their folds
+    // in the actual betting prefix passed to the chart.
+    const before: (string | null)[] = [];
+    if (draft.seats.length > 2 && !draft.ante) {
+      const visible = new Set(rows.filter(row => row.startsWith("seat ")).map(row => row.split(" ")[1]));
+      for (let at = 0; at < Math.min(log.length, draft.seats.length); at++) {
+        if (log[at]!.startsWith("=")) break;
+        if (!visible.has(draft.seats[(at + 3) % draft.seats.length]!.name)) continue;
+        before.push(chart({ ...draft, log: log.slice(0, at) }) ?? null);
+      }
+    }
+    const analysis = next.does === "move" ? chart(draft) : undefined;
+    return { draft, next, block, before, ...(analysis ? { analysis } : {}), used: [...known, ...board], out };
   } catch (error) {
     return { error: (error as Error).message };
   }
