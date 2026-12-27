@@ -125,7 +125,7 @@ async function pastedSpace(paragraphs: string[]): Promise<{ slug: string; source
 /** What the box was shown for a change asked in these words: its scope and calls, as the estimate read them. */
 async function pricedFor(sourceId: number, question: string): Promise<PricedChange> {
   const { offer } = await (await fetch(`${base}/api/library/${sourceId}/changes/estimate?request=${encodeURIComponent(question)}`)).json();
-  return { sourceId, at: null, scope: offer.scope, calls: offer.calls };
+  return { sourceId, at: null, scope: offer.scope, calls: offer.calls, copies: offer.copies };
 }
 
 /** Ask the tutor, with the copy open, as the box sends it: priced (`mayChange`) when its cost showed the change. */
@@ -262,7 +262,7 @@ describe("a change asked of the tutor (RT6)", () => {
     const first = getSnapshot(store, sourceId)!;
     tutorReply = () => said("I'll take out the running head.", true);
     const priced = await pricedFor(sourceId, "take out the running head");
-    for (const unlike of [{ ...priced, calls: priced.calls + 1 }, { ...priced, scope: "section 1, “Sleep and memory”" }, { ...priced, sourceId: sourceId + 1 }]) {
+    for (const unlike of [{ ...priced, calls: priced.calls + 1 }, { ...priced, copies: 0 }, { ...priced, scope: "section 1, “Sleep and memory”" }, { ...priced, sourceId: sourceId + 1 }]) {
       const reply = await ask(slug, sourceId, "take out the running head", unlike);
       expect(reply.change).toMatchObject({ made: null, error: NOT_AS_PRICED });
     }

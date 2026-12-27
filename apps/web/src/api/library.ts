@@ -191,6 +191,8 @@ export interface ChangeOffer {
   model: string;
   calls: number;
   scope: string;
+  /** How many copies it is sent whole, as a question is; 0 when it is asked on its own (RT9). */
+  copies: number;
   tooLong: boolean;
 }
 /** What a change would cost; `withQuestion`: asked with a question, which puts the copy in the model's cache first (RT8). */

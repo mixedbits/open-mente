@@ -55,7 +55,7 @@ const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000
 const PICTURE_MAX = 3_000_000;
 
 /** What a change to the copy was priced as when its cost was shown (RT6): it is made only as priced. */
-const PricedSchema = z.strictObject({ sourceId: z.number().int(), at: z.number().int().min(0).max(1_000_000).nullable(), scope: z.string().max(400), calls: z.number().int().min(1) });
+const PricedSchema = z.strictObject({ sourceId: z.number().int(), at: z.number().int().min(0).max(1_000_000).nullable(), scope: z.string().max(400), calls: z.number().int().min(1), copies: z.number().int().min(0) });
 
 /** A turn with the tutor: a question, a selected passage to ask about, or a passage to have explained simply. */
 const TutorSchema = z
@@ -566,7 +566,7 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
   const [estimate, drawing, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, withDrawing(part))), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
   const cached = until === null ? null : { tokens: copyTokens, until: new Date(until).toISOString() };
-  sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, choice: copy.choice, cached } });
+  sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, choice: copy.choice, leftOut: copy.leftOut.length, cached } });
 }
 
 /** POST /space/reads { sourceId, whole } — whether the tutor is sent a long document whole with each question, or its parts (RT9). No model is called. */

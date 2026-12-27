@@ -1,5 +1,5 @@
 import { copyVersion, makeChange } from "../library/copy-history.ts";
-import { archiveSpace, askTutor, spaceMessages, termOf, TUTOR_RESERVE_TOKENS, sharedCopyFor } from "./tutor.ts";
+import { archiveSpace, askTutor, citeReply, spaceMessages, termOf, TUTOR_RESERVE_TOKENS, sharedCopyFor } from "./tutor.ts";
 import { openingPassages, passagesFor } from "./passages.ts";
 import { linkSpaceSections } from "./recommend.ts";
 import { goalNotebook, listNotes } from "../notes/notes.ts";
@@ -1270,6 +1270,54 @@ describe("the tutor reads the whole copy (RT1)", () => {
     await post(`/api/goals/${slug}/space/reads`, { sourceId, whole: false });
     expect((await ask(slug, sourceId)).ask.reads).toBe("parts");
     expect((await post(`/api/goals/${slug}/space/reads`, { sourceId: 9999, whole: true })).status).toBe(404);
+  });
+
+  it("Sources on an answer given with the whole copy finds its passages once the copy goes in parts (RT9)", async () => {
+    await saveConfig(ConfigSchema.parse({ models: { primary: "anthropic/claude-opus-5-5" } }), home);
+    const quote = "Otters steer the gravel barges at midnight";
+    const paras = Array.from({ length: 120 }, (_, i) => `Paragraph ${i + 1} on how rivers carry sediment. ${"Sand settles where the water slows. ".repeat(20)}`);
+    const { slug } = await (await post("/api/spaces", { title: "Rivers", text: [...paras, `${quote}, one harbor log records.`].join("\n\n") })).json();
+    const goal = store.getGoal(slug);
+    const sourceId = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
+    const llm = { streamer: testStreamer, config: await loadConfig(home), resolve: async () => ({ provider: resolveProvider("anthropic")!, modelId: "claude-opus-5-5", apiKey: "k" }) };
+    await post(`/api/goals/${slug}/space/reads`, { sourceId, whole: true });
+    replies.push({ sentences: [{ text: "Otters steer barges.", passage: null, quote: null }] });
+    const { reply } = await askTutor(llm, store, goal, { question: "Anything odd in it?", reading: { sourceId } });
+    await post(`/api/goals/${slug}/space/reads`, { sourceId, whole: false });
+    replies.push({ sources: [{ sentence: 1, passage: 1, quote }] });
+    const { found, message } = await citeReply(llm, store, goal, reply.id, sourceId);
+    expect(found).toBe(1);
+    expect(message.sentences![0]).toMatchObject({ quote, sourceId });
+    expect(tokensOf(prompts.at(-1)!)).toBeLessThan(WHOLE_UNASKED_TOKENS);
+    // An answer that shares no word with the document: nothing to quote from, so no call.
+    replies.push({ sentences: [{ text: "Zzyzx qwopfgh.", passage: null, quote: null }] });
+    await post(`/api/goals/${slug}/space/reads`, { sourceId, whole: true });
+    const other = await askTutor(llm, store, goal, { question: "And?", reading: { sourceId } });
+    await post(`/api/goals/${slug}/space/reads`, { sourceId, whole: false });
+    const calls = prompts.length;
+    expect((await citeReply(llm, store, goal, other.reply.id, sourceId)).found).toBe(0);
+    expect(prompts.length).toBe(calls);
+  });
+
+  it("a short copy open beside a long one: the tutor is told of it, and the learner can have it sent too (RT9)", async () => {
+    await saveConfig(ConfigSchema.parse({ models: { primary: "anthropic/claude-opus-5-5" } }), home);
+    const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1", depth: "gist" })).json();
+    const goal = store.getGoal(slug);
+    const open = store.db.get<{ id: number }>("SELECT id FROM library_sources")!.id;
+    const long = Array.from({ length: 120 }, (_, i) => `Paragraph ${i + 1} on rivers. ${"Sand settles where the water slows. ".repeat(20)}`).join("\n\n");
+    expect((await post(`/api/goals/${slug}/space/material`, { title: "Rivers", text: long })).status).toBeLessThan(300);
+    const llm = { streamer: testStreamer, config: await loadConfig(home), resolve: async () => ({ provider: resolveProvider("anthropic")!, modelId: "claude-opus-5-5", apiKey: "k" }) };
+    const alone = (await ask(slug, open)).ask;
+    expect(alone).toMatchObject({ reads: "whole", leftOut: 1 });
+    expect(alone.choice.tokens).toBeGreaterThan(WHOLE_UNASKED_TOKENS);
+    replies.push({ sentences: [{ text: "Fine.", passage: null, quote: null }] });
+    await askTutor(llm, store, goal, { question: "Compare attention with sediment and sand", reading: { sourceId: open } });
+    expect(prompts.at(-1)).toContain('Also in this space, but not sent to you whole: "Rivers".');
+    expect(prompts.at(-1)).toMatch(/<<<passage \d+ — Rivers/);
+    expect((await sharedCopyFor(llm, store, goal.id, open))!.copies).toBe(1);
+    await post(`/api/goals/${slug}/space/reads`, { sourceId: open, whole: true });
+    expect((await ask(slug, open)).ask).toMatchObject({ reads: "whole", leftOut: 0, choice: alone.choice });
+    expect((await sharedCopyFor(llm, store, goal.id, open))!.copies).toBe(2);
   });
 
   it("a short copy goes whole, with nothing to choose", async () => {

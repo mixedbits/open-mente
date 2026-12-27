@@ -201,11 +201,12 @@ async function requestOffer(deps: CopyChangesDeps, home: string, store: Store, g
   if (!model || !snapshot) return null;
   const shared = await sharedCopyFor({ streamer: deps.streamer, config, openrouter: deps.openrouterPrices }, store, goal.id, sourceId);
   const { scope, parts } = requestCalls(goal, snapshot.blocks, snapshot.title, request, callSize(config), shared);
-  if (parts.length > REQUEST_CALLS) return { estimate: null, model, calls: parts.length, scope, tooLong: true };
+  const copies = shared?.copies ?? 0;
+  if (parts.length > REQUEST_CALLS) return { estimate: null, model, calls: parts.length, scope, copies, tooLong: true };
   const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
   const asked = partsAsked(parts, shared ? prefixPaid(model, config, shared.prefix, parts[0]?.prefix ?? 0, withQuestion) : "sent");
   const estimate = await quickEstimate(() => estimateCalls(ctx, asked));
-  return { estimate, model, calls: parts.length, scope, tooLong: false };
+  return { estimate, model, calls: parts.length, scope, copies, tooLong: false };
 }
 
 function statusOf(code: StateError["code"]): number {

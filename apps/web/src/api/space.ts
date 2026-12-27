@@ -92,6 +92,7 @@ export interface PricedChange {
   at: number | null;
   scope: string;
   calls: number;
+  copies: number;
 }
 export interface SpaceMessage {
   id: number;
@@ -175,8 +176,10 @@ export interface SpaceAsk {
   model: string;
   local: boolean;
   reads: "whole" | "parts";
-  /** The document is long, and is sent whole or in parts as the learner chooses (RT9): about how many tokens it is whole. */
+  /** The documents are long, and are sent whole or not as the learner chooses (RT9): about how many tokens they are whole. */
   choice?: { tokens: number } | null;
+  /** How many other documents would be sent too, if the learner chose so, when the open one is sent whole without them. */
+  leftOut?: number;
   cached: { tokens: number; until: string } | null;
 }
 export const getSpaceAsk = (slug: string, open: number | null) =>
