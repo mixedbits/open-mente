@@ -8,7 +8,7 @@ export function trace(block: string): string {
   const asked = readBlock(block);
   const run = runOf(asked);
   const { steps, result } = run;
-  const table = "operations" in asked ? `At the end: ${stateOf(run, steps.length - 1)} ` : "";
+  const table = "operations" in asked || steps.at(-1)!.grid ? `At the end: ${stateOf(run, steps.length - 1)} ` : "";
   const head = `${result ? `${!("operations" in asked) ? "Result" : asked.run === "queue" || asked.run === "heap" ? "Each pop" : "Each get"}: ${result}. ` : ""}${table}${Object.entries(steps.at(-1)!.counts).map(([name, n]) => `${name}: ${n}`).join(", ")}. ${steps.length} steps.`;
   const said = steps.map(({ say }, i) => ({ line: `${i + 1}. ${say}` }));
   // As the app measures it: as JSON, where a new line and a quote take two.

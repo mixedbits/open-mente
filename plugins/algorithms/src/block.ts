@@ -16,7 +16,10 @@ export type Asked =
   | { run: "brackets"; s: string }
   | { run: "queue"; operations: Taking[]; size: number }
   | { run: "heap"; operations: Taking[] }
-  | { run: "bfs" | "dfs" | "dijkstra" | "bellman-ford"; nodes: string[]; edges: Edge[]; start: string };
+  | { run: "bfs" | "dfs" | "dijkstra" | "bellman-ford"; nodes: string[]; edges: Edge[]; start: string }
+  | { run: "coins" | "subset-sum"; a: number[]; target: number }
+  | { run: "rods" | "lis"; a: number[] }
+  | { run: "lcs"; s: string; t: string };
 export interface Edge { from: string; to: string; weight: number; isOneWay: boolean }
 
 export const NAMES: Record<Algorithm, string> = {
@@ -44,9 +47,14 @@ export const NAMES: Record<Algorithm, string> = {
   dfs: "Depth-first search",
   dijkstra: "Dijkstra's shortest paths",
   "bellman-ford": "Bellman-Ford shortest paths",
+  coins: "Fewest coins",
+  rods: "Cutting a rod",
+  lis: "Longest increasing subsequence",
+  lcs: "Longest common subsequence",
+  "subset-sum": "Subset with a sum",
 };
 /** Other names a writer may use. */
-const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining", "binary-search-tree": "bst", "avl-tree": "avl", "binary-heap": "heap", "min-heap": "heap", stack: "brackets", "ring-buffer": "queue", "breadth-first-search": "bfs", "depth-first-search": "dfs", "breadth-first": "bfs", "depth-first": "dfs" };
+const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining", "binary-search-tree": "bst", "avl-tree": "avl", "binary-heap": "heap", "min-heap": "heap", stack: "brackets", "ring-buffer": "queue", "breadth-first-search": "bfs", "depth-first-search": "dfs", "breadth-first": "bfs", "depth-first": "dfs", "coin-change": "coins", "rod-cutting": "rods", "longest-increasing-subsequence": "lis", "longest-common-subsequence": "lcs" };
 
 const SORTED_MOST = 12;
 const MOST = 16;
@@ -184,6 +192,22 @@ export function readBlock(block: string): Asked {
       const read = graph(row("input"), rows.get("start"), -99);
       const count = read.edges.reduce((sum, { isOneWay }) => sum + (isOneWay ? 1 : 2), 0);
       return count > SORTED_MOST ? wrong(`bellman-ford takes ${SORTED_MOST} edges at most, and one such as A-B counts as two: not ${count}.`) : { run, ...read };
+    }
+    case "coins": {
+      const a = numbers(row("input"), 5, 1, 99);
+      if (new Set(a).size < a.length) wrong("Each coin of input must be there once.");
+      return { run, a, target: whole(row("target"), "target, the amount to make,", 1, 15) };
+    }
+    case "subset-sum":
+      return { run, a: numbers(row("input"), 6, 1, 99), target: whole(row("target"), "target", 1, 12) };
+    case "rods":
+      return { run, a: numbers(row("input"), 8, 0, 99) };
+    case "lis":
+      return { run, a: numbers(row("input"), 10) };
+    case "lcs": {
+      const [s, t, more] = words(row("input").replace(/["']/g, ""));
+      const isWord = (word: string | undefined) => /^[a-z0-9]{1,7}$/i.test(word ?? "");
+      return isWord(s) && isWord(t) && !more ? { run, s: s!, t: t! } : wrong("input must be two words with a space between them, each 1 to 7 letters or digits.");
     }
     default:
       return wrong(`There is no run "${run.slice(0, 30)}". There are: ${Object.keys(NAMES).join(", ")}.`);

@@ -27,6 +27,11 @@ input: 5 2 9 1 7
 | `queue` | the same, and `size`: 2 to 11 slots |
 | `reverse-list` | `input`: up to 6 numbers from 0 to 99 |
 | `brackets` | `input`: up to 14 of `()[]{}` |
+| `coins` | `input`: up to 5 coins from 1 to 99, each once; `target`: the amount, 1 to 15 |
+| `subset-sum` | `input`: up to 6 numbers from 1 to 99; `target`: 1 to 12 |
+| `rods` | `input`: up to 8 prices from 0 to 99, for length 1, 2 and so on |
+| `lis` | `input`: up to 10 whole numbers |
+| `lcs` | `input`: two words of up to 7 letters or digits, `ABCB BDCA` |
 | `bfs`, `dfs` | `input`: up to 14 edges between up to 8 nodes, `A-B`, or `A>B` for one way; `start`: a node, or else the first |
 | `dijkstra`, `bellman-ford` | the same, with weights, `A-B:4`, or else 1. Only `bellman-ford` takes weights below 0, and 12 edges at most, `A-B` counting as two |
 
@@ -52,7 +57,7 @@ Then the run goes on by itself to the next decision. **New numbers** makes anoth
 | `src/block.ts` | A figure's rows |
 | `src/code.ts` | The Python that is shown, its lines named |
 | `src/record.ts` | What a run is: steps, their pictures, decisions |
-| `src/runs.ts`, `src/structures.ts`, `src/trees.ts`, `src/graphs.ts` | Each algorithm, recorded a step at a time |
+| `src/runs.ts`, `src/structures.ts`, `src/trees.ts`, `src/graphs.ts`, `src/tables.ts` | Each algorithm, recorded a step at a time |
 | `src/turn.ts`, `src/fresh.ts` | The learner's moves judged; new inputs |
 | `src/picture.ts`, `src/net.ts`, `src/tiles.ts`, `src/theme.ts` | A step drawn, in the app's own colors, and in words |
 | `src/motion.ts` | One step to the next: a value goes from where it was to where it is |

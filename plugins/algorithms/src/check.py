@@ -38,6 +38,7 @@ def run(case):
         if event == "line":
             lines.append(frame.f_lineno - 1)
             if "nodes" in asked: states.append(state(frame))
+            if kind in tables: states.append(table(frame.f_locals))
         return trace
     def state(frame):
         have = frame.f_locals
@@ -48,6 +49,12 @@ def run(case):
             calls.insert(0, frame.f_locals["node"])
             frame = frame.f_back
         return [calls, list(have["order"])]
+    tables = ("coins", "rods", "lis", "lcs", "subset-sum")
+    def table(have):
+        if kind == "lcs": return [[list(row) for row in have.get("table", [])], have.get("out", "")]
+        if kind != "subset-sum": return ["∞" if n == float("inf") else n for n in have.get("best", [])]
+        can, now = have.get("can", []), have.get("now")
+        return [["FT"[cell] for cell in row] for row in (can if now is None or now is can[-1] or have["above"] is not can[-1] else [*can, now])]
     states = []
     kind, seen, writes, after = asked["run"], None, None, None
     f = names.get(kind.replace("-", "_")) or names.get(kind + "_sort") or names.get("best_window") or names.get("matched")
@@ -62,6 +69,9 @@ def run(case):
             if kind != "dijkstra": graph = {n: [b for b, _ in near] for n, near in graph.items()}
             out = f(graph, asked["start"], *([[]] if kind == "dfs" else []))
         if isinstance(out, dict): out = ", ".join(f"{n} {d}" for n, d in out.items())
+        seen = states
+    elif kind in tables:
+        out = f(asked["s"], asked["t"]) if kind == "lcs" else f(asked["a"], asked["target"]) if "target" in asked else f(asked["a"])
         seen = states
     elif kind in ("linked-list", "bst", "avl"):
         root, out, after = None, [], []

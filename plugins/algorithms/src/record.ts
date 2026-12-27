@@ -33,6 +33,14 @@ export interface Net {
   /** The code's names for nodes; null for one that is None. */
   at?: Record<string, number | null>;
 }
+/** A table that is filled in, a cell from others: `down` and `across` head its rows and columns. */
+export interface Grid {
+  name: string;
+  down: (string | number)[];
+  across: (string | number)[];
+  cells: (number | string | null)[][];
+  marks: (Mark | undefined)[][];
+}
 export interface Step {
   /** The line of the code, from 0. */
   line: number;
@@ -40,6 +48,7 @@ export interface Step {
   rows: Row[];
   lists?: Lists;
   net?: Net;
+  grid?: Grid;
   /** What is counted, so far. */
   counts: Record<string, number>;
   moved?: Moves;
@@ -101,10 +110,10 @@ export class Recorder {
   decide(decision: Omit<Decision, "at">) {
     this.decisions.push({ at: this.steps.length - 1, ...decision });
   }
-  step(line: string, say: string, rows: Row[], { lists, net, moved }: { lists?: Lists; net?: Net; moved?: Moves } = {}) {
+  step(line: string, say: string, rows: Row[], { lists, net, grid, moved }: { lists?: Lists; net?: Net; grid?: Grid; moved?: Moves } = {}) {
     const at = this.#lines.get(line);
     if (at === undefined) throw new Error(`No line ${line}`);
-    this.steps.push({ line: at, say, rows, counts: { ...this.counts }, ...(lists ? { lists: { ...lists, lists: lists.lists.map((list) => [...list]) } } : {}), ...(net ? { net } : {}), ...(moved ? { moved } : {}), ...(this.doing === undefined ? {} : { doing: this.doing }) });
+    this.steps.push({ line: at, say, rows, counts: { ...this.counts }, ...(lists ? { lists: { ...lists, lists: lists.lists.map((list) => [...list]) } } : {}), ...(net ? { net } : {}), ...(grid ? { grid } : {}), ...(moved ? { moved } : {}), ...(this.doing === undefined ? {} : { doing: this.doing }) });
   }
 }
 

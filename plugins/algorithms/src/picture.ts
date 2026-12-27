@@ -1,6 +1,6 @@
 import type { Asked } from "./block.ts";
 import { drawNet, netInWords } from "./net.ts";
-import type { Lists, Row, Run } from "./record.ts";
+import type { Grid, Lists, Row, Run } from "./record.ts";
 import { NAMES_AT_ONE } from "./runs.ts";
 import { colors, type Colors } from "./theme.ts";
 import { BOX, place, text } from "./tiles.ts";
@@ -49,6 +49,22 @@ function drawLists({ name, lists, lit }: Lists, y: number, width: number, most: 
   return { svg, height: 18 + (lists.length + Math.floor(Math.max(0, most - 1) / fit)) * 30 + 4 };
 }
 
+/** A table with its heads at the left and above. Every cell has its place from the start. */
+function drawGrid({ name, down, across, cells, marks }: Grid, y: number, width: number, c: Colors): { svg: string; height: number } {
+  const [head, high] = [26, 30];
+  const cell = Math.min(42, Math.floor((width - head) / across.length));
+  const left = Math.floor((width - head - cell * across.length) / 2) + head;
+  const size = Math.min(13, cell * 0.62);
+  let svg = text(3, y + 11, 12, c.muted, name, 'font-weight="600"');
+  across.forEach((each, j) => (svg += text(left + (j + 0.5) * cell, y + 32, size, c.accent, each, 'text-anchor="middle" font-weight="700"')));
+  down.forEach((each, i) => {
+    const top = y + 38 + i * high;
+    svg += text(left - 6, top + 18, 13, c.accent, each, 'text-anchor="end" font-weight="700"');
+    cells[i]!.forEach((value, j) => (svg += place(`g:${i}:${j}`, left + j * cell, top, cell, value, marks[i]![j], c, 27)));
+  });
+  return { svg, height: 38 + down.length * high + 6 };
+}
+
 /** A step as a picture that is as high at every step of the run, so nothing under it moves. `isAlone` is for one that is all there is to see: its size tells nothing of the other steps. */
 export function picture(asked: Asked, { steps }: Run, index: number, width: number, dark: boolean, isAlone = false): string {
   const c = colors(dark);
@@ -59,6 +75,11 @@ export function picture(asked: Asked, { steps }: Run, index: number, width: numb
   let svg = "";
   if (step.net) {
     const drawn = drawNet(step.net, isAlone ? [step.net] : steps.map(({ net }) => net!), y, width, c);
+    svg += drawn.svg;
+    y += drawn.height;
+  }
+  if (step.grid) {
+    const drawn = drawGrid(step.grid, y, width, c);
     svg += drawn.svg;
     y += drawn.height;
   }
@@ -77,9 +98,10 @@ export function picture(asked: Asked, { steps }: Run, index: number, width: numb
 const listed = (cells: Row["cells"]) => cells.map((cell) => cell ?? "_").join(" ");
 /** What a step's picture shows, for who can't see it. */
 export function stateOf({ steps }: Run, index: number): string {
-  const { rows, lists, net } = steps[index]!;
+  const { rows, lists, net, grid } = steps[index]!;
   return [
     ...(net ? [netInWords(net)] : []),
+    ...(grid ? [`${grid.name}, across ${grid.across.map((each) => (each === "" ? "nothing" : each)).join(" ")}: ${grid.down.map((each, i) => `${each === "" ? "nothing" : each}: ${listed(grid.cells[i]!)}`).join("; ")}.`] : []),
     ...rows.map((row) => `${row.name}: ${listed(row.cells)}${Object.entries(row.at ?? {}).map(([name, at]) => `, ${name} = ${at}`).join("")}.`),
     ...(lists ? [`${lists.name}: ${lists.lists.map((list, i) => `${i}: ${list.join(" ") || "empty"}`).join("; ")}.`] : []),
   ].join(" ");

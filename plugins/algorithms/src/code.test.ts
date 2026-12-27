@@ -39,6 +39,11 @@ const make: Record<Algorithm, () => string> = {
   dfs: () => graph("-"),
   dijkstra: () => graph("-", 0),
   "bellman-ford": () => (below(2) ? freshBlock("bellman-ford", () => below(1000) / 1000).replace(/^.*\n/, "") : graph(">", -5)),
+  coins: () => `input: ${[...new Set(some(5, 1, 9))].join(" ")}\ntarget: ${1 + below(15)}`,
+  rods: () => `input: ${some(8, 0, 20).join(" ")}`,
+  lis: () => `input: ${some(10, -4, 9).join(" ")}`,
+  lcs: () => `input: ${[1, 2].map(() => some(7, 0, 3).map((i) => "ABCD"[i]).join("")).join(" ")}`,
+  "subset-sum": () => `input: ${some(6, 1, 14).join(" ")}\ntarget: ${1 + below(12)}`,
 };
 /** Small enough that some nodes can't be reached, and that some cycles add up to less than 0. */
 const graph = (way: string, least = 1) => {
@@ -114,12 +119,18 @@ describe.each(algorithms)("%s, against the Python shown beside it", (name) => {
       if (name === "bst" || name === "avl") expect(counts["Keys looked at"], about).toBe(often("compare"));
       if (name === "avl") expect(counts["Rotations"], about).toBe(together("left", "right"));
       if (["bfs", "dfs", "dijkstra", "bellman-ford"].includes(name)) expect(counts["Edges looked at"], about).toBe(together(...(name === "bfs" || name === "dfs" ? ["look"] : ["compare"])));
+      if (name === "coins" || name === "rods" || name === "lis") expect(Object.values(counts), about).toEqual([often("compare")]);
+      if (name === "lcs") expect(counts["Cells filled in"]).toBe(together("same", "most"));
+      if (name === "subset-sum") expect(counts["Cells worked out"]).toBe(often("cell"));
       if (name === "bellman-ford") expect(counts["Passes"]).toBe(often("pass"));
       if (name === "heap") expect(counts["Swaps"], about).toBe(together("rise", "sink"));
       if (real.after) expect(real.after.map((_, k) => shapeOf(steps.findLast(({ doing }) => doing === k)!.net!)), `what each operation leaves of ${about}`).toEqual(real.after);
       // Each picture is of a state the code was in.
       const cells = ({ rows }: Step) => rows.map((row) => row.cells.filter((cell) => cell !== null));
       if (name === "bfs" || name === "dfs") expect(isWithin(withoutRepeats(steps.slice(1).map(cells)), withoutRepeats(real.seen!)), `the pictures of ${about}`).toBe(true);
+      else if (name === "coins" || name === "rods" || name === "lis") expect(isWithin(withoutRepeats(steps.map(({ rows }) => rows[1]!.cells)), withoutRepeats(real.seen!)), `the pictures of ${about}`).toBe(true);
+      else if (name === "lcs") expect(isWithin(withoutRepeats(steps.map(({ grid, rows }) => [grid!.cells, rows[0]!.cells.join("")])), withoutRepeats(real.seen!)), `the pictures of ${about}`).toBe(true);
+      else if (name === "subset-sum") expect(isWithin(withoutRepeats(steps.map(({ grid }) => grid!.cells.filter(([cell]) => cell !== null))), withoutRepeats(real.seen!)), `the pictures of ${about}`).toBe(true);
       else if (name === "dijkstra" || name === "bellman-ford") expect(isWithin(withoutRepeats(steps.map(({ net }) => net!.nodes.map(({ note }) => note))), withoutRepeats(real.seen!)), `the pictures of ${about}`).toBe(true);
       else if (name === "hash-chaining") expect(steps.at(-1)!.lists!.lists).toEqual(real.seen![0]);
       else if (real.seen) expect(isWithin(withoutRepeats(steps.map(({ rows }) => (name === "heap" ? rows[0]!.cells.filter((cell) => cell !== null) : rows[0]!.cells))), withoutRepeats(real.seen)), `the pictures of ${about}`).toBe(true);

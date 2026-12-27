@@ -2,12 +2,14 @@ import type { Asked, Operation } from "./block.ts";
 import { bellmanFord, breadthFirst, depthFirst, dijkstra } from "./graphs.ts";
 import { bars, between, held, only, Recorder, row, swapped, times, type Decision, type Lists, type Marked, type Moves, type Run } from "./record.ts";
 import { brackets, heap, linkedList, queue, reverseList } from "./structures.ts";
+import { coins, longestCommon, longestIncreasing, rods, subsetSum } from "./tables.ts";
 import { avlTree, searchTree } from "./trees.ts";
 
 /** The most of the code's names that can stand at one place, whatever the input: its room is kept from the start, and tells nothing of the run. */
 export const NAMES_AT_ONE: Record<Asked["run"], number> = {
   insertion: 2, selection: 2, bubble: 1, merge: 1, quick: 2, counting: 0, radix: 0, "binary-search": 3, "pair-sum": 2, "window-sum": 1, "longest-unique": 2, "hash-chaining": 0, "hash-probing": 1,
   "linked-list": 0, "reverse-list": 0, brackets: 0, queue: 1, bst: 0, avl: 0, heap: 0, bfs: 0, dfs: 0, dijkstra: 0, "bellman-ford": 0,
+  coins: 0, rods: 0, lis: 1, lcs: 0, "subset-sum": 0,
 };
 
 const COMPARED = "Comparisons";
@@ -481,6 +483,16 @@ export function runOf(asked: Asked): Run {
       return dijkstra(asked);
     case "bellman-ford":
       return bellmanFord(asked);
+    case "coins":
+      return coins(asked);
+    case "rods":
+      return rods(asked);
+    case "lis":
+      return longestIncreasing(asked);
+    case "lcs":
+      return longestCommon(asked);
+    case "subset-sum":
+      return subsetSum(asked);
     default: {
       const { r, out } = SORTS[asked.run]([...asked.a]);
       return { steps: r.steps, decisions: r.decisions, result: out.join(" ") };

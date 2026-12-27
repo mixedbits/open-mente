@@ -420,6 +420,61 @@ def bellman_ford(nodes, edges, start):  #=start
         if not changed:
             return dist  #=done
     return None  #=cycle`,
+  coins: `
+from math import inf
+
+def coins(values, amount):  #=start
+    best = [0] + [inf] * amount
+    for total in range(1, amount + 1):
+        for coin in values:
+            if coin <= total and best[total - coin] + 1 < best[total]:  #=compare
+                best[total] = best[total - coin] + 1  #=better
+    return best[amount]  #=done`,
+  rods: `
+def rods(prices):  #=start
+    best = [0] * (len(prices) + 1)
+    for n in range(1, len(prices) + 1):
+        for cut in range(1, n + 1):
+            if best[n - cut] + prices[cut - 1] > best[n]:  #=compare
+                best[n] = best[n - cut] + prices[cut - 1]  #=better
+    return best[-1]  #=done`,
+  lis: `
+def lis(a):  #=start
+    best = [1] * len(a)
+    for i in range(1, len(a)):
+        for j in range(i):
+            if a[j] < a[i] and best[j] + 1 > best[i]:  #=compare
+                best[i] = best[j] + 1  #=better
+    return max(best)  #=done`,
+  lcs: `
+def lcs(s, t):  #=start
+    table = [[0] * (len(t) + 1) for _ in range(len(s) + 1)]
+    for i in range(1, len(s) + 1):
+        for j in range(1, len(t) + 1):
+            if s[i - 1] == t[j - 1]:
+                table[i][j] = table[i - 1][j - 1] + 1  #=same
+            else:
+                table[i][j] = max(table[i - 1][j], table[i][j - 1])  #=most
+
+    i, j, out = len(s), len(t), ""
+    while i and j:
+        if s[i - 1] == t[j - 1]:
+            out = s[i - 1] + out
+            i, j = i - 1, j - 1  #=take
+        elif table[i - 1][j] >= table[i][j - 1]:
+            i -= 1  #=up
+        else:
+            j -= 1  #=left
+    return out  #=done`,
+  "subset-sum": `
+def subset_sum(values, target):  #=start
+    can = [[True] + [False] * target]
+    for value in values:
+        above, now = can[-1], can[-1][:]  #=copy
+        for total in range(value, target + 1):
+            now[total] = above[total] or above[total - value]  #=cell
+        can.append(now)
+    return can[-1][target]  #=done`,
 };
 
 export type Algorithm = keyof typeof written;

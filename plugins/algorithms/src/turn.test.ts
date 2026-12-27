@@ -94,6 +94,25 @@ function whatHappens(name: Algorithm, { steps }: Run, at: number, ask: string): 
       return step.line === lines.get("better") ? `n:${step.net!.nodes.find(({ note }, i) => note !== old[i]!.note)!.id}` : "None: nothing more changes in this pass";
     }
   }
+  switch (name) {
+    case "coins":
+    case "rods":
+    case "lis": {
+      // The cell that is asked about, once the run has gone on past it.
+      const place = Number(/(?:make|length|a\[)\s?(\d+)/.exec(ask)![1]);
+      const cell = steps.at(-1)!.rows[1]!.cells[place];
+      return cell === "∞" ? "It can't be made" : String(cell);
+    }
+    case "lcs": {
+      const [, i, j] = /ow (\d+)\D+? (\d+)/.exec(ask.replace(/ (is|\()[^,]*,/g, ","))!;
+      if (!ask.startsWith("Now")) return String(steps.at(-1)!.grid!.cells[+i!]![+j!]);
+      return after[0]!.line === lines.get("take") ? "Up and left, and take the letter" : after[0]!.line === lines.get("up") ? "Up" : "Left";
+    }
+    case "subset-sum": {
+      const [, total, values] = /Can (\d+) be made with (.*)\?/.exec(ask)!;
+      return steps.at(-1)!.grid!.cells[values!.split(", ").length]![+total!] === "T" ? "Yes" : "No";
+    }
+  }
   // The rest are nodes too: what is done with the one operation the decision is in, or comes before.
   const same = after.filter(({ doing }) => doing === after[0]!.doing);
   const isAt = (step: Run["steps"][number], ...named: string[]) => named.some((each) => lines.get(each) === step.line);
@@ -134,6 +153,10 @@ describe.each(algorithms)("making the moves of %s", (name) => {
     : name === "reverse-list" ? `run: reverse-list\ninput: ${some(6, 9).join(" ")}`
     : name === "brackets" ? `run: brackets\ninput: ${some(8, 5).map((i) => "()[]{}"[i]).join("")}`
     : /^(bfs|dfs|dijkstra|bellman-ford)$/.test(name) ? `run: ${name}\ninput: S>${"ABCD"[Math.floor(chance() * 4)]} ${["A-B", "A-C", "B-C", "B-D", "C>D"].filter(() => chance() < 0.6).map((edge) => `${edge}:${Math.floor(chance() * 4) - (name === "bellman-ford" ? 1 : 0)}`).join(" ")}`
+    : name === "coins" ? `run: coins\ntarget: 9\ninput: ${[...new Set(some(4, 5))].map((x) => x + 2).join(" ")}`
+    : name === "lcs" ? `run: lcs\ninput: ${[1, 2].map(() => some(6, 2).map((i) => "ABC"[i]).join("")).join(" ")}`
+    : name === "subset-sum" ? `run: subset-sum\ntarget: 9\ninput: ${some(5, 6).map((x) => x + 1).join(" ")}`
+    : name === "rods" ? `run: rods\ninput: ${some(8, 9).join(" ")}`
     : name.startsWith("hash")
     ? `run: ${name}\nsize: ${2 + Math.floor(chance() * 3)}\ninput: ${some(12, 9).map((key) => `${["", "", "get ", "delete "][Math.floor(chance() * 4)]}${key}`).join(" ")}`
     : /^(binary|pair|window|longest)/.test(name) ? freshBlock(name, chance) : `run: ${name}\ninput: ${some(10, 3).join(" ")}`;
