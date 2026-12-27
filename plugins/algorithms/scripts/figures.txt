@@ -154,3 +154,28 @@ title: subset-sum
 run: subset-sum
 target: 9
 input: 3 5 2 7
+
+kind: algorithms.run
+title: fib
+run: fib
+input: 5
+
+kind: algorithms.run
+title: fib-memo
+run: fib-memo
+input: 6
+
+kind: algorithms.run
+title: subsets
+run: subsets
+input: abc
+
+kind: algorithms.run
+title: permutations
+run: permutations
+input: abc
+
+kind: algorithms.run
+title: queens
+run: queens
+input: 4

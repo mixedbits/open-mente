@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NAMES, readBlock } from "./block.ts";
 import type { Algorithm } from "./code.ts";
 import { namedLines } from "./code.ts";
-import { freshBlock } from "./fresh.ts";
+import { freshBlock, otherBlock } from "./fresh.ts";
 import type { Run } from "./record.ts";
 import { runOf } from "./runs.ts";
 import { given, isRight, moved, nameOf, newTurn, turnIn } from "./turn.ts";
@@ -112,6 +112,18 @@ function whatHappens(name: Algorithm, { steps }: Run, at: number, ask: string): 
       const [, total, values] = /Can (\d+) be made with (.*)\?/.exec(ask)!;
       return steps.at(-1)!.grid!.cells[values!.split(", ").length]![+total!] === "T" ? "Yes" : "No";
     }
+    case "fib":
+    case "fib-memo":
+      if (ask.startsWith("What does")) return after[0]!.line === lines.get("known") ? "It takes the answer from memo" : after[0]!.line === lines.get("base") ? "It gives back n itself" : "It makes two calls";
+      return after[0]!.net!.nodes.find(({ mark }) => mark === "lit")!.note!;
+    case "subsets":
+    case "permutations":
+      return String(next("out").rows[1]!.cells.findLast((cell) => cell !== null));
+    case "queens": {
+      const step = next("put", "stuck");
+      const now = steps[at]!.grid!.cells.filter((each) => each.includes("Q")).length;
+      return step.line === lines.get("put") ? `Column ${step.grid!.cells[now]!.indexOf("Q")}` : now ? "None: back to the row above" : "None: no way is left";
+    }
   }
   // The rest are nodes too: what is done with the one operation the decision is in, or comes before.
   const same = after.filter(({ doing }) => doing === after[0]!.doing);
@@ -157,6 +169,8 @@ describe.each(algorithms)("making the moves of %s", (name) => {
     : name === "lcs" ? `run: lcs\ninput: ${[1, 2].map(() => some(6, 2).map((i) => "ABC"[i]).join("")).join(" ")}`
     : name === "subset-sum" ? `run: subset-sum\ntarget: 9\ninput: ${some(5, 6).map((x) => x + 1).join(" ")}`
     : name === "rods" ? `run: rods\ninput: ${some(8, 9).join(" ")}`
+    : name === "subsets" || name === "permutations" ? `run: ${name}\ninput: ${["ab", "xyz", "bca"][Math.floor(chance() * 3)]}`
+    : /^(fib|queens)/.test(name) ? freshBlock(name, chance)
     : name.startsWith("hash")
     ? `run: ${name}\nsize: ${2 + Math.floor(chance() * 3)}\ninput: ${some(12, 9).map((key) => `${["", "", "get ", "delete "][Math.floor(chance() * 4)]}${key}`).join(" ")}`
     : /^(binary|pair|window|longest)/.test(name) ? freshBlock(name, chance) : `run: ${name}\ninput: ${some(10, 3).join(" ")}`;
@@ -207,6 +221,27 @@ describe("the numbers to choose from", () => {
   it("are there when an amount can't be made", () => {
     const { decisions } = runOf(readBlock("run: coins\ntarget: 3\ninput: 5"));
     expect(decisions.map(({ options, right }) => [options!.length, right])).toEqual(Array(3).fill([5, "It can't be made"]));
+  });
+});
+
+describe("new numbers", () => {
+  it("are never those there were", () => {
+    const asked = readBlock("run: queens\ninput: 4");
+    for (let n = 0; n < 50; n++) expect(readBlock(otherBlock(asked))).not.toEqual(asked);
+  });
+});
+
+describe("letters to choose from", () => {
+  it("may be written as a place is", () => {
+    const run = runOf(readBlock("run: subsets\ninput: l1"));
+    expect(run.decisions.map((_, at) => given(run, { ...newTurn(), at }).said.split(". ")[0])).toEqual(['The answer: "l1"', 'The answer: "l"', 'The answer: "1"', 'The answer: ""']);
+  });
+  it.each(["subsets", "permutations"])("are the same at each question of %s, and in no order", (name) => {
+    const { decisions, steps } = runOf(readBlock(`run: ${name}\ninput: abc`));
+    expect(new Set(decisions.map(({ options }) => options!.join())).size).toBe(1);
+    const places = decisions.map(({ options, right }) => options!.indexOf(right));
+    expect(places).not.toEqual([...places].sort((a, b) => a - b));
+    expect(steps[0]!.rows[1]!.cells).toEqual([]);
   });
 });
 

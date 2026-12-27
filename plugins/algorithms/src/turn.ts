@@ -30,7 +30,9 @@ export function moved({ decisions }: Run, turn: Turn, move: string): { turn: Tur
 }
 
 /** A cell, a list or a node as the learner would name it, at that step. */
-export const nameOf = ({ steps }: Run, move: string, at: number): string => {
+export const nameOf = ({ steps, decisions }: Run, move: string, at: number): string => {
+  // An option may be written as a place is: the letters l1.
+  if (decisions.some(({ options }) => options?.includes(move))) return move.startsWith('"') ? move : `"${move}"`;
   if (move.startsWith("n:")) {
     // One that was just taken out is still drawn, but isn't in the list.
     const nodes = steps[at]!.net!.nodes.filter(({ mark }) => mark !== "dim");

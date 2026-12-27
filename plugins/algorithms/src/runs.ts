@@ -1,4 +1,5 @@
 import type { Asked, Operation } from "./block.ts";
+import { fibonacci, permutations, queens, subsets } from "./calls.ts";
 import { bellmanFord, breadthFirst, depthFirst, dijkstra } from "./graphs.ts";
 import { bars, between, held, only, Recorder, row, swapped, times, type Decision, type Lists, type Marked, type Moves, type Run } from "./record.ts";
 import { brackets, heap, linkedList, queue, reverseList } from "./structures.ts";
@@ -10,6 +11,7 @@ export const NAMES_AT_ONE: Record<Asked["run"], number> = {
   insertion: 2, selection: 2, bubble: 1, merge: 1, quick: 2, counting: 0, radix: 0, "binary-search": 3, "pair-sum": 2, "window-sum": 1, "longest-unique": 2, "hash-chaining": 0, "hash-probing": 1,
   "linked-list": 0, "reverse-list": 0, brackets: 0, queue: 1, bst: 0, avl: 0, heap: 0, bfs: 0, dfs: 0, dijkstra: 0, "bellman-ford": 0,
   coins: 0, rods: 0, lis: 1, lcs: 0, "subset-sum": 0,
+  fib: 0, "fib-memo": 0, subsets: 0, permutations: 0, queens: 0,
 };
 
 const COMPARED = "Comparisons";
@@ -493,6 +495,15 @@ export function runOf(asked: Asked): Run {
       return longestCommon(asked);
     case "subset-sum":
       return subsetSum(asked);
+    case "fib":
+    case "fib-memo":
+      return fibonacci(asked);
+    case "subsets":
+      return subsets(asked);
+    case "permutations":
+      return permutations(asked);
+    case "queens":
+      return queens(asked);
     default: {
       const { r, out } = SORTS[asked.run]([...asked.a]);
       return { steps: r.steps, decisions: r.decisions, result: out.join(" ") };

@@ -10,7 +10,8 @@ interface Room { width: number; deepest: number; least: number; most: number }
 
 /** Cells side by side, going on below where they don't fit; under each its place, and the code's names for it. */
 function drawRow(row: Row, r: number, y: number, { width, deepest, least, most }: Room, c: Colors): { svg: string; height: number } {
-  const fit = Math.min(row.cells.length, Math.floor(width / 28));
+  const room = row.room ?? row.cells.length;
+  const fit = Math.min(room, Math.floor(width / 28));
   const cell = Math.min(50, Math.floor(width / fit));
   const left = Math.floor((width - fit * cell) / 2);
   const above = row.hasBars ? BARS : 0;
@@ -27,7 +28,7 @@ function drawRow(row: Row, r: number, y: number, { width, deepest, least, most }
       svg += `<g data-k="p${r}:${name}">${k ? "" : `<path d="M${x + cell / 2} ${top + BOX + 16}l4 6h-8z" fill="${c.accent}"/>`}${text(x + cell / 2, top + BOX + 33 + k * 14, 12, c.accent, name, 'text-anchor="middle" font-weight="700"')}</g>`;
     });
   });
-  return { svg, height: 18 + Math.ceil(row.cells.length / fit) * high + 6 };
+  return { svg, height: 18 + Math.ceil(room / fit) * high + 6 };
 }
 
 /** Lists of `most` items at most in all, going on below where they don't fit. The room is that for the worst case: how full each will be isn't told. */
@@ -95,7 +96,7 @@ export function picture(asked: Asked, { steps }: Run, index: number, width: numb
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${y}" font-family="system-ui, sans-serif">${svg}</svg>`;
 }
-const listed = (cells: Row["cells"]) => cells.map((cell) => cell ?? "_").join(" ");
+const listed = (cells: Row["cells"]) => cells.map((cell) => cell ?? "_").join(" ") || "empty";
 /** Of a list or table that is filled in: a place not reached yet holds nothing to go by. */
 const reached = (cells: Row["cells"], marks: Row["marks"]) => cells.map((cell, i) => (marks[i] === "dim" ? null : cell));
 /** What a step's picture shows, for who can't see it. */

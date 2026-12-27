@@ -1,3 +1,4 @@
+import { readBlock, type Asked } from "./block.ts";
 import type { Algorithm } from "./code.ts";
 
 /** A new input for an algorithm, of a size to work through by hand. `chance` gives numbers from 0 up to 1. */
@@ -95,9 +96,25 @@ export function freshBlock(run: Algorithm, chance: () => number = Math.random): 
       }
       case "subset-sum":
         return `target: ${from(7, 10)}\ninput: ${each(4, 1, 7).join(" ")}`;
+      case "fib":
+      case "queens":
+        return `input: ${from(3, 5)}`;
+      case "fib-memo":
+        return `input: ${from(4, 6)}`;
+      case "subsets":
+      case "permutations": {
+        const letters = each(3, 0, 25).map((i) => "abcdefghijklmnopqrstuvwxyz"[i]);
+        return `input: ${(run === "subsets" ? letters.sort() : letters).join("")}`;
+      }
       default:
         return `input: ${some(6, 1, 20).join(" ")}`;
     }
   };
   return `run: ${run}\n${rows()}`;
+}
+
+/** Another input than the one there is, for the same algorithm. */
+export function otherBlock(asked: Asked): string {
+  const block = freshBlock(asked.run);
+  return JSON.stringify(readBlock(block)) === JSON.stringify(asked) ? otherBlock(asked) : block;
 }

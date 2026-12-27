@@ -16,7 +16,7 @@
       "software engineering",
       "python programming"
     ],
-    "about": "Runs sorting, searching, hashing, two pointers, sliding windows, lists, stacks, queues, trees, heaps, graphs and dynamic programming a step at a time, with the code beside each step and its operations counted.",
+    "about": "Runs sorting, searching, hashing, two pointers, sliding windows, lists, stacks, queues, trees, heaps, graphs, dynamic programming, recursion and backtracking a step at a time, with the code beside each step and its operations counted.",
     "guidance": "The plugin's code runs the algorithm: never make up the steps, counts or result of a run. Before you say what happens in one, ask the trace tool. Prefer having the learner make the moves to showing them.",
     "checks": true,
     "tools": [
@@ -32,7 +32,7 @@
         "name": "run",
         "tasks": [],
         "asks": true,
-        "help": "An algorithm run step by step beside its Python. Rows: run: quick, then input: 5 2 9 1 7. Up to 12 numbers: insertion, selection, bubble, merge, quick (pivot: last), counting (0-9), radix. Fewer: reverse-list (6), lis (10), rods (8 prices). With target: 7: binary-search, pair-sum (sorted), coins (target 1-15), subset-sum (1-12). With size: 3: window-sum. longest-unique: abcabcbb. lcs: ABCB BDCA (7 each). brackets: ([]). Up to 12 operations, 10 24 get 24 delete 10: hash-chaining, hash-probing (size: 7 slots), linked-list (at the front, 6 at most), bst; avl only puts; heap (least first), queue (size: 4): put, pop. Graphs, 8 nodes at most, start: A, input: A-B:4 A>C:2 (> one way, :4 weight): bfs, dfs, dijkstra, bellman-ford (12 one-way, may be negative). No steps, results or other rows.",
+        "help": "An algorithm run beside its Python. run: quick, input: 5 2 9 1 7. Up to 12 numbers: insertion, selection, bubble, merge, quick (pivot: last), counting (0-9), radix. Fewer: reverse-list (6), lis (10), rods (8 prices). With target: 7: binary-search, pair-sum (sorted), coins (1-15), subset-sum (1-12). With size: 3: window-sum. longest-unique: abcabcbb. lcs: ABCB BDCA (7 each). brackets: ([]). subsets, permutations: abc (3 at most). fib, queens: 5 at most; fib-memo: 6. Up to 12 operations, 10 24 get 24 delete 10: hash-chaining, hash-probing (size: 7), linked-list (6, at the front), bst; avl only puts; heap (least first), queue (size: 4): put, pop. Graphs (8 nodes), start: A, input: A-B:4 A>C:2 (> one way, :4 weight): bfs, dfs, dijkstra, bellman-ford (12 one-way, negative too). No other rows.",
         "asking": "To have the learner make the moves of a run themselves, add the row mode: play. At each step that is decided they tap the next value, place or slot, and are told at once whether the algorithm would and why. Don't give the moves away in your words. Never in a question that is graded."
       }
     ],

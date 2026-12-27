@@ -39,6 +39,7 @@ def run(case):
             lines.append(frame.f_lineno - 1)
             if "nodes" in asked: states.append(state(frame))
             if kind in tables: states.append(table(frame.f_locals))
+            if kind in recursive: states.append(calls(frame))
         return trace
     def state(frame):
         have = frame.f_locals
@@ -55,9 +56,19 @@ def run(case):
         if kind != "subset-sum": return ["∞" if n == float("inf") else n for n in have.get("best", [])]
         can, now = have.get("can", []), have.get("now")
         return [["FT"[cell] for cell in row] for row in (can if now is None or now is can[-1] or have["above"] is not can[-1] else [*can, now])]
+    recursive = ("fib", "fib-memo", "subsets", "permutations", "queens")
+    def calls(frame):
+        have = frame.f_locals
+        if kind == "queens": return list(have["columns"]) if "columns" in have else None
+        if kind in ("subsets", "permutations"): return [list(have.get("path", [])), [each or '""' for each in have.get("out", [])]]
+        memo, open = have.get("memo", {}), []
+        while frame.f_code.co_name == "fib":
+            open.insert(0, frame.f_locals["n"])
+            frame = frame.f_back
+        return [open, [value for _, value in sorted(memo.items())]]
     states = []
     kind, seen, writes, after = asked["run"], None, None, None
-    f = names.get(kind.replace("-", "_")) or names.get(kind + "_sort") or names.get("best_window") or names.get("matched")
+    f = names.get(kind.replace("-", "_")) or names.get(kind + "_sort") or names.get("best_window") or names.get("matched") or names.get("fib")
     Whole.compared = 0
     sys.settrace(trace)
     if "nodes" in asked:
@@ -69,6 +80,9 @@ def run(case):
             if kind != "dijkstra": graph = {n: [b for b, _ in near] for n, near in graph.items()}
             out = f(graph, asked["start"], *([[]] if kind == "dfs" else []))
         if isinstance(out, dict): out = ", ".join(f"{n} {d}" for n, d in out.items())
+        seen = states
+    elif kind in recursive:
+        out = [each or '""' for each in f(asked["s"])] if "s" in asked else f(asked["n"], *([{}] if kind == "fib-memo" else []))
         seen = states
     elif kind in tables:
         out = f(asked["s"], asked["t"]) if kind == "lcs" else f(asked["a"], asked["target"]) if "target" in asked else f(asked["a"])

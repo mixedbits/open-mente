@@ -19,7 +19,10 @@ export type Asked =
   | { run: "bfs" | "dfs" | "dijkstra" | "bellman-ford"; nodes: string[]; edges: Edge[]; start: string }
   | { run: "coins" | "subset-sum"; a: number[]; target: number }
   | { run: "rods" | "lis"; a: number[] }
-  | { run: "lcs"; s: string; t: string };
+  | { run: "lcs"; s: string; t: string }
+  | { run: "fib" | "fib-memo"; n: number }
+  | { run: "queens"; n: number }
+  | { run: "subsets" | "permutations"; s: string };
 export interface Edge { from: string; to: string; weight: number; isOneWay: boolean }
 
 export const NAMES: Record<Algorithm, string> = {
@@ -52,9 +55,14 @@ export const NAMES: Record<Algorithm, string> = {
   lis: "Longest increasing subsequence",
   lcs: "Longest common subsequence",
   "subset-sum": "Subset with a sum",
+  fib: "Fibonacci: a function that calls itself",
+  "fib-memo": "Fibonacci with a memo",
+  subsets: "Backtracking: all subsets",
+  permutations: "Backtracking: all permutations",
+  queens: "Backtracking: queens on a board",
 };
 /** Other names a writer may use. */
-const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining", "binary-search-tree": "bst", "avl-tree": "avl", "binary-heap": "heap", "min-heap": "heap", stack: "brackets", "ring-buffer": "queue", "breadth-first-search": "bfs", "depth-first-search": "dfs", "breadth-first": "bfs", "depth-first": "dfs", "coin-change": "coins", "rod-cutting": "rods", "longest-increasing-subsequence": "lis", "longest-common-subsequence": "lcs" };
+const ALSO: Record<string, Algorithm> = { quicksort: "quick", mergesort: "merge", "linear-probing": "hash-probing", chaining: "hash-chaining", "binary-search-tree": "bst", "avl-tree": "avl", "binary-heap": "heap", "min-heap": "heap", stack: "brackets", "ring-buffer": "queue", "breadth-first-search": "bfs", "depth-first-search": "dfs", "breadth-first": "bfs", "depth-first": "dfs", "coin-change": "coins", "rod-cutting": "rods", "longest-increasing-subsequence": "lis", "longest-common-subsequence": "lcs", fibonacci: "fib", "fibonacci-memo": "fib-memo", "n-queens": "queens" };
 
 const SORTED_MOST = 12;
 const MOST = 16;
@@ -208,6 +216,17 @@ export function readBlock(block: string): Asked {
       const [s, t, more] = words(row("input").replace(/["']/g, ""));
       const isWord = (word: string | undefined) => /^[a-z0-9]{1,7}$/i.test(word ?? "");
       return isWord(s) && isWord(t) && !more ? { run, s: s!, t: t! } : wrong("input must be two words with a space between them, each 1 to 7 letters or digits.");
+    }
+    case "fib":
+    case "fib-memo":
+      return { run, n: whole(row("input"), "input, one number,", 2, run === "fib" ? 5 : 6) };
+    case "queens":
+      return { run, n: whole(row("input"), "input, the queens and the rows of the board,", 2, 5) };
+    case "subsets":
+    case "permutations": {
+      const all = words(row("input").replace(/["']/g, ""));
+      const s = all.length === 1 || all.every((each) => each.length === 1) ? all.join("") : "";
+      return /^[a-z0-9]{1,3}$/i.test(s) && new Set(s).size === s.length ? { run, s } : wrong("input must be 1 to 3 letters or digits, each there once.");
     }
     default:
       return wrong(`There is no run "${run.slice(0, 30)}". There are: ${Object.keys(NAMES).join(", ")}.`);

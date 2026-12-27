@@ -7,7 +7,7 @@ const shown = (n: number) => (n === Infinity ? "∞" : n);
  * The right number among three others, smallest first. How many are less changes from one question to the next, so that
  * its place tells nothing. `near`: what a mistake would give, before the numbers next to it.
  */
-function choices(r: Recorder, right: number, near: number[], least = 0): string[] {
+export function choices(r: Recorder, right: number, near: number[], least = 0): string[] {
   const others = [...new Set([...near, right - 1, right + 1, right - 2, right + 2, right + 3])].filter((n) => n >= least && n < Infinity);
   const less = others.filter((n) => n < right).slice(0, Math.imul(r.steps.length, 2654435761) >>> 30);
   const more = others.filter((n) => n > right).slice(0, 3 - less.length);
