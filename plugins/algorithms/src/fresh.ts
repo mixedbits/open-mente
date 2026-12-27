@@ -1,3 +1,4 @@
+import { readBlock, type Asked } from "./block.ts";
 import type { Algorithm } from "./code.ts";
 
 /** A new input for an algorithm, of a size to work through by hand. `chance` gives numbers from 0 up to 1. */
@@ -110,4 +111,10 @@ export function freshBlock(run: Algorithm, chance: () => number = Math.random): 
     }
   };
   return `run: ${run}\n${rows()}`;
+}
+
+/** Another input than the one there is, for the same algorithm. */
+export function otherBlock(asked: Asked): string {
+  const block = freshBlock(asked.run);
+  return JSON.stringify(readBlock(block)) === JSON.stringify(asked) ? otherBlock(asked) : block;
 }

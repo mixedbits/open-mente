@@ -82,7 +82,7 @@ def run(case):
         if isinstance(out, dict): out = ", ".join(f"{n} {d}" for n, d in out.items())
         seen = states
     elif kind in recursive:
-        out = f(asked["s"]) if "s" in asked else f(asked["n"], *([{}] if kind == "fib-memo" else []))
+        out = [each or '""' for each in f(asked["s"])] if "s" in asked else f(asked["n"], *([{}] if kind == "fib-memo" else []))
         seen = states
     elif kind in tables:
         out = f(asked["s"], asked["t"]) if kind == "lcs" else f(asked["a"], asked["target"]) if "target" in asked else f(asked["a"])

@@ -6,6 +6,8 @@ export interface Row {
   name: string;
   cells: (number | string | null)[];
   marks: (Mark | undefined)[];
+  /** How many cells it is given room for, when how many there will be isn't told. */
+  room?: number;
   /** The code's own names for places in it. */
   at?: Record<string, number>;
   /** Drawn with its values as bars too: how far it is from sorted shows at a look. */

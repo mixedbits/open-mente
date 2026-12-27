@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NAMES, readBlock } from "./block.ts";
 import type { Algorithm } from "./code.ts";
 import { namedLines } from "./code.ts";
-import { freshBlock } from "./fresh.ts";
+import { freshBlock, otherBlock } from "./fresh.ts";
 import type { Run } from "./record.ts";
 import { runOf } from "./runs.ts";
 import { given, isRight, moved, nameOf, newTurn, turnIn } from "./turn.ts";
@@ -221,6 +221,27 @@ describe("the numbers to choose from", () => {
   it("are there when an amount can't be made", () => {
     const { decisions } = runOf(readBlock("run: coins\ntarget: 3\ninput: 5"));
     expect(decisions.map(({ options, right }) => [options!.length, right])).toEqual(Array(3).fill([5, "It can't be made"]));
+  });
+});
+
+describe("new numbers", () => {
+  it("are never those there were", () => {
+    const asked = readBlock("run: queens\ninput: 4");
+    for (let n = 0; n < 50; n++) expect(readBlock(otherBlock(asked))).not.toEqual(asked);
+  });
+});
+
+describe("letters to choose from", () => {
+  it("may be written as a place is", () => {
+    const run = runOf(readBlock("run: subsets\ninput: l1"));
+    expect(run.decisions.map((_, at) => given(run, { ...newTurn(), at }).said.split(". ")[0])).toEqual(['The answer: "l1"', 'The answer: "l"', 'The answer: "1"', 'The answer: ""']);
+  });
+  it.each(["subsets", "permutations"])("are the same at each question of %s, and in no order", (name) => {
+    const { decisions, steps } = runOf(readBlock(`run: ${name}\ninput: abc`));
+    expect(new Set(decisions.map(({ options }) => options!.join())).size).toBe(1);
+    const places = decisions.map(({ options, right }) => options!.indexOf(right));
+    expect(places).not.toEqual([...places].sort((a, b) => a - b));
+    expect(steps[0]!.rows[1]!.cells).toEqual([]);
   });
 });
 

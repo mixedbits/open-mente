@@ -224,7 +224,8 @@ export function readBlock(block: string): Asked {
       return { run, n: whole(row("input"), "input, the queens and the rows of the board,", 2, 5) };
     case "subsets":
     case "permutations": {
-      const s = row("input").replace(/["'\s,]/g, "");
+      const all = words(row("input").replace(/["']/g, ""));
+      const s = all.length === 1 || all.every((each) => each.length === 1) ? all.join("") : "";
       return /^[a-z0-9]{1,3}$/i.test(s) && new Set(s).size === s.length ? { run, s } : wrong("input must be 1 to 3 letters or digits, each there once.");
     }
     default:

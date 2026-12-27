@@ -2,7 +2,7 @@ import { replay } from "@openmente/simulation-sdk";
 import { timeline } from "@openmente/simulation-sdk/controls";
 import { isPlayed, NAMES, readBlock } from "./block.ts";
 import { codeOf, type Algorithm } from "./code.ts";
-import { freshBlock } from "./fresh.ts";
+import { freshBlock, otherBlock } from "./fresh.ts";
 import { highlighted } from "./highlight.ts";
 import { draw } from "./motion.ts";
 import { picture, stateOf, wordsOf } from "./picture.ts";
@@ -165,7 +165,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
     };
     const keysFor = (pick: NonNullable<Decision["pick"]>) => [...board.querySelectorAll<SVGElement>("[data-s]")].map((each) => each.dataset["s"]!).filter((key) => (pick === "l" ? /^l\d+$/.test(key) : key.startsWith(`${pick}:`) && !steps[drawn]!.net?.nodes.some(({ id, mark }) => mark === "dim" && key === `n:${id}`)));
     const choicesOf = (decision: Decision | undefined): HTMLButtonElement[] => {
-      if (!decision) return [button("Start over", restart), ...(shown.started ? [] : [button("New numbers", () => again(freshBlock(asked.run), { mode: "play" }))])];
+      if (!decision) return [button("Start over", restart), ...(shown.started ? [] : [button("New numbers", () => again(otherBlock(asked), { mode: "play" }))])];
       const said = (decision.options ?? []).map((option) => Object.assign(button(option, () => act(moved(run, turn, option))), { disabled: turn.tried.includes(option) }));
       return [...said, Object.assign(button("Show me", () => act(given(run, turn))), { className: "quiet" })];
     };
@@ -219,7 +219,7 @@ function show(root: HTMLElement, shown: Shown, block: string, kept: Kept, again:
       which.append(...Object.entries(NAMES).map(([run, name]) => Object.assign(made("option", name), { value: run, selected: run === asked.run })));
       const mode = isPlay ? "play" : "watch";
       which.onchange = () => again(freshBlock(which.value as Algorithm), { mode });
-      bar.append(which, button("New numbers", () => again(freshBlock(asked.run), { mode })));
+      bar.append(which, button("New numbers", () => again(otherBlock(asked), { mode })));
     }
     bar.hidden = !bar.childElementCount;
     if (isPlay) say.after(playing);

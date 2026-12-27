@@ -89,17 +89,17 @@ export function fibonacci({ run, n: top }: { run: "fib" | "fib-memo"; n: number 
 
 /** An empty string as Python shows it. */
 const quoted = (s: string) => s || '""';
-/** What is put in `out`, with the choices under way in `path`. `all`: what will be in out, in its order. */
-function collector(run: "subsets" | "permutations", s: string, all: string[], rule: string) {
+/** What is put in `out`, with the choices under way in `path`. `all`: what will be in out, in its order. `rules`: what decides the first, and each after it. */
+function collector(run: "subsets" | "permutations", s: string, all: string[], rules: [string, string]) {
   const r = new Recorder(run, "Choices made");
   const calls = new Calls();
   const [path, out] = [[] as string[], [] as string[]];
-  const show = (line: string, say: string) => r.step(line, say, [row("path", [...s].map((_, i) => path[i] ?? null)), row("out", all.map((_, i) => (i < out.length ? quoted(out[i]!) : null)), { lit: (i) => line === "out" && i === out.length - 1 })], { net: calls.net() });
+  // The same at every question, and in no order: neither its place nor what is new among them tells which is next.
+  const options = all.map(quoted).map((each, i) => ({ each, by: Math.imul(i + 1, 2654435761) >>> 0 })).sort((a, b) => a.by - b.by).map(({ each }) => each);
+  const show = (line: string, say: string) => r.step(line, say, [row("path", [...s].map((_, i) => path[i] ?? null)), { ...row("out", out.map(quoted), { lit: (i) => line === "out" && i === out.length - 1 }), room: all.length }], { net: calls.net() });
   const askNext = () => {
     const at = out.length;
-    if (at === all.length) return;
-    const options = [...all.slice(at, at + 4), ...all.slice(0, at).reverse()].slice(0, 4).sort().map(quoted);
-    if (options.length > 1) r.decide({ ask: `What is put in out ${at ? "next" : "first"}?`, options, right: quoted(all[at]!), rule });
+    if (at < all.length && all.length > 1) r.decide({ ask: `What is put in out ${at ? "next" : "first"}?`, options, right: quoted(all[at]!), rule: rules[at ? 1 : 0] });
   };
   const put = () => {
     out.push(path.join(""));
@@ -110,14 +110,14 @@ function collector(run: "subsets" | "permutations", s: string, all: string[], ru
     calls.leave();
     show("done", `All choices were tried: ${out.length} in out.`);
     calls.settle();
-    return { steps: r.steps, decisions: r.decisions, result: out.join(" ") };
+    return { steps: r.steps, decisions: r.decisions, result: out.map(quoted).join(" ") };
   };
   return { r, calls, path, show, askNext, put, finish };
 }
 
 export function subsets({ s }: { s: string }): Run {
   const all = Array.from({ length: 2 ** s.length }, (_, n) => [...s].filter((_, i) => !(n & (1 << (s.length - 1 - i)))).join(""));
-  const { r, calls, path, show, askNext, put, finish } = collector("subsets", s, all, "The last letter that was taken is left out instead. Each letter after it is taken again first.");
+  const { r, calls, path, show, askNext, put, finish } = collector("subsets", s, all, ["Every letter is taken before any is left out.", "The last letter that was taken is left out instead. Each letter after it is taken again first."]);
   calls.enter("go");
   show("start", `Find every way to take some of the letters of ${s}. Each letter is taken first, and then left out: a call for each.`);
   askNext();
@@ -142,7 +142,7 @@ export function subsets({ s }: { s: string }): Run {
 
 export function permutations({ s }: { s: string }): Run {
   const orders = (left: string): string[] => (left ? [...left].flatMap((letter, i) => orders(left.slice(0, i) + left.slice(i + 1)).map((rest) => letter + rest)) : [""]);
-  const { r, calls, path, show, askNext, put, finish } = collector("permutations", s, orders(s), `Letters come off the end of path until one can be changed for a letter later in ${s} that isn't on path. Then the first ones that are left fill it up.`);
+  const { r, calls, path, show, askNext, put, finish } = collector("permutations", s, orders(s), [`Each place on path takes the first letter of ${s} that isn't on it yet.`, `Letters come off the end of path until one can be changed for a letter later in ${s} that isn't on path. Then the first ones that are left fill it up.`]);
   calls.enter("go");
   show("start", `Find every order of the letters of ${s}. Each call puts one more letter on path, tries all that can follow it, and takes it off again.`);
   askNext();
@@ -184,13 +184,13 @@ export function queens({ n }: { n: number }): Run {
     const none = columns.length ? NO_COLUMN : NO_WAY;
     const free = places.slice(from).find((j) => !attackersOf(j).length);
     r.decide({
-      ask: `Where does the queen of row ${columns.length} go${from ? " now" : ""}?`,
+      ask: `The columns are tried from ${from} on. Where does the queen of row ${columns.length} go?`,
       options: [...places.slice(from).map((j) => `Column ${j}`), none],
       right: free === undefined ? none : `Column ${free}`,
       rule: `Try the columns from ${from} on, and take the first that no queen above attacks: none in the same column, and none on a diagonal.`,
     });
   };
-  show("start", `Put ${n} queens on the board, one in each row, so that none attacks another: along a column or a diagonal.`);
+  show("start", `Put ${n} queens on the board, one in each row, so that none attacks another: along a column or a diagonal. Each row tries its columns from 0 on, and takes the first that isn't attacked.`);
   const go = (): boolean => {
     const at = columns.length;
     if (at === n) return true;
