@@ -84,7 +84,7 @@ export function freshBlock(run: Algorithm, chance: () => number = Math.random): 
         return `start: A\ninput: ${mixed.map((pair) => (run === "bellman-ford" ? `${pair.replace("-", ">")}:${from(-3, 9)}` : run === "dijkstra" ? `${pair}:${from(1, 9)}` : pair)).join(" ")}`;
       }
       case "coins":
-        return `target: ${from(7, 11)}\ninput: 1 ${each(2, 2, 6).sort((x, y) => x - y).join(" ")}`;
+        return `target: ${from(7, 11)}\ninput: ${(chance() < 0.7 ? [1, ...each(2, 2, 6)] : each(3, 2, 7)).sort((x, y) => x - y).join(" ")}`;
       case "rods":
         return `input: ${each(5, 1, 14).sort((x, y) => x - y).join(" ")}`;
       case "lis":

@@ -96,13 +96,15 @@ export function picture(asked: Asked, { steps }: Run, index: number, width: numb
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${y}" font-family="system-ui, sans-serif">${svg}</svg>`;
 }
 const listed = (cells: Row["cells"]) => cells.map((cell) => cell ?? "_").join(" ");
+/** Of a list or table that is filled in: a place not reached yet holds nothing to go by. */
+const reached = (cells: Row["cells"], marks: Row["marks"]) => cells.map((cell, i) => (marks[i] === "dim" ? null : cell));
 /** What a step's picture shows, for who can't see it. */
 export function stateOf({ steps }: Run, index: number): string {
   const { rows, lists, net, grid } = steps[index]!;
   return [
     ...(net ? [netInWords(net)] : []),
-    ...(grid ? [`${grid.name}, across ${grid.across.map((each) => (each === "" ? "nothing" : each)).join(" ")}: ${grid.down.map((each, i) => `${each === "" ? "nothing" : each}: ${listed(grid.cells[i]!)}`).join("; ")}.`] : []),
-    ...rows.map((row) => `${row.name}: ${listed(row.cells)}${Object.entries(row.at ?? {}).map(([name, at]) => `, ${name} = ${at}`).join("")}.`),
+    ...(grid ? [`${grid.name}, across ${grid.across.map((each) => (each === "" ? "nothing" : each)).join(" ")}: ${grid.down.map((each, i) => `${each === "" ? "nothing" : each}: ${listed(reached(grid.cells[i]!, grid.marks[i]!))}`).join("; ")}.`] : []),
+    ...rows.map((row) => `${row.name}: ${listed(row.name === "best" ? reached(row.cells, row.marks) : row.cells)}${Object.entries(row.at ?? {}).map(([name, at]) => `, ${name} = ${at}`).join("")}.`),
     ...(lists ? [`${lists.name}: ${lists.lists.map((list, i) => `${i}: ${list.join(" ") || "empty"}`).join("; ")}.`] : []),
   ].join(" ");
 }

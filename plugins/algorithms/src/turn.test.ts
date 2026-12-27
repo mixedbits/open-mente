@@ -193,7 +193,29 @@ describe.each(algorithms)("making the moves of %s", (name) => {
   });
 });
 
+describe("the numbers to choose from", () => {
+  it.each(["coins", "rods", "lis", "lcs"] as const)("don't tell which is right by their place in %s", (name) => {
+    const places = [0, 0, 0, 0];
+    for (let n = 0; n < 200; n++) for (const { options, right } of runOf(readBlock(freshBlock(name))).decisions) {
+      const numbers = options!.filter((each) => /^\d+$/.test(each));
+      if (!numbers.includes(right)) continue;
+      expect(numbers).toHaveLength(4);
+      places[numbers.indexOf(right)]!++;
+    }
+    expect(Math.max(...places) / places.reduce((sum, each) => sum + each)).toBeLessThan(0.6);
+  });
+  it("are there when an amount can't be made", () => {
+    const { decisions } = runOf(readBlock("run: coins\ntarget: 3\ninput: 5"));
+    expect(decisions.map(({ options, right }) => [options!.length, right])).toEqual(Array(3).fill([5, "It can't be made"]));
+  });
+});
+
 describe("what is as good as the code's move", () => {
+  it("in a walk back, any way that is as long is, and nothing is asked where no letter is left", () => {
+    const walk = (input: string) => runOf(readBlock(`run: lcs\ninput: ${input}`)).decisions.filter(({ ask }) => ask.startsWith("Now"));
+    expect(walk("AA A")[0]).toMatchObject({ right: "Up and left, and take the letter", fine: ["Up"] });
+    expect(walk("a A")).toEqual([]);
+  });
   const first = (block: string) => runOf(readBlock(block)).decisions[0]!;
   it("is taken, and nothing else is", () => {
     const insertion = first("run: insertion\ninput: 5 5 1");
