@@ -20,7 +20,7 @@ function ownPicture({ slots, steps }: OwnRun, { drawn, net }: OwnStep, width: nu
   const c = colors(dark);
   let [y, svg] = [4, ""];
   if (net) {
-    const made = drawNet({ ...net, nodes: net.nodes.map((node) => ({ ...node, value: plain(node.value) })) }, steps.map(({ net }) => net!), y, width, c);
+    const made = drawNet({ ...net, nodes: net.nodes.map((node) => ({ ...node, value: plain(node.value), ...(node.note ? { note: plain(node.note) } : {}) })) }, steps.map(({ net }) => net!), y, width, c);
     svg += made.svg;
     y += made.height;
   }

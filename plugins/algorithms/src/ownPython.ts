@@ -34,6 +34,8 @@ def short(value, most=60):
         text = f"a {type(value).__name__}"
     return text if len(text) <= most else text[:most - 1] + "…"
 
+def small(value): return value if type(value) is int and abs(value) < 10**6 else short(value, 8)
+
 def cell(value):
     """What stands in a place of a list; ValueError for what doesn't fit in one."""
     if value is None: return None
@@ -93,6 +95,7 @@ class Watch:
 
     def linked(self, frame, given):
         """Every node that a name leads to, with what it links to."""
+        if isinstance(self.held, list): return [[i, small(each), [], None] for i, each in enumerate(self.held[:24])]
         left, seen = [self.held, given], {}
         while frame:
             if frame.f_code.co_filename == "yours": left += frame.f_locals.values()
@@ -101,7 +104,9 @@ class Watch:
             node = left.pop(0)
             if not is_node(node) or id(node) in seen: continue
             links = [getattr(node, name) for name in (("next",) if hasattr(node, "next") else ("left", "right"))]
-            seen[id(node)] = [self.number(node), node.key if isinstance(node.key, int) else short(node.key, 8), [self.number(each) if is_node(each) else None for each in links], getattr(node, "height", None)]
+            # A link to something else is told in words.
+            tall = getattr(node, "height", None)
+            seen[id(node)] = [self.number(node), small(node.key), [self.number(each) if is_node(each) else None if each is None else short(each, 8) for each in links], None if tall is None or callable(tall) else small(tall)]
             left += links
         return sorted(seen.values(), key=lambda each: each[0])
 
@@ -199,6 +204,8 @@ def is_depth_first(graph, start, got):
         seen.add(node); way.append(node)
     return got[:1] == [start] and all(near in seen for node in seen for near in graph[node])
 
+def reached(far): return {node: n for node, n in far.items() if n not in (None, float("inf"))}
+
 def is_right(kind, args, got, want):
     if kind in SORTS: return list(got) == sorted(args[0])
     if isinstance(want, bool) or isinstance(got, bool): return got is want
@@ -210,11 +217,9 @@ def is_right(kind, args, got, want):
         return isinstance(got, str) and len(got) == len(want) and within(args[0]) and within(args[1])
     if kind == "bfs":
         far = distances(*args)
-        return sorted(got) == sorted(far) and all(far[a] <= far[b] for a, b in zip(got, got[1:]))
-    if kind == "dfs": return is_depth_first(*args, list(got))
-    if kind in ("dijkstra", "bellman-ford") and want is not None:
-        there = lambda far: {node: n for node, n in far.items() if n not in (None, float("inf"))}
-        return there(got) == there(want)
+        return not isinstance(got, str) and sorted(got) == sorted(far) and all(far[a] <= far[b] for a, b in zip(got, got[1:]))
+    if kind == "dfs": return not isinstance(got, str) and is_depth_first(*args, list(got))
+    if kind in ("dijkstra", "bellman-ford") and want is not None: return reached(got) == want
     if kind == "subsets": return sorted("".join(sorted(each)) for each in got) == sorted("".join(sorted(each)) for each in want)
     if kind == "permutations": return sorted("".join(each) for each in got) == sorted(want)
     if kind == "queens" and want is not None: return len(got) == args[0] and all(0 <= c < args[0] for c in got) and all(got[i] != got[j] and abs(got[i] - got[j]) != j - i for j in range(len(got)) for i in range(j))
@@ -225,14 +230,15 @@ class Wrong(Exception):
 
 def keys_of(root):
     """A list from its head, or a tree from its left; ValueError when it goes round in a circle."""
-    out, way, node, seen = [], [], root, set()
-    while node or way:
-        if node:
+    out, way, node, seen, last = [], [], root, set(), None
+    while node is not None or way:
+        if node is not None:
+            if not is_node(node): raise Wrong(f"a link from {short(last)} to {short(node)}", "only links to nodes or to None", "leaves")
             if id(node) in seen: raise ValueError
             seen.add(id(node))
-            if hasattr(node, "next"): out.append(node.key); node = node.next
-            else: way.append(node); node = node.left
-        else: node = way.pop(); out.append(node.key); node = node.right
+            if hasattr(node, "next"): out.append(node.key); last, node = node.key, node.next
+            else: way.append(node); last, node = node.key, node.left
+        else: node = way.pop(); out.append(node.key); last, node = node.key, node.right
     return out
 
 def height(node):
@@ -246,6 +252,7 @@ def operate(kind, names, size, operations, watch):
     """Does the operations one after another, each held to what a plain list of what is in there says."""
     is_linked = kind in ("linked-list", "bst", "avl")
     held = None if is_linked else Queue(size) if kind == "queue" else [] if kind == "heap" else [[] for _ in range(size)] if kind == "hash-chaining" else [None] * size
+    if kind == "heap": watch.held = held
     there = []
     def do(does, *key):
         nonlocal held
@@ -270,6 +277,17 @@ def operate(kind, names, size, operations, watch):
             if keys != want: raise Wrong(" ".join(map(str, keys)) or "nothing", " ".join(map(str, want)) or "nothing", "leaves")
             if kind == "avl": height(held)
         if kind == "queue" and len(held.slots) != size: raise Wrong(f"{len(held.slots)} slots", str(size), "leaves")
+        if kind == "heap" and there and held[:1] != [min(there)]: raise Wrong(f"{short(held[0]) if held else 'nothing'} at heap[0]", str(min(there)), "leaves")
+        if kind == "hash-chaining":
+            for each in there:
+                chain = held[each % len(held)] if held else None
+                if not hasattr(chain, "__contains__") or each not in chain: raise Wrong(f"table[{each % (len(held) or 1)}] as {short(chain)}", f"{each} in it", "leaves")
+        if kind == "hash-probing":
+            if len(held) != size: raise Wrong(f"{len(held)} places", str(size), "leaves")
+            if does == "put" and key[0] in there:
+                if key[0] not in held: raise Wrong(f"table as {short(held)}", f"{key[0]} in it", "leaves")
+                home = key[0] % size
+                if None in [held[(home + i) % size] for i in range((held.index(key[0]) - home) % size)]: raise Wrong(f"{key[0]} in table[{held.index(key[0])}]", f"it in the first place that is free from table[{home}] on", "leaves")
     at = None
     try:
         for i, operation in enumerate(operations):
@@ -296,6 +314,8 @@ def run(given):
     except Exception as error: return {"end": "syntax", "error": f"{type(error).__name__}: {error}"[:200], "line": None}
     # Going round without an end is told in words, long before there is no room for it.
     sys.setrecursionlimit(220)
+    if kind == "dijkstra": cases = [[{node: [tuple(each) for each in near] for node, near in graph.items()}, start] for graph, start in cases]
+    if kind == "bellman-ford": cases = [[nodes, [tuple(each) for each in edges], start] for nodes, edges, start in cases]
     shown_code, printed = {}, io.StringIO()
     asked = given["functions"]
     if kind not in SORTS + OPERATED: exec(known, shown_code)
@@ -330,11 +350,14 @@ def run(given):
                 return list(got) if hasattr(got, "__next__") else got
             end = watch.call(act)
             want = sorted(args[0]) if kind in SORTS else args[0][::-1] if kind == "reverse-list" else shown_code[name](*copy.deepcopy(args), *([[]] if kind == "dfs" else []))
+            if kind in ("dijkstra", "bellman-ford") and want is not None: want = reached(want)
             end["should"] = "None" if want == float("inf") else short(want, 160)
             if end["end"] != "done": return {**end, "right": False}
             got = end.pop("value")
-            if kind == "reverse-list" and is_node(got):
+            if kind == "reverse-list" and got is not None:
+                if not is_node(got): return {**end, "right": False, "gave": short(got, 160), "should": "the node that is first then"}
                 try: got = keys_of(got)
+                except Wrong as wrong: return {**end, **wrong.told, "right": False}
                 except ValueError: return {**end, "right": False, "gave": "links that go round in a circle"}
             # A sort may put its list in order where it is, and give nothing back.
             is_there = kind in SORTS and got is None

@@ -123,8 +123,8 @@ export function pythonFor(run: Algorithm, code: string, cases: string[]): string
 export type Cell = number | string | null;
 export type Shown = number | string | { row: Cell[] } | { grid: Cell[][] } | { dict: [Cell, Cell][] } | { set: Cell[] } | { node: number };
 interface Ended { end: "done" | "error" | "long" | "syntax" | "missing"; error?: string; line?: number | null; gave?: string; should?: string; right?: boolean; verb?: string; /** Of operations: at which it went wrong. */ at?: string | null }
-/** A node with what it links to: its next, or its left and its right. */
-export type Linked = [id: number, key: Cell, links: (number | null)[], height: number | null];
+/** A node with what it links to: its next, or its left and its right. What isn't a node is in words. */
+export type Linked = [id: number, key: Cell, links: (number | string | null)[], height: Cell];
 /** What the harness gives back. */
 export interface Told extends Ended {
   others?: { tried: number; bad?: Ended & { case: number } } | null;
@@ -179,7 +179,9 @@ const MOST_SLOTS = 5;
 const isRow = (value: Shown | undefined): value is { row: Cell[] } => typeof value === "object" && "row" in value;
 const isGrid = (value: Shown | undefined): value is { grid: Cell[][] } => typeof value === "object" && "grid" in value;
 const listed = (cells: Cell[]) => cells.map((each) => each ?? "None").join(" ") || "empty";
-const inWords = (value: Shown, keyOf: (id: number) => Cell = String): string => (typeof value === "object" && "node" in value ? String(keyOf(value.node)) : typeof value === "object" && "dict" in value ? `{${value.dict.map(([key, each]) => `${key ?? "None"}: ${each ?? "None"}`).join(", ")}}` : typeof value === "object" && "set" in value ? `{${value.set.join(", ")}}` : isRow(value) ? `[${value.row.map((each) => each ?? "None").join(", ")}]` : isGrid(value) ? `[${value.grid.map((row) => `[${row.map((each) => each ?? "None").join(", ")}]`).join(", ")}]` : String(value));
+/** A node before the first often has None for its key. */
+const nodeInWords = (key: Cell) => (key === "None" ? "a node with None" : String(key));
+const inWords = (value: Shown, keyOf: (id: number) => Cell = String): string => (typeof value === "object" && "node" in value ? nodeInWords(keyOf(value.node)) : typeof value === "object" && "dict" in value ? `{${value.dict.map(([key, each]) => `${key ?? "None"}: ${each ?? "None"}`).join(", ")}}` : typeof value === "object" && "set" in value ? `{${value.set.join(", ")}}` : isRow(value) ? `[${value.row.map((each) => each ?? "None").join(", ")}]` : isGrid(value) ? `[${value.grid.map((row) => `[${row.map((each) => each ?? "None").join(", ")}]`).join(", ")}]` : String(value));
 
 /** The steps to draw, from what was written down. */
 export function ownRun(asked: Asked, told: Told): OwnRun {
@@ -257,14 +259,15 @@ export function ownRun(asked: Asked, told: Told): OwnRun {
         said.push(isGrid(value) ? (rows.length === 1 ? `${name}[${rows[0]}] is now ${listed(value.grid[rows[0]!]!)}.` : `${name} changes.`) : isRow(value) ? `${name} is now ${listed(value.row)}.` : `${name} is now ${inWords(value, keyOf)}.`);
       }
     }
-    if (linked) for (const [id, key, links, height] of nodes) {
+    if (linked && run !== "heap") for (const [id, key, links, height] of nodes) {
       const was = old.find((node) => node[0] === id);
-      if (!met.has(id) && index) said.push(`There is a new node, ${key}.`);
+      if (!met.has(id) && index) said.push(`There is a new node, ${key === "None" ? "with None" : key}.`);
       met.add(id);
+      const of = (what: string) => (key === "None" ? `The ${what} of the node with None` : `${key}.${what}`);
       if (was) {
         if (was[1] !== key) said.push(`The key ${was[1]} is now ${key}.`);
-        links.forEach((to, i) => to !== was[2][i] && said.push(`${key}.${links.length === 1 ? "next" : i ? "right" : "left"} is now ${to === null ? "None" : keyOf(to)}.`));
-        if (was[3] !== height && run === "avl") said.push(`${key}.height is now ${height}.`);
+        links.forEach((to, i) => to !== was[2][i] && said.push(`${of(links.length === 1 ? "next" : i ? "right" : "left")} is now ${to === null ? "None" : typeof to === "string" ? `${to}, which isn't a node` : nodeInWords(keyOf(to))}.`));
+        if (was[3] !== height && run === "avl") said.push(`${of("height")} is now ${height}.`);
       }
     }
     if (note?.[0] === "call") said.push(`${calls > 1 ? "Calls " : ""}${fn}(${note.slice(1).flatMap((name) => (hidden.includes(name) || `${name}.slots` in now ? [name] : name in now ? [`${name} = ${inWords(now[name]!, keyOf)}`] : [])).join(", ")})${calls > 1 ? "" : " is called"}.`);
@@ -276,7 +279,7 @@ export function ownRun(asked: Asked, told: Told): OwnRun {
     const body = conditions[line];
     if (!said.length && next && body) said.push(next[0] >= body[0] && next[0] <= body[1] ? "That is true." : "That is false.");
     const names = Object.entries(now).filter(([name]) => !hidden.includes(name) && !slots.some((slot, s) => slot.name === name && drawn[s])).map(([name, value]) => ({ name, value: inWords(value, keyOf), isNew: isNews && name in news }));
-    nets.push({ now, nodes, marks: slots.flatMap(({ name }, s) => { const row = drawn[s]; return name === "heap" && row && !("down" in row) ? row.marks : []; }) });
+    nets.push({ now, nodes, marks: drawn.find((row): row is Row => row !== null && !("down" in row) && row.cells.join() === nodes.map(([, key]) => key).join())?.marks ?? [] });
     return { line: line - 1, say: said.join(" ") || "Nothing shown here changes.", drawn, names, calls, moved, doing };
   });
   netsOf(asked, nets)?.forEach((net, i) => (all[i]!.net = net));
@@ -301,7 +304,7 @@ export function inputRun(asked: Asked): OwnRun {
 
 /** Code the learner wrote, by algorithm, the latest last: as much as there is room to keep. */
 export type Codes = [Algorithm, string][];
-export const MOST_CODE = 5500;
+export const MOST_CODE = 4500;
 const MOST_KEPT = 20_000;
 export function codesIn(kept: unknown): Codes {
   return Array.isArray(kept) ? kept.filter((each): each is Codes[number] => Array.isArray(each) && typeof each[0] === "string" && Object.hasOwn(OWN, each[0]) && typeof each[1] === "string" && each[1].length <= MOST_CODE) : [];
