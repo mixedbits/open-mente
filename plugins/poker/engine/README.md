@@ -21,8 +21,9 @@ run, the plugin goes on without a solver. `./build.sh /path/to/GTOpen` builds al
 signature for local testing. Sign and notarize it through the release process
 before publishing the plugin. Windows remains unsigned.
 
-**Platform checks.** This revision was exercised on Apple silicon. The previous
-revision was also tested on ARM Linux, translated Intel Linux and under Wine.
+**Platform checks.** This revision was exercised on Apple silicon. CI runs the
+native solver check and the poker plugin's tests on Windows with `win32-x64/holdem.exe`.
+The previous revision was also tested on ARM Linux, translated Intel Linux and under Wine.
 Check the rebuilt binaries on those platforms before release.
 
 ## How good it is
