@@ -38,6 +38,15 @@ export function style(dark: boolean): string {
   .ask{font-weight:650;outline:none}
   .turn .options{justify-content:flex-start;align-content:flex-start;margin:8px 0}
   .options .quiet{border-color:transparent;color:${c.muted}}
+  .tray{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+  .tray button{box-sizing:border-box;min-width:46px;min-height:38px;padding:0 10px;border:1px solid ${c.edge};border-radius:9px;background:${c.tile};color:inherit;font:inherit;font-weight:650;cursor:pointer}
+  .tray button:hover{border-color:${c.litEdge}}
+  .tray [aria-pressed=true]{border-style:dashed;background:none;color:${c.muted}}
+  .turn .given{display:flex;flex-wrap:wrap;align-items:center;gap:5px;box-sizing:border-box;margin:6px 0 0;padding:7px 9px;border:1px solid ${c.line};border-radius:9px;background:${c.stage};color:${c.muted}}
+  .given b{min-width:18px;padding:3px 7px;border:1px solid ${c.litEdge};border-radius:6px;background:${c.lit};color:${c.text};font-weight:650;text-align:center}
+  .number{display:flex;align-items:center;gap:10px;font-weight:650}
+  .number input{width:6em;min-height:36px;box-sizing:border-box;padding:0 10px;border:1px solid ${c.edge};border-radius:9px;background:${c.tile};color:inherit;font:inherit}
+  .number input:focus-visible{outline:2px solid ${c.accent};outline-offset:2px}
   .turn .reply p{margin:0;padding:6px 10px;border-radius:9px;background:${c.done}}
   .turn .reply .bad{background:${c.badSoft}}
   .reply p:empty{display:none}
