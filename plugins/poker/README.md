@@ -153,13 +153,19 @@ seat B 80
 street turn B:b20 cards=2c7dJhQs
 ```
 
-A hand from the practice table has a code of about 40 tokens, which the tutor is told once the hand is over. A table is drawn from it alone,
+A hand from the practice table has a code of about 40 tokens. The tutor is told the open hand's block each turn, and a finished hand's code in the history; a table is drawn from it alone,
 so the hand isn't written out again (`src/code.ts`). It shows the opponent's cards only if the hand did:
 
 ```interactive
 kind: poker.table
 hand: holdem;200;AsKd;-;/Yp1.Op2.Yr6.Oc;QsJs3d/Ob8.Yf.Ou8.Ow12
 ```
+
+**The tutor points.** With a table open, the tutor writes the same rows with a `mark:` row naming up to 12
+seats, visible cards or `pot` (for a practice hand, the block it is told of). The rings light up on the
+learner's own table; **Show table** shows the reply's table instead. A marked table with no open match shows
+its own rings. For example, `hand: holdem;200;AsKd;-;/Yp1.Op2` and `mark: You As pot` circles that seat,
+card and the pot.
 
 ## Tools for lessons and tutoring
 
@@ -208,7 +214,8 @@ OPENMENTE_PLUGINS="$PWD/plugins/poker/dist" pnpm dev
 
 `pnpm --filter @openmente/plugin-poker test` checks the worker and lesson grammar.
 With Chromium installed for Playwright, run `node plugins/poker/scripts/browser.mjs`,
-`node plugins/poker/scripts/play.mjs` and `node plugins/poker/scripts/builder.mjs` from the root.
+`node plugins/poker/scripts/play.mjs`, `node plugins/poker/scripts/builder.mjs` and
+`node plugins/poker/scripts/point.mjs` from the root.
 
 ## Reproduce the data
 

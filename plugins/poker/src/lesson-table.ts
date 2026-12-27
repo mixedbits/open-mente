@@ -4,6 +4,7 @@ import { controlStyles, timeline, toggle } from "@openmente/simulation-sdk/contr
 import { replay } from "@openmente/simulation-sdk";
 import { draw } from "./motion.ts";
 import { presentation, type Hand } from "./table.ts";
+import { ME, standingOf, type Talker } from "./pointing.ts";
 
 export function replayTable(
   root: HTMLElement,
@@ -16,6 +17,8 @@ export function replayTable(
   playOn?: { canFrom(step: number): boolean; play(step: number): void },
   /** What stands under it. */
   under: HTMLElement[] = [],
+  /** Lets the tutor point at this table while it is open. */
+  talk?: Talker,
 ) {
   const cursor = replay(hand.frames.length, graded ? { step: hand.frames.length - 1 } : kept);
   root.innerHTML = `<style>
@@ -62,9 +65,11 @@ export function replayTable(
   }
   root.querySelector("main")!.append(...under);
   let drawn = -1;
+  let pointed: string[] = [];
+  const at = standingOf(hand);
   function update(keep: boolean) {
     onward.disabled = !playOn?.canFrom(cursor.index);
-    const { view, still } = presentation(hand, cursor.index, dark);
+    const { view, still } = presentation(hand, cursor.index, dark, pointed);
     // One step on is played out; a jump is just drawn.
     draw(board, still.svg, cursor.index !== drawn + 1 || matchMedia("(prefers-reduced-motion: reduce)").matches);
     drawn = cursor.index;
@@ -75,4 +80,16 @@ export function replayTable(
     if (keep && !graded) save(cursor.snapshot(), still.words);
   }
   update(false);
+  if (talk && !graded) {
+    const hear = (told: Parameters<Parameters<Talker["onTold"]>[0]>[0]): void => {
+      if (!board.isConnected) return;
+      if (told && "who" in told) talk.tell({ live: at, by: ME });
+      else if (told && "show" in told && told.at === at) {
+        pointed = told.show;
+        update(false);
+      }
+    };
+    talk.onTold(hear);
+    talk.tell({ live: at, by: ME });
+  }
 }

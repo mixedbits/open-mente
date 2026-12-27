@@ -50,12 +50,20 @@ export function readTable(text: string): Table {
   const script: string[] = [];
   let drill = false;
   let coded: string[] | undefined;
+  let mark: string | undefined;
+  const setMark = (value: string) => {
+    if (mark !== undefined) throw Error("Duplicate table field.");
+    const quoted = /^"(.*)"$/.exec(value.trim());
+    mark = (quoted ? quoted[1]! : value.trim()).replace(/"/g, "");
+    if (!mark) throw Error("A mark row needs a seat, a card or pot.");
+  };
   for (const raw of text.trim().split(/\r?\n/)) {
     const row = raw.trim();
     if (!row) continue;
-    const field = /^(kind|title|spot|hand)\s*:\s*(\S.*)$/i.exec(row);
+    const field = /^(kind|title|spot|hand|mark)\s*:\s*(\S.*)$/i.exec(row);
     if (field) {
       const name = field[1]!.toLowerCase();
+      if (name === "mark") { setMark(field[2]!); continue; }
       if (fields.has(name)) throw Error("Duplicate table field.");
       fields.add(name);
       if (name === "spot") {
@@ -63,18 +71,21 @@ export function readTable(text: string): Table {
         drill = true;
       }
       if (name === "hand") coded = rowsOf(field[2]!);
+    } else if (/^mark\s+/i.test(row)) {
+      setMark(row.replace(/^mark\s+/i, ""));
     } else {
-      if (!/^(game|pot|burn|seat|street)\s+\S/i.test(row)) throw Error("Use game, pot, burn, seat and street rows.");
+      if (!/^(game|pot|burn|seat|street)\s+\S/i.test(row)) throw Error("Use game, pot, burn, seat, street and mark rows.");
       // FigureFactory leaves out a row whose name has a capital.
       script.push(row.replace(/^\S+/, (name) => name.toLowerCase()));
     }
   }
   if (drill) {
-    if (script.length || coded) throw Error("The built-in exercise has a fixed setup.");
+    if (script.length || coded || mark !== undefined) throw Error("The built-in exercise has a fixed setup.");
     return { drill: true };
   }
   if (coded && script.length) throw Error("A hand given by its code has no other rows.");
-  return { drill: false, hand: figureData(["poker " + JSON.stringify(widget.title || "Poker"), ...(coded ?? script)].join("\n")) };
+  const rows = [...(coded ?? script), ...(mark !== undefined ? [`mark ${JSON.stringify(mark)}`] : [])];
+  return { drill: false, hand: figureData(["poker " + JSON.stringify(widget.title || "Poker"), ...rows].join("\n")) };
 }
 
 type Frame = Parsed["frames"][number];
@@ -90,7 +101,7 @@ export function buttonAt(svg: string, isButton: boolean): string {
   return (before + after.slice(0, end) + found + after.slice(end)).replace("You (dealer)", "You").replace(/Opponent, /, "Opponent (dealer), ");
 }
 
-function drawFrame(opening: string, game: Hand["game"], chosen: Frame, dark: boolean) {
+function drawFrame(opening: string, game: Hand["game"], chosen: Frame, dark: boolean, marks: readonly string[] = []) {
   const instance = createFigures({
     kinds: [
       {
@@ -98,7 +109,8 @@ function drawFrame(opening: string, game: Hand["game"], chosen: Frame, dark: boo
         steps: () => undefined,
         draw(data, setting) {
           // Only draw the selected snapshot. A complete SVG replay would contain future cards.
-          return poker.draw({ ...data, game, frames: [chosen] }, setting);
+          const all = [...new Set([...((data as { mark?: readonly string[] }).mark ?? []), ...marks])];
+          return poker.draw({ ...data, game, frames: [chosen], mark: all } as Parameters<typeof poker.draw>[0], setting);
         },
       },
     ],
@@ -106,14 +118,15 @@ function drawFrame(opening: string, game: Hand["game"], chosen: Frame, dark: boo
   return instance.renderFigure(opening, { maxWidth: 560, theme: dark ? "dark" : "light" });
 }
 
-export function presentation({ opening, game, frames, title, isTheirButton }: Hand, index: number, dark = false) {
+export function presentation({ opening, game, frames, title, isTheirButton, mark }: Hand, index: number, dark = false, marks: readonly string[] = []) {
+  const all = [...new Set([...(mark ?? []), ...marks])];
   return figureAt(frames, index, {
     draw: (frame) => {
-      const drawn = drawFrame(opening, game, frame, dark);
+      const drawn = drawFrame(opening, game, frame, dark, marks);
       return drawn.ok ? { ...drawn, svg: buttonAt(drawn.svg, !isTheirButton) } : drawn;
     },
     project: (frame, step) => visible(game, frame, step),
-    describe: (view) => title + ". " + describe(view),
+    describe: (view) => title + ". " + describe(view) + (all.length ? `. Marked: ${all.join(" ")}.` : ""),
   });
 }
 
