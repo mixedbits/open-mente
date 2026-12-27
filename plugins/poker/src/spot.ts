@@ -1,8 +1,10 @@
+import { GAMES, hasBoard, type Game } from "./games.ts";
 import type { Move, Seat, Start } from "./rules.ts";
 import { readTable, type Hand } from "./table.ts";
 
 /** A step of a recorded hand that can be played on from. */
 export interface Spot {
+  game: Game;
   start: Start;
   /** The learner's seat, then the opponent's, as the table names them. */
   names: [string, string];
@@ -29,11 +31,12 @@ function streetsOf(block: string): { name: string; words: string[] }[] {
   });
 }
 
-/** Two players left in a Hold'em hand, one of them to act, and the learner's cards known: otherwise undefined. */
+/** Two players left in a hand with a board, one of them to act, and the learner's cards known: otherwise undefined. */
 export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | undefined {
   const frame = hand.frames[index];
+  const game = hand.game;
   // Chips that were in the pot from the start have no moves behind them to go by.
-  if (!frame || hand.game !== "holdem" || hand.frames[0]!.pot) return undefined;
+  if (!frame || !hasBoard(game) || hand.frames[0]!.pot) return undefined;
   const left = frame.seats.filter((seat) => !seat.folded);
   const all = streetsOf(hand.block);
   const steps = [undefined, ...all.flatMap(({ name, words }, street) => [undefined, ...words].map((word) => ({ name, street, word })))];
@@ -91,7 +94,8 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
   if (!acting?.stack) return undefined;
   const resting = left.find((seat) => seat !== acting)!;
   if (!resting.stack && resting.paid <= acting.paid) return undefined;
-  const knows = (seat: typeof acting) => seat.cards.length === 2 && !seat.cards.includes("??");
+  const { dealt } = GAMES[game];
+  const knows = (seat: typeof acting) => seat.cards.length === dealt && !seat.cards.includes("??");
   const learner = prefixOnly ? acting : [acting, resting].find(knows);
   if (!learner || frame.board.includes("??")) return undefined;
   const opponent = learner === acting ? resting : acting;
@@ -115,6 +119,7 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
   });
   if (back) streets.at(-1)!.words.push(`${seats[over!].id}:u${back}`);
   return {
+    game,
     start: {
       street,
       board: [...frame.board],

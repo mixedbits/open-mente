@@ -91,9 +91,16 @@ function shuffled(from: readonly string[]): string[] {
   return cards;
 }
 /** A lesson's hand from one of its steps: the opponent's cards and those to come are dealt anew. */
-function freshFrom({ isButton, start, hand, shown }: Spot): Deal {
+function freshFrom({ game, isButton, start, hand, shown }: Spot): Deal {
+  const { dealt } = GAMES[game];
   const rest = shuffled(deck.filter((card) => !shown.includes(card)));
-  return { game: "holdem", isButton, cards: [...hand, ...rest.slice(0, 2), ...start.board, ...rest.slice(2, 7 - start.board.length)], log: [], start };
+  return {
+    game,
+    isButton,
+    cards: [...hand, ...rest.slice(0, dealt), ...start.board, ...rest.slice(dealt, dealt + 5 - start.board.length)],
+    log: [],
+    start,
+  };
 }
 const spotOf = ({ from }: Session) => (from ? readSpot(from.block, from.step) : undefined);
 const viewOf = (deal: Deal, state: State, seat: Seat): View => ({ seat, hand: handOf(deal, state, seat), thrown: thrown(deal, state, seat), state });
@@ -232,7 +239,8 @@ export function restore(kept: unknown): Session {
   const [stakes, next] = [s.deal.stakes, s.stakes].map((each) => (each === undefined ? undefined : stakesIn(each)));
   const deal: Deal = { game, isButton, cards, log, ...(spot ? { start: spot.start } : {}), ...(stakes ? { stakes } : {}) };
   const state = played(deal);
-  if (spot && (game !== "holdem" || spot.isButton !== isButton || [...spot.hand, ...spot.start.board].some((card, i) => card !== cards[i < 2 ? i : i + 2]))) throw Error("This table can't be read any more.");
+  const { dealt } = GAMES[game];
+  if (spot && (spot.game !== game || spot.isButton !== isButton || [...spot.hand, ...spot.start.board].some((card, i) => card !== cards[i < dealt ? i : i + dealt]))) throw Error("This table can't be read any more.");
   if (!state || state.toAct === 1) throw Error("This table can't be read any more.");
   // A table kept before its hands were has no session yet.
   const isKept = isText(s.session, 12) && /^[a-z0-9]+$/.test(s.session) && Number.isInteger(s.dealt) && s.dealt > 0;

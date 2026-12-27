@@ -89,14 +89,35 @@ test("called all in, there is nothing left to decide", () => {
   const { start, isButton } = at('kind: poker.table\nseat A 2\nseat B 100 AsKd\nstreet pre "A:p1 B:p2"', 3)!;
   expect(played({ game: "holdem", isButton, cards: sample(next, deck, 9), log: ["c"], start })!.end?.isShown).toBe(true);
 });
-test("no playing on without the learner's cards, in another game, or once it is over", () => {
+test("no playing on without the learner's cards, in a game without a board, or once it is over", () => {
   const hand = (rows: string) => "kind: poker.table\n" + rows;
   expect(at(hand('seat A 100\nseat B 100\nstreet pre "A:p1 B:p2"'), 3)).toBeUndefined();
-  expect(at(hand('game omaha\nseat A 100 AsKdQh2c\nseat B 100\nstreet pre "A:p1 B:p2"'), 3)).toBeUndefined();
+  expect(at(hand('game 27\nseat A 100 AsKdQh2c3d\nseat B 100\nstreet deal "A:p5 B:p10"'), 3)).toBeUndefined();
   expect(at(hand('seat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:f B:w3"'), 4)).toBeUndefined();
   expect(at(hand('seat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2 A:f B:w3"'), 5)).toBeUndefined();
   expect(at(hand('seat A 100 AsKd\nseat B 100\nstreet pre "A:p1 B:p2"'), 3)!.start.toAct).toBe(0);
   expect(ask({ action: "from", block: three, step: 5 })).toBeNull();
+});
+test("Omaha and Omaha Hi/Lo alone are played on from a step, redealing only hidden cards", () => {
+  for (const [game, blind, bet] of [["omaha", 1, 10], ["omaha8", 5, 10]] as const) {
+    const block = `kind: poker.table\ngame ${game}\nseat A 500 AsKdQhJc\nseat B 500\nstreet pre "A:p${blind} B:p${blind * 2} A:c B:k"\nstreet flop "B:b${bet}" cards=2c7dJh`;
+    const table = readTable(block);
+    if (table.drill) throw Error();
+    const step = table.hand.frames.findIndex((frame) => frame.action.startsWith("B · Bets"));
+    const spot = spotAt(table.hand, step)!;
+    expect(spot.game).toBe(game);
+    expect(spot.hand).toEqual(["As", "Kd", "Qh", "Jc"]);
+    expect(spot.start.board).toEqual(["2c", "7d", "Jh"]);
+    const reply = ask({ action: "from", block, step })!;
+    expect(reply.game.game).toBe(game);
+    expect(reply.game.deal.cards.slice(0, 4)).toEqual(["As", "Kd", "Qh", "Jc"]);
+    expect(reply.game.deal.cards.slice(-5).slice(0, 3)).toEqual(["2c", "7d", "Jh"]);
+    expect(new Set(reply.game.deal.cards).size).toBe(13);
+    expect(reply.can).toBeTruthy();
+    const move = reply.can!.call ? "c" : "k";
+    const next = ask({ action: move, state: JSON.parse(JSON.stringify(reply.game)) as Session })!;
+    expect(next.game.deal.game).toBe(game);
+  }
 });
 
 test("played on to the end from a lesson's hand, it can always be drawn, and shows no dealt card early", () => {
@@ -123,6 +144,25 @@ test("played on to the end from a lesson's hand, it can always be drawn, and sho
     }
   }
 }, 30_000);
+test("an Omaha hand played on to its end keeps hidden cards out of the table and words", () => {
+  const block = 'kind: poker.table\ngame omaha\nseat A 200 AsKdQhJc\nseat B 200\nstreet pre "A:p1 B:p2 A:r6 B:c"\nstreet flop "B:b10" cards=2c7dJh';
+  let reply = ask({ action: "from", block, step: 7 })!;
+  for (let moves = 0; moves < 12; moves++) {
+    const table = readTable(reply.block);
+    if (table.drill) throw Error();
+    const { cards } = reply.game.deal;
+    const known = [...cards.slice(0, 4), ...table.hand.frames.at(-1)!.board];
+    if (!/opponent showed/.test(reply.words)) for (const card of cards) if (!known.includes(card)) expect(reply.block + reply.words).not.toMatch(new RegExp(`${card}(?![a-z])`));
+    expect(new Set(cards).size).toBe(13);
+    if (!reply.can) break;
+    reply = ask({ action: some(played(reply.game.deal)!), state: JSON.parse(JSON.stringify(reply.game)) as Session })!;
+  }
+  expect(reply.words).toContain("Playing on from step");
+  if (!reply.can) {
+    const end = readTable(reply.block);
+    if (!end.drill) expect(end.hand.frames.at(-1)!.pot).toBe(0);
+  }
+}, 20_000);
 test("a save of another hand, or one that was changed, is refused", () => {
   const { game } = ask({ action: "from", block: three, step: 12 })!;
   expect(ask({ action: "resume", state: game })!.game).toEqual(game);
