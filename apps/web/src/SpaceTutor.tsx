@@ -579,6 +579,10 @@ export function SpaceTutor({
   const mayChange = mayAskForChange ? pricedNow(changeOffer, asked) : null;
   /** A question that may change the copy waits for its cost to be read for these words. */
   const canSend = !mayAskForChange || read.now;
+  /** Read the document open whole, or in parts (RT9): what a question costs is then read again. */
+  const chooseReads = (whole: boolean) => {
+    if (current) api.chooseSpaceReads(slug, current.sourceId, whole).then(onAnswered).catch((e: Error) => setError(e.message));
+  };
   const sent = who ? sentNote(who, ask?.reads ?? "parts") : "";
   const empty = messages !== null && messages.length === 0 && !waiting && !stopped;
 
@@ -763,7 +767,7 @@ export function SpaceTutor({
         />
       )}
       {/* Above the box too: the cache's note comes and goes after a reply (TI1). */}
-      {who && ask && (current?.scanPages ? <p className="hint copy-reads" title="A scan has no text. Each question sends a picture of the page you're on, if the tutor's model can see pictures.">Sees the page on screen</p> : <CopyReads ask={ask} />)}
+      {who && ask && (current?.scanPages ? <p className="hint copy-reads" title="A scan has no text. Each question sends a picture of the page you're on, if the tutor's model can see pictures.">Sees the page on screen</p> : <CopyReads ask={ask} onChoose={current ? chooseReads : undefined} />)}
       <form
         className="tutor-ask"
         onSubmit={(e) => {
@@ -1086,16 +1090,24 @@ export function cachedText(cached: SpaceAsk["cached"]): string | null {
 }
 
 /** The panel's line on what the tutor reads of the document open (RT1), and whether the copy is cached. */
-export function CopyReads({ ask }: { ask: Pick<SpaceAsk, "reads" | "cached"> }) {
+export function CopyReads({ ask, onChoose }: { ask: Pick<SpaceAsk, "reads" | "cached" | "choice">; /** A long document can be read whole or in parts (RT9). */ onChoose?: ((whole: boolean) => void) | undefined }) {
   const whole = ask.reads === "whole";
   const title = whole
     ? "Each question sends this copy whole, with its map, and the space's other copies while they fit."
-    : "This copy is too long to send whole: each question sends its map, the section you're reading, the sections you name and the passages your words pick.";
+    : `This copy is ${ask.choice ? "long" : "too long to send whole"}: each question sends its map, the section you're reading, the sections you name and the passages your words pick.`;
   const cached = whole ? cachedText(ask.cached) : null;
   return (
     <p className="hint copy-reads" title={title}>
       {whole ? "Reads the whole copy" : "Reads the parts you ask about"}
       {cached && ` · ${cached}`}
+      {ask.choice && onChoose && (
+        <>
+          {" · "}
+          <button type="button" className="link" title={whole ? "Costs less: each question sends only the parts it needs." : `For questions about all of it. Each question then sends about ${ask.choice.tokens.toLocaleString("en-US")} tokens; its cost is shown beside Ask.`} onClick={() => onChoose(!whole)}>
+            {whole ? "Read only the parts" : "Read the whole document"}
+          </button>
+        </>
+      )}
     </p>
   );
 }

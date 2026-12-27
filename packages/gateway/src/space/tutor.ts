@@ -322,6 +322,9 @@ interface PageShown {
   seen: boolean;
 }
 
+/** With a long document read in parts (RT9): what to say when a question needs all of it. */
+const WHOLE_HINT = 'You have only these parts of the document. If the question needs more of it (a summary of the whole, a comparison across it, whether it says something anywhere), answer what these parts support, don\'t say the rest isn\'t in the document, and add one sentence: they can press "Read the whole document" above the question box and ask again.';
+
 /** What is said above the passages picked for this question. */
 function passagesHeading(reads: TutorCopy["reads"], count: number, none: boolean): string {
   if (reads === "whole") return count ? "More passages, for this question:" : "";
@@ -393,10 +396,12 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   const pageTokens = tokensOf(pagePart);
   if (pagePart) passages.push({ id: here!.sourceId, title: copy.open!.title, where: `page ${pageShown!.page}`, passage: pagePart, page: pageShown!.page });
   const readingAt = copy.open && here?.block != null ? sectionAt(copy.open, here.block) : null;
+  let named: number[] = [];
   if (copy.reads === "parts" && copy.open) {
     // Too long to send whole: the section being read and the sections the question names.
     const open = copy.open;
-    const wanted = [...new Set([...(readingAt === null ? [] : [readingAt]), ...namedSections(input.question ?? "", open)])];
+    named = namedSections(input.question ?? "", open);
+    const wanted = [...new Set([...(readingAt === null ? [] : [readingAt]), ...named])];
     const share = Math.floor(Math.max(0, copy.sectionsTokens - pageTokens) / Math.max(1, wanted.length));
     if (share > 0) for (const i of wanted) passages.push({ id: open.id, title: open.title, where: open.sections[i]!.heading, passage: sectionPart(open.sections[i]!.text, share) });
   }
@@ -415,6 +420,11 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   // sent whole: the tutor is told so and shown how the document begins, which is what a question about the whole of it needs.
   const none = copy.reads === "parts" && passages.length === 0 && !(copy.open && isScanCopy(copy.open));
   if (none) for (const h of openingPassages(store, goal.id, PASSAGES)) passages.push({ id: h.id, title: h.title, where: where(h.where), passage: h.passage });
+  // Only what is on screen went with it: a question about the document as a whole needs how it begins too.
+  else if (copy.reads === "parts" && copy.open && selection === null && picked === 0 && named.length === 0) {
+    const begins = openingPassages(store, goal.id, Infinity).filter((h) => h.id === copy.open!.id && !passages.some((p) => p.passage === h.passage));
+    for (const h of begins.slice(0, room)) passages.push({ id: h.id, title: h.title, where: where(h.where), passage: h.passage });
+  }
 
   const before = spaceMessages(store, goal.id).slice(-HISTORY);
   const level = DEPTH_INFO[goal.depth ?? "conversational"];
@@ -432,6 +442,7 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
     "",
     passagesHeading(copy.reads, passages.length - copy.passages.length, none),
     ...passages.slice(copy.passages.length).map((p, k) => fenced(p, copy.passages.length + k)),
+    ...(copy.reads === "parts" && copy.choice ? ["", WHOLE_HINT] : []),
     "",
     ...(input.explain
       ? [

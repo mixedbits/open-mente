@@ -20,6 +20,15 @@ describe("the line on what the tutor reads", () => {
     expect(html).toContain("too long to send whole");
   });
 
+  it("offers to read a long document whole, or in parts again, and no choice where there is none", () => {
+    const parts = renderToStaticMarkup(<CopyReads ask={{ reads: "parts", cached: null, choice: { tokens: 74_000 } }} onChoose={() => {}} />);
+    expect(parts).toContain(">Read the whole document</button>");
+    expect(parts).toContain("about 74,000 tokens");
+    expect(parts).not.toContain("too long");
+    expect(renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: { tokens: 74_000 } }} onChoose={() => {}} />)).toContain(">Read only the parts</button>");
+    expect(renderToStaticMarkup(<CopyReads ask={{ reads: "whole", cached: null, choice: null }} onChoose={() => {}} />)).not.toContain("<button");
+  });
+
   it("says nothing of the cache when the copy isn't in it", () => {
     expect(cachedText(null)).toBeNull();
     expect(cachedText({ tokens: 900, until: "2026-12-17T12:05:00.000Z" })).toBe("Copy cached: about 900 tokens at the cached price");

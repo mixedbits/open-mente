@@ -17,7 +17,7 @@ import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, orderMaterial, planningChar
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
-import { billedTokens, cachedUntil, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
+import { billedTokens, cachedUntil, chooseWhole, copyTokenLimit, tokensOf, tutorCopy, writesCache, type TutorCopy } from "../space/copy.ts";
 import { DRAWING_OUTPUT_TOKENS, figureLooks, quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { writeGoalWorkspace } from "../workspace/write.ts";
@@ -110,14 +110,14 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  * conversation with the tutor beside the document — GET it, POST a question, DELETE to start over; `POST …/tutor/archive`: put it away and begin a new one (AR3); `GET`,
  * `POST` and `DELETE` of `…/tutor/archive/:at`: read one put away, go on with it, delete it), and
  * `GET /api/goals/:id/space/ask?open=<sourceId>` (RT1: what a question about the open document costs, and how it reads it;
- * RT7: and **Sources** on an answer), and `POST /api/goals/:id/space/tutor/:message/sources` (RT7); a reply's change to
+ * RT7: and **Sources** on an answer), `POST /api/goals/:id/space/reads` (RT9: a long document read whole, or in parts), and `POST /api/goals/:id/space/tutor/:message/sources` (RT7); a reply's change to
  * the copy (RT6): `POST …/tutor/:message/change` (made as priced) and `…/undo`. A question and a change are turns the
  * gateway runs to the end whatever the page does (JB1): `GET …/tutor/turn` (the one under way, or the last that failed),
  * `GET …/tutor/turns/:id` (its events so far and the rest, as server-sent events), `POST …/tutor/stop` (Stop).
  * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
-  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/order|\/tutor|\/tutor\/turn|\/tutor\/stop|\/goals|\/ask)?$/.exec(path);
+  const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/order|\/tutor|\/tutor\/turn|\/tutor\/stop|\/goals|\/ask|\/reads)?$/.exec(path);
   const turn = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/turns\/(\d+)$/.exec(path);
   const check = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/(check|change|undo)$/.exec(path);
   const sources = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/sources$/.exec(path);
@@ -181,6 +181,7 @@ async function handleOneSpace(ctx: SpaceContext, method: string, goalId: string,
   else if (sub === "/material" && method === "POST") await addMaterial(ctx, goal);
   else if (sub === "/order" && method === "POST") await reorderMaterial(ctx, goal);
   else if (sub === "/ask" && method === "GET") await sendAskEstimate(ctx, goal);
+  else if (sub === "/reads" && method === "POST") await chooseReads(ctx, goal);
   else if (sub === "/tutor" && method === "GET") sendTutorMessages(ctx, goal);
   else if (sub === "/tutor" && method === "DELETE") await clearTutorMessages(ctx, goal);
   else if (sub === "/tutor" && method === "POST") await askTheTutor(ctx, goal);
@@ -565,7 +566,14 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
   const [estimate, drawing, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, withDrawing(part))), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
   const cached = until === null ? null : { tokens: copyTokens, until: new Date(until).toISOString() };
-  sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, cached } });
+  sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, choice: copy.choice, cached } });
+}
+
+/** POST /space/reads { sourceId, whole } — whether the tutor is sent a long document whole with each question, or its parts (RT9). No model is called. */
+async function chooseReads({ store, req, res }: SpaceContext, goal: Goal): Promise<void> {
+  const { sourceId, whole } = z.strictObject({ sourceId: z.number().int(), whole: z.boolean() }).parse(await readJsonBody(req));
+  chooseWhole(store, goal.id, sourceId, whole);
+  sendJson(res, 200, { whole });
 }
 
 // /space/tutor — the conversation beside the document. A question's passages are found on this

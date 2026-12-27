@@ -175,10 +175,14 @@ export interface SpaceAsk {
   model: string;
   local: boolean;
   reads: "whole" | "parts";
+  /** The document is long, and is sent whole or in parts as the learner chooses (RT9): about how many tokens it is whole. */
+  choice?: { tokens: number } | null;
   cached: { tokens: number; until: string } | null;
 }
 export const getSpaceAsk = (slug: string, open: number | null) =>
   call<{ ask: SpaceAsk | null }>(`/api/goals/${encodeURIComponent(slug)}/space/ask${open === null ? "" : `?open=${open}`}`).then((r) => r.ask);
+/** Have the tutor sent a long document whole with each question, or only the parts a question needs (RT9). */
+export const chooseSpaceReads = (slug: string, sourceId: number, whole: boolean) => send<{ whole: boolean }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/reads`, { sourceId, whole });
 const tutorPath = (slug: string) => `/api/goals/${encodeURIComponent(slug)}/space/tutor`;
 export const getSpaceTutor = (slug: string) => call<{ messages: SpaceMessage[] }>(tutorPath(slug)).then((r) => r.messages);
 /** Ask the tutor: a question, a selected passage to ask about, or a passage to have explained simply. Returns the two new turns. */
