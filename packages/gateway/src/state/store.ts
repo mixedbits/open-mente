@@ -11,6 +11,7 @@ import type { StoreContext } from "./store/context.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import * as learners from "./store/learners.ts";
 import * as sameAs from "./store/same-as.ts";
+import * as folders from "./store/folders.ts";
 import * as goals from "./store/goals.ts";
 import * as subgoals from "./store/subgoals.ts";
 import * as concepts from "./store/concepts.ts";
@@ -204,6 +205,11 @@ export class Store {
   createSubgoal(conceptId: string, context: string | null): Goal {
     return subgoals.createSubgoal(this.#ctx, conceptId, context);
   }
+
+  listGoalFolders() { return folders.listGoalFolders(this.#ctx); }
+  saveGoalFolder(name: string, id?: string) { return folders.saveGoalFolder(this.#ctx, name, id); }
+  moveGoal(goalId: string, folderId: string | null) { folders.moveGoal(this.#ctx, goalId, folderId); }
+  deleteGoalFolder(id: string) { folders.deleteGoalFolder(this.#ctx, id); }
 
   /** The goals of the learner being shown (none before anyone is set up). */
   listGoals(): Goal[] {

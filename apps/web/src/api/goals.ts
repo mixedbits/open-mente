@@ -31,6 +31,7 @@ export interface Goal extends Required<Omit<GoalInput, "grade">> {
   slug: string;
   /** A topic's own goal (H2): the concept of the goal above that it expands. */
   parentConceptId?: string | null;
+  folderId?: string;
   /** A research space (RS1): the goal owns its material, and its path is planned from it. */
   space?: boolean;
   /** How deeply you chose to understand a space's material. */
@@ -216,3 +217,10 @@ export const deleteGoal = (slug: string) =>
     if (!res.ok) throw new ApiError(data.message ?? `Request failed (${res.status}).`);
     return data;
   });
+
+export interface GoalFolder { id: string; name: string }
+export const listGoalFolders = () => call<{ folders: GoalFolder[] }>("/api/goal-folders").then(r => r.folders);
+export const createGoalFolder = (name: string) => sendAs<{ folder: GoalFolder }>("POST", "/api/goal-folders", { name }).then(r => r.folder);
+export const renameGoalFolder = (id: string, name: string) => sendAs<{ folder: GoalFolder }>("PATCH", `/api/goal-folders/${encodeURIComponent(id)}`, { name }).then(r => r.folder);
+export const deleteGoalFolder = (id: string) => sendAs<{ ok: true }>("DELETE", `/api/goal-folders/${encodeURIComponent(id)}`, {});
+export const moveGoal = (id: string, folderId: string | null) => sendAs<{ ok: true }>("PUT", `/api/goals/${encodeURIComponent(id)}/folder`, { folderId });

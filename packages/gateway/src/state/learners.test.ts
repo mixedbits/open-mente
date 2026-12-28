@@ -220,6 +220,8 @@ describe("a database from before learners", () => {
       expect(others).toEqual([]);
       expect(ada).toMatchObject({ name: "Ada", language: "en-US", timezone: "America/Chicago", grade: null, current: true, slots: [{ weekday: 2, start: "19:00", minutes: 60 }] });
       expect(old.listGoals().map((g) => [g.slug, g.learnerId])).toEqual([["linear-algebra", ada!.id]]);
+      expect(old.listGoalFolders()).toEqual([]);
+      expect(old.getGoal("g1").folderId).toBeUndefined();
       expect(old.concepts("g1").map((c) => c.title)).toEqual(["Vectors"]); // nothing under the goal was lost
       for (const table of ["standing", "transcript_facts", "notebooks", "model_calls", "slots"]) {
         expect(old.db.all(`SELECT DISTINCT learner_id FROM ${table}`), table).toEqual([{ learner_id: ada!.id }]);
@@ -261,5 +263,91 @@ describe("a database from before learners", () => {
   it("with nobody set up yet, stays empty until a profile is saved", () => {
     expect(store.listLearners()).toEqual([]);
     expect(store.db.get("SELECT name FROM sqlite_master WHERE name = 'profile'")).toBeUndefined();
+  });
+});
+
+describe("goal folders (GF1)", () => {
+  it("persists membership and removes folders without touching study data", () => {
+    const { fractions, halves } = two();
+    const before = store.getGoal(fractions.id);
+    expect(before.folderId).toBeUndefined();
+    const folder = store.saveGoalFolder("  Math  ");
+    expect(folder.name).toBe("Math");
+    store.moveGoal(fractions.id, folder.id);
+    store.close();
+    store = new Store(statePath(home), () => NOW);
+    expect(store.listGoals()[0]?.folderId).toBe(folder.id);
+    expect(() =>
+      store.db.tx(() => {
+        store.deleteGoalFolder(folder.id);
+        throw Error("abort");
+      }),
+    ).toThrow("abort");
+    expect(store.listGoalFolders()).toEqual([folder]);
+    expect(store.getGoal(fractions.id).folderId).toBe(folder.id);
+    store.deleteGoalFolder(folder.id);
+    expect(store.getGoal(fractions.id)).toEqual(before);
+    expect(store.concepts(fractions.id).map((c) => c.id)).toContain(halves);
+  });
+
+  it("keeps subgoals together, clears stale membership and excludes spaces", () => {
+    const { fractions, halves } = two();
+    const folder = store.saveGoalFolder("Math");
+    const child = store.createSubgoal(halves, null);
+    store.moveGoal(fractions.id, folder.id);
+    expect(store.getGoal(child.id).folderId).toBeUndefined();
+    expect(() => store.moveGoal(child.id, folder.id)).toThrow(/top-level/);
+    const space = store.createGoal(goal("Research"));
+    store.db.run("UPDATE goals SET space = 1 WHERE id = ?", space.id);
+    expect(() => store.moveGoal(space.id, folder.id)).toThrow(/top-level/);
+    const parent = store.createGoal(goal("Arithmetic"));
+    store.db.run("UPDATE goals SET parent_goal_id = ? WHERE id = ?", parent.id, fractions.id);
+    expect(store.getGoal(fractions.id).folderId).toBeUndefined();
+  });
+
+  it("isolates folder names, reads and writes across learners", () => {
+    const { ada, algebra, fractions } = two();
+    const theirs = store.saveGoalFolder("École");
+    expect(() => store.saveGoalFolder(" e\u0301COLE ")).toThrow(/already/);
+    expect(() => store.moveGoal(algebra.id, theirs.id)).toThrow(/not found/);
+    store.switchLearner(ada.id);
+    expect(store.listGoalFolders()).toEqual([]);
+    const own = store.saveGoalFolder("École");
+    expect(() => store.moveGoal(algebra.id, theirs.id)).toThrow(/not found/);
+    expect(() => store.moveGoal(fractions.id, null)).toThrow(/not found/);
+    expect(() => store.saveGoalFolder("New", theirs.id)).toThrow(/not found/);
+    expect(() => store.deleteGoalFolder(theirs.id)).toThrow(/not found/);
+    expect(store.listGoalFolders()).toEqual([own]);
+  });
+
+  it("creates, lists, renames, moves, unfiles and deletes via the gateway", async () => {
+    const { fractions } = two();
+    const server = createGateway({ token: TEST_TOKEN, home, store, streamer: {} as never });
+    const base = `http://127.0.0.1:${await listen(server, 0)}/api`;
+    const send = (method: string, path: string, body?: unknown) =>
+      fetch(base + path, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    try {
+      for (const name of ["   ", "x".repeat(81), "a\nb", "a\u0085b", "a\u2028b", "a\u2029b"])
+        expect((await send("POST", "/goal-folders", { name })).status).toBe(400);
+      const add = async (name: string) => (await (await send("POST", "/goal-folders", { name })).json()).folder;
+      const a = await add("Math");
+      const b = await add("Science");
+      expect((await send("PATCH", "/goal-folders/" + b.id, { name: "math" })).status).toBe(409);
+      expect((await send("PATCH", "/goal-folders/" + b.id, { name: "Art" })).status).toBe(200);
+      expect(await (await send("GET", "/goal-folders")).json()).toEqual({ folders: [{ id: b.id, name: "Art" }, a] });
+      const path = "/goals/" + fractions.id + "/folder";
+      for (const folderId of [a.id, b.id, null]) {
+        expect((await send("PUT", path, { folderId })).status).toBe(200);
+        expect((await (await send("GET", "/goals")).json()).goals[0].folderId ?? null).toBe(folderId);
+      }
+      expect((await send("DELETE", "/goal-folders/" + a.id)).status).toBe(200);
+      expect((await send("PUT", path, { folderId: a.id })).status).toBe(404);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
