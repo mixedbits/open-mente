@@ -97,11 +97,16 @@ in the words or the picture.
 
 ## Build a hand
 
-**Build a hand**, beside Stakes and Hands, sets up a hand the learner saw, on TV for example: Hold’em, Omaha or Omaha Hi/Lo, with two to
-nine players listed from the button on, their stacks, and the cards that were seen. Then each move is tapped in at the table, and
-the board cards are picked as they come. Only what the rules allow is offered: whose turn it is, the least and the most that may be bet,
-side pots and split pots are worked out (`src/build.ts`). When a hand is shown down without its cards known, the table asks for them,
-and if nobody showed, for who won.
+**Build a hand**, beside Stakes and Hands, sets up a hand the learner saw, on TV for example: Texas Hold’em, Omaha,
+Omaha Hi/Lo, Seven-Card Stud, Seven-Card Stud Hi/Lo or 2–7 Triple Draw, with two to nine players (two to eight in Stud
+and 2–7) listed from the button on—or in seat order in Stud—their stacks, and the cards that were seen. In Stud the
+three starting cards are two down and then the up card, with `??` for a down card not seen. Then each move is tapped in
+at the table: the board cards as they come, each Stud player’s next card (with `??` for one not seen), or each 2–7
+player’s discards and replacements. Only what the rules allow is offered: whose turn it is, the least and the most
+that may be bet, side pots and split pots are worked out (`src/build.ts`). In Stud the lowest upcard brings it in and
+the best showing hand opens each later street; when an unknown upcard hides who opens, the table asks. When a hand is
+shown down without its cards known, the table asks for them—only the cards still unknown—and if nobody showed, for
+who won.
 
 **Go over it** steps through the finished hand, and the tutor is told the step shown. **Play from here** works as under a lesson's hand.
 The hand is kept after every move, so one that isn't finished can be gone on with, and a finished one changed. The table draws eight

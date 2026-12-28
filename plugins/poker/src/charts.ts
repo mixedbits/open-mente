@@ -7,15 +7,10 @@ export type Chart = { positions: string[]; hands: string[]; entries: Record<stri
 // Draft order starts at the button, solver order starts left of the big blind.
 // Use the actual draft, since the picture can omit one of nine players.
 export function chart(draft: Draft) {
-  const {
-    game,
-    seats,
-    blinds: [small, big],
-    ante,
-    log,
-  } = draft;
+  const { game, seats, blinds, ante, log } = draft;
   const n = seats.length;
-  if (game !== "holdem" || n < 3 || n > 9 || ante || small * 2 !== big || seats.some((s) => s.stack !== big * 100)) return;
+  if (game !== "holdem" || !blinds || n < 3 || n > 9 || ante || blinds[0] * 2 !== blinds[1] || seats.some((s) => s.stack !== blinds[1] * 100)) return;
+  const [small, big] = blinds;
   const actor = log.length;
   if (actor >= n) return;
   const opened = log.findIndex((m) => m !== "f");

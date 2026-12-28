@@ -167,6 +167,178 @@ describe("a hand the learner builds", () => {
     for (const junk of [null, 3, {}, { game: "stud" }, { ...draft({}), log: [7] }]) expect(build(junk)).toMatchObject({ error: expect.any(String) });
   });
 
+  const stud = (more: Partial<Draft>): Draft => ({ ...draft({ game: "stud", ante: 2, bringIn: 4, bets: [10, 20] }), blinds: undefined, ...more });
+  const twentySeven = (more: Partial<Draft>): Draft => draft({ game: "27", blinds: [5, 10], ante: 0, ...more });
+
+  test("Stud: the lowest upcard brings it in, and the cards showing decide who acts", () => {
+    const hand = stud({ seats: seats(["A", 500, "AsAd7c"], ["B", 500, "KsKh3h"], ["C", 500, "QsQd9c"]) });
+    // B's three brings it in; C acts first.
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 2, call: 4, pot: 10, raise: { min: 10, max: 10, isBet: false } });
+    hand.log.push("c");
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 0, call: 4, pot: 14 });
+    hand.log.push("c");
+    // Everyone called the bring-in, so the bring-in player has no further action.
+    expect(built(hand).next).toEqual({ does: "deal", street: "fourth", seats: [0, 1, 2] });
+    hand.log.push("+5dKc9d");
+    // C shows a pair of nines, which opens ahead of B's king high.
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 2, call: 0, pot: 18, raise: { min: 10, max: 10, isBet: true } });
+    hand.log.push("r10", "c", "c");
+    expect(built(hand).next).toEqual({ does: "deal", street: "fifth", seats: [0, 1, 2] });
+  });
+
+  test("Stud Hi/Lo: high and low share the pot, and the table can be read back", () => {
+    const hand = stud({
+      game: "stud8",
+      seats: seats(["A", 500, "As2c3d"], ["B", 500, "KhKdKs"]),
+      // A brings it in, B calls; B pairs on fourth and keeps betting; A makes a low.
+      log: ["c", "+4sKc", "r10", "c", "+5hQh", "r20", "c", "+7cQs", "r20", "c", "+8d2s", "r20", "c"],
+    });
+    const { next, end, block, frames } = built(hand);
+    expect(next).toEqual({ does: "done", result: expect.stringMatching(/^B wins 76 for the high hand with four of a kind\. A wins 76 for the low hand with .*5-4-3-2-A\.$/) });
+    expect(end).toEqual({ A: 500, B: 500 });
+    expect(block).toContain("game stud8");
+    expect(block).toContain('street show "B:h76 A:l76"');
+    expect(frames.at(-1)!.pot).toBe(0);
+    // The same cards without a low: B takes the whole pot.
+    expect(built({ ...hand, game: "stud" }).end).toEqual({ A: 424, B: 576 });
+  });
+
+  test("Stud: unknown later cards are asked for, and who acts first when an upcard is unknown", () => {
+    const hand = stud({ seats: seats(["A", 500, "AsKd4c"], ["B", 500, "????9s"]) });
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 1, call: 4 });
+    hand.log.push("c");
+    expect(built(hand).next).toEqual({ does: "deal", street: "fourth", seats: [0, 1] });
+    hand.log.push("+5d??");
+    // B's unknown upcard could be the best showing hand, so the builder asks.
+    expect(built(hand).next).toEqual({ does: "first", seats: [0, 1] });
+    hand.log.push("~1", "k", "k");
+    expect(built(hand).next).toEqual({ does: "deal", street: "fifth", seats: [0, 1] });
+    hand.log.push("+6h7h");
+    expect(built(hand).next).toEqual({ does: "first", seats: [0, 1] });
+    hand.log.push("~1", "k", "k");
+    expect(built(hand).next).toEqual({ does: "deal", street: "sixth", seats: [0, 1] });
+    hand.log.push("+2c3d");
+    expect(built(hand).next).toEqual({ does: "first", seats: [0, 1] });
+    hand.log.push("~1", "k", "k");
+    expect(built(hand).next).toEqual({ does: "deal", street: "seventh", seats: [0, 1] });
+    hand.log.push("+8s??");
+    expect(built(hand).next).toEqual({ does: "first", seats: [0, 1] });
+    hand.log.push("~1", "k", "k");
+    expect(built(hand).next).toEqual({ does: "show", seat: 1, missing: [0, 1, 3, 6] });
+    const before = built(hand);
+    expect(before.block).toContain("????9s");
+    expect(before.block).not.toContain("AcAd");
+    hand.seats[1]!.shown = "AcAd9sQd7h3d5c";
+    const after = built(hand);
+    expect(after.next).toEqual({ does: "done", result: expect.stringContaining("B wins 12") });
+    expect(after.end).toEqual({ A: 494, B: 506 });
+    expect(after.block).toContain('deal="B:AcAd9sQd7h3d5c"');
+  });
+
+  test("Stud: an unknown seventh card doesn't change who acts, and only the missing card is asked for", () => {
+    const hand = stud({
+      seats: seats(["A", 500, "AsKd4c"], ["B", 500, "QhJd9s"]),
+      log: ["c", "+5d6h", "k", "k", "+7c2s", "k", "k", "+8d3h", "k", "k", "+Th??"],
+    });
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 1 });
+    hand.log.push("k", "k");
+    expect(built(hand).next).toEqual({ does: "show", seat: 1, missing: [6] });
+    hand.seats[1]!.shown = "QhJd9s6h2s3h4h";
+    const { next, block } = built(hand);
+    expect(next).toMatchObject({ does: "done" });
+    expect(block).toContain('street show');
+    expect(block).toContain('deal="B:QhJd9s6h2s3h4h"');
+  });
+
+  test("2–7: draws go round from the left of the button, replacements make the hand", () => {
+    const hand = twentySeven({ seats: seats(["A", 500, "2c3d4h5s9c"], ["B", 500, "2h3c4d6s8c"]) });
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 0, call: 5, pot: 15, raise: { min: 20, max: 20, isBet: false } });
+    hand.log.push("c");
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 1, call: 0, pot: 20 });
+    hand.log.push("k");
+    expect(built(hand).next).toEqual({ does: "draw", seat: 1, street: "draw1", cards: ["2h", "3c", "4d", "6s", "8c"] });
+    hand.log.push("d");
+    expect(built(hand).next).toEqual({ does: "draw", seat: 0, street: "draw1", cards: ["2c", "3d", "4h", "5s", "9c"] });
+    hand.log.push("d5:7c");
+    expect(built(hand).next).toMatchObject({ does: "move", seat: 1, call: 0, pot: 20, raise: { min: 10, max: 10, isBet: true } });
+    expect(built(hand).block).toContain('street draw1');
+    expect(built(hand).block).toContain('deal="A:5:7c B:0"');
+    hand.log.push("k", "k", "d", "d", "k", "k", "d", "d", "k", "k");
+    const { next, end, block } = built(hand);
+    expect(next).toEqual({ does: "done", result: "A wins 20 with 7-5-4-3-2." });
+    expect(end).toEqual({ A: 510, B: 490 });
+    expect(block).toContain('street draw3');
+    expect(block).toContain('deal="A:0 B:0"');
+  });
+
+  test("2–7: three players draw in order, and a full draw with unknown cards is asked for", () => {
+    const three = twentySeven({ seats: seats(["A", 500, "2c3d4h5s9c"], ["B", 500, "2h3c4d6s8c"], ["C", 500, "2s3h4s6c8d"]) });
+    for (const move of ["c", "c", "k"]) three.log.push(move);
+    expect(built(three).next).toMatchObject({ does: "draw", seat: 1, street: "draw1" });
+    three.log.push("d", "d", "d");
+    expect(built(three).next).toMatchObject({ does: "move", seat: 1, call: 0 });
+
+    const hand = twentySeven({ seats: seats(["A", 500, "2c3d4h5s??"], ["B", 500]), log: ["c", "k", "d", "d"] });
+    // Both check every street and stand pat, until the unknown cards are asked for.
+    for (let i = 0; i < 40; i++) {
+      const { next } = built(hand);
+      if (next.does === "move") hand.log.push(next.call ? "c" : "k");
+      else if (next.does === "draw") hand.log.push("d");
+      else break;
+    }
+    expect(built(hand).next).toEqual({ does: "show", seat: 0, missing: [4] });
+    hand.seats[0]!.shown = "2c3d4h5s7c";
+    expect(built(hand).next).toEqual({ does: "show", seat: 1, missing: [0, 1, 2, 3, 4] });
+    hand.seats[1]!.shown = "2h3c4d6s8c";
+    const { next, end, block } = built(hand);
+    expect(next).toEqual({ does: "done", result: "A wins 20 with 7-5-4-3-2." });
+    expect(end).toEqual({ A: 510, B: 490 });
+    expect(block).toContain('deal="A:2c3d4h5s7c B:2h3c4d6s8c"');
+  });
+
+  test("2–7: a side pot goes to the best of those in it", () => {
+    const hand = twentySeven({
+      seats: seats(["A", 100, "2c3d4h6s8c"], ["B", 100, "2h3c4d6h9c"], ["C", 15, "2s3h4s5h7c"]),
+      log: ["r20", "c", "c", "d", "d", "d", "k", "k", "d", "d", "d", "k", "k", "d", "d", "d", "k", "k"],
+    });
+    const { next, end } = built(hand);
+    expect(next).toEqual({ does: "done", result: "C wins 45 with 7-5-4-3-2. A wins 10 with 8-6-4-3-2." });
+    expect(end).toEqual({ A: 90, B: 80, C: 45 });
+  });
+
+  test("Stud and 2–7: what the rules don't allow isn't taken, and wrong setups are refused", () => {
+    const studHand = stud({ seats: seats(["A", 500, "AsKd4c"], ["B", 500, "????9s"]), log: ["c", "+5d??", "k"] });
+    const kept = built(studHand);
+    // The unknown upcard needs who acts first before any move.
+    expect(kept.draft!.log).toEqual(["c", "+5d??"]);
+    expect(kept.next).toEqual({ does: "first", seats: [0, 1] });
+    // A duplicate card or the wrong number of cards ends the deal there.
+    expect(built({ ...studHand, log: ["c", "+5d5d"] }).draft!.log).toEqual(["c"]);
+    expect(built({ ...studHand, log: ["c", "+5d"] }).draft!.log).toEqual(["c"]);
+
+    const draw = twentySeven({ seats: seats(["A", 500, "2c3d4h5s7c"], ["B", 500, "2h3c4d6s8c"]), log: ["c", "k", "d", "d5:2c"] });
+    expect(built(draw).draft!.log).toEqual(["c", "k", "d"]);
+    expect(built(draw).next).toMatchObject({ does: "draw", seat: 0 });
+    for (const bad of ["d11:3h", "d6:3h", "d5:3h3h", "d4:3d"]) {
+      expect(built({ ...draw, log: ["c", "k", "d", bad] }).draft!.log).toEqual(["c", "k", "d"]);
+    }
+  });
+
+  test("says what is wrong with a Stud or 2–7 setup", () => {
+    const okSeats = seats(["A", 500, "AsAd4c"], ["B", 500, "KsKh3h"]);
+    for (const [hand, error] of [
+      [stud({ seats: seats(["A", 500], ["B", 500, "KsKh3h"]) }), "3 cards"],
+      [stud({ seats: seats(["A", 500, "AsAd??"], ["B", 500, "KsKh3h"]) }), "third one face up"],
+      [stud({ seats: okSeats, bringIn: 0 }), "bring-in"],
+      [stud({ seats: okSeats, bringIn: 20 }), "bring-in"],
+      [stud({ seats: okSeats, bets: [20, 10] }), "bets"],
+      [stud({ seats: seats(...Array.from({ length: 9 }, (_, i): [string, number, string] => [`P${i}`, 500, "AsKd4c"])) }), "two to 8"],
+      [twentySeven({ seats: seats(...Array.from({ length: 9 }, (_, i): [string, number] => [`P${i}`, 500])) }), "two to 8"],
+      [twentySeven({ blinds: [20, 10] }), "blinds"],
+      [draft({ seats: seats(["A", 100, "As"], ["B", 100]) }), "needs 2 cards"],
+    ] as [Partial<Draft>, string][]) expect(build(hand)).toMatchObject({ error: expect.stringContaining(error) });
+  });
+
   test("is asked for by the frame", () => {
     expect(answer({ method: "ask", kind: "table", data: { action: "build", hand: draft({}) } } as never)).toMatchObject({ next: { does: "move", seat: 0 } });
   });
