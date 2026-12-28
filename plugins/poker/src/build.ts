@@ -502,20 +502,22 @@ export function rowsOf(draft: Draft): { rows: string[]; out: number } {
     for (const { collapse, out, quiet } of tries) {
       const kept = seats.map((_, i) => i).filter((i) => !out.includes(i));
       if (kept.length < 2 || kept.length > AT_THE_TABLE || (!collapse && out.length)) continue;
-      const uniform = kept.length ? antes[kept[0]!]! : 0;
-      const collapsing =
-        collapse &&
-        uniform > 0 &&
-        kept.every((seat) => antes[seat] === uniform && seats[seat]!.stack > uniform) &&
-        sum(antes) <= MOST_CHIPS;
+      const sharedAnte = draft.ante ?? 0;
+      const shared = kept.filter((seat) => seats[seat]!.stack > sharedAnte && antes[seat] === sharedAnte && sharedAnte > 0);
+      const allIn = kept.filter((seat) => seats[seat]!.stack <= sharedAnte && antes[seat] === seats[seat]!.stack);
+      const individual = new Set(allIn);
+      const collapsing = collapse && shared.length >= 2 && shared.length + allIn.length === kept.length;
       if (collapse && !collapsing && !out.length) continue;
       // A long hand shows the shared antes as one action, marked for the table reader so the real starting
-      // stacks stay as they were and the one action still pays every seat's ante.
-      const anteSeat = kept[0]!;
-      const totalAntes = collapsing ? sum(antes) : 0;
+      // stacks stay as they were and the one action still pays every shared seat's ante. Someone all in for
+      // the ante keeps their own ante action.
+      const anteSeat = shared[0]!;
+      const totalAntes = collapsing ? sum(antes.filter((_, seat) => !individual.has(seat))) : 0;
       const anteWords: Word[] = [];
-      if (collapsing) anteWords.push([anteSeat, `a${totalAntes}`]);
-      else for (const seat of kept) if (antes[seat]! > 0) anteWords.push([seat, `a${antes[seat]!}`]);
+      if (collapsing) {
+        anteWords.push([anteSeat, `a${totalAntes}`]);
+        for (const seat of kept) if (individual.has(seat)) anteWords.push([seat, `a${antes[seat]!}`]);
+      } else for (const seat of kept) if (antes[seat]! > 0) anteWords.push([seat, `a${antes[seat]!}`]);
       const streetWords: Word[][] = words.map((street, i) => {
         const shown = street.filter(([seat]) => !out.includes(seat));
         if (quiet && shown.length && shown.every(([, word]) => word === "k")) return i ? [] : anteWords;
@@ -526,7 +528,7 @@ export function rowsOf(draft: Draft): { rows: string[]; out: number } {
       if (steps > MOST_STEPS) continue;
       const rows = [
         `game ${game}`,
-        ...(collapsing ? [`ante ${uniform}`] : []),
+        ...(collapsing ? [`ante ${sharedAnte}`] : []),
         ...seats.flatMap(({ name, stack, cards }, i) => (out.includes(i) ? [] : [`seat ${name} ${stack}${cards ? ` ${cards}` : ""}`])),
         ...streetWords.map((street, i) => {
           const details = stud
