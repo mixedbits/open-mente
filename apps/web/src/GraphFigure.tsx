@@ -3,10 +3,12 @@ import { COLOURS, figure } from "./graphPlot.ts";
 import { readGraphBlock, type GraphBlock } from "./graphBlock.ts";
 import { budget } from "./graphSafe.ts";
 import { InlineText } from "./MathText.tsx";
+import { graphFileName, graphModebarConfig } from "./graphPicture.ts";
 
 type PlotlyLib = {
   react: (el: HTMLElement, data: unknown[], layout: Record<string, unknown>, config: Record<string, unknown>) => Promise<unknown>;
   purge: (el: HTMLElement) => void;
+  downloadImage: (el: HTMLElement, opts: { format: "png"; filename: string; width?: number; height?: number }) => Promise<unknown>;
 };
 let plotly: Promise<PlotlyLib> | null = null;
 /** The plotting library is large: loaded the first time a graph is drawn (the Graph tool loads the same one). */
@@ -54,6 +56,9 @@ export function GraphCaption({ spec }: { spec: GraphBlock }) {
           </li>
         ))}
       </ul>
+      {spec.items.filter((i) => i.parsed.graph.kind === "curve" && i.parsed.graph.area).map((i, k) => (
+        <span key={k} className="graph-area-said"><InlineText text={i.parsed.says} /></span>
+      ))}
       {spec.kind === "space" && <span className="hint">Drag the picture to turn it.</span>}
       {spec.left.length > 0 && (
         <span className="hint">
@@ -77,6 +82,8 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
 }) {
   const plot = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   // Light or dark: drawn again in the theme's colors when the computer changes over.
   const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
@@ -149,10 +156,10 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
       .catch(() => live && fail());
     const draw = async (P: PlotlyLib) => {
         const { state, timed } = budget(BUDGET_MS);
-        const { data, layout } = figure(spec, timed, { ink: css("--fg", "#1f1a12"), grid: css("--line-strong", "#d6cdbf") }, { margin: { l: 44, r: 12, t: 12, b: 40 } });
+        const { data, layout } = figure(spec, timed, { ink: css("--fg", "#1f1a12"), grid: css("--line-strong", "#d6cdbf") }, { margin: { l: 44, r: 12, t: 32, b: 40 } });
         if (state.over) return void fail();
         try {
-          await P.react(el, data, layout, { displayModeBar: false, responsive: true });
+          await P.react(el, data, layout, graphModebarConfig(spec.title));
         } catch {
           if (live) fail();
         }
@@ -171,9 +178,28 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
   }, []);
 
   if (spec === null || failed) return <pre><code>{block}</code></pre>;
+  const fileName = graphFileName(spec?.title) + ".png";
+  const savePicture = async () => {
+    const el = plot.current;
+    if (!el || saving || !plotly) return;
+    setSaving(true);
+    try {
+      const P = await plotly;
+      await P.downloadImage(el, { format: "png", filename: graphFileName(spec?.title), width: 1200, height: 800 });
+      setSavedNote(fileName);
+    } catch {
+      setSavedNote(null);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <figure className="graph-figure" data-kind={spec?.kind ?? "plane"}>
       <div ref={plot} className="graph-figure-plot" role="img" aria-label={spec ? `Graph of ${spec.items.map((i) => i.text).join("; ")}` : "Graph"} />
+      <div className="graph-figure-tools">
+        <button type="button" className="btn ghost small" disabled={!spec || saving} onClick={() => void savePicture()}>{saving ? "Saving…" : "Save PNG"}</button>
+        <span className="hint" role="status">{savedNote ? `Saved ${savedNote} in your Downloads folder.` : "The camera in the top-right corner (or Save PNG) downloads into your Downloads folder."}</span>
+      </div>
       {spec && <GraphCaption spec={spec} />}
     </figure>
   );

@@ -14,9 +14,10 @@ import { budget } from "./graphSafe.ts";
 import { cursorSaid, keyOnGraph, marks, pointSaid, type Cursor, type Traceable, type View } from "./graphReadOff.ts";
 import { describeCurves } from "./graphDescribe.ts";
 import { InlineText, MathText } from "./MathText.tsx";
+import { graphModebarConfig } from "./graphPicture.ts";
 
 /** A few to start from. */
-const EXAMPLES = ["y = x^2 - 3x + 1", "y = x^2\ny = 2x - 1", "y = sin(x) / x", "lim x->2 (x^2 - 4)/(x - 2)", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)", "y = a*sin(b*x)"];
+const EXAMPLES = ["y = x^2 - 3x + 1", "y = x^2\ny = 2x - 1", "y = sin(x) / x", "area under sin(x) from 0 to pi", "lim x->2 (x^2 - 4)/(x - 2)", "x^2 + y^2 = 9", "r = 1 + cos(theta)", "z = sin(x) * cos(y)", "x^2 + y^2 + z^2 = 4", "a = 2\ny = a * exp(-x^2)", "y = a*sin(b*x)"];
 
 type PlotlyLib = {
   react: (el: HTMLElement, data: unknown[], layout: Record<string, unknown>, config: Record<string, unknown>) => Promise<unknown>;
@@ -31,7 +32,7 @@ type PlotElement = HTMLDivElement & {
   layout?: { xaxis?: { range?: [number, number] }; yaxis?: { range?: [number, number] } };
 };
 /** What the plot is given besides its data and layout. Scrolling (or a trackpad's pinch) zooms (GC2). */
-const CONFIG = { displaylogo: false, responsive: true, scrollZoom: true, modeBarButtonsToRemove: ["sendDataToCloud", "lasso2d", "select2d"] };
+const CONFIG = { ...graphModebarConfig(), modeBarButtonsToRemove: ["sendDataToCloud", "editInChartStudio", "lasso2d", "select2d"] };
 /** How long working out one drawing may take, and reading its key points (GC7): past it, it stops with a message. */
 const DRAW_MS = 3000;
 const POINTS_MS = 1000;

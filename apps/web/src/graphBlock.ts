@@ -1,4 +1,5 @@
 import { limitOf, readGraph, type Parsed, type Range } from "./graph.ts";
+import { integralOf } from "./graphCalculus.ts";
 
 /**
  * A graph a tutor (or a lesson's writer) asked for: a fenced block of functions the page draws on one
@@ -158,7 +159,7 @@ export function readGraphBlock(src: string): GraphBlock | null {
     const polar = /^r\s*(?:\(\s*theta\s*\))?\s*=/.test(line);
     const named = /^([A-Za-z])\s*\(\s*([A-Za-z])\s*\)\s*=/.exec(line);
     const letters = lettersOf(named ? line.slice(named[0].length) : line);
-    const own = (l: string) => l === "e" || l === named?.[2] || (polar ? l === "r" : /^[xyz]$/.test(l));
+    const own = (l: string) => l === "e" || l === named?.[2] || l === integralOf(line)?.variable || (polar ? l === "r" : /^[xyz]$/.test(l));
     const free = letters.filter((l) => !own(l));
     let closed: Map<string, string> | null = new Map();
     for (const l of new Set(free)) {
@@ -169,12 +170,20 @@ export function readGraphBlock(src: string): GraphBlock | null {
       }
       closed.set(l, v);
     }
+    const integral = integralOf(line);
+    // An area under a curve: plain body in its one variable (or values given for letters) and numeric ends.
+    const areaBody = integral?.body.replace(/^\$+|\$+$/g, "").replace(/\s*d([a-z])$/, "") ?? "";
+    const areaFrom = integral?.from.replace(/^\$+|\$+$/g, "") ?? "";
+    const areaTo = integral?.to.replace(/^\$+|\$+$/g, "") ?? "";
+    const areaAllowed = !!integral && /^[a-z]$/.test(integral.variable) && plainEquation(areaBody) && end(areaFrom) !== null && end(areaTo) !== null;
     const usable = closed !== null && !(polar && letters.some((l) => /^[xyz]$/.test(l)));
-    if (usable && items.length < FUNCTIONS_MAX && tried < TRIED_MAX && performance.now() - started < READ_LIMIT.ms && plainEquation(line) && !limitOf(line)) {
+    const lineOk = plainEquation(line) && !limitOf(line);
+    if (usable && items.length < FUNCTIONS_MAX && tried < TRIED_MAX && performance.now() - started < READ_LIMIT.ms && (integral ? areaAllowed : lineOk)) {
       tried++;
       try {
         // Each letter's value written out in numbers: what a value is built on is taken where that value was written.
-        parsed = readGraph([...[...closed!].map(([l, v]) => `${l} = ${v}`), line].join("\n"));
+        const readLine = integral ? `integral ${areaBody} from ${areaFrom} to ${areaTo}` : line;
+        parsed = readGraph([...[...closed!].map(([l, v]) => `${l} = ${v}`), readLine].join("\n"));
       } catch {
         // Not something that can be drawn.
       }
@@ -191,5 +200,14 @@ export function readGraphBlock(src: string): GraphBlock | null {
   let volumes = 0;
   const same = items.filter((i) => (of(i.parsed) === kind && (i.parsed.graph.kind !== "implicit3" || ++volumes <= IMPLICIT3_MAX)) || (left.push(i.text), false));
   if (same.length === 0) return null;
-  return { title, range, ranged, kind, items: same, left: left.slice(0, 6).map((l) => l.slice(0, 80)) };
+  let viewRange = range;
+  if (!ranged && kind === "plane") {
+    const areas = same.map((i) => i.parsed.graph).filter((g): g is Extract<typeof g, { kind: "curve" }> & { area: NonNullable<Extract<typeof g, { kind: "curve" }>["area"]> } => g.kind === "curve" && !!g.area).map((g) => g.area);
+    if (areas.length) {
+      const min = Math.min(...areas.map((a) => a.from)), max = Math.max(...areas.map((a) => a.to));
+      const pad = (max - min || 1) * 0.3;
+      viewRange = { min: min - pad, max: max + pad };
+    }
+  }
+  return { title, range: viewRange, ranged, kind, items: same, left: left.slice(0, 6).map((l) => l.slice(0, 80)) };
 }

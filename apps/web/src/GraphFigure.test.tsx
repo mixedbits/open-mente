@@ -16,4 +16,11 @@ describe("a graph's caption", () => {
   it("keeps a plain title as it is", () => {
     expect(caption("A parabola and its tangent")).toContain("<strong>A parabola and its tangent</strong>");
   });
+
+  it("says the value of an integral under the graph", () => {
+    const html = renderToStaticMarkup(<GraphCaption spec={readGraphBlock("integral x^2 from 0 to 2")!} />);
+    expect(html).toContain("graph-area-said");
+    expect(html).toContain("The area under");
+    expect(html).toContain("is 2.6667");
+  });
 });
