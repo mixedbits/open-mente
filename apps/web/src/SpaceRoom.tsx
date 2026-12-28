@@ -11,7 +11,7 @@ import { usePageSaved } from "./SaveFromWindow.tsx";
 import { Sketchbook, type DrawnEntry, type SketchLink } from "./Sketchbook.tsx";
 import { replyElementId, SpaceTutor, type TutorRequest } from "./SpaceTutor.tsx";
 import { SpaceGoals } from "./SpaceGoals.tsx";
-import { SpaceMaterials } from "./SpaceMaterials.tsx";
+import { MaterialSwitch, SpaceMaterials } from "./SpaceMaterials.tsx";
 
 /** What each tool beside the document is called. */
 const TOOL_NAMES = { tutor: "Ask the tutor", notebook: "Notes", sketchbook: "Sketchbook", goals: "Goals" } as const;
@@ -234,10 +234,7 @@ export function SpaceRoom({
             {/* Only the material open shows; Switch lists them all, to open another, remove one or reorder them. */}
             {/* Nothing open that is listed (one removed, opened from an old citation): the list shows, to pick another. */}
             {several && !switching && current && (
-              <div className="contents-current">
-                <span className="contents-title">{current.title}</span>
-                <button type="button" className="btn ghost small" aria-expanded={false} onClick={() => setSwitching(true)}>Switch ({view.material.length}) ▾</button>
-              </div>
+              <MaterialSwitch title={current.title} count={view.material.length} onExpand={() => setSwitching(true)} />
             )}
             {several && (switching || !current) && (
               <>

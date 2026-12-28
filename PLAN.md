@@ -14,7 +14,7 @@ See the [live pull request list](https://github.com/mixedbits/open-mente/pulls).
 
 ## MVP roadmap
 
-See [milestone history](PLAN-HISTORY.md#milestones) for completed dependencies and retired proposals.
+See [milestone history](PLAN-HISTORY.md#milestones) for completed dependencies, research space improvements (RS6–RS8) and retired proposals.
 
 | # | Milestone | Demo | Status | PR |
 |---|---|---|---|---|

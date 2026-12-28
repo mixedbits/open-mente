@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { landing, moved } from "./SpaceMaterials.tsx";
+import { renderToStaticMarkup } from "react-dom/server";
+import { landing, MaterialSwitch, moved } from "./SpaceMaterials.tsx";
 
 describe("a space's materials put in another order", () => {
   it("moves one up or down, and leaves the list it was given", () => {
@@ -23,4 +24,10 @@ describe("a space's materials put in another order", () => {
     expect(landing(rows, 1, 31)).toBe(2);
     expect(landing(rows, 1, -31)).toBe(0);
   });
+});
+
+it("puts the current title and resource count inside one disclosure button", () => {
+  const html = renderToStaticMarkup(<MaterialSwitch title="Chapter one" count={3} onExpand={() => {}} />);
+  expect(html.match(/<button/g)).toHaveLength(1);
+  expect(html).toMatch(/^<button [^>]*aria-expanded="false"[^>]*>.*>Chapter one<.*Switch \(3\).*<\/button>$/);
 });
