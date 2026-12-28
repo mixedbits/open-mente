@@ -97,6 +97,20 @@ try {
     assert.equal(game.hands, 0);
     assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
   }
+  // A failed opponent change restores the picker and can be retried.
+  isDown = true;
+  const failedSaves = (await saves()).length;
+  await frame.getByRole("radio", { name: "Adaptive" }).check();
+  await frame.getByRole("button", { name: "Try again" }).waitFor();
+  assert.equal((await saves()).length, failedSaves);
+  await difficulty.click();
+  assert(await frame.getByRole("radio", { name: "Standard" }).isChecked());
+  assert(await frame.getByRole("radio", { name: "Adaptive" }).isEnabled());
+  isDown = false;
+  await frame.getByRole("button", { name: "Try again" }).click();
+  await frame.getByText("Opponent · Adaptive").waitFor();
+  await ready();
+  await level("Standard");
   await difficulty.click();
 
   // The slider and its shortcuts set the raise; they send nothing.
