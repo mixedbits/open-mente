@@ -27,14 +27,14 @@ const logicalSeat = (deal: MultiDeal, seat: number): MultiSeat => ((deal.button 
 const seatsOf = (players: number): MultiSeat[] => Array.from({ length: players }, (_, i) => i as MultiSeat);
 
 /** A draft for the builder's rules, whose seats run from the button on. */
-function draftOf(deal: MultiDeal): Draft {
+function draftOf(deal: MultiDeal, stacks?: readonly number[]): Draft {
   const { stack, forced } = sizesOf("holdem", deal.stakes);
   const names = multiNames(deal.players);
   const seats = seatsOf(deal.players).map((offset) => {
     const seat = ((deal.button + offset) % deal.players) as MultiSeat;
     return {
       name: names[seat]!,
-      stack,
+      stack: stacks?.[seat] ?? stack,
       cards: deal.cards.slice(seat * 2, seat * 2 + 2).join(""),
     };
   });
@@ -67,14 +67,19 @@ export interface MultiState {
   liveOpponents: number;
 }
 
-/** Replays the stored actions with boards dealt from the stored cards; undefined if any move is illegal. */
-export function multiState(deal: MultiDeal): MultiState | undefined {
+/**
+ * Replays the stored actions with boards dealt from the stored cards; undefined if any move is illegal.
+ * Starting chips by logical seat may be passed for tests that need unequal stacks; the usual stack is used when left out.
+ */
+export function multiState(deal: MultiDeal, stacks?: readonly number[]): MultiState | undefined {
   if (!isMultiDeal(deal) || deal.game !== "holdem") return undefined;
   const count = deal.players;
   if (deal.button !== undefined && !seatsOf(count).includes(deal.button)) return undefined;
   if (deal.cards.length !== multiCards(count)) return undefined;
   if ("stacks" in deal) return undefined;
-  const draft = draftOf(deal);
+  if (stacks !== undefined && (stacks.length !== count || stacks.some((chips) => !Number.isInteger(chips) || chips <= 0)))
+    return undefined;
+  const draft = draftOf(deal, stacks);
   const actions: MultiAction[] = [];
   let boardUsed = 0;
   const sync = () => {
@@ -116,6 +121,7 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
   for (const seat of res.folded) folded.add(logicalSeat(deal, seat));
   const liveOpponents = seatsOf(count).filter((seat) => seat !== 0 && !folded.has(seat)).length;
   const { stack } = sizesOf("holdem", deal.stakes);
+  const start = stacks?.[0] ?? stack;
   const can: Legal | undefined =
     next.does === "move" && toAct === 0
       ? { call: next.call, ...(next.raise ? { raise: { min: next.raise.min, max: next.raise.max } } : {}) }
@@ -135,7 +141,7 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
     pot: next.does === "move" ? next.pot : 0,
     top: res.paid?.length ? Math.max(...res.paid) : 0,
     all: next.does === "move" && next.raise ? next.raise.all : 0,
-    net: done ? res.stacks[you]! - stack : 0,
+    net: done ? res.stacks[you]! - start : 0,
     folded,
     liveOpponents,
   };

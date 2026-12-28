@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { answer } from "./answer.ts";
 import { codeOf, rowsOf } from "./code.ts";
 import { deck } from "./equity.ts";
-import { multiCoach, multiDecide, multiNames, multiState, multiTable, multiView, type MultiDeal, type MultiSeat } from "./multi.ts";
+import { multiCoach, multiDecide, multiKnown, multiNames, multiState, multiTable, multiView, type MultiDeal, type MultiSeat } from "./multi.ts";
 import { practice, restore, seen, type Session } from "./practice.ts";
 import { readTable } from "./table.ts";
 
@@ -72,6 +72,35 @@ test("an all-in three-handed hand pays the pot to its best hand and replays", ()
   expect(read.hand.frames.at(-1)!.seats.map((seat) => seat.stack)).toEqual([600, 0, 0]);
   expect(table.block).toMatch(/street show "You:w600"/);
   expect(table.block).toMatch(/deal="[^"]*Opp1:KsKd[^"]*Opp2:QsQd/);
+  expect(codeOf(table.block).startsWith("holdem3;")).toBe(true);
+});
+
+test("a short all-in builds a main pot and a side pot with the button wrapped, and each is paid to its best hand", () => {
+  // Equal starting stacks cannot make side pots: every live all-in player has put in the same total.
+  // Opp2 is the button (draft seat 0); You (seat 1) are the short small blind, Opp1 (seat 2) the big blind.
+  const sideCards = "As Ad Ks Kd Qs Qd 2c 7h 9d 3c 4h".split(" ");
+  const hand = deal(["c", "r50", "c", "c", "r100", "c", "k", "k", "k", "k"], { cards: sideCards, button: 2, isButton: false });
+  const info = multiState(hand, [50, 200, 300])!;
+  expect(info.done).toBe(true);
+  expect(info.net).toBe(100);
+  expect(info.res.stacks).toEqual([150, 150, 250]);
+  expect(info.res.awards).toEqual([[1, "w150"], [2, "w200"]]);
+  expect(multiKnown(info).winners).toEqual([
+    { name: "You", chips: 150 },
+    { name: "Opp1", chips: 200 },
+  ]);
+  const table = multiTable(hand, info)!;
+  const read = readTable(table.block);
+  if (read.drill) throw Error();
+  expect(read.hand.frames).toHaveLength(table.steps);
+  expect(read.hand.frames.at(-1)!.pot).toBe(0);
+  expect(read.hand.frames.at(-1)!.seats.map((seat) => [seat.id, seat.stack])).toEqual([
+    ["Opp2", 150],
+    ["You", 150],
+    ["Opp1", 250],
+  ]);
+  expect(table.block).toMatch(/street show "You:w150 Opp1:w200"/);
+  expect(table.block).toMatch(/deal="Opp2:QsQd Opp1:KsKd"/);
   expect(codeOf(table.block).startsWith("holdem3;")).toBe(true);
 });
 
@@ -219,6 +248,8 @@ test("a three-handed decision can be taken back with the same cards, and bad sav
     expect(() => restore(bad)).toThrow();
   const oldStacks = { ...threeDeal(0), stacks: [200, 200, 200] };
   expect(multiState(oldStacks)).toBeUndefined();
+  expect(multiState(threeDeal(0), [200, 200])).toBeUndefined();
+  expect(multiState(threeDeal(0), [200, 200, 0])).toBeUndefined();
 });
 
 test("GTO study is unavailable with three players, and other games stay heads-up", () => {
@@ -378,6 +409,38 @@ test("four to six players split an all-in pot between tied best hands, and every
   ]);
   expect(table.block).toMatch(/street show "Opp1:w400 Opp2:w400"/);
   expect(table.block).toMatch(/deal="Opp1:AhKd Opp2:AdQd Opp3:KsQs"/);
+  expect(codeOf(table.block).startsWith("holdem4;")).toBe(true);
+});
+
+test("four to six players split side pots to their best hands, and every seat settles", () => {
+  // You 50, Opp2 100, Opp1 and Opp3 200: Opp2 wins the main and first side pot, Opp1 the second.
+  const cardsNow = ["Ks", "Kd", "Qs", "Qd", "As", "Ad", "7c", "2h", "Jc", "9c", "4d", "3h", "8s"];
+  const hand: MultiDeal = {
+    game: "holdem",
+    isButton: true,
+    players: 4,
+    button: 0,
+    cards: cardsNow,
+    log: ["r200", "c", "c", "c"],
+  };
+  const info = multiState(hand, [50, 200, 100, 200])!;
+  expect(info.done).toBe(true);
+  expect(info.net).toBe(-50);
+  expect(info.res.stacks).toEqual([0, 200, 350, 0]);
+  expect(info.res.awards).toEqual([[2, "w200"], [2, "w150"], [1, "w200"]]);
+  const table = multiTable(hand, info)!;
+  const read = readTable(table.block);
+  if (read.drill) throw Error();
+  expect(read.hand.frames).toHaveLength(table.steps);
+  expect(read.hand.frames.at(-1)!.pot).toBe(0);
+  expect(read.hand.frames.at(-1)!.seats.map((seat) => [seat.id, seat.stack])).toEqual([
+    ["You", 0],
+    ["Opp1", 200],
+    ["Opp2", 350],
+    ["Opp3", 0],
+  ]);
+  expect(table.block).toMatch(/street show "Opp2:w200 Opp2:w150 Opp1:w200"/);
+  expect(table.block).toMatch(/deal="Opp1:QsQd Opp2:AsAd Opp3:7c2h"/);
   expect(codeOf(table.block).startsWith("holdem4;")).toBe(true);
 });
 
