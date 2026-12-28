@@ -2,13 +2,14 @@ import { randomStream } from "@openmente/simulation-sdk";
 import { sample } from "@openmente/simulation-sdk/math";
 import { deck, rank, holdemBoard } from "./equity.ts";
 import heads from "./heads.json" with { type: "json" };
+import { ahead } from "./ahead.ts";
 import { boardAt, lastStreet, sizesOf } from "./games.ts";
 import { estimate, standing, toThrow, type View } from "./playout.ts";
 import { tendencies, type Reads } from "./levels.ts";
 import { legal, type Seat, type State } from "./rules.ts";
 import preflop from "./preflop.json" with { type: "json" };
 
-/** How often the opponent raises on one street, so that a hand comes to an end. */
+/** How often it raises on one street, so that a hand comes to an end. */
 const MOST_RAISES = 2;
 const RANKS = "23456789TJQKA";
 const isRaise = (move: string) => /^[br]/.test(move);
@@ -103,7 +104,7 @@ export function shares(view: View): { any: number; likely: number } {
 /** The share after throwing these cards away, in 2–7. */
 export const sharesThrowing = (view: View, places: number[]) => estimate(view, likely, places);
 
-/** The practice opponent's move. It is given a view, so it can't know more than one. `isCalm`: it has raised enough for one hand. */
+/** The first practice opponent, which counts no bet to come. It still plays Omaha Hi/Lo, and the others are measured against it (scripts/match.ts). */
 export function classic(view: View, random: () => number, isCalm = false): string {
   const { seat, hand, state } = view;
   if (state.isDraw) return "d" + toThrow(hand, 4 - state.street).join("");
@@ -338,10 +339,11 @@ export function values({ hand, state: s, seat }: View, calm = false, reads?: Rea
  * slightly too wide and rarely raises. It still folds to bad prices. */
 export function beginner(view: View, random: () => number, calm = false) {
   const { state, hand } = view;
+  if (state.isDraw) return "d" + toThrow(hand, 4 - state.street).join("");
   const { call, raise } = legal(state)!;
   const top = Math.max(...state.paid);
   const pot = state.pot + call;
-  const equity = state.street ? shares(view).any : startingEquity(hand);
+  const equity = state.street || state.game !== "holdem" ? shares(view).any : startingEquity(hand);
   if (raise && !calm && !state.raises && equity > 0.68 && random() < 0.65) {
     return (top ? "r" : "b") + Math.min(raise.max, Math.max(raise.min, top + Math.round(pot / 2)));
   }
@@ -349,7 +351,9 @@ export function beginner(view: View, random: () => number, calm = false) {
 }
 
 export function decide(view: View, random: () => number, calm = false, reads?: Reads): string {
-  if (view.state.game !== "holdem") return classic(view, random, calm);
+  // Looking ahead wasn't better at Omaha Hi/Lo (engine/MATCH.md).
+  if (view.state.game === "omaha8") return classic(view, random, calm);
+  if (view.state.game !== "holdem") return ahead(view, random, calm, reads);
   if (!view.state.street) return opening(view, random, calm, reads);
   const options = values(view, calm, reads);
   const passive = options.find((o) => o.move === "k" || o.move === "c")!;

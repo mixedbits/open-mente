@@ -212,9 +212,20 @@ try {
     await page.waitForFunction((id) => events.filter((e) => e.type === "keep").at(-1).state.game.game === id, id);
     await ready();
     while ((await saves()).at(-1).state.game.deal.game !== id) await press((await has("Next hand")) ? "Next hand" : (await has("Fold")) ? "Fold" : /^Check|^Call/);
-    assert(await frame.locator(".opponent").isHidden());
+    await frame.locator(".opponent summary").click();
+    assert.equal(await frame.getByRole("radio", { name: "GTO study" }).isDisabled(), true, title);
+    assert.equal(await frame.getByRole("radio", { name: "Adaptive" }).isDisabled(), id === "omaha8", title);
+    assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300), title);
+    await picture(id + "-opponent");
+    await frame.locator(".opponent summary").click();
     let isDrawn = false;
-    for (let moves = 0; !(await has("Next hand")) && moves < 20; moves++) {
+    for (let moves = 0; moves < 60; moves++) {
+      if (await has("Next hand")) {
+        // The opponent may fold a poor starting hand, before anyone draws.
+        if (isDrawn || id !== "27") break;
+        await press("Next hand");
+        continue;
+      }
       assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300), title);
       const { words, state } = (await saves()).at(-1);
       const at = id === "27" ? 5 : id.startsWith("stud") ? 7 : 4;

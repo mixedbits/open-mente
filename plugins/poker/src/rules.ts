@@ -84,16 +84,17 @@ export function legal({ game, stakes, toAct, isDraw, stacks, paid, least, street
   const top = Math.max(...paid);
   const call = Math.min(stacks[toAct], top - paid[toAct]);
   const rival = other(toAct);
+  // No more than the other can match.
+  const all = Math.min(paid[toAct] + stacks[toAct], paid[rival] + stacks[rival]);
+  const canRaise = stacks[rival] && all > top;
   if (limit === "fixed") {
     // The blind is the first bet. In stud the first raise fills the bring-in up to a bet.
     const isFull = raises + (street === 0 && !isStud(game) ? 1 : 0) >= MOST_BETS;
-    const to = (top % bets![street]! ? 0 : top) + bets![street]!;
-    return { call, ...(isFull ? {} : { raise: { min: to, max: to } }) };
+    const to = Math.min(all, (top % bets![street]! ? 0 : top) + bets![street]!);
+    return { call, ...(isFull || !canRaise ? {} : { raise: { min: to, max: to } }) };
   }
-  // No more than the other can match.
-  const all = Math.min(paid[toAct] + stacks[toAct], paid[rival] + stacks[rival]);
   const max = limit === "pot" ? Math.min(all, top + pot + call) : all;
-  return { call, ...(stacks[rival] && max > top ? { raise: { min: Math.min(max, top + least), max } } : {}) };
+  return { call, ...(canRaise ? { raise: { min: Math.min(max, top + least), max } } : {}) };
 }
 
 /** A card's place among all of them, by rank and then suit. */

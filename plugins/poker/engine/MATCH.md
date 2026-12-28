@@ -122,3 +122,39 @@ Run `pnpm --filter @openmente/plugin-poker check:solver` for the fixed six-spot 
 fixture (`src/solver-fixtures.ts`); it fails if the engine is missing, falls back or exceeds the
 host limit. The browser check (`scripts/play.mjs`) requires the native answer by default whenever
 the engine binary for the computer is present.
+
+## The other five games
+
+In Omaha, Seven-Card Stud, Stud Hi/Lo and 2–7 Triple Draw the Standard opponent plays the hand out before each move
+(`src/ahead.ts`). It was measured against the first practice opponent (`classic`), which goes by its share of the pot and
+the price and counts no later bet. Each deal is played twice, with the seats swapped, at the game's usual stakes (blinds 1 and
+2 in Omaha, bets of 10 and 20 in the others). Gains are in chips per hand.
+
+| Game | Hands | Gain | 95% interval |
+| --- | ---: | ---: | ---: |
+| Omaha | 13,000 | +0.89 | +0.38 to +1.40 |
+| Seven-Card Stud | 2,000 | +2.36 | +1.18 to +3.54 |
+| Seven-Card Stud Hi/Lo | 2,000 | +1.08 | +0.04 to +2.13 |
+| 2–7 Triple Draw | 5,000 | +1.57 | +0.69 to +2.44 |
+
+Run `node scripts/match.ts 500 827431 <offset> <game>` from `plugins/poker`, with offsets 0, 500, 1,000 and so on, and add the
+batches up as above. The first 3,000 Omaha hands left it open (+0.50, −0.53 to +1.54), so 10,000 more were played.
+
+**Omaha Hi/Lo keeps the first opponent.** Looking ahead gained only 0.03 small bets a hand there (3,504 hands, −0.03 to
++0.09), and it lost to a player who always bets, whom the first opponent beats.
+
+**Hold’em keeps its own.** Tried after the flop in two-player Hold’em, looking ahead lost to the opponent above by 1.52
+chips a hand (53,458 hands, ±0.23).
+
+Against two players who never look at their cards, in small bets per 100 hands (small samples):
+
+| Game | Always bets | Always calls |
+| --- | ---: | ---: |
+| Omaha | +270 ± 99 | +552 ± 65 |
+| Seven-Card Stud | +53 ± 37 | +52 ± 10 |
+| Seven-Card Stud Hi/Lo | +26 ± 35 | +35 ± 10 |
+| 2–7 Triple Draw | +120 ± 47 | +33 ± 16 |
+
+For Omaha a small bet is 2 chips here, with 50 big blinds each. The first opponent wins more than this from a player who always
+calls in Stud and 2–7, since it folds no starting hand. None of this measures play against people, or how far the opponent is
+from the best play.

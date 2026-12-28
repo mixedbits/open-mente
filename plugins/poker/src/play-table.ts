@@ -4,7 +4,7 @@ import { controlStyles } from "@openmente/simulation-sdk/controls";
 import { buildTable } from "./build-table.ts";
 import { bin, button, cardsOf, made, row, SUITS } from "./dom.ts";
 import { DEPTHS, GAMES, isStud, PLAIN, sizesOf, TIMES, type Stakes } from "./games.ts";
-import { levels, methods, type Level } from "./levels.ts";
+import { isOffered, levels, methods, type Level } from "./levels.ts";
 import { history, type Finished, type Session } from "./history.ts";
 import { replayTable } from "./lesson-table.ts";
 import { draw } from "./motion.ts";
@@ -191,9 +191,12 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     said.style.minHeight = `${said.offsetHeight}px`;
   }
 
+  /** A setting the game being played, or one with so many players, doesn't have. */
+  const isOut = ({ value }: HTMLInputElement, { deal, players }: Reply["game"]) =>
+    !isOffered(value as Level, deal.game) || (value === "gto" && Math.max(deal.players ?? 2, players ?? 2) > 2);
   function renderHistory() {
     const level = inputs.find((input) => input.checked)?.value;
-    const summary = level === "gto" && collected ? solveSummary(collected) : null;
+    const summary = level === "gto" && shown?.game.deal.game === "holdem" && collected ? solveSummary(collected) : null;
     historyLine.hidden = !summary;
     if (!summary) return;
     historyLine.textContent = summary.text;
@@ -215,7 +218,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const hadFocus = controls.contains(document.activeElement);
     wasPicking = hadFocus && document.activeElement instanceof HTMLSelectElement;
     const selected = options.contains(document.activeElement) ? document.activeElement as HTMLInputElement : undefined;
-    const thinking = action !== "level" && !opponent.hidden && inputs.some(i => i.checked && i.value === "gto")
+    const thinking = action !== "level" && inputs.some(i => i.checked && !i.disabled && i.value === "gto")
       ? setTimeout(() => { method.textContent = "Thinking…"; }, 300) : undefined;
     const chosen = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
     for (const control of main.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button,input,select")) control.disabled = true;
@@ -254,7 +257,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       method.textContent = "";
       if (shown) {
         for (const input of inputs) {
-          input.disabled = false;
+          input.disabled = isOut(input, shown.game);
           input.checked = input.value === shown.level;
         }
       }
@@ -531,26 +534,31 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     discardRestore = undefined;
     newsLine.textContent = news;
     newsLine.hidden = !news;
-    opponent.hidden = game.deal.game !== "holdem";
-    if (opponent.hidden) opponent.open = false;
+    opponent.hidden = false;
+    const isHoldem = game.deal.game === "holdem";
     const three = (game.deal.players ?? 2) > 2;
     const threePlayers = three || (game.players ?? 2) > 2;
     const level = game.level ?? "standard";
     shown = { level, game };
-    current.textContent = "Opponent · " + levels[three && level === "gto" ? "standard" : level];
+    current.textContent = "Opponent · " + levels[(three && level === "gto") || !isOffered(level, game.deal.game) ? "standard" : level];
     const samples = game.reads ? game.reads.pre.leads + game.reads.pre.faced + game.reads.post.leads + game.reads.post.faced : 0;
     const count = game.deal.players ?? 2;
-    method.textContent = level === "adaptive"
+    method.textContent = level === "adaptive" && isOffered(level, game.deal.game)
       ? samples ? `${samples} ${samples === 1 ? "move" : "moves"} observed` : "Learning"
       : game.method ? methods[game.method] : three ? `${COUNT[count] ?? count} players` : "";
     for (const input of inputs) {
-      const isGto = input.value === "gto";
-      input.disabled = threePlayers && isGto;
+      const cannot = isOut(input, game);
+      input.disabled = cannot;
       input.checked = input.value === level;
-      input.title = threePlayers && isGto ? "GTO study isn't available with more than two players." : "";
-      input.setAttribute("aria-description", threePlayers && isGto ? "Not available with more than two players. Opponents use the quick estimate." : descriptions[input.value as Level]);
+      input.title = !cannot ? "" : isHoldem ? "GTO study isn't available with more than two players." : input.value === "gto" ? "GTO study is for Hold’em only." : "Adaptive doesn’t play Omaha Hi/Lo.";
+      const about = cannot
+        ? isHoldem ? "Not available with more than two players. Opponents use the quick estimate." : input.value === "gto" ? "For Hold’em only. The opponent plays as in Standard." : "Not for Omaha Hi/Lo. The opponent plays as in Standard."
+        : input.value === "standard" && !isHoldem
+          ? game.deal.game === "omaha8" ? "Goes by its share of the pot and the price, and bluffs now and then." : "Plays each hand out ahead, counting later bets, folds and bluffs."
+          : descriptions[input.value as Level];
+      input.setAttribute("aria-description", about);
       const note = notes.get(input);
-      if (note) note.textContent = threePlayers && isGto ? "Not available with more than two players. Opponents use the quick estimate." : descriptions[input.value as Level];
+      if (note) note.textContent = about;
       input.onchange = () => void send("level", game, { value: input.value });
     }
     renderHistory();

@@ -27,19 +27,20 @@ export function toThrow(hand: readonly string[], drawsLeft: number, count?: numb
   const usual = isGood ? 0 : Math.max(isStraight || isFlush ? 1 : 0, 5 - kept.filter((place) => at(hand[place]!) <= RANKS.indexOf("8")).length);
   return worst.slice(0, count ?? usual).map((place) => place + 1).sort();
 }
-function redrawn(hand: readonly string[], places: readonly number[], draw: () => string): string[] {
+export function redrawn(hand: readonly string[], places: readonly number[], draw: () => string): string[] {
   const next = [...hand];
   for (const place of places) next[place - 1] = draw();
   return next;
 }
 
 /** The part of the pot the first hand wins, both complete. */
-function shareOf(game: Game, a: readonly string[], b: readonly string[], board: readonly string[]): number {
-  const [you, them] = [a, b].map((hand) => rankOf(game, hand, board)) as [ReturnType<typeof rankOf>, ReturnType<typeof rankOf>];
+export type Ranked = Pick<ReturnType<typeof rankOf>, "best" | "qualifying">;
+export function shareOf(you: Ranked, them: Ranked): number {
   const part = (x: number, y: number) => (x > y ? 1 : x === y ? 0.5 : 0);
   const high = part(you.best, them.best);
   return Math.max(you.qualifying, them.qualifying) === -Infinity ? high : (high + part(you.qualifying, them.qualifying)) / 2;
 }
+const shared = (game: Game, a: readonly string[], b: readonly string[], board: readonly string[]) => shareOf(rankOf(game, a, board), rankOf(game, b, board));
 /** Deals both hands out to the end and says what the first wins. `left`: draws each has still to make in 2–7. */
 function playOut(game: Game, a: readonly string[], b: readonly string[], board: readonly string[], left: readonly [number, number], draw: () => string): number {
   if (game === "27") {
@@ -48,10 +49,10 @@ function playOut(game: Game, a: readonly string[], b: readonly string[], board: 
       for (let draws = left[i]!; draws > 0; draws--) now = redrawn(now, toThrow(now, draws), draw);
       return now;
     }) as [string[], string[]];
-    return shareOf(game, you, them, board);
+    return shared(game, you, them, board);
   }
   const fill = (cards: readonly string[], size: number) => [...cards, ...Array.from({ length: size - cards.length }, draw)];
-  return isStud(game) ? shareOf(game, fill(a, 7), fill(b, 7), []) : shareOf(game, a, b, fill(board, 5));
+  return isStud(game) ? shared(game, fill(a, 7), fill(b, 7), []) : shared(game, a, b, fill(board, 5));
 }
 
 const RIVALS = 500;
@@ -76,12 +77,64 @@ function picked<T>(from: readonly T[], weights: readonly number[], count: number
   });
 }
 
+export type Likely = (move: string, at: number, size: number, isAgain: boolean) => number;
 /**
  * The share of the pot this hand wins on average, estimated by dealing out hands the other player may hold, in the games with too
  * many to go through: against any of them, and weighed by `likely`, how well each fits what the other did.
  * `throwing`: the places of the cards thrown away now, when that is what is decided.
  */
-export function estimate({ seat, hand, thrown, state }: View, likely: (move: string, at: number, size: number, isAgain: boolean) => number, throwing?: number[], seed = 9173301): { any: number; likely: number } {
+export function estimate(view: View, likely: Likely, throwing?: number[], seed = 9173301): { any: number; likely: number } {
+  const { seat, hand, state } = view;
+  const { game, board } = state;
+  const { dealt, rivals, weights, rest, dealer, drawsLeft: left } = rivalsOf(view, likely, seed);
+  const wins = (hands: string[][]) => {
+    const theirs = hands.at(-1)!;
+    const out = new Set([...theirs, ...(isStud(game) ? [] : hands.flat())]);
+    const free = rest.filter((card) => !out.has(card));
+    let sum = 0;
+    for (let n = 0; n < 4; n++) {
+      const draw = dealer(free);
+      const mine = throwing ? redrawn(hand, throwing, draw) : hand;
+      sum += playOut(game, mine, theirs, board, throwing ? [left[0] - 1, left[1]] : left, draw) / 4;
+    }
+    return sum;
+  };
+  const average = (hands: string[][][], weigh: (i: number) => number) => {
+    let [sum, all] = [0, 0];
+    hands.forEach((hand, i) => {
+      sum += weigh(i) * wins(hand);
+      all += weigh(i);
+    });
+    return sum / all;
+  };
+  return { any: average(dealt.slice(0, RIVALS), () => 1), likely: average(rivals, (i) => weights[i]!) };
+}
+
+/** How well each hand does on a board, or on several ways it may end, the same for all of them: against some hands dealt at random. */
+function onBoards(game: Game, hands: readonly string[][], board: readonly string[], dealer: (from: string[]) => () => string): number[] {
+  const free = deck.filter((card) => !board.includes(card));
+  const sums = hands.map(() => 0);
+  const times = hands.map(() => 0);
+  for (let i = 0; i < (board.length === 5 ? 1 : TRIES); i++) {
+    const draw = dealer([...free]);
+    const end = [...board, ...Array.from({ length: 5 - board.length }, draw)];
+    const left = free.filter((card) => !end.includes(card));
+    const field = Array.from({ length: 60 }, () => {
+      const deal = dealer([...left]);
+      return rankOf(game, Array.from({ length: GAMES[game].dealt }, deal), end);
+    });
+    hands.forEach((hand, at) => {
+      if (hand.some((card) => end.includes(card))) return;
+      const own = rankOf(game, hand, end);
+      sums[at]! += field.reduce((sum, other) => sum + shareOf(own, other), 0) / field.length;
+      times[at]!++;
+    });
+  }
+  return sums.map((sum, at) => (times[at] ? sum / times[at]! : 0.5));
+}
+
+/** Hands the other player may hold (their cards on each street), and how well each fits what they did. */
+export function rivalsOf({ seat, hand, thrown, state }: View, likely: Likely, seed: number) {
   const { game, street, board, up, moves } = state;
   const rival: Seat = seat ? 0 : 1;
   const { next } = randomStream(seed);
@@ -89,6 +142,9 @@ export function estimate({ seat, hand, thrown, state }: View, likely: (move: str
   const rest = deck.filter((card) => !known.has(card));
   const drawsOf = (who: Seat) => moves.filter((m) => m.seat === who && m.move[0] === "d");
   const theirDraws = drawsOf(rival);
+  // A lesson's hand may begin after some draws, which aren't among its moves.
+  const drawn = (who: Seat) => street - (state.isDraw && !drawsOf(who).some((m) => m.street === street) ? 1 : 0);
+  const unseen = drawn(rival) - theirDraws.length;
   // One deal at a time, off the top of a deck shuffled as far as it is needed.
   const dealer = (from: string[]) => {
     let top = 0;
@@ -113,7 +169,9 @@ export function estimate({ seat, hand, thrown, state }: View, likely: (move: str
     } else if (game === "27") {
       let now = take(5);
       hands = [now];
-      theirDraws.forEach(({ move }, i) => {
+      for (let i = 0; i < unseen; i++) hands.push((now = redrawn(now, toThrow(now, 3 - i), draw)));
+      theirDraws.forEach(({ move }, at) => {
+        const i = unseen + at;
         const count = move.length - 1;
         // Few throw away more or fewer than is usual.
         weight *= 0.15 ** Math.abs(count - toThrow(now, 3 - i).length);
@@ -130,41 +188,21 @@ export function estimate({ seat, hand, thrown, state }: View, likely: (move: str
     const own = moves.filter((m) => m.seat === rival && m.street === s && m.move[0] !== "d");
     if (!own.length) continue;
     const then = hasBoard(game) ? board.slice(0, boardAt(s)) : [];
-    const places = standing(rivals.map((hands) => {
+    const places = standing(hasBoard(game) ? onBoards(game, rivals.map((hands) => hands[0]!), then, dealer) : rivals.map((hands) => {
       const theirs = hands[Math.min(s, hands.length - 1)]!;
       const showing = up[seat].slice(0, Math.min(s, 3) + 1);
-      const free = deck.filter((card) => !theirs.includes(card) && !then.includes(card) && !showing.includes(card));
+      const free = deck.filter((card) => !theirs.includes(card) && !showing.includes(card));
       let sum = 0;
       for (let i = 0; i < TRIES; i++) {
         const draw = dealer(free);
         const size = isStud(game) ? 3 + s : GAMES[game].dealt;
         const mine = [...showing, ...Array.from({ length: size - showing.length }, draw)];
-        sum += playOut(game, theirs, mine, then, [3 - s, 3 - s], draw);
+        sum += playOut(game, theirs, mine, [], [3 - s, 3 - s], draw);
       }
       return sum;
     }));
     for (const { move, size, raises } of own) places.forEach((place, i) => (weights[i]! *= likely(move[0]!, place, size, raises > 0)));
   }
-  const left: [number, number] = [3 - drawsOf(seat).length, 3 - theirDraws.length];
-  const wins = (hands: string[][]) => {
-    const theirs = hands.at(-1)!;
-    const out = new Set([...theirs, ...(isStud(game) ? [] : hands.flat())]);
-    const free = rest.filter((card) => !out.has(card));
-    let sum = 0;
-    for (let n = 0; n < 4; n++) {
-      const draw = dealer(free);
-      const mine = throwing ? redrawn(hand, throwing, draw) : hand;
-      sum += playOut(game, mine, theirs, board, throwing ? [left[0] - 1, left[1]] : left, draw) / 4;
-    }
-    return sum;
-  };
-  const average = (hands: string[][][], weigh: (i: number) => number) => {
-    let [sum, all] = [0, 0];
-    hands.forEach((hand, i) => {
-      sum += weigh(i) * wins(hand);
-      all += weigh(i);
-    });
-    return sum / all;
-  };
-  return { any: average(dealt.slice(0, RIVALS), () => 1), likely: average(rivals, (i) => weights[i]!) };
+  const drawsLeft: [number, number] = [3 - drawn(seat), 3 - drawn(rival)];
+  return { dealt, rivals, weights, rest, dealer, drawsLeft };
 }

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
+import { deck } from "./equity.ts";
 import { observe, tendencies, type Counts, type Reads } from "./levels.ts";
 import { beginner, decide, values } from "./opponent.ts";
-import { practice, restore, type Session } from "./practice.ts";
+import { coach, practice, restore, type Session } from "./practice.ts";
 import { handOf, played, type Deal } from "./rules.ts";
 import { hasSolver, type Solved } from "./solver.ts";
 import { sampleSolution, solverPlay, solverSpot } from "./solver-play.ts";
@@ -203,4 +204,34 @@ test("Adaptive learns from lesson retries without counting scripted moves", asyn
   const ended = (await practice({ action: "f", state: { ...at.game, level: "adaptive" } }))!;
   const again = (await practice({ action: "next", state: ended.game }))!;
   expect(again.game.reads?.pre).toEqual({ faced: 1, folds: 1, leads: 0, bets: 0 });
+});
+
+test("the other games have the levels too, but for GTO study, and learn from the learner's bets and folds in that game alone", async () => {
+  const draws: Deal = { game: "27", isButton: false, cards: deck.slice(0, 40), log: ["r20", "c"] };
+  const before: Session = { ...session(draws), game: "27" };
+  expect(await practice({ action: "level", state: before, value: "gto" })).toBeNull();
+  const adaptive = (await practice({ action: "level", state: before, value: "adaptive" }))!.game;
+  expect(adaptive.level).toBe("adaptive");
+  // Omaha Hi/Lo keeps the first opponent, which uses no reads.
+  const omaha8: Session = { ...before, game: "omaha8", deal: { game: "omaha8", isButton: true, cards: deck.slice(0, 13), log: [] } };
+  expect(await practice({ action: "level", state: omaha8, value: "adaptive" })).toBeNull();
+  expect((await practice({ action: "level", state: omaha8, value: "beginner" }))!.game.level).toBe("beginner");
+  const moves = played({ ...draws, isButton: true, log: ["r20", "c", "d", "d5", "k", "b10", "f"] })!.moves;
+  // Neither draw counts as a bet passed up.
+  expect(observe(undefined, moves)).toEqual({ pre: { faced: 0, folds: 0, leads: 1, bets: 1 }, post: { faced: 0, folds: 0, leads: 1, bets: 1 } });
+  const ended: Session = { ...adaptive, deal: { ...draws, log: ["r20", "f"] }, hands: 1, won: -10 };
+  const next = (await practice({ action: "next", state: ended }))!.game;
+  expect(next.reads?.pre).toMatchObject({ faced: 1, folds: 1 });
+  const other = (await practice({ action: "game", value: "omaha", state: { ...ended, reads: next.reads } }))!.game;
+  expect(other.deal.game).toBe("omaha");
+  expect(other.reads).toBeUndefined();
+}, 20_000);
+
+test("outside Hold’em the coach says what a call is worth with the bets to come", () => {
+  const own = "9c 9d Kh Ks Ac".split(" ");
+  const state = played({ game: "27", isButton: false, cards: [...own, ...deck.filter((card) => !own.includes(card))].slice(0, 40), log: ["r20"] })!;
+  const { said, short } = coach({ seat: 0, hand: own, thrown: [], state }, "c");
+  expect(said).toMatch(/if nobody bets again\. With the bets to come, by our estimate, it (gains|loses|about breaks even)/);
+  expect(said.length).toBeLessThanOrEqual(400);
+  expect(short.length).toBeLessThanOrEqual(80);
 });

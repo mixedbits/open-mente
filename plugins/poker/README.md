@@ -41,7 +41,7 @@ in the order shown, from the button on in the button games (in Stud, the opponen
 opponent's hidden cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
 goes back to the same step. It isn't offered in a question.
 
-### Choose a Hold’em opponent
+### Choose an opponent
 
 Open **Opponent** below the table. Changes take effect on the next opponent decision and keep the cards, pot and score.
 The setting stays with a saved table. **Stakes → New session** keeps the setting and clears the opponent’s observations.
@@ -52,6 +52,9 @@ The setting stays with a saved table. **Stakes → New session** keeps the setti
 | Standard (default) | Samples opening charts and compares the estimated chip value of legal actions after the flop. |
 | Adaptive | Learns from your public betting in this session. It tries more profitable bluffs against frequent folds, bluffs less against frequent calls and calls more bluff catchers against frequent bets. |
 | GTO study | Ignores session habits. Samples a local solver’s mixed strategy, including bluffs, when a reliable solution is available. |
+
+The other games have Beginner, Standard and Adaptive too, except that Omaha Hi/Lo has no Adaptive. Changing the game clears
+the opponent’s observations.
 
 Adaptive keeps aggregate counts of decisions facing a bet and opportunities to open the betting,
 separately before and after the flop. It starts with a neutral prior equivalent to 12 opportunities.
@@ -92,10 +95,19 @@ equity estimate against the field.
   for unusual lines. After the flop it estimates the value of checking, calling, folding and betting against
   hands consistent with the learner’s play. It models one more bet, so its decisions can differ from
   the tutor’s deeper analysis. See the [paired match and assumptions](engine/MATCH.md).
-  The other five games sample 500 possible hands (`src/playout.ts`). In 2–7 they account for how many
-  cards the learner drew. `scripts/opponent.ts` tests play against simple strategies.
+  In Omaha, Stud, Stud Hi/Lo and 2–7 it plays the rest of the hand out before each move (`src/ahead.ts`): it deals
+  400 ways the cards may lie, among hands that fit the learner’s play, and plays the betting of each to the
+  end several times, both players betting, folding and drawing in a plain way. A move is worth what it earns
+  over all of them, so a draw counts what it is paid when it comes in, a weak starting hand what the later
+  streets cost it, and a bluff the pots it takes. In 2–7 it goes by how many cards each player drew.
+  Omaha Hi/Lo keeps the first opponent, which goes by its share and the price (`src/playout.ts`) and bluffs now and
+  then: looking ahead did no better there.
+  **Beginner** calls often in every game, **Adaptive** goes by the learner’s bets and folds in that game (not in
+  Omaha Hi/Lo), and GTO study is for Hold’em only. See the [matches](engine/MATCH.md#the-other-five-games). `scripts/opponent.ts`
+  tests play against simple strategies.
 - **The coach** says after each decision what the pot odds were, the learner's share against the hands that fit the opponent's
-  betting and against any hand, and what a call gains or loses on average if nobody bets again. With three to six players the
+  betting and against any hand, and what a call gains or loses on average if nobody bets again. In Omaha, Stud, Stud Hi/Lo and 2–7 it adds what
+  a call is worth with the bets to come, estimated as the opponent does. With three to six players the
   share is against the other hands still in, taken as uniform unknown hands, and only shown cards are named. These are
   estimates. It never names a best move, since that depends on all the betting still to come.
 

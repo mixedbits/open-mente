@@ -1,3 +1,4 @@
+import type { Game } from "./games.ts";
 import type { Move, Seat } from "./rules.ts";
 
 export const levels = {
@@ -8,6 +9,8 @@ export const levels = {
 } as const;
 export type Level = keyof typeof levels;
 export const isLevel = (value: unknown): value is Level => typeof value === "string" && Object.hasOwn(levels, value);
+/** GTO study needs the solver, and Adaptive an opponent that uses what it has seen. */
+export const isOffered = (level: Level, game: Game) => (level === "gto" ? game === "holdem" : level !== "adaptive" || game !== "omaha8");
 export const methods = { chart: "Opening chart", solver: "Local solver", estimate: "EV fallback" };
 export type Method = keyof typeof methods;
 
@@ -42,7 +45,7 @@ export function readCounts(value: Reads): Reads {
 export function observe(previous: Reads | undefined, moves: readonly Move[], learner: Seat = 0): Reads {
   const reads = previous ? readCounts(previous) : { pre: empty(), post: empty() };
   for (const { seat, street, raises, move } of moves) {
-    if (seat !== learner) continue;
+    if (seat !== learner || move[0] === "d") continue;
     const c = street ? reads.post : reads.pre;
     if (raises) {
       if (c.faced >= 1000) {
