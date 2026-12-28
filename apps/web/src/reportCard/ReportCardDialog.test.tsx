@@ -74,6 +74,13 @@ describe("the report card on screen (GI6f)", () => {
     expect(slipped).not.toMatch(/Review it now/);
   });
 
+  it("shows the tutor's comment: what went well and what to practice, and says no model is called", () => {
+    const html = renderToStaticMarkup(<ReportCardDialog slug="g" stored={stored([concept({})])} onClose={noop} />);
+    const said = text(html);
+    expect(said).toMatch(/Tutor(?:&#x27;|')s comment What went well: Limits proficient\. What to practice: Limits: practice it\./);
+    expect(said).toContain("Written from what is recorded on the card; no model is called.");
+  });
+
   it("links each concept's name to its latest lesson, in the table and after a missed question; plain text without one", () => {
     const card = stored([concept({ id: "a", title: "Continuity" }), concept({ id: "b", title: "Extrema" })]);
     card.card.checkpoint = { score: 0.83, concepts: [], missed: [{ concept: "Continuity", question: "Is it continuous?" }] };
