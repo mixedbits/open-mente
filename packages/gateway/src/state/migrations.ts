@@ -1669,4 +1669,24 @@ export const MIGRATIONS: readonly string[] = [
     WHEN NEW.research_folder_id IS NOT NULL AND (NEW.parent_goal_id IS NOT NULL OR COALESCE(NEW.space, 0) <> 1 OR NEW.learner_id IS NOT OLD.learner_id)
     BEGIN UPDATE goals SET research_folder_id = NULL WHERE id = NEW.id; END;
   `,
+  // A research material may sit under one parent material in the same space, one level deep.
+  `
+  ALTER TABLE library_sources ADD COLUMN parent_source_id INTEGER REFERENCES library_sources(id) ON DELETE SET NULL;
+  CREATE INDEX library_source_parent ON library_sources(parent_source_id);
+  CREATE TRIGGER material_parent_insert BEFORE INSERT ON library_sources
+    WHEN NEW.parent_source_id IS NOT NULL AND (
+      NEW.parent_source_id = NEW.id OR
+      NOT EXISTS (SELECT 1 FROM library_sources p WHERE p.id = NEW.parent_source_id AND p.goal_id = NEW.goal_id) OR
+      EXISTS (SELECT 1 FROM library_sources p WHERE p.id = NEW.parent_source_id AND p.parent_source_id IS NOT NULL)
+    )
+    BEGIN SELECT RAISE(ABORT, 'a material may have a parent in the same space, one level deep'); END;
+  CREATE TRIGGER material_parent_update BEFORE UPDATE OF parent_source_id, goal_id ON library_sources
+    WHEN NEW.parent_source_id IS NOT NULL AND (
+      NEW.parent_source_id = NEW.id OR
+      NOT EXISTS (SELECT 1 FROM library_sources p WHERE p.id = NEW.parent_source_id AND p.goal_id = NEW.goal_id) OR
+      EXISTS (SELECT 1 FROM library_sources p WHERE p.id = NEW.parent_source_id AND p.parent_source_id IS NOT NULL) OR
+      EXISTS (SELECT 1 FROM library_sources c WHERE c.parent_source_id = NEW.id)
+    )
+    BEGIN SELECT RAISE(ABORT, 'a material may have a parent in the same space, one level deep'); END;
+  `,
 ];

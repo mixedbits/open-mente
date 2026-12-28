@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { landing, MaterialSwitch, moved } from "./SpaceMaterials.tsx";
+import { landing, MaterialSwitch, moved, SpaceMaterials } from "./SpaceMaterials.tsx";
 
 describe("a space's materials put in another order", () => {
   it("moves one up or down, and leaves the list it was given", () => {
@@ -30,4 +30,19 @@ it("puts the current title and resource count inside one disclosure button", () 
   const html = renderToStaticMarkup(<MaterialSwitch title="Chapter one" count={3} onExpand={() => {}} />);
   expect(html.match(/<button/g)).toHaveLength(1);
   expect(html).toMatch(/^<button [^>]*aria-expanded="false"[^>]*>.*>Chapter one<.*Switch \(3\).*<\/button>$/);
+});
+
+it("shows child materials under their parent and offers parent choices one level deep", () => {
+  const material = [
+    { sourceId: 1, title: "Book", url: null, site: null, words: 100, retrievedAt: "2026-01-01", sections: [], parentSourceId: null },
+    { sourceId: 2, title: "Chapter 1", url: null, site: null, words: 50, retrievedAt: "2026-01-01", sections: [], parentSourceId: 1 },
+    { sourceId: 3, title: "Appendix", url: null, site: null, words: 50, retrievedAt: "2026-01-01", sections: [], parentSourceId: null },
+  ];
+  const html = renderToStaticMarkup(<SpaceMaterials material={material} openId={1} onOpen={() => {}} onRemove={() => {}} onReorder={() => {}} onParent={() => {}} />);
+  expect(html).toContain("contents-doc is-child");
+  expect(html).toMatch(/aria-label="Parent of Book"[^>]*disabled=""/);
+  expect(html).toContain('aria-label="Parent of Chapter 1"');
+  expect(html).toContain('<option value="1" selected="">Book</option>');
+  expect(html).toContain('<option value="3">Appendix</option>');
+  expect(html).toMatch(/aria-label="Parent of Appendix"[^>]*><option value="" selected="">Top level<\/option><option value="1">Book<\/option>/);
 });

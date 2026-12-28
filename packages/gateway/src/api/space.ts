@@ -13,7 +13,7 @@ import { copySpaceSections, MAP_CHARS, recommendation, recommendGoals, sectionPl
 import { UnreadableReplyError } from "../session/llm.ts";
 import { askedQuestion, askTutor, CHECK_CHARS, checkUnderstanding, citeReply, makeHeldChange, makeOfferedChange, offeredChange, undoHeldChange, undoReplyChange, clearSpaceMessages, archivedSpace, archivedSpaceMessages, archiveSpace, deleteArchivedSpace, goalsSuggestedIn, unarchiveSpace, hasPages, PAGE_TEXT_TOKENS, PAGE_TOKENS, SELECTION_CHARS, SPACE_QUESTION_CHARS, CITATIONS_OUTPUT, spaceMessages, TUTOR_CHARS, TUTOR_RESERVE_TOKENS } from "../space/tutor.ts";
 import { addFromLink, pastedBlocks, pdfBlocks, readHandedPage, ReaderError, readLink, sameLink, saveSnapshot, type Fetch, type ReadPage } from "../library/reader.ts";
-import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, orderMaterial, planningChars, spaceMaterial, spaceWithLink } from "../space/space.ts";
+import { chooseDepth, DEPTH_INFO, DEPTHS, markSpace, orderMaterial, planningChars, setMaterialParent as saveMaterialParent, spaceMaterial, spaceWithLink } from "../space/space.ts";
 import { keepRecord } from "../state/build-records.ts";
 import { StateError, type Goal, type Store } from "../state/store.ts";
 import { DEFAULT_PROFILES, estimateCalls, estimatePlan, estimateSession, type EstimateContext, type Part } from "../usage/estimate.ts";
@@ -125,7 +125,8 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
   const held = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/(\d+)\/held(\/undo)?$/.exec(path);
   const archive = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/tutor\/archive(?:\/((?:[0-9TZ.-]|:|%3A){20,40}))?$/.exec(path);
   const suggested = /^\/api\/goals\/([A-Za-z0-9-]+)\/suggested-goals$/.exec(path);
-  if (path !== "/api/spaces" && path !== "/api/spaces/pdf" && !one && !suggested && !check && !sources && !turn && !held && !archive) return false;
+  const materialParent = /^\/api\/goals\/([A-Za-z0-9-]+)\/space\/material\/(\d+)\/parent$/.exec(path);
+  if (path !== "/api/spaces" && path !== "/api/spaces/pdf" && !one && !suggested && !check && !sources && !turn && !held && !archive && !materialParent) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "Research spaces aren't available.");
   const ctx: SpaceContext = { deps, store, home: deps.home ?? openmenteHome(), req, res };
@@ -143,6 +144,13 @@ export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res:
       return true;
     }
     if (suggested && (await handleSuggestedGoals(ctx, method, suggested[1]!))) return true;
+    if (materialParent && method === "PUT") {
+      const goal = spaceGoal(store, materialParent[1]!);
+      const { parentId } = z.strictObject({ parentId: z.number().int().nullable() }).parse(await readJsonBody(req));
+      saveMaterialParent(store, goal.id, Number(materialParent[2]), parentId);
+      sendJson(res, 200, { material: spaceMaterial(store, goal.id) });
+      return true;
+    }
     if (check?.[3] === "check" && method === "POST") {
       await checkTutorReply(ctx, check[1]!, Number(check[2]));
       return true;
