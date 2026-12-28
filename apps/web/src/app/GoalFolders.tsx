@@ -1,3 +1,4 @@
+import { useFolderList } from "./FolderList.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { LuChevronRight, LuFolder, LuFolderPlus, LuPencil, LuPlus } from "react-icons/lu";
 import * as api from "../api.ts";
@@ -44,30 +45,10 @@ export function GoalFolders({
 }) {
   const key = "goals.closed." + owner;
   const [closed, setClosed] = useState(() => readClosed(key));
-  const [folders, setFolders] = useState<api.GoalFolder[]>([]);
   const [edit, setEdit] = useState<Edit | null>(null);
-  const [status, setStatus] = useState("loading");
-  const [attempt, retry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    api
-      .listGoalFolders()
-      .then((list) => {
-        if (live) {
-          setFolders(list);
-          setStatus("ready");
-        }
-      })
-      .catch(() => {
-        if (live) setStatus("failed");
-      });
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
-  const sorted = [...folders].sort((a, b) => a.name.localeCompare(b.name));
+  const { sorted, setFolders, retry, status } = useFolderList();
   const groups = grouped(rows, sorted);
   const selected = sorted.length ? [...groups].find(([, items]) => items.some((r) => r.g.slug === active))?.[0] : undefined;
   useEffect(() => {

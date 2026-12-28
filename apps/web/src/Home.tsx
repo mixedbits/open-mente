@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useGoalFolders } from "./app/FolderList.tsx";
 import { useAdvisor } from "./Advisor.tsx";
 import * as api from "./api.ts";
 import type { ConceptView, Goal } from "./api.ts";
@@ -14,6 +15,17 @@ export function inSpace(goals: Listed[]): (g: Listed) => boolean {
   return (g) => {
     for (let at: Listed | undefined = g, n = 0; at && n < 8; at = at.parentSlug ? bySlug.get(at.parentSlug) : undefined, n++) if (at.space) return true;
     return false;
+  };
+}
+
+/** Resolve membership from the live list, even if a lesson card was fetched before a move. */
+export function folderMatch(goals: Listed[], filter: string) {
+  const bySlug = new Map(goals.map(g => [g.slug, g]));
+  return (slug: string) => {
+    if (!filter) return true;
+    let root = bySlug.get(slug);
+    for (let n = 0; root?.parentSlug && n < 8; n++) root = bySlug.get(root.parentSlug);
+    return (root?.folderId ?? "unfiled") === filter;
   };
 }
 
@@ -56,7 +68,11 @@ export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: {
     // (Read again when the courses change, not on every new list of the same ones.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slugs, attempt]);
-  const cards = read?.cards ?? null;
+  const folders = useGoalFolders();
+  const [choice, setChoice] = useState("");
+  const filter = folders.length && (choice === "unfiled" || folders.some(f => f.id === choice)) ? choice : "";
+  const matches = folderMatch(goals, filter);
+  const cards = read?.cards.filter(c => matches(c.goal.slug)) ?? null;
   // What is shown was read for another set of courses: the new one is being read.
   const reading = read?.for !== `${slugs}#${attempt}`;
   return (
@@ -69,6 +85,16 @@ export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: {
         </div>
         <button type="button" className="btn secondary" onClick={onNewGoal}>New goal</button>
       </div>
+      {folders.length > 0 && (
+        <div className="home-filter">
+          <select aria-label="Filter lessons by folder" value={filter} onChange={e => setChoice(e.target.value)}>
+            <option value="">All goals</option>
+            {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+            <option value="unfiled">Unfiled (no folder)</option>
+          </select>
+          {filter && <button type="button" className="link" onClick={() => setChoice("")}>Clear filter</button>}
+        </div>
+      )}
       {/* A course that couldn't be read isn't taken for one with nothing to start. */}
       {!!read?.failed && (
         <p className="error-text" role="alert">
@@ -78,6 +104,8 @@ export function Home({ goals, onOpenGoal, onStart, onNewGoal, onGoalStarted }: {
       )}
       {cards === null ? (
         <p className="hint" role="status">Finding your next lessons…</p>
+      ) : filter && !cards.length && (reading || read?.failed) ? null : filter && !cards.length ? (
+        <p className="hint" role="status">No lessons ready in this group.</p>
       ) : cards.length === 0 && read!.failed === active.length && active.length > 0 ? null : cards.length === 0 ? (
         <div className="home-empty">
           <h2>Nothing up next</h2>

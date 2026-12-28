@@ -57,7 +57,7 @@ const GoalFields = {
 };
 
 // Dates are optional for every kind, courses and exams too: the plan is paced to one when it's given.
-export const GoalSchema = z.strictObject(GoalFields);
+export const GoalSchema = z.strictObject({ ...GoalFields, folderId: z.uuid().optional() });
 
 /** Everything but kind, language and the syllabus (sources have their own endpoint) can change. */
 const { kind: _kind, language: _language, sourceText: _sourceText, ...editable } = GoalFields;

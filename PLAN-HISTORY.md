@@ -10,6 +10,7 @@ Completed and retired milestones retain their original identifiers. Track notes 
 |---|---|---|---|---|
 | GF1 | Store goal folders per learner | Existing goals start unfiled. The gateway and typed client can list, create, rename and delete folders and move or unfile root goals. | ✅ | — |
 | GF2 | Group the Goals sidebar | Create and rename folders, move goal trees and remember collapsed groups per learner. Direct links reveal the selected goal. | ✅ | — |
+| GF3 | Organize goals from Home | Filter upcoming lessons by folder or Unfiled. Choose a destination when creating a goal. | ✅ | — |
 | M0 | pnpm TypeScript monorepo, Vitest, CI | `pnpm dev` serves the web UI from the gateway | ✅ | [#1](https://github.com/mixedbits/open-mente/pull/1) |
 | M0.5 | **Desktop v0:** Tauri shell, Bun-compiled gateway sidecar, tray, launch at login, single instance, unsigned `.dmg` | Double-click the app → onboarding served by the bundled gateway | ✅ | [#1](https://github.com/mixedbits/open-mente/pull/1) |
 | M1 | Model connection: `@openclaw/ai` adapters, JSON5 config, credential store, failover, onboarding wizard (detect → connect → verify → save) | Connect Ollama or an API key; a test reply streams back | ✅ | [#1](https://github.com/mixedbits/open-mente/pull/1) |
