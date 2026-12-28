@@ -1628,6 +1628,7 @@ takes part through two points, and no page or feature is written with a plugin i
 | Reading and research | `handwriting`, `assignment_page` | guidance |
 | | `sources` | guidance, checks |
 | | `copy_changes` | guidance, facts, tools, checks |
+| | `space_document` | guidance, facts, kinds, checks |
 | | `transcript` | guidance, facts |
 | The settings page's test | `test` | nothing |
 
