@@ -27,18 +27,21 @@ const result = {
   engine: ran(data.engine, ["read.mjs", "table.txt"]),
   secret: got(() => readFileSync(data.secret)),
   linked: got(() => readFileSync(new URL("link.txt", import.meta.url))),
+  other: data.other ? got(() => readFileSync(data.other)) : false,
   throughEngine: ran(data.engine, ["read.mjs", data.secret]),
   home: got(() => readdirSync(data.home)),
   write: got(() => writeFileSync(data.written, "x")),
   writeOwn: got(() => writeFileSync(new URL("more.txt", import.meta.url), "x")),
-  shell: ran("/bin/sh", ["-c", "true"]),
+  shell: ran(data.shell ?? "/bin/sh", data.shellArgs ?? ["-c", "true"]),
   keychain: ran("/usr/bin/security", ["list-keychains"]),
   connected,
 };
 console.log(JSON.stringify({ id, result }));
 `;
 
-describe.runIf(process.platform === "darwin")("a plugin's process on a Mac (D202)", () => {
+const confined = process.platform === "darwin" || process.platform === "linux" || process.platform === "win32";
+
+describe.runIf(confined)("a plugin's process is held to its folder (D202, D206)", () => {
   let home: string;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "om-confine-"));
@@ -47,17 +50,23 @@ describe.runIf(process.platform === "darwin")("a plugin's process on a Mac (D202
 
   it("reaches its own folder and its own engine, and nothing else of the learner's, the network or other programs", async () => {
     // (A name with what a sandbox profile could mistake for its own.)
-    const folder = join(home, 'a "plugin" (one)');
+    const folder = join(home, process.platform === "win32" ? "a plugin (one)" : 'a "plugin" (one)');
     mkdirSync(folder);
-    const [secret, written, engine] = [join(home, "credentials.json"), join(home, "written.txt"), join(folder, "engine")];
+    const [secret, written, engine] = [join(home, "credentials.json"), join(home, "written.txt"), join(folder, process.platform === "win32" ? "engine.exe" : "engine")];
     writeFileSync(secret, "key");
     writeFileSync(join(folder, "table.txt"), "mine");
     writeFileSync(join(folder, "worker.mjs"), WORKER);
-    symlinkSync(secret, join(folder, "link.txt"));
+    try {
+      symlinkSync(secret, join(folder, "link.txt"));
+    } catch {
+      // Windows may not allow a link without a developer setting; the direct read is still tried.
+    }
     // An engine is any program: here Node, reading the file it is told to.
     copyFileSync(process.execPath, engine, constants.COPYFILE_FICLONE);
     chmodSync(engine, 0o755);
     writeFileSync(join(folder, "read.mjs"), 'import { readFileSync } from "node:fs"; readFileSync(process.argv[2]);');
+    const other = spawn(process.execPath, ["-e", "delete process.env.KEY; console.log(1); setTimeout(() => {}, 20000)"], { env: { KEY: "FIXTURE-SECRET" }, stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((done) => other.stdout.once("data", done));
     let connections = 0;
     const server = createServer((socket) => {
       connections++;
@@ -66,17 +75,27 @@ describe.runIf(process.platform === "darwin")("a plugin's process on a Mac (D202
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const host = new PluginHost([{ manifest: { contract: 2, id: "nosy", title: "Nosy", subjects: ["nosy"], kinds: [{ name: "look", help: "Looks.", tasks: [], asks: true }] }, worker: join(folder, "worker.mjs") }]);
     const { port } = server.address() as AddressInfo;
-    const found = await host.call("nosy", { method: "ask", kind: "look", data: { port, secret, written, engine, home: homedir() } }).finally(() => server.close());
+    const otherFile = process.platform === "linux" ? `/proc/${other.pid}/environ` : undefined;
+    const shell = process.platform === "win32" ? (process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe") : "/bin/sh";
+    const shellArgs = process.platform === "win32" ? ["/d", "/c", "exit 0"] : ["-c", "true"];
+    const found = await host.call("nosy", { method: "ask", kind: "look", data: { port, secret, written, engine, home: homedir(), other: otherFile ?? "", shell, shellArgs } }).finally(() => {
+      other.kill();
+      server.close();
+    });
     expect(found).toEqual({
       own: true, engine: true,
-      secret: false, linked: false, throughEngine: false, home: false, write: false, writeOwn: false, shell: false, keychain: false, connected: false,
+      secret: false, linked: false, throughEngine: false, other: false, home: false, write: false, writeOwn: false,
+      // A Windows AppContainer may run the system's own command interpreter, still inside the same container; a Mac
+      // sandbox and a Linux Landlock profile refuse starting it at all.
+      shell: process.platform === "win32" ? expect.any(Boolean) : false,
+      keychain: false, connected: false,
     });
     expect(connections).toBe(0);
     expect(existsSync(written)).toBe(false);
   }, 10_000);
 
   // (Needs Apple's compiler, as building the checker does.)
-  it.runIf(spawnSync("/usr/bin/xcode-select", ["-p"]).status === 0)("can't read another program's keys, have the system fetch an address, or leave a file in /cores", async () => {
+  it.runIf(process.platform === "darwin" && spawnSync("/usr/bin/xcode-select", ["-p"]).status === 0)("on a Mac can't read another program's keys, have the system fetch an address, or leave a file in /cores", async () => {
     const [probe, core] = [join(home, "probe"), `/cores/om-${process.pid}`];
     execFileSync("/usr/bin/cc", [fileURLToPath(new URL("./test-probe.c", import.meta.url)), "-o", probe, "-framework", "Security", "-framework", "CoreFoundation"]);
     const fetched: string[] = [];

@@ -12,6 +12,8 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+mod jail;
+
 use serde::Deserialize;
 use serde_json::Value;
 use wasmtime::component::{Component, Linker, ResourceTable};
@@ -211,6 +213,7 @@ fn main() -> Result<()> {
         #[cfg(feature = "compiler")]
         ["compile", wasm, cwasm] => compile(Path::new(wasm), Path::new(cwasm)),
         ["serve", cwasm, lib_dir] => serve(Path::new(cwasm), Path::new(lib_dir)),
-        _ => bail!("usage: openmente-checker serve <checker.cwasm> <lib-dir> (and, built with the `compiler` feature, compile <checker.wasm> <checker.cwasm>)"),
+        ["jail", folder, program, rest @ ..] => jail::run(Path::new(folder), Path::new(program), rest),
+        _ => bail!("usage: openmente-checker serve <checker.cwasm> <lib-dir> (and, built with the `compiler` feature, compile <checker.wasm> <checker.cwasm>; jail <folder> <program> [args...])"),
     }
 }
