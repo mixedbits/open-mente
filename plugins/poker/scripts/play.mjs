@@ -223,12 +223,24 @@ try {
       const cards = frame.locator(".cards button");
       if (await cards.count()) {
         assert(!(await frame.evaluate(() => document.activeElement.textContent === "Stand pat")));
+        if (id === "27") await page.emulateMedia({ reducedMotion: "no-preference" });
         const tableCards = frame.locator('svg [data-k="seat0cards"] > g > g');
         assert.equal(await tableCards.count(), 5);
         await tableCards.nth(0).click();
+        await page.waitForTimeout(220);
         assert.equal(await tableCards.nth(0).getAttribute("aria-pressed"), "true");
         assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 -26/);
+        if (id === "27") {
+          const live = await page.evaluate(() => [...events].reverse().find((e) => e.type === "tell" && e.data?.live)?.data.live);
+          if (live) {
+            await page.evaluate((at) => frames[0].postMessage({ om: "widget", type: "told", data: { show: ["You", "pot"], at } }, "*"), live);
+            await page.waitForTimeout(60);
+            assert.equal(await tableCards.nth(0).getAttribute("aria-pressed"), "true");
+            assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 -26/);
+          }
+        }
         await tableCards.nth(0).click();
+        await page.waitForTimeout(220);
         assert.equal(await tableCards.nth(0).getAttribute("aria-pressed"), "false");
         assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 0/);
         await cards.nth(0).click();
@@ -241,6 +253,7 @@ try {
         assert.match(save.state.game.deal.log.findLast((move) => /^d/.test(move)), /^d/);
         await frame.locator(".draw-news").waitFor();
         assert.match(await frame.locator(".draw-news").textContent(), /^The opponent (?:drew \d+ cards?|stood pat)\.$/);
+        if (id === "27") await page.emulateMedia({ reducedMotion: "reduce" });
         isDrawn = true;
       } else await press(/^Call|^Check/);
     }

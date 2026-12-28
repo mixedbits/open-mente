@@ -158,6 +158,8 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   const analyze = background(app.ask);
   let deepRow: HTMLElement | undefined;
   let isBusy = false;
+  let isAnimating = false;
+  let discardRestore: (() => void) | undefined;
   let wasPicking = false;
   let shown: { level: Level; game: Reply["game"] } | undefined;
   let live: { hand: Hand; step: number } | undefined;
@@ -167,6 +169,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const { view, still } = presentation(live.hand, live.step, dark, pointed);
     draw(board, still.svg, true);
     status.textContent = view.action === view.street ? view.street : view.action.replace(" · ", ": ");
+    discardRestore?.();
   };
   app.onTold?.((told) => {
     if (!main.isConnected || !live) return;
@@ -200,8 +203,8 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     if (main.isConnected) renderHistory();
   }).catch(() => {});
 
-  async function send(action: string, game?: unknown, more = {}) {
-    if (isBusy) return;
+  async function send(action: string, game?: unknown, more = {}, force = false) {
+    if (isBusy || (isAnimating && !force)) return;
     isBusy = true;
     // Detach before the worker returns: the old controls can otherwise
     // outlive the next save while its actions are being animated.
@@ -433,21 +436,25 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   }
   /** In 2–7: cards on the table (and the button row) choose what to throw away. */
   function throws(cards: string[], news: string, game: Reply["game"]) {
-    status.textContent = `${news ? news + " " : ""}Which cards do you throw away?`;
+    const question = "Which cards do you throw away?";
+    status.textContent = question;
     const chosen = new Set<number>();
     let isLeaving = false;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const cardEls = [...board.querySelectorAll<SVGGElement>('[data-k="seat0cards"] > g > g')];
+    let cardEls: SVGGElement[] = [];
+    let states: { base: string; y: number; opacity: number; raf: number }[] = [];
+    const face = (card: string) => card[0]! + SUITS[card[1]!]!;
     const buttons: HTMLButtonElement[] = [];
-    const cardsState = cards.map((_, i) => ({ base: cardEls[i]?.getAttribute("transform") ?? "", y: 0, opacity: 1, raf: 0 }));
+    let draw: HTMLButtonElement;
+
     const apply = (index: number) => {
-      const el = cardEls[index], st = cardsState[index];
+      const el = cardEls[index], st = states[index];
       if (!el || !st) return;
       el.setAttribute("transform", `translate(0 ${st.y.toFixed(2)}) ${st.base}`);
       el.style.opacity = st.opacity === 1 ? "" : String(st.opacity);
     };
     const slide = (index: number, y: number, opacity: number, duration = 170): Promise<void> => {
-      const st = cardsState[index];
+      const st = states[index];
       if (!st || !cardEls[index]) return Promise.resolve();
       if (st.raf) cancelAnimationFrame(st.raf);
       if (still || duration <= 0) {
@@ -466,8 +473,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
         st.raf = requestAnimationFrame(step);
       });
     };
-    const draw = button("Stand pat", () => undefined, "main");
-    const toggle = (place: number) => {
+    function toggle(place: number) {
       if (isLeaving) return;
       const index = place - 1;
       const selected = !chosen.has(place);
@@ -475,41 +481,53 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       buttons[index]?.setAttribute("aria-pressed", String(selected));
       cardEls[index]?.setAttribute("aria-pressed", String(selected));
       void slide(index, selected ? -26 : 0, 1);
-      draw.textContent = chosen.size ? `Draw ${chosen.size}` : "Stand pat";
-    };
-    cardEls.forEach((el, index) => {
-      el.classList.add("discard-card");
-      el.setAttribute("role", "button");
-      el.setAttribute("tabindex", "0");
-      el.setAttribute("aria-pressed", "false");
-      el.setAttribute("aria-label", `Throw away ${cards[index]}`);
-      el.addEventListener("click", () => toggle(index + 1));
-      el.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        toggle(index + 1);
-      });
-    });
+      if (draw) draw.textContent = chosen.size ? `Draw ${chosen.size}` : "Stand pat";
+    }
+    draw = button("Stand pat", () => undefined, "main");
     const places = cards.map((card, i) => {
-      const element = button(card[0]! + SUITS[card[1]!]!, () => toggle(i + 1));
+      const element = button(face(card), () => toggle(i + 1));
       element.setAttribute("aria-pressed", "false");
       buttons[i] = element;
       return element;
     });
+    const attach = () => {
+      cardEls = [...board.querySelectorAll<SVGGElement>('[data-k="seat0cards"] > g > g')];
+      states = cards.map((_, i) => ({ base: cardEls[i]?.getAttribute("transform") ?? "", y: chosen.has(i + 1) ? -26 : 0, opacity: 1, raf: 0 }));
+      cardEls.forEach((el, index) => {
+        el.classList.add("discard-card");
+        el.setAttribute("role", "button");
+        el.setAttribute("tabindex", isLeaving ? "-1" : "0");
+        el.setAttribute("aria-pressed", String(chosen.has(index + 1)));
+        el.setAttribute("aria-label", `Throw away ${face(cards[index]!)}`);
+        el.addEventListener("click", () => toggle(index + 1));
+        el.addEventListener("keydown", (event) => {
+          if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          toggle(index + 1);
+        });
+        apply(index);
+      });
+    };
+    attach();
+    discardRestore = () => {
+      attach();
+      status.textContent = question;
+    };
     draw.onclick = async () => {
       if (isLeaving || isBusy) return;
       isLeaving = true;
-      draw.disabled = true;
-      for (const one of places) one.disabled = true;
-      for (const el of cardEls) el.setAttribute("tabindex", "-1");
+      isAnimating = true;
+      cardEls.forEach((el) => el.setAttribute("tabindex", "-1"));
       await Promise.all([...chosen].map((place) => slide(place - 1, -78, 0, 240)));
-      void send("d" + [...chosen].sort().join(""), game);
+      isAnimating = false;
+      if (main.isConnected) void send("d" + [...chosen].sort().join(""), game, {}, true);
     };
     return [row("moves cards", ...places), row("moves", draw)];
   }
 
   function tell(reply: Reply, hadFocus: boolean) {
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all, note } = reply;
+    discardRestore = undefined;
     newsLine.textContent = news;
     newsLine.hidden = !news;
     opponent.hidden = game.deal.game !== "holdem";
@@ -548,7 +566,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       return;
     }
     const { call, raise } = can;
-    status.textContent = `Your move${leave ? ` as ${reply.names[0]}` : ""}${hand ? `, with ${hand}` : ""}.${news ? " " + news : ""}${call ? ` ${call} to call, ${pot} in the pot.` : ""}${note ? ` ${note}` : ""}`;
+    status.textContent = `Your move${leave ? ` as ${reply.names[0]}` : ""}${hand ? `, with ${hand}` : ""}.${call ? ` ${call} to call, ${pot} in the pot.` : ""}${note ? ` ${note}` : ""}`;
     const move = (text: string, sent: string, className = "") => button(text, () => void send(sent, game), className);
     const moves = [...(call ? [move("Fold", "f")] : []), call ? move(`Call ${call}`, "c", "main") : move("Check", "k", "main")];
     if (!raise) return offer(hadFocus, row("moves", ...moves), ...quiet);
