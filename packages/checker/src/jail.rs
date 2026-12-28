@@ -168,7 +168,7 @@ mod linux {
             SockFilter { code: LD_W_ABS, jt: 0, jf: 0, k: 0 }, // offsetof(seccomp_data, nr)
         ];
         for nr in blocked {
-            filter.push(SockFilter { code: JEQ_K, jt: 1, jf: 0, k: nr as u32 });
+            filter.push(SockFilter { code: JEQ_K, jt: 0, jf: 1, k: nr as u32 });
             filter.push(SockFilter { code: RET_K, jt: 0, jf: 0, k: deny });
         }
         filter.push(SockFilter { code: RET_K, jt: 0, jf: 0, k: ALLOW });
@@ -212,8 +212,21 @@ mod linux {
         for path in ["/usr", "/etc", "/bin", "/sbin", "/proc/self"] {
             added = added.and_then(|_| add_path(ruleset, Path::new(path), read, handled, false));
         }
+        // Shared libraries are only read; the runtime's dynamic loader is the one program outside the folder that may run.
         for path in ["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/usr/local/lib", "/usr/local/lib64"] {
-            added = added.and_then(|_| add_path(ruleset, Path::new(path), full, handled, false));
+            added = added.and_then(|_| add_path(ruleset, Path::new(path), read, handled, false));
+        }
+        for path in [
+            "/lib64/ld-linux-x86-64.so.2",
+            "/lib64/ld-linux-aarch64.so.1",
+            "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+            "/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+            "/usr/lib64/ld-linux-x86-64.so.2",
+            "/usr/lib/ld-linux-aarch64.so.1",
+            "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+            "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+        ] {
+            added = added.and_then(|_| add_path(ruleset, Path::new(path), READ_FILE | EXECUTE, handled, false));
         }
         for path in ["/proc/cpuinfo", "/proc/stat", "/proc/meminfo", "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"] {
             added = added.and_then(|_| add_path(ruleset, Path::new(path), READ_FILE, handled, false));
@@ -412,7 +425,7 @@ mod windows {
     pub fn run(folder: &Path, program: &Path, args: &[&str]) -> Result<()> {
         let name = profile_name(folder);
         let (sid, made) = app_container(&name)?;
-        let result = (|| -> Result<()> {
+        let result = (|| -> Result<i32> {
             grant(folder, sid, true)?;
             // The runtime may already be readable to every AppContainer (Program Files, Windows). Grant where this user
             // can; a refused grant only leaves it less able to start, never more able to reach anything.
@@ -496,7 +509,7 @@ mod windows {
                 let mut code: u32 = 1;
                 GetExitCodeProcess(info.hProcess, &mut code);
                 CloseHandle(info.hProcess);
-                std::process::exit(code as i32);
+                Ok(code as i32)
             }
         })();
         unsafe {
@@ -506,7 +519,7 @@ mod windows {
             }
             FreeSid(sid);
         }
-        result
+        std::process::exit(result?);
     }
 }
 
