@@ -20,6 +20,66 @@ type Table = { drill: true } | { drill: false; hand: Hand };
 
 function figureData(script: string): Hand {
   let parsed: Parsed | undefined;
+  const rows = script.split("\n");
+  const anteRows = rows.flatMap((row) => {
+    const match = /^ante\s+(\d+)$/i.exec(row.trim());
+    return match ? [Number(match[1])] : [];
+  });
+  if (anteRows.length > 1) throw Error("A table has one starting ante.");
+  const ante = anteRows[0];
+  let text = script;
+  const originals = new Map<string, number>();
+  let combined: { id: string; amount: number } | undefined;
+  const awards: { id: string; verb: string; amount: number }[] = [];
+  if (ante !== undefined) {
+    if (ante < 1) throw Error("A starting ante must be at least one chip.");
+    const cleaned = rows.filter((row) => !/^ante\s+\d+$/i.test(row.trim()));
+    const streetOf = (row: string) => {
+      const match = /^(street\s+\S+)(?:\s+"([^"]*)")?(.*)$/i.exec(row.trim());
+      return match ? { head: match[1]!, actions: match[2]?.split(/\s+/).filter(Boolean) ?? [], rest: match[3] ?? "" } : undefined;
+    };
+    const antes: { id: string; amount: number }[] = [];
+    for (const row of cleaned) {
+      const street = streetOf(row);
+      if (!street) continue;
+      for (const word of street.actions) {
+        const ant = /^([a-z][a-z0-9]{0,7}):a(\d+)$/i.exec(word);
+        if (ant) antes.push({ id: ant[1]!, amount: Number(ant[2]) });
+        const award = /^([a-z][a-z0-9]{0,7}):([whl])(\d+)$/i.exec(word);
+        if (award) awards.push({ id: award[1]!, verb: award[2]!.toLowerCase(), amount: Number(award[3]) });
+      }
+    }
+    const combos = antes.filter((one) => one.amount > ante);
+    if (combos.length !== 1 || antes.some((one) => one !== combos[0] && one.amount > ante)) throw Error("A starting ante needs one combined ante action.");
+    combined = combos[0]!;
+    const individual = new Set(antes.filter((one) => one !== combined).map((one) => one.id.toLowerCase()));
+    let seats = 0;
+    text = cleaned
+      .map((row) => {
+        const seat = /^seat\s+([a-z][a-z0-9]{0,7})\s+(\d+)(.*)$/i.exec(row.trim());
+        if (seat) {
+          const [, id, given, rest] = seat;
+          const original = Number(given);
+          originals.set(id!, original);
+          const sharedSeat = id!.toLowerCase() !== combined!.id.toLowerCase() && !individual.has(id!.toLowerCase());
+          const stack = sharedSeat ? original - ante : original;
+          if (stack < 1) throw Error("This hand's starting stacks can't hold its ante.");
+          seats++;
+          return `seat ${id} ${stack}${rest}`;
+        }
+        const street = streetOf(row);
+        if (!street) return row;
+        const actions = street.actions.filter((word) => !/^[a-z][a-z0-9]{0,7}:[whl]\d+$/i.test(word));
+        const mapped = actions.map((word) => {
+          const ant = /^([a-z][a-z0-9]{0,7}):a(\d+)$/i.exec(word);
+          if (ant && ant[1]!.toLowerCase() === combined!.id.toLowerCase() && Number(ant[2]) === combined!.amount) return `${ant[1]}:a${ante}`;
+          return word;
+        });
+        return `${street.head}${mapped.length ? ` "${mapped.join(" ")}"` : ""}${street.rest}`;
+      })
+      .join("\n");
+    if (!seats) throw Error("A starting ante needs seats.");
+  }
   const reader = createFigures({
     kinds: [
       {
@@ -31,12 +91,36 @@ function figureData(script: string): Hand {
       },
     ],
   });
-  const result = reader.normalise(script);
+  const result = reader.normalise(text);
   if (!result.ok || !parsed) throw Error(result.ok ? "Invalid poker table." : result.errors[0]);
-  const rows = script.split("\n");
+  if (combined) {
+    const label = `${combined.id} · Antes ${ante}`;
+    const at = parsed.frames.findIndex((frame) => frame.action === label);
+    if (at < 1) throw Error("This hand's starting ante can't be read.");
+    for (const frame of parsed.frames.slice(0, at)) {
+      for (const seat of frame.seats) {
+        const stack = originals.get(seat.id);
+        if (stack !== undefined) seat.stack = stack;
+      }
+    }
+    const extra = combined.amount - ante!;
+    for (const frame of parsed.frames.slice(at)) frame.pot += extra;
+    parsed.frames[at]!.action = `${combined.id} · Antes ${combined.amount}`;
+    const names: Record<string, string> = { w: "Wins", h: "Wins high", l: "Wins low" };
+    for (const award of awards) {
+      const frame = structuredClone(parsed.frames.at(-1)!);
+      const seat = frame.seats.find((one) => one.id.toLowerCase() === award.id.toLowerCase());
+      if (!seat) throw Error("This hand's award can't be read.");
+      seat.stack += award.amount;
+      frame.pot -= award.amount;
+      frame.actor = seat.id;
+      frame.action = `${seat.id} · ${names[award.verb]} ${award.amount}`;
+      parsed.frames.push(frame);
+    }
+  }
   return {
     ...parsed,
-    opening: rows.filter((row) => !/^street\s/i.test(row)).join("\n"),
+    opening: rows.filter((row) => !/^street\s/i.test(row) && !/^ante\s+\d+$/i.test(row.trim())).join("\n"),
     block: ["kind: poker.table", ...rows.slice(1)].join("\n"),
     isTheirButton: parsed.frames[0]!.seats.map((seat) => seat.id).join() === "You,Opponent" && /^street (?:pre|deal) "Opponent:p/m.test(script),
   };
@@ -74,7 +158,7 @@ export function readTable(text: string): Table {
     } else if (/^mark\s+/i.test(row)) {
       setMark(row.replace(/^mark\s+/i, ""));
     } else {
-      if (!/^(game|pot|burn|seat|street)\s+\S/i.test(row)) throw Error("Use game, pot, burn, seat, street and mark rows.");
+      if (!/^(game|ante|pot|burn|seat|street)\s+\S/i.test(row)) throw Error("Use game, ante, pot, burn, seat, street and mark rows.");
       // FigureFactory leaves out a row whose name has a capital.
       script.push(row.replace(/^\S+/, (name) => name.toLowerCase()));
     }

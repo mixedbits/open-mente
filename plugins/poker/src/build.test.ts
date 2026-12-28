@@ -250,6 +250,181 @@ describe("a hand the learner builds", () => {
     expect(block).toContain('deal="B:QhJd9s6h2s3h4h"');
   });
 
+  test("Stud: eight players play to the end, with the antes, a fold and hidden cards kept", () => {
+    const hiddenCard = "2h";
+    const cards = [..."23456789TJQKA"].flatMap((rank) => [..."cdhs"].map((suit) => rank + suit)).filter((card) => card !== hiddenCard);
+    let at = 0;
+    const take = () => cards[at++]!;
+    const hands: string[][] = [];
+    const players = Array.from({ length: 8 }, (_, i) => {
+      const own = i === 6 ? ["??", take(), take()] : [take(), take(), take()];
+      hands.push(own);
+      return { name: `P${i + 1}`, stack: 500, cards: own.join("") };
+    });
+    const hand = stud({ seats: players });
+    let street = 0;
+    for (let i = 0; i < 80; i++) {
+      const reply = built(hand);
+      const { next } = reply;
+      if (next.does === "done") {
+        expect(reply.out).toBe(0);
+        expect(reply.block).toContain("street show");
+        expect(reply.block).toMatch(/^ante 2$/m);
+        expect(reply.block).toMatch(/street third "P\d:a16 /);
+        expect(reply.block).not.toContain(":a2 ");
+        expect(reply.block).toMatch(/^seat P1 500 /m);
+        expect(reply.frames[0]!.seats.map(({ stack }) => stack)).toEqual(Array(8).fill(500));
+        expect(reply.block).toContain(hiddenCard);
+        expect(Object.values(reply.end).reduce((all, chips) => all + chips, 0)).toBe(4000);
+        return;
+      }
+      if (next.does === "show") {
+        expect(next.seat).toBe(6);
+        expect(reply.block).not.toContain(hiddenCard);
+        hand.seats[6]!.shown = hands[6]!.map((card) => (card === "??" ? hiddenCard : card)).join("");
+      } else if (next.does === "move") {
+        // Four players fold on fourth street; the four left check to the end.
+        if (street === 1 && next.seat >= 1 && next.seat <= 4) hand.log.push("f");
+        else hand.log.push(next.call ? "c" : "k");
+      } else if (next.does === "deal") {
+        street++;
+        const dealt = next.seats.map(() => take());
+        next.seats.forEach((seat, j) => hands[seat]!.push(dealt[j]!));
+        hand.log.push("+" + dealt.join(""));
+      } else throw Error(`unexpected ${next.does}`);
+    }
+    throw Error("the hand did not finish");
+  });
+
+  test("Stud: five players betting every street fit as eight players began the hand", () => {
+    const cards = [..."23456789TJQKA"].flatMap((rank) => [..."cdhs"].map((suit) => rank + suit));
+    let at = 0;
+    const take = () => cards[at++]!;
+    const players = Array.from({ length: 8 }, (_, i) => ({ name: `P${i + 1}`, stack: 500, cards: [take(), take(), take()].join("") }));
+    const hand = stud({ seats: players });
+    let street = 0;
+    const bet = new Set<number>();
+    for (let i = 0; i < 80; i++) {
+      const reply = built(hand);
+      const { next } = reply;
+      if (next.does === "done") {
+        expect(reply.out).toBe(0);
+        expect(reply.block).toMatch(/^ante 2$/m);
+        expect(reply.block).toMatch(/street third "P\d:a16 /);
+        expect(reply.block).toMatch(/^seat P1 500 /m);
+        expect(reply.frames[0]!.seats.map(({ stack }) => stack)).toEqual(Array(8).fill(500));
+        expect(reply.block).toContain("street show");
+        expect(Object.values(reply.end).reduce((all, chips) => all + chips, 0)).toBe(4000);
+        return;
+      }
+      if (next.does === "move") {
+        if (street === 1 && next.seat >= 1 && next.seat <= 3) hand.log.push("f");
+        else if (street >= 1 && next.raise && !bet.has(street)) {
+          bet.add(street);
+          hand.log.push(`r${next.raise.min}`);
+        } else hand.log.push(next.call ? "c" : "k");
+      } else if (next.does === "deal") {
+        street++;
+        hand.log.push("+" + next.seats.map(() => take()).join(""));
+      } else throw Error(`unexpected ${next.does}`);
+    }
+    throw Error("the hand did not finish");
+  });
+
+  test("Stud: a long hand with a player all in for the ante still fits", () => {
+    const deck = [..."23456789TJQKA"].flatMap((rank) => [..."cdhs"].map((suit) => rank + suit)).filter((card) => card !== "2c" && card !== "Ac");
+    let at = 0;
+    const take = () => deck[at++]!;
+    const players = Array.from({ length: 8 }, (_, i) => ({
+      name: `P${i + 1}`,
+      stack: i === 7 ? 2 : 500,
+      cards: i === 2 ? `${take()}${take()}2c` : i === 7 ? `${take()}${take()}Ac` : `${take()}${take()}${take()}`,
+    }));
+    const hand = stud({ seats: players });
+    const folded = new Set<number>();
+    for (let i = 0; i < 120; i++) {
+      const reply = built(hand);
+      const { next } = reply;
+      if (next.does === "done") {
+        expect(reply.out).toBe(5);
+        expect(reply.block).toMatch(/^ante 2$/m);
+        expect(reply.block).toMatch(/^seat P8 2 /m);
+        expect(reply.block).toMatch(/street third "P\d+:a14 P8:a2 /);
+        expect(reply.frames[0]!.seats.map(({ stack }) => stack)).toEqual([500, 500, 2]);
+        expect(Object.values(reply.end).reduce((all, chips) => all + chips, 0)).toBe(1012);
+        return;
+      }
+      if (next.does === "move") {
+        const street = hand.log.filter((move) => move.startsWith("+")).length;
+        if (street === 0 && folded.size < 5 && next.seat !== 1 && next.seat !== 2 && next.seat !== 7) {
+          folded.add(next.seat);
+          hand.log.push("f");
+        } else if (street >= 1 && next.raise) hand.log.push(`r${next.raise.min}`);
+        else hand.log.push(next.call ? "c" : "k");
+      } else if (next.does === "deal") {
+        hand.log.push("+" + next.seats.map(() => take()).join(""));
+      } else throw Error(`unexpected ${next.does}`);
+    }
+    throw Error("the hand did not finish");
+  });
+
+  test("Stud: large stacks with a collapsed ante fit the table", () => {
+    const cards = [..."23456789TJQKA"].flatMap((rank) => [..."cdhs"].map((suit) => rank + suit));
+    let at = 0;
+    const take = () => cards[at++]!;
+    const players = Array.from({ length: 8 }, (_, i) => ({ name: `P${i + 1}`, stack: 100_000_000, cards: [take(), take(), take()].join("") }));
+    const hand = stud({ seats: players, ante: 1_000_000 });
+    let street = 0;
+    const bet = new Set<number>();
+    for (let i = 0; i < 80; i++) {
+      const reply = built(hand);
+      const { next } = reply;
+      if (next.does === "done") {
+        expect(reply.out).toBe(0);
+        expect(reply.block).toMatch(/^ante 1000000$/m);
+        expect(reply.block).toMatch(/^seat P1 100000000 /m);
+        expect(reply.block).toMatch(/street third "P1:a8000000 /);
+        expect(reply.frames[0]!.seats.map(({ stack }) => stack)).toEqual(Array(8).fill(100_000_000));
+        expect(Object.values(reply.end).reduce((all, chips) => all + chips, 0)).toBe(800_000_000);
+        return;
+      }
+      if (next.does === "move") {
+        if (street === 1 && next.seat >= 1 && next.seat <= 3) hand.log.push("f");
+        else if (street >= 1 && next.raise && !bet.has(street)) {
+          bet.add(street);
+          hand.log.push(`r${next.raise.min}`);
+        } else hand.log.push(next.call ? "c" : "k");
+      } else if (next.does === "deal") {
+        street++;
+        hand.log.push("+" + next.seats.map(() => take()).join(""));
+      } else throw Error(`unexpected ${next.does}`);
+    }
+    throw Error("the hand did not finish");
+  });
+
+  test("2–7: eight players play to the end, leaving out check-only streets to fit", () => {
+    const cards = [..."23456789TJQKA"].flatMap((rank) => [..."cdhs"].map((suit) => rank + suit));
+    let at = 0;
+    const take = () => cards[at++]!;
+    const players = Array.from({ length: 8 }, (_, i) => ({ name: `P${i + 1}`, stack: 500, cards: Array.from({ length: 5 }, () => take()).join("") }));
+    const hand = twentySeven({ seats: players });
+    for (let i = 0; i < 80; i++) {
+      const reply = built(hand);
+      const { next } = reply;
+      if (next.does === "done") {
+        expect(reply.out).toBe(0);
+        expect(reply.block).toContain("street show");
+        expect(reply.block).toMatch(/street draw1 deal=/);
+        expect(Object.values(reply.end).reduce((all, chips) => all + chips, 0)).toBe(4000);
+        return;
+      }
+      if (next.does === "move") hand.log.push(next.call ? "c" : "k");
+      else if (next.does === "draw") hand.log.push("d");
+      else throw Error(`unexpected ${next.does}`);
+    }
+    throw Error("the hand did not finish");
+  });
+
   test("2–7: draws go round from the left of the button, replacements make the hand", () => {
     const hand = twentySeven({ seats: seats(["A", 500, "2c3d4h5s9c"], ["B", 500, "2h3c4d6s8c"]) });
     expect(built(hand).next).toMatchObject({ does: "move", seat: 0, call: 5, pot: 15, raise: { min: 20, max: 20, isBet: false } });

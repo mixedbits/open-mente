@@ -233,6 +233,40 @@ street draw1 deal="A:4:5s B:0"`;
   expect(ask({ action: "resume", state: saved })!.game.deal.cards).toEqual(reply.game.deal.cards);
   expect(ask({ action: "resume", state: { ...saved, deal: { ...saved.deal, cards: saved.deal.cards.slice(0, 10) } } })).toBeNull();
 });
+test("a long 2–7 hand with a combined ante still has steps to play on from", () => {
+  const block = `kind: poker.table
+game 27
+ante 5
+seat P1 500 2c2d2h2s3c
+seat P2 500 3d3h3s4c4d
+seat P3 500 4h4s5c5d5h
+seat P4 500 5s6c6d6h6s
+seat P5 500 7c7d7h7s8c
+seat P6 500 8d8h8s9c9d
+seat P7 500 9h9sTcTdTh
+seat P8 500 TsJcJdJhJs
+street deal "P1:a40 P2:p5 P3:p10 P4:c P5:c P6:c P7:c P8:c P1:c P2:c P3:k"
+street draw1 "P2:b10 P3:c P4:c P5:c P6:c P7:c P8:c P1:c" deal="P1:0 P2:0 P3:0 P4:0 P5:0 P6:0 P7:0 P8:0"
+street draw2 "P2:f P3:f P4:f P5:f P6:f P7:f P8:k P1:k" deal="P1:0 P2:0 P3:0 P4:0 P5:0 P6:0 P7:0 P8:0"
+street draw3 "P8:k P1:k" deal="P1:0 P8:0"
+street show "P1:w200"`;
+  const table = readTable(block);
+  if (table.drill) throw Error();
+  expect(table.hand.frames[0]!.seats.map(({ stack }) => stack)).toEqual(Array(8).fill(500));
+  const playable = table.hand.frames.flatMap((_, step) => {
+    const spot = spotAt(table.hand, step);
+    return spot ? [{ step, spot }] : [];
+  });
+  expect(playable).toHaveLength(1);
+  const [{ step, spot }] = playable as [typeof playable[number]];
+  expect(spot).toMatchObject({ game: "27", names: ["P8", "P1"], ante: 5, start: { stack: 500, pot: 200 } });
+  const reply = ask({ action: "from", block, step })!;
+  expect(reply.can).toBeTruthy();
+  const shown = readTable(reply.block);
+  if (shown.drill) throw Error();
+  expect(shown.hand.frames[0]!.seats.map(({ stack }) => stack)).toEqual(Array(8).fill(500));
+});
+
 test("a 2–7 spot is refused when known folded cards leave too few unseen cards", () => {
   const cards = deck.slice(0, 20);
   const block = (known: string[]) => {

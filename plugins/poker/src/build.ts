@@ -489,32 +489,65 @@ export function rowsOf(draft: Draft): { rows: string[]; out: number } {
   const showNames = (list: readonly number[]) =>
     seats.flatMap(({ name, shown }, i) => (list.includes(i) && shown && shown !== "-" ? [`${name}:${shown}`] : []));
   if (!community) {
-    const streetWords: Word[][] = words.map((street, i) => [...(i ? [] : antes.flatMap((n, seat): Word[] => (n ? [[seat, `a${n}`]] : []))), ...street]);
     const isOver = awards.length > 0;
-    if (isOver && !isShown) streetWords.at(-1)!.push(...awards);
     const isShowdown = isOver && isShown;
     const shows = showNames(reveals);
-    const rows = [
-      `game ${game}`,
-      ...seats.map(({ name, stack, cards }) => `seat ${name} ${stack}${cards ? ` ${cards}` : ""}`),
-      ...streetWords.map((street, i) => {
-        const details = stud
-          ? streetDeals[i]?.length
-            ? ` deal="${streetDeals[i]!.map(({ seat, card }) => `${seats[seat]!.name}:${card}`).join(" ")}"`
-            : ""
-          : streetDraws[i]?.length
-            ? ` deal="${streetDraws[i]!
-                .toSorted((a, b) => a.seat - b.seat)
-                .map(({ seat, slots, cards }) => `${seats[seat]!.name}:${slots.length ? `${slots.join("")}:${cards.join("")}` : "0"}`)
-                .join(" ")}"`
-            : "";
-        return `street ${streets[i]}${say(street)}${i ? details : ""}`;
-      }),
-      ...(isShowdown ? [`street show${say(awards)}${shows.length ? ` deal="${shows.join(" ")}"` : ""}`] : []),
-    ];
-    const steps = 1 + sum(streetWords.map((street) => 1 + street.length)) + (isShowdown ? 1 + awards.length : 0);
-    if (seats.length > AT_THE_TABLE || steps > MOST_STEPS) throw Error("This hand is too long for the table, which has room for 8 players and 40 steps.");
-    return { rows, out: 0 };
+    // Those whose only move was to fold at once. In the button games the button stays, for its place.
+    const idle = seats.flatMap((_, i) => ((stud || i) && folded.has(i) && words.flat().filter(([seat]) => seat === i).length === 1 && words[0]!.some(([seat]) => seat === i) ? [i] : []));
+    // First everything; then the antes as one action; then without those who only folded too. If a street is
+    // only checks, leaving those steps out is the last way to make room.
+    const plain: { collapse: boolean; out: number[]; quiet?: boolean }[] = [{ collapse: false, out: [] }, { collapse: true, out: [] }];
+    if (idle.length) plain.push({ collapse: true, out: idle });
+    const tries = [...plain, ...plain.map((tryOne) => ({ ...tryOne, quiet: true }))];
+    for (const { collapse, out, quiet } of tries) {
+      const kept = seats.map((_, i) => i).filter((i) => !out.includes(i));
+      if (kept.length < 2 || kept.length > AT_THE_TABLE || (!collapse && out.length)) continue;
+      const sharedAnte = draft.ante ?? 0;
+      const shared = kept.filter((seat) => seats[seat]!.stack > sharedAnte && antes[seat] === sharedAnte && sharedAnte > 0);
+      const allIn = kept.filter((seat) => seats[seat]!.stack <= sharedAnte && antes[seat] === seats[seat]!.stack);
+      const individual = new Set(allIn);
+      const collapsing = collapse && shared.length >= 2 && shared.length + allIn.length === kept.length;
+      if (collapse && !collapsing && !out.length) continue;
+      // A long hand shows the shared antes as one action, marked for the table reader so the real starting
+      // stacks stay as they were and the one action still pays every shared seat's ante. Someone all in for
+      // the ante keeps their own ante action.
+      const anteSeat = shared[0]!;
+      const totalAntes = collapsing ? sum(antes.filter((_, seat) => !individual.has(seat))) : 0;
+      const anteWords: Word[] = [];
+      if (collapsing) {
+        anteWords.push([anteSeat, `a${totalAntes}`]);
+        for (const seat of kept) if (individual.has(seat)) anteWords.push([seat, `a${antes[seat]!}`]);
+      } else for (const seat of kept) if (antes[seat]! > 0) anteWords.push([seat, `a${antes[seat]!}`]);
+      const streetWords: Word[][] = words.map((street, i) => {
+        const shown = street.filter(([seat]) => !out.includes(seat));
+        if (quiet && shown.length && shown.every(([, word]) => word === "k")) return i ? [] : anteWords;
+        return [...(i ? [] : anteWords), ...shown];
+      });
+      if (isOver && !isShown) streetWords.at(-1)!.push(...awards);
+      const steps = 1 + sum(streetWords.map((street) => 1 + street.length)) + (isShowdown ? 1 + awards.length : 0);
+      if (steps > MOST_STEPS) continue;
+      const rows = [
+        `game ${game}`,
+        ...(collapsing ? [`ante ${sharedAnte}`] : []),
+        ...seats.flatMap(({ name, stack, cards }, i) => (out.includes(i) ? [] : [`seat ${name} ${stack}${cards ? ` ${cards}` : ""}`])),
+        ...streetWords.map((street, i) => {
+          const details = stud
+            ? streetDeals[i]?.length
+              ? ` deal="${streetDeals[i]!.map(({ seat, card }) => `${seats[seat]!.name}:${card}`).join(" ")}"`
+              : ""
+            : streetDraws[i]?.length
+              ? ` deal="${streetDraws[i]!
+                  .toSorted((a, b) => a.seat - b.seat)
+                  .map(({ seat, slots, cards }) => `${seats[seat]!.name}:${slots.length ? `${slots.join("")}:${cards.join("")}` : "0"}`)
+                  .join(" ")}"`
+              : "";
+          return `street ${streets[i]}${say(street)}${i ? details : ""}`;
+        }),
+        ...(isShowdown ? [`street show${say(awards)}${shows.length ? ` deal="${shows.join(" ")}"` : ""}`] : []),
+      ];
+      return { rows, out: out.length };
+    }
+    throw Error("This hand is too long for the table, which has room for 8 players and 40 steps.");
   }
   // Those whose only move was to fold at once. The button stays, for its place.
   const idle = seats.flatMap((_, i) => (i && folded.has(i) && words.flat().filter(([seat]) => seat === i).length === 1 && words[0]!.some(([seat]) => seat === i) ? [i] : []));
