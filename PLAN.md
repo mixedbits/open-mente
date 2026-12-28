@@ -1,6 +1,6 @@
 # OpenMente — Plan & status
 
-[Goal folders](#goal-folders) · [Open milestones](#mvp-roadmap) · [Known gaps](#known-gaps-carry-forward) · [Longer-term work](#after-the-mvp) · [Completed and retired work](PLAN-HISTORY.md)
+[Open milestones](#mvp-roadmap) · [Known gaps](#known-gaps-carry-forward) · [Longer-term work](#after-the-mvp) · [Completed and retired work](PLAN-HISTORY.md)
 
 Update this roadmap in the PR that changes the work. Move finished and superseded entries to [the history](PLAN-HISTORY.md), preserving their IDs and PR links. Keep unfinished follow-ups here. Design decisions live in [DESIGN.md](docs/DESIGN.md).
 
@@ -11,18 +11,6 @@ This roadmap is separate from each learner’s study plan under `~/.openmente/wo
 ## Open PRs
 
 See the [live pull request list](https://github.com/mixedbits/open-mente/pulls).
-
-## Goal folders
-
-📋 **GF — Organize goals by learner.** A learner can put Calculus and Statistics in a Math folder, collapse it, and still see both goals when review is due. Folder changes affect navigation only.
-
-[GF1](PLAN-HISTORY.md#milestones) added learner-owned folders to the gateway and typed client. GF2 added collapsible folders to the Goals sidebar. GF3 added Home filters and a folder choice for new goals. A top-level goal belongs to at most one folder. Its subgoals stay beneath it and move with it. Research spaces and their linked goals keep their existing section. Existing goals start unfiled. Keep the current sidebar when there are no folders.
-
-| Step | Deliverable | Acceptance check |
-| --- | --- | --- |
-| 📋 GF4 | **Remove folders safely and verify the flow.** Confirm deletion with the number of affected root goals. Unfile them and delete the folder in one transaction. Reconcile membership when a root is reparented or deleted. Recover gracefully from stale selections and failed saves. | Delete a populated folder and verify every goal, slug, workspace path, lesson, note, bookmark and review remains intact. Test rollback, restart, learner isolation, narrow layouts, keyboard focus and screen-reader labels. |
-
-Defer nested folders, multiple memberships and drag-and-drop. Keep the menu action available if dragging is added later.
 
 ## MVP roadmap
 

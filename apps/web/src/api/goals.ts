@@ -171,7 +171,7 @@ export const coverTopic = (conceptId: string, goal: string) => send<GoalSummary>
 /** The topic is this roadmap's own again. */
 export const uncoverTopic = (conceptId: string) => sendAs<GoalSummary>("DELETE", `/api/concepts/${encodeURIComponent(conceptId)}/covered-by`, {});
 export const unlinkSameAs = (conceptId: string) => sendAs<GoalSummary>("DELETE", `/api/concepts/${encodeURIComponent(conceptId)}/same-as`, {});
-export const createGoal = (g: GoalInput & { folderId?: string }) => send<GoalSummary>("POST", "/api/goals", g);
+export const createGoal = (g: GoalInput & { folderId?: string }) => sendAs<GoalSummary>("POST", "/api/goals", g);
 // A goal's course document (D97): a PDF read in the browser, kept as text page by page and as its figures. No model is called.
 export interface DocumentInfo {
   title: string;

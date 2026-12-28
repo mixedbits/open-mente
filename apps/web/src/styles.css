@@ -2052,3 +2052,6 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .folder-form select { width: 100%; }
 .home-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .home-filter select { width: min(100%, 260px); }
+.goal-folder .nav-add { flex: none; margin-right: 2px; }
+.folder-toggle { overflow: hidden; }
+.folder-toggle svg, .folder-toggle small { flex-shrink: 0; }

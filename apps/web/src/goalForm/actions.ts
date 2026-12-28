@@ -130,7 +130,7 @@ async function keepCourseFiles(form: GoalFormState, slug: string, files: File[])
 }
 
 /** What the goal form's buttons do: save it (create or update) and delete it. */
-export function goalFormActions(form: GoalFormState, folderId: string) {
+export function goalFormActions(form: GoalFormState, folderId: string, refreshFolders: () => void) {
   const { editing, learnerId, pdf, pdfChoice, pdfLost, sourceText, setBusy, setError, setReading, onCreated, onDeleted } = form;
 
   async function remove() {
@@ -173,6 +173,7 @@ export function goalFormActions(form: GoalFormState, folderId: string) {
       }
       onCreated(created);
     } catch (err) {
+      if (!editing && folderId && err instanceof api.ApiError && err.status === 404) refreshFolders();
       setError((err as Error).message);
     } finally {
       setBusy(false);
