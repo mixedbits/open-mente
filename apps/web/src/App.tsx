@@ -66,7 +66,7 @@ export function App() {
     return (
       <QueueContext.Provider value={{ queue: lessonQueue.queue, queueChanged: lessonQueue.queueChanged }}>
       <HowMadeContext.Provider value={setHowMade}>
-      <FolderProvider key={learners.find(l => l.current)?.id ?? ""}>
+      <FolderProvider refreshGoals={app.setGoals} key={learners.find(l => l.current)?.id ?? ""}>
       <AppShell
         onMoved={(id, folderId) => app.setGoals(list => list.map(g => {
           if (g.id !== id) return g;

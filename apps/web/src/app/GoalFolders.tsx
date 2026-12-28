@@ -1,6 +1,6 @@
 import { useFolderList } from "./FolderList.tsx";
-import { useEffect, useState, type ReactNode } from "react";
-import { LuChevronRight, LuFolder, LuFolderPlus, LuPencil, LuPlus } from "react-icons/lu";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { LuChevronRight, LuFolder, LuFolderPlus, LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
 import * as api from "../api.ts";
 import { Modal } from "../Modal.tsx";
 import type { NavRow, ShellProps } from "./AppShell.tsx";
@@ -18,7 +18,11 @@ export function grouped(rows: NavRow[], folders: api.GoalFolder[]) {
   return groups;
 }
 
-type Edit = { kind: "New folder" } | { kind: "Rename folder"; folder: api.GoalFolder } | { kind: "Move to folder"; goal: api.Goal };
+type Edit =
+  | { kind: "Delete folder"; folder: api.GoalFolder }
+  | { kind: "New folder" }
+  | { kind: "Rename folder"; folder: api.GoalFolder }
+  | { kind: "Move to folder"; goal: api.Goal };
 
 function readClosed(key: string): string[] {
   try {
@@ -47,9 +51,12 @@ export function GoalFolders({
   const [closed, setClosed] = useState(() => readClosed(key));
   const [edit, setEdit] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const { sorted, setFolders, retry, status } = useFolderList();
   const groups = grouped(rows, sorted);
+  const newFolder = useRef<HTMLButtonElement>(null);
+  const affected = edit?.kind === "Delete folder" ? (groups.get(edit.folder.id)?.filter((row) => !row.depth).length ?? 0) : 0;
   const selected = sorted.length ? [...groups].find(([, items]) => items.some((r) => r.g.slug === active))?.[0] : undefined;
   useEffect(() => {
     if (selected !== undefined) setClosed((ids) => ids.filter((id) => id !== selected));
@@ -65,7 +72,16 @@ export function GoalFolders({
   async function save(action: Edit, value: string) {
     setBusy(true);
     try {
-      if (action.kind === "Move to folder") {
+      if (action.kind === "Delete folder") {
+        const id = action.folder.id;
+        await api.deleteGoalFolder(id);
+        for (const { g, depth } of rows) {
+          if (!depth && g.folderId === id) onMoved(g.id, null);
+        }
+        setFolders((list) => list.filter((f) => f.id !== id));
+        setClosed((ids) => ids.filter((i) => i !== id && i !== ""));
+        requestAnimationFrame(() => newFolder.current?.focus());
+      } else if (action.kind === "Move to folder") {
         await api.moveGoal(action.goal.id, value || null);
         onMoved(action.goal.id, value || null);
         setClosed((ids) => ids.filter((id) => id !== value));
@@ -77,6 +93,13 @@ export function GoalFolders({
       setEdit(null);
       setError("");
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 404) {
+        setEdit(null);
+        retry((n) => n + 1);
+        setError("");
+        setNotice("This goal or folder is no longer available. Check the updated list.");
+        return;
+      }
       setError(e instanceof Error ? e.message : "Could not save changes.");
     } finally {
       setBusy(false);
@@ -95,6 +118,7 @@ export function GoalFolders({
         <button
           type="button"
           className="nav-add"
+          ref={newFolder}
           disabled={status !== "ready"}
           aria-label="New folder"
           title="New folder"
@@ -106,6 +130,14 @@ export function GoalFolders({
           <LuPlus aria-hidden />
         </button>
       </div>
+      {!edit && notice && (
+        <div role="alert">
+          {notice}{" "}
+          <button className="link" onClick={() => setNotice("")}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {status === "failed" && (
         <button className="btn ghost small" onClick={() => retry((n) => n + 1)}>
           Retry loading folders
@@ -133,20 +165,33 @@ export function GoalFolders({
                     <small>{items.filter((r) => !r.depth).length}</small>
                   </button>
                   {id && (
-                    <button
-                      type="button"
-                      className="nav-add"
-                      title="Rename folder"
-                      aria-label={`Rename folder ${name}`}
-                      onClick={() => setEdit({ kind: "Rename folder", folder })}
-                    >
-                      <LuPencil aria-hidden />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="nav-add"
+                        disabled={status !== "ready"}
+                        title="Rename folder"
+                        aria-label={`Rename folder ${name}`}
+                        onClick={() => setEdit({ kind: "Rename folder", folder })}
+                      >
+                        <LuPencil aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-add"
+                        disabled={status !== "ready"}
+                        title="Delete folder"
+                        aria-label={`Delete folder ${name}`}
+                        onClick={() => setEdit({ kind: "Delete folder", folder })}
+                      >
+                        <LuTrash2 aria-hidden />
+                      </button>
+                    </>
                   )}
                 </div>
                 {open &&
                   (items.length ? (
-                    children(items, (goal) => setEdit({ kind: "Move to folder", goal }))
+                    children(items, status !== "ready" ? undefined : (goal) => setEdit({ kind: "Move to folder", goal }))
                   ) : (
                     <small className="folder-empty">No goals</small>
                   ))}
@@ -162,7 +207,17 @@ export function GoalFolders({
               if (!busy) void save(edit, String(new FormData(e.currentTarget).get("value")));
             }}
           >
-            {edit.kind === "Move to folder" ? (
+            {edit.kind === "Delete folder" ? (
+              <div>
+                <strong>Delete “{edit.folder.name}”?</strong>
+                <p>
+                  {affected === 0
+                    ? "This folder is empty."
+                    : `${affected} ${affected === 1 ? "goal" : "goals"} will move to Unfiled with all subgoals.`}{" "}
+                  Your lessons, notes, bookmarks and reviews will stay intact.
+                </p>
+              </div>
+            ) : edit.kind === "Move to folder" ? (
               <label className="field">
                 <span>{edit.goal.statement}</span>
                 <select name="value" defaultValue={edit.goal.folderId ?? ""}>
@@ -185,8 +240,8 @@ export function GoalFolders({
               <button type="button" className="btn secondary" disabled={busy} onClick={cancel}>
                 Cancel
               </button>
-              <button className="btn" disabled={busy}>
-                {edit.kind === "Move to folder" ? "Move" : "Save"}
+              <button className={edit.kind === "Delete folder" ? "btn danger" : "btn"} disabled={busy}>
+                {edit.kind === "Delete folder" ? "Delete folder" : edit.kind === "Move to folder" ? "Move" : "Save"}
               </button>
             </div>
           </form>

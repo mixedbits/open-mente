@@ -1,4 +1,4 @@
-import { useGoalFolders } from "./app/FolderList.tsx";
+import { useGoalFolders, useRefreshFolders } from "./app/FolderList.tsx";
 import { useEffect, useRef, useState } from "react";
 import { goalFormActions } from "./goalForm/actions.ts";
 import { deleteSection, documentProblem, rebuildNotice, saveActions } from "./goalForm/ending.tsx";
@@ -12,7 +12,7 @@ export function GoalForm(props: GoalFormProps) {
   const folders = useGoalFolders();
   const [destination, setDestination] = useState("");
   const folderId = folders.some(f => f.id === destination) ? destination : "";
-  const actions = goalFormActions(form, folderId);
+  const actions = goalFormActions(form, folderId, useRefreshFolders());
   const { editing, docProblem, rescoped, error } = form;
 
   if (docProblem) return documentProblem(form);

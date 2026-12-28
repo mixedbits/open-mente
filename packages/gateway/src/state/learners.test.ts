@@ -290,6 +290,42 @@ describe("goal folders (GF1)", () => {
     expect(store.concepts(fractions.id).map((c) => c.id)).toContain(halves);
   });
 
+  it("preserves a populated folder's study records and workspace after deletion and restart", async () => {
+    const { fractions, halves } = two();
+    const child = store.createSubgoal(halves, null);
+    const second = store.createGoal(goal("Geometry"));
+    const folder = store.saveGoalFolder("School");
+    const session = store.createSession(fractions.id, "test", {});
+    const card = store.addCard(halves, "One half", "1/2");
+    const now = NOW.toISOString();
+    store.db.run("INSERT INTO review_log (card_id,rating,ts,fsrs_log) VALUES (?,3,?,'{}')", card, now);
+    store.db.run("INSERT INTO lesson_versions (session_id,n,kind,lesson,summary,made_at) VALUES (?,1,'built','{}','Halves',?)", session, now);
+    store.db.run("INSERT INTO library_sources (goal_id,kind,title,status,created_at) VALUES (?,'text','Fractions','active',?)", fractions.id, now);
+    store.db.run("INSERT INTO source_bookmarks (source_id,fraction,words,preceding,following,saved_at) VALUES (last_insert_rowid(),0.5,'half','','',?)", now);
+    addNote(store, listNotebooks(store).find(n => n.title === "Fractions")!.id, {
+      title: "Pizza", doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Two halves" }] }] },
+    });
+    const goals = [fractions, child, second];
+    for (const g of goals) await writeGoalWorkspace(store, home, g.id);
+    const snapshot = async () => ({
+      goals: store.listGoals(),
+      files: await Promise.all(goals.map(g => readFile(join(home, "workspace", "goals", g.slug, "LEARNER.md"), "utf8"))),
+      records: ["notes", "lesson_versions", "review_log", "cards", "source_bookmarks"].map(table => {
+        const records = store.db.all(`SELECT * FROM ${table}`);
+        expect(records.length).toBeGreaterThan(0);
+        return records;
+      }),
+    });
+    const before = await snapshot();
+    store.moveGoal(fractions.id, folder.id);
+    store.moveGoal(second.id, folder.id);
+    store.deleteGoalFolder(folder.id);
+    store.close();
+    store = new Store(statePath(home), () => NOW);
+    expect(store.listGoalFolders()).toEqual([]);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it("keeps subgoals together, clears stale membership and excludes spaces", () => {
     const { fractions, halves } = two();
     const folder = store.saveGoalFolder("Math");
