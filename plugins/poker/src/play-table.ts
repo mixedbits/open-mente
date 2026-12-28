@@ -453,7 +453,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     shown = { level, game };
     current.textContent = "Opponent · " + levels[three && level === "gto" ? "standard" : level];
     const samples = game.reads ? game.reads.pre.leads + game.reads.pre.faced + game.reads.post.leads + game.reads.post.faced : 0;
-    const count = Math.max(game.deal.players ?? 2, game.players ?? 2);
+    const count = game.deal.players ?? 2;
     method.textContent = level === "adaptive"
       ? samples ? `${samples} ${samples === 1 ? "move" : "moves"} observed` : "Learning"
       : game.method ? methods[game.method] : three ? `${COUNT[count] ?? count} players` : "";
