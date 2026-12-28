@@ -50,6 +50,7 @@ export const MODEL_PLACES: Readonly<Record<Purpose, ModelPlace>> = {
   // Grading
   grade: { place: "grade", may: JUDGED },
   answer_check: { place: "grade", may: JUDGED },
+  proofs: { place: "grade", may: JUDGED },
   diagnose: { place: "grade", may: ["guidance", ...JUDGED] },
   integrity: { place: "grade", may: ["facts"], why: "Whether help was given on graded work is the app's to judge: a plugin may say what is on the board, not what it thinks." },
   // Reading and research

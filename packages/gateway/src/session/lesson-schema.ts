@@ -23,7 +23,7 @@ const WorkedExampleSchema = z.object({
   problem: text(2000, 5),
   steps: text(6000, 5),
   answer: z.coerce.string().trim().max(500).nullish(),
-  /** Independent SymPy computation of the answer (math only). */
+  /** Independent SymPy computation of the answer (math and science). */
   check: z.string().trim().max(2000).nullish(),
   variables: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/)).max(6).default([]),
   /** Programming: the complete example program (Python), run against `tests` before it's shown. */
@@ -133,7 +133,7 @@ export const LessonSchema = z.object({
 });
 export type Lesson = z.infer<typeof LessonSchema>;
 export type WorkedExample = Lesson["workedExamples"][number] & { verified: boolean };
-/** A check question, its final answer marked as computed independently when it was (math). */
+/** A check question, its final answer marked as computed independently when it was (math and science). */
 /** (Lessons written before check problems have no `kind`: those are "explain".) */
 export type CheckQuestion = Omit<Lesson["checkQuestions"][number], "kind"> & {
   /** "figure": set by a plugin, answered on its figure and graded by it (CH3b); all of it is in `item`. */

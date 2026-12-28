@@ -8,6 +8,7 @@ const CALL_LABEL: Record<string, string> = {
   figures: "Figures",
   practice: "Practice problems",
   answer_check: "Checking answers",
+  proofs: "Checking lesson answers",
   grade: "Grading",
 };
 

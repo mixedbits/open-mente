@@ -26,6 +26,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   grade: "grader",
   diagnose: "grader",
   answer_check: "grader",
+  proofs: "grader",
   integrity: "grader",
   standing: "planner",
   transcript: "grader",
@@ -57,6 +58,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   grade: { input: 1200, output: 600, cacheRead: 0 },
   diagnose: { input: 700, output: 400, cacheRead: 0 },
   answer_check: { input: 900, output: 500, cacheRead: 0 },
+  /** Working out a lesson's check problem answers again from the questions alone (LQ2). Estimated, not yet measured. */
+  proofs: { input: 900, output: 500, cacheRead: 0 },
   integrity: { input: 1200, output: 300, cacheRead: 0 },
   tutor: { input: 1500, output: 700, cacheRead: 0 },
   /** Sorting concepts into fields, a subfield's rung syllabi, matching concepts to them (K1). Estimated, not yet measured. */
@@ -105,6 +108,8 @@ export const DEFAULT_SESSION_CALLS: Partial<Record<Purpose, [number, number]>> =
   grade: [2, 3],
   diagnose: [0, 1],
   answer_check: [0, 1],
+  // A lesson's check problems are worked out again independently; a lesson with more check questions may make two (LQ2).
+  proofs: [0, 2],
   // A lesson may ask for a check question for an objective it left without one (LQ1).
   checks: [0, 1],
   tutor: [0, 2],
