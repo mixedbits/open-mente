@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { latexToAnswer } from "./mathAnswer.ts";
+import { watchMathKeyboardClose } from "./mathKeyboard.ts";
 
 type MathLive = typeof import("mathlive");
 type MathField = HTMLElement & { value: string; readOnly: boolean; getValue(format: "latex"): string; focus(): void };
@@ -20,6 +21,7 @@ export function loadMathLive(): Promise<MathLive> {
     // Fonts come from the bundled stylesheet; no sounds. Nothing is fetched from a CDN.
     ml.MathfieldElement.fontsDirectory = null;
     ml.MathfieldElement.soundsDirectory = null;
+    watchMathKeyboardClose();
     return ml;
   });
   return loading;
