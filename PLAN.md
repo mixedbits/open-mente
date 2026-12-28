@@ -16,11 +16,10 @@ See the [live pull request list](https://github.com/mixedbits/open-mente/pulls).
 
 📋 **GF — Organize goals by learner.** A learner can put Calculus and Statistics in a Math folder, collapse it, and still see both goals when review is due. Folder changes affect navigation only.
 
-[GF1](PLAN-HISTORY.md#milestones) added learner-owned folders to the gateway and typed client. The first UI supports one level of folders. A top-level goal belongs to at most one folder. Its subgoals stay beneath it and move with it. Research spaces and their linked goals keep their existing section. Existing goals start unfiled. Keep the current sidebar when there are no folders.
+[GF1](PLAN-HISTORY.md#milestones) added learner-owned folders to the gateway and typed client. GF2 added one level of collapsible folders to the Goals sidebar. A top-level goal belongs to at most one folder. Its subgoals stay beneath it and move with it. Research spaces and their linked goals keep their existing section. Existing goals start unfiled. Keep the current sidebar when there are no folders.
 
 | Step | Deliverable | Acceptance check |
 | --- | --- | --- |
-| 📋 GF2 | **Group the Goals sidebar.** In `AppShell`, group roots before rendering the existing nested rows. Offer New folder, Rename, Move to folder and Remove from folder. Show empty folders and an Unfiled group. Sort folders by name and preserve goal order within each. | Use keyboard or pointer to create a folder, move a goal with subgoals and reopen it. Preserve progress, active highlighting and tutor activity. Remember collapsed folders per learner and reveal a goal opened by a direct link. |
 | 📋 GF3 | **Organize from Home.** Keep All goals as the default view and offer folder and Unfiled filters. Offer an optional destination when creating a goal. Keep due reviews, study queues and advisor recommendations independent of the filter. | A new goal appears in its chosen folder on Home and in the sidebar. Clearing a filter restores the full list. Switching learners clears stale selection. |
 | 📋 GF4 | **Remove folders safely and verify the flow.** Confirm deletion with the number of affected root goals. Unfile them and delete the folder in one transaction. Reconcile membership when a root is reparented or deleted. Recover gracefully from stale selections and failed saves. | Delete a populated folder and verify every goal, slug, workspace path, lesson, note, bookmark and review remains intact. Test rollback, restart, learner isolation, narrow layouts, keyboard focus and screen-reader labels. |
 

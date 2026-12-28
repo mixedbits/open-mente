@@ -263,11 +263,11 @@ details.advanced[open] summary { margin-bottom: 10px; }
    window. (The whole scrolls only where the window is too short for even that.) */
 .sidebar > nav { min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; display: flex; flex-direction: column; }
 .sidebar > nav > * { flex: none; }
-.sidebar .nav-head + .nav { flex: 0 1 auto; overflow-y: auto; margin: 2px -4px 0; padding: 4px; }
-.sidebar .nav-head + .nav:not(:empty) { min-height: 60px; }
+.sidebar > nav > .nav-head + .nav { flex: 0 1 auto; overflow-y: auto; margin: 2px -4px 0; padding: 4px; }
+.sidebar > nav > .nav-head + .nav:not(:empty) { min-height: 60px; }
 .sidebar .nav-section + .nav { flex-shrink: 0; max-height: 18vh; }
 /* A shadow at an edge with more beyond it: the first two layers move with the list and cover the shadows at its ends. */
-.sidebar > nav, .sidebar .nav-head + .nav {
+.sidebar > nav, .sidebar > nav > .nav-head + .nav {
   background:
     linear-gradient(var(--surface-2) 40%, transparent) top / 100% 32px no-repeat local,
     linear-gradient(transparent, var(--surface-2) 60%) bottom / 100% 32px no-repeat local,
@@ -2033,3 +2033,18 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .plugin-more h2 { margin: 0; font-size: 17px; }
 .plugin-more p { margin: 4px 0 0; }
 .plugin-actions { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+
+.goal-folder { margin-top: 8px; }
+.folder-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 7px 6px; font-size: 13px; font-weight: 600; border: none; border-radius: 7px; color: var(--muted); background: transparent; }
+.folder-toggle:hover { color: var(--fg); background: var(--line); }
+.folder-toggle svg { flex: none; }
+.folder-toggle[aria-expanded=true] svg:first-child { transform: rotate(90deg); }
+.folder-toggle span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder-toggle small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.folder-empty { display: block; margin: 4px 0 10px 32px; color: var(--muted); }
+.goal-folder .nav { margin: 2px 0 0 12px; padding-left: 4px; border-left: 1px solid var(--line); }
+.goal-folder li { display: flex; align-items: center; }
+.goal-folder .nav button { min-width: 0; }
+.nav button.move-goal { flex: none; width: 28px; padding: 7px; color: var(--muted); }
+.folder-form { display: grid; gap: 18px; overflow-wrap: anywhere; }
+.folder-form select { width: 100%; }
