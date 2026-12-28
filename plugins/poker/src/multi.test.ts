@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { answer } from "./answer.ts";
 import { codeOf, rowsOf } from "./code.ts";
 import { deck } from "./equity.ts";
-import { multiCoach, multiDecide, multiState, multiTable, multiView, type MultiDeal, type MultiSeat } from "./multi.ts";
+import { multiCoach, multiDecide, multiNames, multiState, multiTable, multiView, type MultiDeal, type MultiSeat } from "./multi.ts";
 import { practice, restore, seen, type Session } from "./practice.ts";
 import { readTable } from "./table.ts";
 
@@ -302,3 +302,363 @@ test("random three-handed hands draw every step, keep hidden cards hidden, and s
   }
   expect(ended).toBe(10);
 }, 30_000);
+
+const MANY_CARDS = "As Kd 7c 2h Qs Js 3d 4c Ts 9h 5d 6h 8c 9c Th Jh Qd".split(" ");
+const cardsFor = (players: number) => MANY_CARDS.slice(0, players * 2 + 5);
+const dealFor = (players: 3 | 4 | 5 | 6, button: MultiSeat, log: string[] = [], more: Partial<MultiDeal> = {}): MultiDeal => ({
+  game: "holdem",
+  isButton: button === 0,
+  players,
+  button,
+  cards: cardsFor(players),
+  log,
+  ...more,
+});
+const sessionFor = (d: MultiDeal, more: Partial<Session> = {}): Session => ({
+  deal: d,
+  game: "holdem",
+  players: d.players,
+  session: "s1",
+  dealt: 1,
+  won: 0,
+  hands: 0,
+  past: [],
+  decisions: [],
+  ...more,
+});
+const COUNT_WORD = { 3: "three", 4: "four", 5: "five", 6: "six" } as const;
+
+test("three to six players post blinds clockwise and act in turn before and after the flop", () => {
+  for (const players of [3, 4, 5, 6] as const) {
+    for (let button = 0; button < players; button++) {
+      const start = dealFor(players, button as MultiSeat);
+      const info = multiState(start)!;
+      expect(info.pot).toBe(3);
+      // The button acts first only in three-handed; with more, the first after the big blind does.
+      expect(info.toAct).toBe(((button + 3) % players) as MultiSeat);
+      expect(info.draft.seats.map((seat) => seat.name)).toEqual(
+        multiNames(players).slice(button).concat(multiNames(players).slice(0, button)),
+      );
+      expect(info.res.stacks.slice(0, 3)).toEqual([200, 199, 198]);
+      expect(info.res.stacks.slice(3).every((chips) => chips === 200)).toBe(true);
+
+      // Everyone calls or checks to the flop; the small blind opens after it.
+      const flop = multiState(dealFor(players, button as MultiSeat, [...Array(players - 1).fill("c"), "k"]))!;
+      expect(flop.street).toBe(1);
+      expect(flop.pot).toBe(2 * players);
+      expect(flop.board).toEqual(cardsFor(players).slice(players * 2, players * 2 + 3));
+      expect(flop.toAct).toBe(((button + 1) % players) as MultiSeat);
+    }
+  }
+});
+
+test("four to six players split side pots to their best hands, and every seat settles", () => {
+  // You 50, Opp2 100, Opp1 and Opp3 200: Opp2 wins the main and first side pot, Opp1 the second.
+  const cards = ["Ks", "Kd", "Qs", "Qd", "As", "Ad", "7c", "2h", "Jc", "9c", "4d", "3h", "8s"];
+  const hand: MultiDeal = {
+    game: "holdem",
+    isButton: true,
+    players: 4,
+    button: 0,
+    cards,
+    log: ["r200", "c", "c", "c"],
+    stacks: [50, 200, 100, 200],
+  };
+  const info = multiState(hand)!;
+  expect(info.done).toBe(true);
+  expect(info.net).toBe(-50);
+  expect(info.res.stacks).toEqual([0, 200, 350, 0]);
+  expect(info.res.awards).toEqual([[2, "w200"], [2, "w150"], [1, "w200"]]);
+  const table = multiTable(hand, info)!;
+  const read = readTable(table.block);
+  if (read.drill) throw Error();
+  expect(read.hand.frames).toHaveLength(table.steps);
+  expect(read.hand.frames.at(-1)!.pot).toBe(0);
+  expect(read.hand.frames.at(-1)!.seats.map((seat) => [seat.id, seat.stack])).toEqual([
+    ["You", 0],
+    ["Opp1", 200],
+    ["Opp2", 350],
+    ["Opp3", 0],
+  ]);
+  expect(table.block).toMatch(/street show "Opp2:w200 Opp2:w150 Opp1:w200"/);
+  expect(table.block).toMatch(/deal="Opp1:QsQd Opp2:AsAd Opp3:7c2h"/);
+  expect(codeOf(table.block).startsWith("holdem4;")).toBe(true);
+});
+
+test("with four to six players hidden and undealt cards stay out of the table, words and code", () => {
+  for (const players of [4, 5, 6] as const) {
+    const all = cardsFor(players);
+    const start = dealFor(players, 0);
+    const shown = seen(sessionFor(start));
+    const known = new Set(all.slice(0, 2));
+    for (const card of all.slice(2)) {
+      if (known.has(card)) continue;
+      expect((shown.block + shown.words).replace(/hand: [^|\s]+/g, ""), card).not.toMatch(new RegExp(`${card}(?![a-z])`));
+    }
+    const rest = deck.filter((card) => !known.has(card)).reverse();
+    const swapped = all.map((card) => (known.has(card) ? card : rest.pop()!));
+    expect(swapped).not.toEqual(all);
+    expect(seen(sessionFor(dealFor(players, 0, [], { cards: swapped })))).toEqual(shown);
+  }
+  // At a four-player showdown only those still in show; the folded seat's cards stay hidden.
+  const foldDeal = dealFor(4, 0, ["f", "c", "c", "k", ...Array(9).fill("k")]);
+  const info = multiState(foldDeal)!;
+  expect(info.done).toBe(true);
+  const table = multiTable(foldDeal, info)!;
+  expect(table.block).toContain("Opp1:7c2h");
+  expect(table.block).toContain("Opp2:QsJs");
+  expect(table.block).not.toContain("3d4c");
+  const shown = seen(sessionFor(foldDeal));
+  expect(shown.words).toContain("Opp1 showed 7c 2h");
+  expect(shown.words).toContain("Opp2 showed Qs Js");
+  expect(shown.words).not.toMatch(/Opp3 showed|3d 4c/);
+  expect(codeOf(table.block)).not.toContain("3d4c");
+});
+
+test("with four to six players each opponent decides only from its own cards and public play", () => {
+  for (const players of [4, 6] as const) {
+    const original = cardsFor(players);
+    const start = dealFor(players, 0);
+    const info = multiState(start)!;
+    const seat = info.toAct!;
+    expect(seat).not.toBe(0);
+    // Swap the learner's cards with another opponent's, keeping the actor's cards and the board.
+    const other = (Array.from({ length: players }, (_, i) => i as MultiSeat).find((each) => each !== 0 && each !== seat))!;
+    const swapped = [...original];
+    for (const at of [0, 1]) [swapped[at], swapped[other * 2 + at]] = [swapped[other * 2 + at]!, swapped[at]!];
+    const a = multiView(info, seat)!;
+    const b = multiView(multiState(dealFor(players, 0, [], { cards: swapped }))!, seat)!;
+    expect(b).toEqual(a);
+    expect(a.hand).toEqual(original.slice(seat * 2, seat * 2 + 2));
+    const rolls = () => {
+      const list = [0.1, 0.65, 0.42, 0.91, 0.3, 0.77, 0.55, 0.2];
+      let i = 0;
+      return () => list[i++ % list.length]!;
+    };
+    expect(multiDecide(a, rolls())).toBe(multiDecide(b, rolls()));
+  }
+  // After the learner's call every other seat has acted, and all their moves are legal.
+  const pre = Array(3).fill("c") as string[];
+  const reply = ask({ action: "c", state: sessionFor(dealFor(6, 0, pre)) })!;
+  expect(reply).not.toBeNull();
+  const info = multiState(reply.game.deal as MultiDeal)!;
+  for (const logical of [1, 2, 3, 4, 5] as const) {
+    expect(info.actions.some((action) => action.logical === logical)).toBe(true);
+  }
+  for (const action of info.actions) expect(action.move).toMatch(/^(?:[fk]|c|r[1-9]\d{0,8})$/);
+});
+
+test("with four to six players the coach gives the price and share against the field without hidden cards", () => {
+  for (const players of [4, 5, 6] as const) {
+    // The seats before the learner call, so the learner faces the big blind.
+    const log = Array(players - 3).fill("c") as string[];
+    const d = dealFor(players, 0, log);
+    const info = multiState(d)!;
+    expect(info.toAct).toBe(0);
+    const pot = 3 + 2 * (players - 3);
+    const { said, short } = multiCoach(info, "c");
+    expect(said).toMatch(new RegExp(`^Pot odds: 2 to win ${pot}, so a call needs \\d+%\\. Your share was about \\d+% against ${players - 1} opponents`));
+    expect(said).toContain("assuming random hands");
+    expect(said).not.toMatch(/best|should/);
+    expect(short).toMatch(/^pre: c, share \d+%, call 2 needs \d+%\.$/);
+    for (const card of cardsFor(players).slice(2)) {
+      expect(said).not.toContain(card);
+      expect(short).not.toContain(card);
+    }
+    const shown = seen(sessionFor(d, { said }));
+    for (const card of cardsFor(players).slice(2)) {
+      expect(shown.block).not.toMatch(new RegExp(`${card}(?![a-z])`));
+      expect(shown.words.replace(/hand: [^|\s]+/g, "")).not.toMatch(new RegExp(`${card}(?![a-z])`));
+    }
+  }
+});
+
+test("four to six players rotate the button, keep history, resume and replay", () => {
+  for (const players of [4, 5, 6] as const) {
+    let reply = ask({ action: "deal" })!;
+    reply = ask({ action: "players", state: reply.game, value: players })!;
+    expect(reply.game.deal.players).toBe(players);
+    expect(reply.game.players).toBe(players);
+    expect(reply.game.deal.button).toBe(0);
+    expect(reply.isButton).toBe(true);
+    expect(reply.names).toEqual(multiNames(players));
+    expect(reply.words).toContain(`${COUNT_WORD[players]}-player`);
+    expect(reply.words).toContain(`Playing ${COUNT_WORD[players]}-player Texas Hold’em`);
+    const opening = JSON.parse(JSON.stringify(reply.game)) as Session;
+    expect(ask({ action: "resume", state: opening })!.block).toBe(reply.block);
+    expect(reply.block).toContain("seat You 200");
+    for (let other = 1; other < players; other++) expect(reply.block).not.toContain(`seat Opp${other} 200 ${cardsFor(players)[other * 2]}`);
+    expect(reply.block.match(/^seat /gm)).toHaveLength(players);
+    expect(codeOf(reply.block).startsWith(`holdem${players};`)).toBe(true);
+
+    const finish = (current: Reply): Reply => {
+      let next = current;
+      for (let i = 0; i < 60 && !next.result; i++) {
+        const { call } = next.can!;
+        const action = call ? "f" : "k";
+        next = ask({ action, state: next.game })!;
+      }
+      expect(next.result).not.toBe("");
+      return next;
+    };
+    const buttons: number[] = [];
+    for (let i = 0; i < players; i++) {
+      expect(reply.game.deal.players).toBe(players);
+      expect(reply.game.deal.button).toBe(i);
+      buttons.push(reply.game.deal.button!);
+      const ended = finish(reply);
+      expect(ended.finished).toBeDefined();
+      expect(ended.finished!.code.startsWith(`holdem${players};`)).toBe(true);
+      expect(ended.finished!.code.length).toBeLessThanOrEqual(600);
+      expect(ended.game.past.at(-1)).toContain(`hand: holdem${players};`);
+      const table = readTable(`kind: poker.table\ntitle: Texas Hold’em\nhand: ${ended.finished!.code}`);
+      if (table.drill) throw Error();
+      expect(table.hand.frames.at(-1)!.pot).toBe(0);
+      expect(table).toEqual(readTable(ended.block));
+      expect(ended.game.hands).toBeGreaterThan(0);
+      const resumed = ask({ action: "resume", state: JSON.parse(JSON.stringify(ended.game)) as Session })!;
+      expect(resumed.words).toBe(ended.words);
+      reply = ask({ action: "next", state: ended.game })!;
+    }
+    expect(buttons).toEqual(Array.from({ length: players }, (_, i) => i));
+    expect(reply.game.deal.button).toBe(0);
+    expect(reply.game.deal.cards.slice(0, players * 2)).not.toEqual(opening.deal.cards.slice(0, players * 2));
+  }
+}, 30_000);
+
+test("four to six player decisions can be taken back with the same cards, and bad saves are refused", () => {
+  for (const players of [4, 6] as const) {
+    const base = ask({ action: "players", state: ask({ action: "deal" })!.game, value: players })!;
+    const acted = ask({ action: "c", state: base.game })!;
+    const back = ask({ action: "back", state: acted.game });
+    if (back) {
+      expect(back.game.deal.cards).toEqual(base.game.deal.cards);
+      expect(back.game.deal.log).toEqual(base.game.deal.log);
+      expect(back.game.deal.players).toBe(players);
+      expect(back.game.isTaken).toBe(true);
+      expect(back.can).toEqual(base.can);
+    }
+    const good = sessionFor(base.game.deal as MultiDeal);
+    expect(restore(good)).toEqual(good);
+    for (const bad of [
+      null,
+      { ...good, players: 2 },
+      { ...good, players: 7 },
+      { ...good, level: "gto" },
+      { ...good, deal: { ...good.deal, cards: cardsFor(players).slice(0, -1) } },
+      { ...good, deal: { ...good.deal, log: ["r1"] } },
+      { ...good, deal: { ...good.deal, log: ["r1.5"] } },
+      { ...good, deal: { ...good.deal, button: players } },
+      { ...good, deal: { ...good.deal, game: "omaha" } },
+      { ...good, from: { block: "x", step: 0 } },
+    ])
+      expect(() => restore(bad)).toThrow();
+  }
+});
+
+test("GTO study is unavailable with four to six players, returns to Standard, and other games stay heads-up", () => {
+  for (const players of [4, 5, 6] as const) {
+    const two = ask({ action: "deal" })!;
+    const gto = ask({ action: "level", state: two.game, value: "gto" })!;
+    expect(gto.game.level).toBe("gto");
+    const multi = ask({ action: "players", state: gto.game, value: players })!;
+    expect(multi.game.level).not.toBe("gto");
+    expect(multi.game.level === undefined || multi.game.level === "standard").toBe(true);
+    expect(multi.game.method).toBeUndefined();
+    expect(multi.game.deal.players).toBe(players);
+    expect(multi.game.players).toBe(players);
+    expect(ask({ action: "level", state: multi.game, value: "gto" })).toBeNull();
+    const omaha = ask({ action: "game", state: multi.game, value: "omaha" })!;
+    expect(omaha.game.players).toBeUndefined();
+    expect(omaha.game.deal.players).toBeUndefined();
+    expect(omaha.game.deal.game).toBe("omaha");
+    expect(ask({ action: "players", state: omaha.game, value: players })).toBeNull();
+  }
+  for (const bad of [0, 1, 7, "4", 3.5]) {
+    const two = ask({ action: "deal" })!;
+    expect(ask({ action: "players", state: two.game, value: bad }), String(bad)).toBeNull();
+  }
+});
+
+test("four to six player hand codes keep seat order, hide cards until shown, and reject junk", () => {
+  expect(rowsOf("holdem4;200;1;AsKd;-;-;-;/Yp1.Ap2.Bp3.Cc")).toEqual([
+    "seat Opp1 200",
+    "seat Opp2 200",
+    "seat Opp3 200",
+    "seat You 200 AsKd",
+    'street pre "You:p1 Opp1:p2 Opp2:p3 Opp3:c"',
+  ]);
+  for (const players of [3, 4, 5, 6] as const) {
+    const d = dealFor(players, players === 3 ? 1 : 2);
+    const info = multiState(d)!;
+    const block = multiTable(d, info)!.block;
+    const code = codeOf(block);
+    expect(code.startsWith(`holdem${players};`)).toBe(true);
+    const table = readTable(`kind: poker.table\ntitle: Texas Hold’em\nhand: ${code}`);
+    if (table.drill) throw Error();
+    expect(table).toEqual(readTable(block));
+  }
+  const start = dealFor(6, 0);
+  const opening = codeOf(multiTable(start, multiState(start)!)!.block);
+  for (const card of cardsFor(6).slice(2)) expect(opening).not.toContain(card);
+  for (const bad of [
+    "holdem4;200;0;AsKd;-;-;-",
+    "holdem4;200;4;AsKd;-;-;-;/Yp1",
+    "holdem4;x;0;AsKd;-;-;-;/Yp1",
+    "holdem4;200;0;AsKd;-;-;-;/Yp1.Dp2",
+    "holdem4;200;0;AsKd;-;-;-;/Yp1.Op2",
+    "holdem4;200;0;AsKd;-;-;-;/Yp1/x",
+    "holdem6;200;0;AsKd;-;-;-;-;-;/Yp1.Ap2.Bp3.Cp4.Fp5",
+    "holdem6;200;6;AsKd;-;-;-;-;-;/Yp1",
+  ])
+    expect(() => readTable(`kind: poker.table\nhand: ${bad}`), bad).toThrow();
+});
+
+test("random four to six player hands draw every step, keep hidden cards hidden, and save for replay", () => {
+  for (const players of [4, 5, 6] as const) {
+    let reply = ask({ action: "players", state: ask({ action: "deal" })!.game, value: players })!;
+    let ended = 0;
+    let roll = 23456 + players;
+    const next = () => ((roll = (Math.imul(roll, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    for (let guard = 0; ended < 5 && guard < 600; guard++) {
+      const table = readTable(reply.block);
+      if (table.drill) throw Error();
+      expect(table.hand.frames).toHaveLength(reply.steps);
+      expect(reply.steps).toBeLessThanOrEqual(40);
+      expect(ask({ action: "resume", state: JSON.parse(JSON.stringify(reply.game)) as Session })!.block).toBe(reply.block);
+      const visible = new Set([
+        ...table.hand.frames.flatMap((frame) => frame.board),
+        ...table.hand.frames.flatMap((frame) => frame.seats.flatMap((seat) => seat.cards)),
+      ]);
+      const deal = reply.game.deal as MultiDeal;
+      for (const card of deal.cards) {
+        if (visible.has(card)) continue;
+        expect((reply.block + reply.words.split(" Last hands")[0]).replace(/hand: [^|\s]+/g, ""), card).not.toMatch(new RegExp(`${card}(?![a-z])`));
+      }
+      if (reply.result) {
+        ended++;
+        expect(reply.finished).toBeDefined();
+        expect(reply.finished!.code.startsWith(`holdem${players};`)).toBe(true);
+        expect(reply.finished!.code.length).toBeLessThanOrEqual(600);
+        const replay = readTable(`kind: poker.table\ntitle: Texas Hold’em\nhand: ${reply.finished!.code}`);
+        if (replay.drill) throw Error();
+        expect(replay.hand.frames.at(-1)!.pot).toBe(0);
+        if (ended < 5) reply = ask({ action: "next", state: reply.game })!;
+        continue;
+      }
+      const { call, raise } = reply.can!;
+      const chosen = next();
+      const action =
+        call && chosen < 0.15
+          ? "f"
+          : raise && chosen > 0.85
+            ? (reply.top ? "r" : "b") + Math.max(raise.min, Math.min(raise.max, Math.floor(raise.min + (raise.max - raise.min) * 0.2)))
+            : call
+              ? "c"
+              : "k";
+      reply = ask({ action, state: reply.game })!;
+      expect(reply, action).not.toBeNull();
+    }
+    expect(ended).toBe(5);
+  }
+}, 60_000);

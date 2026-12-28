@@ -12,6 +12,7 @@ import type { View } from "./playout.ts";
 import { cardsIn, categoryOf, handOf, legal, netOf, played, thrown, type Deal, type Seat, type State } from "./rules.ts";
 import {
   isMultiDeal,
+  isMultiCount,
   multiCoach,
   multiMoves,
   multiState,
@@ -20,8 +21,9 @@ import {
   multiView,
   multiKnown,
   multiHistoryLine,
-  MULTI_CARDS,
-  MULTI_NAMES,
+  multiCards,
+  multiNames,
+  MIN_MULTI_PLAYERS,
   type MultiDeal,
   type MultiSeat,
   type MultiState,
@@ -37,8 +39,8 @@ export interface Session {
   method?: Method;
   /** The game of the next hand. */
   game: Game;
-  /** Hold'em only: 3 for three-handed practice; absent means two players. */
-  players?: 3;
+  /** Hold'em only: 3 to 6 for multiway practice; absent means two players. */
+  players?: 3 | 4 | 5 | 6;
   /** What the next hand is played for. */
   stakes?: Stakes;
   /** The session its hands are kept under, and how many hands were dealt in it. */
@@ -99,22 +101,22 @@ export function coach(view: View, move: string): { said: string; short: string }
 function fresh(game: Game, isButton: boolean, stakes?: Stakes): Deal {
   return { game, isButton, cards: shuffled(deck).slice(0, cardsIn(game)), log: [], ...(stakes ? { stakes } : {}) };
 }
-function freshThree(button: MultiSeat, stakes?: Stakes): Deal {
+function freshMulti(players: 3 | 4 | 5 | 6, button: MultiSeat, stakes?: Stakes): Deal {
   return {
     game: "holdem",
     isButton: button === 0,
-    players: 3,
+    players,
     button,
-    cards: shuffled(deck).slice(0, MULTI_CARDS),
+    cards: shuffled(deck).slice(0, multiCards(players)),
     log: [],
     ...(stakes ? { stakes } : {}),
   };
 }
-/** The next hand's button: it moves round in three-handed play and alternates in heads-up. */
-function nextDeal(prev: Deal, game: Game, players: 2 | 3, stakes?: Stakes): Deal {
-  if (game === "holdem" && players === 3) {
-    const button = (isMultiDeal(prev) && prev.button !== undefined ? (prev.button + 1) % 3 : 0) as MultiSeat;
-    return freshThree(button, stakes);
+/** The next hand's button: it moves round in multiway play and alternates in heads-up. */
+function nextDeal(prev: Deal, game: Game, players: number, stakes?: Stakes): Deal {
+  if (game === "holdem" && isMultiCount(players)) {
+    const button = (isMultiDeal(prev) && prev.players === players && prev.button !== undefined ? (prev.button + 1) % players : 0) as MultiSeat;
+    return freshMulti(players, button, stakes);
   }
   return fresh(game, isMultiDeal(prev) ? true : !prev.isButton, stakes);
 }
@@ -157,6 +159,7 @@ const spotOf = ({ from }: Session) => (from ? readSpot(from.block, from.step) : 
 const viewOf = (deal: Deal, state: State, seat: Seat): View => ({ seat, hand: handOf(deal, state, seat), thrown: thrown(deal, state, seat), state });
 const netIn = (game: Session, state: State) => netOf(state, game.deal.start?.stack);
 const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
+const countWord = (n: number) => ["", "", "two", "three", "four", "five", "six"][n] ?? String(n);
 function add(game: Session, move: string): State {
   game.deal = { ...game.deal, log: [...game.deal.log, move] };
   const state = played(game.deal);
@@ -223,7 +226,8 @@ function advance(game: Session, from: number) {
 function begin(deal: Deal, before?: Partial<Session>): Session {
   const { won = 0, hands = 0, past = [], from, stakes, session = newSession(), dealt = 0 } = before ?? {};
   let reads = before?.reads;
-  const level = before?.level === "gto" && deal.players === 3 ? undefined : before?.level;
+  const multi = isMultiDeal(deal);
+  const level = before?.level === "gto" && multi ? undefined : before?.level;
   const prior = before?.deal;
   if (prior?.game === "holdem" && !before?.isTaken) {
     if (isMultiDeal(prior)) {
@@ -234,7 +238,7 @@ function begin(deal: Deal, before?: Partial<Session>): Session {
       if (state?.end) reads = observe(reads, state.moves.slice(prior.start?.moves.length ?? 0));
     }
   }
-  return { deal, ...(level ? {level} : {}), ...(reads ? {reads} : {}), game: before?.game ?? deal.game, ...(deal.players === 3 ? { players: 3 as const } : {}), won, hands, past, session, dealt: dealt + 1, decisions: [], ...(stakes ? { stakes } : {}), ...(from ? { from } : {}) };
+  return { deal, ...(level ? {level} : {}), ...(reads ? {reads} : {}), game: before?.game ?? deal.game, ...(multi ? { players: deal.players } : {}), won, hands, past, session, dealt: dealt + 1, decisions: [], ...(stakes ? { stakes } : {}), ...(from ? { from } : {}) };
 }
 /** How many of the moves come before the learner's last one; undefined when there is none to take back. */
 function beforeLast({ log, start }: Deal, { moves }: State): number | undefined {
@@ -270,13 +274,14 @@ const isTexts = (list: unknown, most: number, longest: number): list is string[]
 export function restore(kept: unknown): Session {
   const s = kept as Session;
   const { game, isButton, cards, log } = s?.deal ?? {};
-  const three = s?.deal?.players === 3;
-  if (s?.players !== undefined && s.players !== 3) throw Error("This table can't be read any more.");
-  if (s?.players === 3 && s?.game !== "holdem") throw Error("This table can't be read any more.");
+  const multi = s?.deal?.players !== undefined;
+  if (s?.deal?.players !== undefined && !isMultiCount(s.deal.players)) throw Error("This table can't be read any more.");
+  if (s?.players !== undefined && !isMultiCount(s.players)) throw Error("This table can't be read any more.");
+  if (s?.players !== undefined && s?.game !== "holdem") throw Error("This table can't be read any more.");
   if (
     (s?.level !== undefined && !isLevel(s.level)) ||
-    (s?.level === "gto" && (three || s?.players === 3)) ||
-    (s?.method !== undefined && (s.level !== "gto" || game !== "holdem" || three || typeof s.method !== "string" || !Object.hasOwn(methods, s.method))) ||
+    (s?.level === "gto" && (multi || s?.players !== undefined)) ||
+    (s?.method !== undefined && (s.level !== "gto" || game !== "holdem" || multi || typeof s.method !== "string" || !Object.hasOwn(methods, s.method))) ||
     !isGame(game) ||
     !isGame(s.game) ||
     typeof isButton !== "boolean" ||
@@ -295,19 +300,22 @@ export function restore(kept: unknown): Session {
     throw Error("This table can't be read any more.");
   const [stakes, next] = [s.deal.stakes, s.stakes].map((each) => (each === undefined ? undefined : stakesIn(each)));
   const isKept = isText(s.session, 12) && /^[a-z0-9]+$/.test(s.session) && Number.isInteger(s.dealt) && s.dealt > 0;
-  if (three) {
+  if (multi) {
+    const players = s.deal.players!;
     const button = s.deal.button;
+    const stacks = (s.deal as MultiDeal).stacks;
     if (
       game !== "holdem" ||
       s.from !== undefined ||
       s.method !== undefined ||
-      (button !== 0 && button !== 1 && button !== 2) ||
+      !Number.isInteger(button) || button! < 0 || button! >= players ||
       isButton !== (button === 0) ||
-      cards.length !== MULTI_CARDS ||
-      !log.every((move) => /^(?:[fk]|c|r[1-9]\d{0,8})$/.test(move))
+      cards.length !== multiCards(players) ||
+      !log.every((move) => /^(?:[fk]|c|r[1-9]\d{0,8})$/.test(move)) ||
+      (stacks !== undefined && (!Array.isArray(stacks) || stacks.length !== players || !stacks.every((chips) => Number.isInteger(chips) && chips > 0)))
     )
       throw Error("This table can't be read any more.");
-    const deal: MultiDeal = { game: "holdem", isButton, players: 3, button, cards, log, ...(stakes ? { stakes } : {}) };
+    const deal: MultiDeal = { game: "holdem", isButton, players, button: button as MultiSeat, cards, log, ...(stakes ? { stakes } : {}), ...(stacks ? { stacks: [...stacks] } : {}) };
     const state = multiState(deal);
     if (!state || (state.toAct !== undefined && state.toAct !== 0)) throw Error("This table can't be read any more.");
     return {
@@ -315,7 +323,7 @@ export function restore(kept: unknown): Session {
       ...(s.level ? { level: s.level } : {}),
       ...(s.reads === undefined ? {} : { reads: readCounts(s.reads) }),
       game: s.game,
-      ...(s.players === 3 ? { players: 3 as const } : {}),
+      ...(s.players !== undefined ? { players: s.players } : {}),
       ...(next ? { stakes: next } : {}),
       session: isKept ? s.session : newSession(),
       dealt: isKept ? s.dealt : s.hands + 1,
@@ -344,7 +352,7 @@ export function restore(kept: unknown): Session {
     : [];
   if (spot && (spot.game !== game || spot.isButton !== isButton || preserved.some(([i, card]) => cards[i] !== card))) throw Error("This table can't be read any more.");
   if (!state || state.toAct === 1) throw Error("This table can't be read any more.");
-  return { deal, ...(s.level ? {level:s.level} : {}), ...(s.method ? {method:s.method} : {}), ...(s.reads === undefined ? {} : {reads:readCounts(s.reads)}), game: s.game, ...(s.players === 3 ? { players: 3 as const } : {}), ...(next ? { stakes: next } : {}), session: isKept ? s.session : newSession(), dealt: isKept ? s.dealt : s.hands + 1, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
+  return { deal, ...(s.level ? {level:s.level} : {}), ...(s.method ? {method:s.method} : {}), ...(s.reads === undefined ? {} : {reads:readCounts(s.reads)}), game: s.game, ...(s.players !== undefined ? { players: s.players } : {}), ...(next ? { stakes: next } : {}), session: isKept ? s.session : newSession(), dealt: isKept ? s.dealt : s.hands + 1, ...(from ? { from } : {}), ...(s.isTaken === true ? { isTaken: true } : {}), won: s.won, hands: s.hands, past: s.past, decisions: s.decisions, ...(s.said ? { said: s.said } : {}) };
 }
 
 const [YOU, THEM] = ["You", "Opponent"] as const;
@@ -477,16 +485,27 @@ export function seen(game: Session) {
   };
 }
 
-/** What the learner sees in a three-handed Hold'em hand: three seats, unknown cards hidden until shown. */
+/** What the learner sees in a multiway Hold'em hand: two to six seats, unknown cards hidden until shown. */
 function seenMulti(game: Session) {
   const deal = game.deal as MultiDeal;
+  const players = deal.players;
+  const names = multiNames(players);
   const info = multiState(deal)!;
   const { block, steps } = multiTable(deal, info)!;
   const { hand, made, shown, foldedNames, winners } = multiKnown(info);
   const { stack, forced } = sizesOf("holdem", deal.stakes);
   const can = info.can;
   const net = info.done ? info.net : 0;
-  const position = deal.button === 0 ? "has the button" : deal.button === 2 ? "is in the small blind" : "is in the big blind";
+  const position =
+    deal.button === 0
+      ? "has the button"
+      : (deal.button + 1) % players === 0
+        ? "is in the small blind"
+        : (deal.button + 2) % players === 0
+          ? "is in the big blind"
+          : (deal.button + 3) % players === 0
+            ? "is under the gun"
+            : `is in seat ${((0 - deal.button + players) % players) + 1}`;
   const holds = `${hand.join(" ")}${made ? ` (${small(made)})` : ""}.`;
   const board = info.board;
   const parts: string[] = [];
@@ -513,22 +532,22 @@ function seenMulti(game: Session) {
   const betting = streetNames.flatMap((name, at) => {
     const words = (info.res.words[at] ?? []).flatMap(([seat, word]) => {
       if (!/^[fkcbr]/.test(word)) return [];
-      const logical = ((deal.button + seat) % 3) as MultiSeat;
-      return [`${logical === 0 ? "learner" : MULTI_NAMES[logical]} ${word}`];
+      const logical = ((deal.button + seat) % players) as MultiSeat;
+      return [`${logical === 0 ? "learner" : names[logical]} ${word}`];
     });
     return words.length ? [`${name}: ${words.join(", ")}`] : [];
   });
   const legalText = !can
     ? ""
     : `Legal: ${can.call ? "fold or call " + can.call : "check"}${can.raise ? ", or " + (info.top ? "raise to " : "bet ") + can.raise.min + (can.raise.max === can.raise.min ? "" : "–" + can.raise.max) : ""}.`;
-  const toAct = info.toAct === 0 ? "The learner" : info.toAct === undefined ? "" : MULTI_NAMES[info.toAct];
+  const toAct = info.toAct === 0 ? "The learner" : info.toAct === undefined ? "" : names[info.toAct];
   const statusLine = info.done
     ? result
     : `Pot ${info.pot}. ${toAct} is to act${can?.call ? `: ${can.call} to call, which needs ${percent(can.call / (info.pot + can.call))}` : ""}.`;
   const words = [
-    `Playing three-player Texas Hold’em for practice chips, no limit, blinds ${forced[0]} and ${forced[1]}, ${stack} each at the start of a hand. The learner ${position} with ${holds}`,
+    `Playing ${countWord(players)}-player Texas Hold’em for practice chips, no limit, blinds ${forced[0]} and ${forced[1]}, ${stack} each at the start of a hand. The learner ${position} with ${holds}`,
     game.level ? `Opponent setting: ${levels[game.level]}.` : "",
-    game.level === "gto" ? "GTO study isn't available with three players; the opponents use the quick estimate." : "",
+    game.level === "gto" ? `GTO study isn't available with ${countWord(players)} players; the opponents use the quick estimate.` : "",
     board.length ? `Board ${board.join(" ")}.` : "",
     !info.done && can ? legalText : "",
     betting.length ? `Moves (k check, c call, f fold, b bet, r raise to): ${betting.join("; ")}.` : "",
@@ -552,7 +571,7 @@ function seenMulti(game: Session) {
   return {
     block,
     steps,
-    names: [...MULTI_NAMES],
+    names,
     isButton: deal.isButton,
     canTakeBack: info.actions.some((action) => action.logical === 0),
     made: small(made),
@@ -613,8 +632,8 @@ function finishMulti(game: Session, info: MultiState) {
 /** The opponent's moves and the boards to come, until the learner is to act or the hand is over. */
 function advanceMulti(game: Session, from: number): Reply {
   delete game.method;
-  const level: Level = game.level === "gto" ? "standard" : (game.level ?? "standard");
-  if (game.level === "gto") game.method = "estimate";
+  if (game.level === "gto") game.level = "standard";
+  const level: Level = game.level ?? "standard";
   for (;;) {
     const info = multiState(game.deal as MultiDeal);
     if (!info) throw Error("This table can't be read any more.");
@@ -664,15 +683,16 @@ export function practice(data: unknown) {
   let game = restore(state);
   const { steps } = seen(game);
   if (action === "resume") return show(game, steps - 1);
-  const three = isMultiDeal(game.deal);
-  const info = three ? multiState(game.deal as MultiDeal)! : undefined;
-  const now = three ? undefined : played(game.deal)!;
-  const done = three ? info!.done : now!.end !== undefined;
-  const targetPlayers = (session: Session): 2 | 3 => (session.game === "holdem" && session.players === 3 ? 3 : 2);
-  const untouched = three ? !info!.actions.some((action) => action.logical === 0) : beforeLast(game.deal, now!) === undefined;
+  const multi = isMultiDeal(game.deal);
+  const info = multi ? multiState(game.deal as MultiDeal)! : undefined;
+  const now = multi ? undefined : played(game.deal)!;
+  const done = multi ? info!.done : now!.end !== undefined;
+  const targetPlayers = (session: Session): 2 | 3 | 4 | 5 | 6 =>
+    session.game === "holdem" && session.players !== undefined && isMultiCount(session.players) ? session.players : 2;
+  const untouched = multi ? !info!.actions.some((action) => action.logical === 0) : beforeLast(game.deal, now!) === undefined;
   if (action === "level") {
     if (game.deal.game !== "holdem" || !isLevel(value)) return null;
-    if ((three || game.players === 3) && value === "gto") return null;
+    if ((multi || (game.players ?? 2) > 2) && value === "gto") return null;
     if (value !== game.level) delete game.method;
     game.level = value;
     return show(game, steps - 1);
@@ -681,7 +701,7 @@ export function practice(data: unknown) {
     if (game.from) return null;
     const players = targetPlayers(game);
     const deal = nextDeal(game.deal, game.game, players, game.stakes);
-    return showDealt(begin(deal, { game: game.game, level: game.level, ...(game.stakes ? { stakes: game.stakes } : {}), ...(players === 3 ? { players: 3 as const } : {}) }));
+    return showDealt(begin(deal, { game: game.game, level: game.level, ...(game.stakes ? { stakes: game.stakes } : {}), ...(isMultiCount(players) ? { players } : {}) }));
   }
   if (action === "game" || action === "stakes" || action === "players") {
     if (game.from) return null;
@@ -694,15 +714,15 @@ export function practice(data: unknown) {
       if (value !== "holdem" || game.game !== "holdem") delete game.players;
       game.game = value;
       if (game.game !== "holdem") delete game.players;
-      if ((game.players ?? 2) === 3 && game.level === "gto") {
+      if ((game.players ?? 2) > 2 && game.level === "gto") {
         game.level = "standard";
         delete game.method;
       }
     } else {
-      if (game.game !== "holdem" || (value !== 2 && value !== 3)) return null;
-      if (value === 3) game.players = 3;
+      if (game.game !== "holdem" || (value !== 2 && !isMultiCount(value))) return null;
+      if (isMultiCount(value)) game.players = value;
       else delete game.players;
-      if (value === 3 && game.level === "gto") {
+      if ((game.players ?? 2) > 2 && game.level === "gto") {
         game.level = "standard";
         delete game.method;
       }
@@ -717,17 +737,17 @@ export function practice(data: unknown) {
   }
   if (action === "next") {
     if (!done) return null;
-    const spot = three ? undefined : spotOf(game);
+    const spot = multi ? undefined : spotOf(game);
     const players = targetPlayers(game);
     const deal = spot ? freshFrom(spot) : nextDeal(game.deal, game.game, players, game.stakes);
-    return showDealt(begin(deal, { ...game, ...(players === 3 ? { players: 3 as const } : {}) }));
+    return showDealt(begin(deal, { ...game, ...(isMultiCount(players) ? { players } : {}) }));
   }
   if (action === "back") {
-    const before = three ? takeBackMulti(game, info!) : takeBack(game, now!);
+    const before = multi ? takeBackMulti(game, info!) : takeBack(game, now!);
     return before && show(before, seen(before).steps - 1);
   }
   if (done) return null;
-  if (three) {
+  if (multi) {
     const normalized = multiAction(info!, action);
     if (!normalized) return null;
     const { said, short } = multiCoach(info!, action);

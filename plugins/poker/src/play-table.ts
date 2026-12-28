@@ -33,6 +33,7 @@ const inWords = (decisions: string) =>
   decisions.replace(/\b(\w+): ([fkcbrd])(\d*),/g, (_, street: string, move: string, n: string) =>
     `${street === "pre" ? "Before the flop" : street[0]!.toUpperCase() + street.slice(1)}: ${move === "d" ? (n ? `draw ${n.length}` : "stand pat") : MOVES[move] + n},`);
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`;
+const COUNT = ["", "", "Two", "Three", "Four", "Five", "Six"] as const;
 
 /** One for the page, however often the table is drawn: its changes wait for each other. */
 let past: ReturnType<typeof history> | undefined;
@@ -362,13 +363,14 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     for (const hand of session.hands.slice(page * A_PAGE, (page + 1) * A_PAGE)) {
       const parts = hand.code.split(";");
       const id = parts[0] ?? "";
-      const three = id === "holdem3";
-      const yours = parts[three ? 3 : 2] ?? "";
-      const streets = parts.slice(three ? 6 : 4);
+      const multi = /^holdem([3-6])$/.exec(id);
+      const players = multi ? Number(multi[1]) : 0;
+      const yours = parts[players ? 3 : 2] ?? "";
+      const streets = parts.slice(players ? 3 + players : 4);
       const board = streets.flatMap((street) => (/^(?:[2-9TJQKA][cdhs])+\//.test(street) ? street.split("/")[0]! : [])).join("");
       const item = made("li");
       const what = made("span");
-      const title = id === "holdem" ? "" : id === "holdem3" ? " · Three-handed Hold’em" : ` · ${GAMES[id as keyof typeof GAMES]?.title ?? id}`;
+      const title = id === "holdem" ? "" : players ? ` · ${COUNT[players]}-handed Hold’em` : ` · ${GAMES[id as keyof typeof GAMES]?.title ?? id}`;
       what.append(...cardsOf(yours), ...(board ? ["on ", ...cardsOf(board)] : []), made("small", "", `Hand ${hand.n}${title}${hand.isTaken ? " · a move taken back, not counted" : ""}`));
       const look = button("Replay", () => replayHand(hand, game));
       look.setAttribute("aria-label", `Replay hand ${hand.n}`);
@@ -445,29 +447,30 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
     opponent.hidden = game.deal.game !== "holdem";
     if (opponent.hidden) opponent.open = false;
-    const three = (game.deal.players ?? 2) === 3;
-    const threePlayers = three || game.players === 3;
+    const three = (game.deal.players ?? 2) > 2;
+    const threePlayers = three || (game.players ?? 2) > 2;
     const level = game.level ?? "standard";
     shown = { level, game };
     current.textContent = "Opponent · " + levels[three && level === "gto" ? "standard" : level];
     const samples = game.reads ? game.reads.pre.leads + game.reads.pre.faced + game.reads.post.leads + game.reads.post.faced : 0;
+    const count = Math.max(game.deal.players ?? 2, game.players ?? 2);
     method.textContent = level === "adaptive"
       ? samples ? `${samples} ${samples === 1 ? "move" : "moves"} observed` : "Learning"
-      : game.method ? methods[game.method] : three ? "Three players" : "";
+      : game.method ? methods[game.method] : three ? `${COUNT[count] ?? count} players` : "";
     for (const input of inputs) {
       const isGto = input.value === "gto";
       input.disabled = threePlayers && isGto;
       input.checked = input.value === level;
-      input.title = threePlayers && isGto ? "GTO study isn't available with three players." : "";
-      input.setAttribute("aria-description", threePlayers && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level]);
+      input.title = threePlayers && isGto ? "GTO study isn't available with more than two players." : "";
+      input.setAttribute("aria-description", threePlayers && isGto ? "Not available with more than two players. Opponents use the quick estimate." : descriptions[input.value as Level]);
       const note = notes.get(input);
-      if (note) note.textContent = threePlayers && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level];
+      if (note) note.textContent = threePlayers && isGto ? "Not available with more than two players. Opponents use the quick estimate." : descriptions[input.value as Level];
       input.onchange = () => void send("level", game, { value: input.value });
     }
     renderHistory();
     tally.textContent = game.hands ? `${signed(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
     const players = !leave && game.game === "holdem"
-      ? [choice("Players", "players", [["2 players", 2], ["3 players", 3]], game.players === 3 ? 3 : 2, (n) => void send("players", game, { value: n }))]
+      ? [choice("Players", "players", [2, 3, 4, 5, 6].map((n): [string, number] => [`${n} players`, n]), game.players ?? 2, (n) => void send("players", game, { value: n }))]
       : [];
     const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), ...players, opener("stakes", "Stakes", game), opener("hands", "Hands", game), button("Build a hand", () => builder(game))]))];
     void unfold(game);

@@ -5,7 +5,7 @@ the lesson writer and tutor. All calculations run locally with practice chips.
 
 ## Play poker
 
-**Play poker** on a poker goal's page opens a table for two, for practice chips, with any of the six games below. For Texas Hold’em, **Players** chooses two (default) or three; the other five games stay two-handed. The learner
+**Play poker** on a poker goal's page opens a table for two, for practice chips, with any of the six games below. For Texas Hold’em, **Players** chooses two (default) through six; the other five games stay two-handed. The learner
 folds, checks, calls, bets with a slider or a part of the pot where the size is free, and in 2–7 picks the cards to throw away.
 The hand and the score are kept, and opening the table again goes on with the same hand. Another game comes with the next hand,
 or at once if nothing has been done in this one.
@@ -18,7 +18,7 @@ or at once if nothing has been done in this one.
 | Seven-Card Stud, and Hi/Lo | fixed limit, 10 and 20 | 500 chips each, antes 2, bring-in 4 |
 | 2–7 Triple Draw | fixed limit, 10 and 20 | 500 chips each, blinds 5 and 10 |
 
-Three-handed Hold’em deals the button, small blind and big blind clockwise, with the button acting first before the flop and the small blind first after it. Both opponents decide from their own cards and the public table, and their cards stay hidden until they show at a showdown. Side pots are paid to the best hand in each, and the button moves one seat each hand. **Players** changes with the next hand, or at once if nothing has been done in this one.
+Hold’em with three to six players deals the button, small blind and big blind clockwise: the player after the big blind acts first before the flop (the button with three players), and the small blind acts first after it. Two players keep the heads-up game. Every opponent decides from its own cards and the public table, and their cards stay hidden until they show at a showdown. Side pots are paid to the best hand in each, and the button moves one seat each hand. **Players** changes with the next hand, or at once if nothing has been done in this one.
 
 These are the sizes to begin with. **Stakes** changes the blinds or bets (up to 50 times these) and what each starts a hand with
 (from a fifth to five times as deep, never less than the usual in fixed limit). They come with the next hand, or at once if nothing has been
@@ -36,7 +36,7 @@ A fixed-limit street has a bet and four raises at most. In games with blinds the
 **Take back** returns to the last decision with the same cards; a hand with a decision taken back isn't counted in the score.
 
 **Play from here**, under a recorded hand of any of the six games in a lesson or a reply, plays on from the step that is shown. It needs two
-players left in the hand (in a three-player lesson hand, once one has folded), one of them to act, the learner's cards known (the player to act, or else the other), no `pot` row, and the seats
+players left in the hand (in a hand with more than two players, once all but two have folded), one of them to act, the learner's cards known (the player to act, or else the other), no `pot` row, and the seats
 in the order shown, from the button on in the button games (in Stud, the opponent's upcards are kept and hidden cards are dealt anew; in 2–7 it starts from a betting step with the current hands). The
 opponent's hidden cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
 goes back to the same step. It isn't offered in a question.
@@ -76,17 +76,17 @@ engine and fails on a fallback).
 GTO study approximates equilibrium in a restricted game. It has a few bet sizes, usually checks
 down the river in flop solves and estimates both players’ ranges from public actions for turn and
 river solves. Its strategy can differ from deeper tutor analysis. Playing against it cannot
-certify that a move is optimal in unrestricted no-limit Hold’em. With three players, GTO study is
-unavailable and the setting returns to Standard; the other opponent settings use a quick equity
-estimate against the field.
+certify that a move is optimal in unrestricted no-limit Hold’em. With three to six players, GTO
+study is unavailable and the setting returns to Standard; the other opponent settings use a quick
+equity estimate against the field.
 
 ### How practice works
 
 - **The rules** are in `src/rules.ts`. `scripts/rules.py` plays random hands of each game in PokerKit and here: whose turn it is, what may be
   bet, the pot and the payout must agree at every step.
-- **The opponent** (`src/opponent.ts`) sees its own cards and the public table. In three-handed Hold’em,
-  both opponents use a faster equity estimate against the other hands still in (`src/multi.ts`) for the
-  chosen setting; the heads-up charts, one-bet model and solver are not used. In heads-up Hold’em,
+- **The opponent** (`src/opponent.ts`) sees its own cards and the public table. In Hold’em with three to
+  six players, every opponent uses a faster equity estimate against the other hands still in (`src/multi.ts`)
+  for the chosen setting; the heads-up charts, one-bet model and solver are not used. In heads-up Hold’em,
   **Standard** plays by default, including when continuing a lesson. Before the flop it
   samples GTOpen strategies at 20, 50, 100, 200 and 500 big blinds, adjusts bet sizes and uses pot odds
   for unusual lines. After the flop it estimates the value of checking, calling, folding and betting against
@@ -95,7 +95,7 @@ estimate against the field.
   The other five games sample 500 possible hands (`src/playout.ts`). In 2–7 they account for how many
   cards the learner drew. `scripts/opponent.ts` tests play against simple strategies.
 - **The coach** says after each decision what the pot odds were, the learner's share against the hands that fit the opponent's
-  betting and against any hand, and what a call gains or loses on average if nobody bets again. With three players the
+  betting and against any hand, and what a call gains or loses on average if nobody bets again. With three to six players the
   share is against the other hands still in, taken as uniform unknown hands, and only shown cards are named. These are
   estimates. It never names a best move, since that depends on all the betting still to come.
 
@@ -202,7 +202,7 @@ The host withholds the analysis tools during guarded questions.
 
 ## The solver
 
-The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. Practice and prepared tutor results still work without a native executable. GTO study uses its charts and marks any fallback; it is unavailable with three players. `pnpm --filter @openmente/plugin-poker check:solver` runs six fixed turn and river spots and fails unless all six get a native answer within the time limit.
+The plugin has a solver for Hold’em between two players ([`engine/`](engine/README.md)), for Macs with Apple silicon, Linux and Windows, asked through `src/solver.ts`. The tutor uses its results. Practice and prepared tutor results still work without a native executable. GTO study uses its charts and marks any fallback; it is unavailable with more than two players. `pnpm --filter @openmente/plugin-poker check:solver` runs six fixed turn and river spots and fails unless all six get a native answer within the time limit.
 
 ## Optional graded river exercise
 
@@ -249,9 +249,10 @@ node scripts/preflop.ts
 ```
 
 The standalone release includes the exercise data, PokerKit rank tables and license notices, and the
-bundled worker and frame. Three-handed Hold’em practice is built in (`src/multi.ts`); the other games
-stay heads-up, and the solver remains heads-up only. A three-handed practice hand's code starts `holdem3`
-and keeps its seat order, with `A` for Opp1 and `B` for Opp2.
+bundled worker and frame. Hold’em practice supports two to six players (`src/multi.ts` for three to six);
+the other games stay heads-up, and the solver remains heads-up only. A three- to six-player practice
+hand's code starts `holdem3` to `holdem6` and keeps its seat order, with `Y` for You and `A` to `E` for
+Opp1 to Opp5.
 
 ### Check a decision
 
