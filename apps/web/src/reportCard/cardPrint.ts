@@ -1,5 +1,5 @@
 import type { PrintBlock, StoredReportCard } from "../api.ts";
-import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText } from "./cardText.ts";
+import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText, tutorComment, TUTOR_COMMENT_NOTE } from "./cardText.ts";
 import { CARD_RATING_MEANS, cardCounts, cardRating, directionText, dotsOf, LEGEND, nextText, RATING_NAME, ratingOf, trendOf, warningOf } from "./rating.ts";
 
 /**
@@ -41,5 +41,12 @@ export function printBlocks({ card, current }: StoredReportCard): PrintBlock[] {
   }
 
   blocks.push({ kind: "paragraph", text: `**Effort:** ${effortText(card)}.` });
+  const comment = tutorComment(card);
+  blocks.push(
+    { kind: "heading", text: "Tutor's comment" },
+    { kind: "paragraph", text: `**What went well:** ${comment.wentWell}` },
+    { kind: "paragraph", text: `**What to practice:** ${comment.practice}` },
+    { kind: "paragraph", text: TUTOR_COMMENT_NOTE, muted: true },
+  );
   return blocks;
 }

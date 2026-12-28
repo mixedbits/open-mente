@@ -1,4 +1,6 @@
 import type { ConceptReport, ReportCard } from "../api.ts";
+import { nextStepText } from "../goalHome/nextStep.ts";
+import { directionOf, ratingOf, trendOf } from "./rating.ts";
 
 /** What a report card says beyond its numbers (GI6), worked out from them: no model is called. */
 
@@ -62,3 +64,103 @@ export const slipsText = (slips: number): string => `${slips} slip${slips === 1 
 
 /** Said on a card from before a roadmap change. */
 export const EARLIER_CARD = "From before the roadmap changed: the milestone has to be passed again.";
+
+/**
+ * The tutor's comment (GI6c): one line on what went well and one on what to practice, written by code from the card
+ * as it was kept. No model is called and nothing else is stored, so the same card always reads the same way.
+ */
+export interface TutorComment {
+  wentWell: string;
+  practice: string;
+}
+
+/** "Written from what is recorded on the card; no model is called." */
+export const TUTOR_COMMENT_NOTE = "Written from what is recorded on the card; no model is called.";
+
+const pct = (score: number): number => Math.round(score * 100);
+const capitalize = (text: string): string => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
+const lowerFirst = (text: string): string => (text ? text[0]!.toLowerCase() + text.slice(1) : text);
+
+/** "A", "A and B", or "A, B, and C". */
+function titles(items: readonly { title: string }[]): string {
+  const names = items.map((c) => c.title);
+  if (names.length <= 2) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+/**
+ * What went well: concepts mastered or proficient and holding up (not slipping, recovering or dipping), then those
+ * placed out of; with no such concept, the checkpoint passed or the best score. Mix-ups fixed and objectives shown
+ * are added when there are any.
+ */
+function wentWellLine(card: ReportCard): string {
+  const at = card.passedAt;
+  const holding = card.concepts.filter((c) => !c.placed && trendOf(c, at) === null);
+  const mastered = holding.filter((c) => ratingOf(c) === "mastered");
+  const proficient = holding.filter((c) => ratingOf(c) === "proficient");
+  const placed = card.concepts.filter((c) => c.placed);
+  const parts: string[] = [];
+  if (mastered.length) parts.push(`${titles(mastered)} mastered`);
+  if (proficient.length) parts.push(`${titles(proficient)} proficient`);
+  if (placed.length) parts.push(`${titles(placed)} placed out`);
+  if (!parts.length) {
+    if (card.checkpoint) parts.push(`you passed the checkpoint at ${pct(card.checkpoint.score)}%`);
+    else {
+      const best = card.concepts.filter((c) => c.score !== null).sort((a, b) => b.score! - a.score!)[0];
+      parts.push(best ? `${best.title} at ${pct(best.score!)}%` : "you passed the milestone");
+    }
+  }
+  const fixed = mixUps(card).fixed.length;
+  if (fixed) parts.push(`${fixed} mix-up${fixed === 1 ? "" : "s"} fixed`);
+  const shown = card.concepts.reduce((n, c) => n + c.objectives.filter((o) => o.shown).length, 0);
+  const objectives = card.concepts.reduce((n, c) => n + c.objectives.length, 0);
+  if (shown) parts.push(`${shown} of ${objectives} objective${objectives === 1 ? "" : "s"} shown`);
+  return `${capitalize(parts.join("; "))}.`;
+}
+
+/** How far a concept is from holding up, for the order of what to practice (most urgent first). */
+function priorityOf(c: ConceptReport, at: string): number {
+  const trend = trendOf(c, at);
+  if (trend === "slipping" || trend === "recovering") return 0;
+  if (trend === "dipping") return 1;
+  return 2;
+}
+
+/** What one concept calls for in the practice line. */
+function practiceStep(c: ConceptReport, at: string): string {
+  const trend = trendOf(c, at);
+  if (trend === "slipping") return `${c.title}: review it; good answers bring your score back over 80%`;
+  if (trend === "recovering") return `${c.title}: keep going; more good answers bring your score back over 80%`;
+  if (trend === "dipping") {
+    const d = directionOf(c, at);
+    return d?.way === "down" ? `${c.title}: review it; your score fell from ${d.from}% to ${d.now}%` : `${c.title}: review it`;
+  }
+  if (c.placed) return `${c.title}: show it holds up, in a lesson or in practice`;
+  const step = nextStepText(c.next, new Date(at));
+  return step ? `${c.title}: ${lowerFirst(step)}` : `${c.title}: practice it`;
+}
+
+/**
+ * What to practice: the concepts not holding up at Mastered, most urgent first, each with what moves it up (GI2, with
+ * its dates); then any open mix-up and any slips; or, when everything is mastered and holding, keeping them fresh.
+ */
+function practiceLine(card: ReportCard): string {
+  const at = card.passedAt;
+  const needs = card.concepts
+    .filter((c) => c.placed || ratingOf(c) !== "mastered" || trendOf(c, at) !== null)
+    .sort((a, b) => priorityOf(a, at) - priorityOf(b, at));
+  const parts = needs.map((c) => practiceStep(c, at));
+  const { open, slips } = mixUps(card);
+  if (open.length) {
+    const concepts = [...new Set(open.map((x) => x.concept))];
+    parts.push(`clear the mix-up still open on ${titles(concepts.map((title) => ({ title })))}`);
+  }
+  if (slips) parts.push("slow down and check each step");
+  if (!parts.length) parts.push("all concepts are mastered: keep them fresh with your reviews");
+  return `${capitalize(parts.join("; "))}.`;
+}
+
+/** The tutor's comment (GI6c): lines on what went well and what to practice, from the card as kept; no model call. */
+export function tutorComment(card: ReportCard): TutorComment {
+  return { wentWell: wentWellLine(card), practice: practiceLine(card) };
+}
