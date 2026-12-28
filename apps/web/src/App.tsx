@@ -66,6 +66,13 @@ export function App() {
       <QueueContext.Provider value={{ queue: lessonQueue.queue, queueChanged: lessonQueue.queueChanged }}>
       <HowMadeContext.Provider value={setHowMade}>
       <AppShell
+        onMoved={(id, folderId) => app.setGoals(list => list.map(g => {
+          if (g.id !== id) return g;
+          const next = { ...g };
+          if (folderId) next.folderId = folderId;
+          else delete next.folderId;
+          return next;
+        }))}
         learners={learners}
         onShowLearner={actions.showLearner}
         onAddLearner={() => setView("learner-new")}

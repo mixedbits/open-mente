@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
-import { LuPlus, LuSettings } from "react-icons/lu";
+import { GoalFolders } from "./GoalFolders.tsx";
+import { LuFolderInput, LuPlus, LuSettings } from "react-icons/lu";
 import * as api from "../api.ts";
 import type { Goal } from "../api.ts";
 import { inSpace } from "../Home.tsx";
 import { Brand } from "./Onboarding.tsx";
 
 export interface ShellProps {
+  onMoved: (id: string, folderId: string | null) => void;
   /** Everyone who learns here (D99); the one marked current is who the page shows. */
   learners: api.LearnerRef[];
   onShowLearner: (id: string) => void;
@@ -34,7 +36,7 @@ export interface ShellProps {
   children: ReactNode;
 }
 
-type NavRow = { g: Goal & { parentSlug?: string | null }; depth: number };
+export type NavRow = { g: Goal & { parentSlug?: string | null }; depth: number };
 
 /** Goals with their sub-goals right under them, each with its depth (H2). */
 function nested<G extends { slug: string; parentSlug?: string | null }>(goals: G[]): { g: G; depth: number }[] {
@@ -97,7 +99,7 @@ export function atWorkText(g: Goal, work: api.TutorAtWork): string {
 }
 
 /** One section's goals: each a link with its progress under the name, and a line while its tutor is at work. */
-function NavList({ rows, progress, activeSlug, onOpenGoal, tutorsAtWork = [] }: { rows: NavRow[] } & Pick<ShellProps, "progress" | "activeSlug" | "onOpenGoal" | "tutorsAtWork">) {
+function NavList({ rows, move, progress, activeSlug, onOpenGoal, tutorsAtWork = [] }: { rows: NavRow[]; move?: (g: Goal) => void } & Pick<ShellProps, "progress" | "activeSlug" | "onOpenGoal" | "tutorsAtWork">) {
   return (
     <ul className="nav">
       {rows.map(({ g, depth }) => (
@@ -110,6 +112,7 @@ function NavList({ rows, progress, activeSlug, onOpenGoal, tutorsAtWork = [] }: 
               <span style={{ width: `${Math.round((progress[g.slug] ?? 0) * 100)}%` }} />
             </span>
           </button>
+          {move && !depth && !g.parentSlug && <button type="button" className="move-goal" title="Move to folder" aria-label={`Move ${navName(g)} to folder`} onClick={() => move(g)}><LuFolderInput aria-hidden /></button>}
         </li>
       ))}
     </ul>
@@ -124,8 +127,9 @@ function AtWork({ g, tutorsAtWork }: { g: Goal; tutorsAtWork: api.TutorAtWork[] 
 }
 
 /** Home, then the goals and the research spaces, each section with its own "add". */
-function SidebarNav({ goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewSpace, onHome, home, tutorsAtWork }: Pick<ShellProps, "goals" | "progress" | "activeSlug" | "onOpenGoal" | "onNewGoal" | "onNewSpace" | "onHome" | "home" | "tutorsAtWork">) {
+function SidebarNav({ learners, onMoved, goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewSpace, onHome, home, tutorsAtWork }: Pick<ShellProps, "learners" | "onMoved" | "goals" | "progress" | "activeSlug" | "onOpenGoal" | "onNewGoal" | "onNewSpace" | "onHome" | "home" | "tutorsAtWork">) {
   const space = inSpace(goals);
+  const owner = learners.find(l => l.current)?.id ?? "";
   return (
     <nav>
       <ul className="nav home-nav">
@@ -136,11 +140,9 @@ function SidebarNav({ goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewS
         </li>
       </ul>
       {/* Each section's "add" sits beside its heading, where it stays put however long the list is. */}
-      <div className="nav-head">
-        <span className="nav-label">Goals</span>
-        <button type="button" className="nav-add" aria-label="New goal" title="New goal" onClick={onNewGoal}><LuPlus aria-hidden="true" /></button>
-      </div>
-      <NavList rows={nested(goals).filter(({ g }) => !space(g))} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} tutorsAtWork={tutorsAtWork} />
+      <GoalFolders key={owner} owner={owner} rows={nested(goals).filter(({ g }) => !space(g))} active={activeSlug} onMoved={onMoved} onNewGoal={onNewGoal}>
+        {(rows, move) => <NavList rows={rows} {...(move ? { move } : {})} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} tutorsAtWork={tutorsAtWork} />}
+      </GoalFolders>
       {/* Research spaces have their own place: they start from material, not from a goal. */}
       <div className="nav-head nav-section">
         <span className="nav-label">Research</span>
@@ -173,13 +175,13 @@ function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onNot
   );
 }
 
-export function AppShell({ learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onSettings, settings, onStanding, onNotebooks, onQueue, onHome, home, queued, tutorsAtWork, children }: ShellProps) {
+export function AppShell({ onMoved, learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onSettings, settings, onStanding, onNotebooks, onQueue, onHome, home, queued, tutorsAtWork, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
         <Brand />
         <LearnerSwitch learners={learners} onShowLearner={onShowLearner} onAddLearner={onAddLearner} />
-        <SidebarNav goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} {...(tutorsAtWork ? { tutorsAtWork } : {})} />
+        <SidebarNav learners={learners} onMoved={onMoved} goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} {...(tutorsAtWork ? { tutorsAtWork } : {})} />
         <SidebarFoot primary={primary} onModel={onModel} onSettings={onSettings} settings={settings} onStanding={onStanding} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
       </aside>
       <main className="main">{children}</main>
