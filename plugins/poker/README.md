@@ -184,12 +184,18 @@ card and the pot.
 - `inspect-table` takes a block and a zero-based step. Use -1 for the last position. In the example,
   A has 98 chips and faces 4 into 8. The amount to match is capped by the remaining stack.
 - `decision` adds visible made hands at a step. For three- to eight-seat Hold’em after the flop it
-  also reports the seat to act, pot odds and a labelled estimate of the actor’s equity and call EV:
-  visible hands are fixed, hidden opponents are sampled from ranges weighted only by their public
-  betting, and runouts are a deterministic seeded estimate (one shared pot, no further betting or
-  rake). It never uses hidden cards or future showdown cards, and it is not a GTO solution or an
-  optimal action. If the actor’s cards are hidden, only the public price is given; preflop multiway
-  spots and other games are refused in `multiway.reason`.
+  also reports the seat to act, pot odds and a labelled estimate of the actor’s equity and call EV.
+  Known cards—including supplied folded cards and one visible card of a hidden hand—are removed
+  from the deck; a partially known hidden hand keeps its known card. Hidden opponents are sampled
+  from ranges weighted only by their public betting, replayed with the pot, sizes, raise count and
+  all-in actions. When every live hand is visible and the board needs at most two cards, the share
+  is exact over runouts; otherwise it is a seeded estimate reporting completed weighted trials and
+  the uniform-hand baseline count. It never uses hidden cards or future showdown cards, and it is
+  not a GTO solution or an optimal action. Uncalled returns are non-betting actions; with all
+  opponents all-in, a last player who owes nothing has nothing to decide. If the actor’s cards are
+  hidden, only the public price is given; preflop multiway spots and other games are refused in
+  `multiway.reason`. Tutor facts for a multiway table use its visible postflop step (a complete
+  replay uses its first public postflop step), never future streets or showdown reveals.
 - `equity` takes a game, comma-separated hands, a board and dead cards. Use an empty string for
   no board or dead cards. For example, try `omaha8`, `As2dQcJh,KhKs9d9h`, `3c4sKd8cTd` and `""`.
   The first player wins low and the second wins high. Complete deals include the best five cards.

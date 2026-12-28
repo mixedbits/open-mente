@@ -2,6 +2,7 @@ import { advice } from "./tutor.ts";
 import { EXTENDED_SOLVE_LIMIT_MS, TOOL_SOLVE_LIMIT_MS, TUTOR_SOLVE_LIMIT_MS } from "./solver-limits.ts";
 import { numeric, oneOf } from "@openmente/simulation-sdk/grading";
 import { decision, claims } from "./decision.ts";
+import { tutorFactsStep } from "./multiway.ts";
 import { build } from "./build.ts";
 import { equity, rangeEquity } from "./equity.ts";
 import { tables, inspect, callEv } from "./model.ts";
@@ -74,10 +75,12 @@ export function answer(request: PluginRequest) {
       case "facts": {
         const block = tables(request.text).at(-1);
         if (!block) return null;
-        const step = request.place === "tutor" ? 0 : -1;
         const table = readTable(block);
-        if (!table.drill && table.hand.frames[0]!.seats.length > 2) return decision(block, step);
-        return inspect(block, step);
+        if (!table.drill && table.hand.frames[0]!.seats.length > 2) {
+          const step = request.place === "tutor" ? tutorFactsStep(table.hand) : -1;
+          return decision(block, step);
+        }
+        return inspect(block, request.place === "tutor" ? 0 : -1);
       }
       case "tool": {
         const a = request.args;

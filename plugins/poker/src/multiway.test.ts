@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { answer } from "./answer.ts";
+import { replayedActions } from "./multiway.ts";
 import { readTable } from "./table.ts";
 
 const threeVisible = `kind: poker.table
@@ -36,19 +37,22 @@ test("three-handed Hold’em flop gives visible made hands, the actor’s price 
     breakEven: 4 / 14,
     potOdds: 4 / 14,
     liveOpponents: 2,
+    exact: true,
   });
   const facts = view.multiway;
   expect(facts.estimatedEquity).toBeGreaterThan(0);
   expect(facts.estimatedEquity).toBeLessThan(1);
-  expect(facts.uniformEquity).toBeGreaterThan(0);
-  expect(facts.uniformEquity).toBeLessThan(1);
+  expect(facts.uniformEquity).toBe(facts.estimatedEquity);
   expect(facts.estimatedCallEv).toBeCloseTo(facts.estimatedEquity * 14 - 4, 9);
-  expect(facts.equityMethod).toContain("seeded estimate");
-  expect(facts.assumptions).toMatch(/estimate|not a GTO solution/i);
+  expect(facts.equityMethod).toContain("exact over");
+  expect(facts.trials).toBeGreaterThan(1);
+  expect(facts.assumptions).toMatch(/^Exact share/);
   expect(facts.limitations).toContain("not a GTO solution");
   expect(facts.limitations).toContain("heads-up");
-  // The tutor's facts for a multiway table carry the same public facts.
+  // The lesson writer's facts for a multiway table carry the same public facts.
   expect(answer({ id: 1, method: "facts", subject: "poker", place: "lesson", text: threeVisible } as never)).toEqual(view);
+  // A tutor asking about the table as it stands gets the visible postflop step, not step 0 preflop.
+  expect(answer({ id: 1, method: "facts", subject: "poker", place: "tutor", text: threeVisible } as never)).toEqual(view);
 });
 
 test("four-handed Hold’em turn handles a folded seat, hidden opponent ranges and actor pricing", () => {
@@ -66,10 +70,17 @@ test("four-handed Hold’em turn handles a folded seat, hidden opponent ranges a
     toCall: 8,
     breakEven: 8 / 36,
     liveOpponents: 2,
+    exact: false,
   });
   expect(view.multiway.estimatedEquity).toBeGreaterThan(0);
   expect(view.multiway.estimatedEquity).toBeLessThan(1);
-  expect(view.multiway.assumptions).toContain("1 visible, 1 hidden");
+  expect(view.multiway.assumptions).toContain("This is an estimate");
+  expect(view.multiway.assumptions).toContain("1 visible fixed, 1 hidden");
+  expect(view.multiway.assumptions).toContain("assumed drawn");
+  expect(view.multiway.equityMethod).toContain(`${view.multiway.trials} completed weighted trials`);
+  expect(view.multiway.equityMethod).toContain(`${view.multiway.baselineTrials} completed baseline trials`);
+  expect(view.multiway.trials).toBeGreaterThan(0);
+  expect(view.multiway.baselineTrials).toBeGreaterThan(0);
   // The estimate is deterministic and never names a hidden holding.
   expect(tool("decision", { block: fourWithHidden, step: -1 })).toEqual(view);
   expect(JSON.stringify(view)).not.toContain("best move");
@@ -100,6 +111,104 @@ street show "B:w18" deal="C:${cards}"`;
   expect(first).toEqual(base);
   expect(second).toEqual(base);
   expect(JSON.stringify(first)).not.toMatch(/AcAd|KhKs/);
+  // A tutor's facts for a complete block keep to the first public postflop step.
+  const tutorFacts = answer({ id: 1, method: "facts", subject: "poker", place: "tutor", text: revealed("AcAd") } as never) as Record<string, any>;
+  expect(tutorFacts.multiway.supported).toBe(true);
+  expect(JSON.stringify(tutorFacts)).not.toMatch(/AcAd|KhKs|4d|5s/);
+});
+
+test("uncalled returns restore stacks and top, and an all-in field leaves no invented actor", () => {
+  const allInReturn = `kind: poker.table
+seat A 10 AsKd
+seat B 100
+seat C 100
+street pre "B:p1 C:p2 A:i10 B:c C:c"
+street flop "B:b20 C:f B:u20" cards=2c7dJh`;
+  const view = tool("decision", { block: allInReturn, step: -1 })!;
+  expect(view.seats).toMatchObject([
+    { id: "A", stack: 0, folded: false },
+    { id: "B", stack: 90, folded: false },
+    { id: "C", stack: 90, folded: true },
+  ]);
+  expect(view.multiway.supported).toBe(true);
+  expect(view.multiway).not.toHaveProperty("actor");
+  expect(view.multiway).not.toHaveProperty("liveOpponents");
+  expect(view.multiway.assumptions).toContain("No seat is to act");
+});
+
+test("a partially known hidden hand keeps its visible card and folded known cards leave the deck", () => {
+  const partial = `kind: poker.table
+seat A 100 AsKd
+seat B 100 7s??
+seat C 100
+street pre "B:p1 C:p2 A:r6 B:c C:f"
+street flop "B:k A:k" cards=2c3d4h
+street turn "B:k A:k" cards=5s
+street river "B:k" cards=6c`;
+  const partialView = tool("decision", { block: partial, step: -1 })!;
+  expect(partialView.seats.find((seat: any) => seat.id === "B")!.cards).toEqual(["7s", "??"]);
+  expect(partialView.multiway.actor).toBe("A");
+  expect(partialView.multiway.exact).toBe(false);
+  expect(partialView.multiway.estimatedEquity).toBe(0);
+  expect(partialView.multiway.equityMethod).toContain("seeded estimate");
+
+  const folded = `kind: poker.table
+seat A 100 AsAd
+seat B 100 KsKd
+seat C 100 KhQh
+street pre "B:p1 C:p2 A:r6 B:c C:f"
+street flop "B:k A:k" cards=2c7dJh
+street turn "B:k A:k" cards=4d`;
+  const foldedView = tool("decision", { block: folded, step: 10 })!;
+  expect(foldedView.seats.find((seat: any) => seat.id === "C")).toMatchObject({ folded: true, cards: [] });
+  expect(foldedView.multiway).toMatchObject({ exact: true, actor: "B", street: "turn" });
+  // Once the known folded Kh is out, only Kc beats the pair of aces: 1 of 42 rivers.
+  expect(foldedView.multiway.estimatedEquity).toBeCloseTo(1 / 42, 12);
+  expect(foldedView.multiway.trials).toBe(42);
+  expect(JSON.stringify(foldedView)).not.toContain("KhQh");
+  expect(JSON.stringify(foldedView)).not.toContain("Kh");
+});
+
+test("hidden ranges use replayed action sizes, pots, raises and all-in actions", () => {
+  const allIn = `kind: poker.table
+seat A 100 AsKd
+seat B 100
+seat C 100 Ts9s
+street pre "B:p1 C:p2 A:c B:c C:k"
+street flop "B:i98" cards=2c7dJh`;
+  const view = tool("decision", { block: allIn, step: -1 })!;
+  expect(view.multiway).toMatchObject({ supported: true, actor: "C", toCall: 98, exact: false });
+  expect(view.multiway.estimatedEquity).toBeGreaterThan(0);
+  expect(view.multiway.estimatedEquity).toBeLessThan(1);
+  expect(view.multiway.equityMethod).toContain("seeded estimate");
+  expect(JSON.stringify(view)).not.toContain("QsQd");
+
+  const raises = `kind: poker.table
+seat A 100 AsKd
+seat B 100
+seat C 100 Ts9s
+street pre "B:p1 C:p2 A:r6 B:r18 C:i98"`;
+  const actions = replayedActions(raises)!;
+  expect(actions.map((action) => [action.seat, action.move, action.raises])).toEqual([
+    ["A", "r", 0],
+    ["B", "r", 1],
+    ["C", "r", 2],
+  ]);
+  expect(actions[0]!.size).toBeCloseTo(4 / 5, 12);
+  expect(actions[1]!.size).toBeCloseTo(12 / 14, 12);
+  expect(actions[2]!.size).toBeCloseTo(82 / 42, 12);
+
+  const callAndAllIn = `kind: poker.table
+seat A 100 AsKd
+seat B 100
+seat C 30
+street pre "B:p1 C:p2 A:c B:c C:k"
+street flop "B:b60 C:i28" cards=2c7dJh`;
+  const flopActions = replayedActions(callAndAllIn)!.filter((action) => action.street === 1);
+  expect(flopActions).toHaveLength(2);
+  expect(flopActions[0]).toMatchObject({ seat: "B", move: "b", raises: 0 });
+  expect(flopActions[1]).toMatchObject({ seat: "C", move: "c", raises: 1 });
+  expect(flopActions[1]!.size).toBeCloseTo(28 / 66, 12);
 });
 
 test("multiway analysis refuses unsupported games and streets, and never implies a GTO solution", async () => {
