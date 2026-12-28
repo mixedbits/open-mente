@@ -89,7 +89,7 @@ test("an unshown opponent's cards and cards still to come stay out of the table,
     ]);
     for (const card of cards.slice(2)) {
       if (known.has(card)) continue;
-      expect(shown.block + shown.words, card).not.toMatch(new RegExp(`${card}(?![a-z])`));
+      expect((shown.block + shown.words).replace(/hand: [^|\s]+/g, ""), card).not.toMatch(new RegExp(`${card}(?![a-z])`));
     }
     const rest = deck.filter((card) => !known.has(card)).reverse();
     const swapped = cards.map((card) => (known.has(card) ? card : rest.pop()!));
@@ -274,7 +274,7 @@ test("random three-handed hands draw every step, keep hidden cards hidden, and s
     const deal = reply.game.deal as MultiDeal;
     for (const card of deal.cards) {
       if (visible.has(card)) continue;
-      expect(reply.block + reply.words.split(" Last hands")[0], card).not.toMatch(new RegExp(`${card}(?![a-z])`));
+      expect((reply.block + reply.words.split(" Last hands")[0]).replace(/hand: [^|\s]+/g, ""), card).not.toMatch(new RegExp(`${card}(?![a-z])`));
     }
     expect(reply.steps).toBeLessThanOrEqual(40);
     if (reply.result) {

@@ -223,7 +223,7 @@ function advance(game: Session, from: number) {
 function begin(deal: Deal, before?: Partial<Session>): Session {
   const { won = 0, hands = 0, past = [], from, stakes, session = newSession(), dealt = 0 } = before ?? {};
   let reads = before?.reads;
-  const level = before?.level;
+  const level = deal.players === 3 ? undefined : before?.level;
   const prior = before?.deal;
   if (prior?.game === "holdem" && !before?.isTaken) {
     if (isMultiDeal(prior)) {
@@ -672,7 +672,7 @@ export function practice(data: unknown) {
   const untouched = three ? !info!.actions.some((action) => action.logical === 0) : beforeLast(game.deal, now!) === undefined;
   if (action === "level") {
     if (game.deal.game !== "holdem" || !isLevel(value)) return null;
-    if (three && value === "gto") return null;
+    if ((three || game.players === 3) && value === "gto") return null;
     if (value !== game.level) delete game.method;
     game.level = value;
     return show(game, steps - 1);

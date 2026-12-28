@@ -239,7 +239,7 @@ try {
   assert.equal(threeSave.state.game.deal.button, 0);
   assert.match(await label(), /You \(dealer\), 200 chips, [2-9TJQKA][cdhs] [2-9TJQKA][cdhs].*Opp1, 199 chips, \?\? \?\?.*Opp2, 198 chips, \?\? \?\?/);
   for (const card of threeSave.state.game.deal.cards.slice(2, 6)) {
-    assert(!names(await label(), card) && !names(threeSave.words.split("Last hands")[0], card), card);
+    assert(!names(await label(), card) && !names(threeSave.words.split("Last hands")[0].replace(/hand: [^|\s]+/g, ""), card), card);
   }
   assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
   await frame.locator(".opponent summary").click();

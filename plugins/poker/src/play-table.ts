@@ -273,7 +273,11 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     live = { hand: table.hand, step: last };
     if (main.isConnected) app.tell?.({ live: standingOf(table.hand), by: ME });
     return table.hand.frames.slice(reply.from, reply.steps).flatMap(({ action, actor, street, board: cards }, i, all) =>
-      actor !== reply.names[0] ? [action.replace(" · ", " ") + "."] : action === street && cards.length > (all[i - 1]?.board.length ?? 0) ? [`${street}: ${cards.join(" ")}.`] : [],
+      actor !== undefined && actor !== reply.names[0]
+        ? [action.replace(" · ", " ") + "."]
+        : action === street && cards.length > (all[i - 1]?.board.length ?? 0)
+          ? [`${street}: ${cards.join(" ")}.`]
+          : [],
     );
   }
 
@@ -359,8 +363,8 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       const parts = hand.code.split(";");
       const id = parts[0] ?? "";
       const three = id === "holdem3";
-      const yours = parts[2] ?? "";
-      const streets = parts.slice(three ? 5 : 4);
+      const yours = parts[three ? 3 : 2] ?? "";
+      const streets = parts.slice(three ? 6 : 4);
       const board = streets.flatMap((street) => (/^(?:[2-9TJQKA][cdhs])+\//.test(street) ? street.split("/")[0]! : [])).join("");
       const item = made("li");
       const what = made("span");
