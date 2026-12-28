@@ -19,8 +19,11 @@ export interface Spot {
   seats: { id: string; stack: number }[];
   /** The moves recorded on each street up to that step. */
   streets: { words: string[] }[];
+  /** A shared starting ante in a long hand, written as an `ante` row. */
+  ante?: number;
 }
 const NAMES = ["pre", "flop", "turn", "river"];
+const isAnte = (word: string) => /^[^:]+:a\d*$/i.test(word);
 /** A drawn table has room for 40 steps: from here on each street takes four at most, and the end five. */
 export const isLong = (steps: number, streetsLeft: number) => steps + 4 * streetsLeft > 32;
 
@@ -53,8 +56,9 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
   if (!stud) {
     const isInOrder = steps.every((step, i) => {
       if (prefixOnly && i >= index) return true;
-      const opener = steps[i + 1]?.word?.split(":")[0];
-      if (!step || step.word || step.name === "show" || !opener) return true;
+      if (!step || step.word || step.name === "show") return true;
+      const opener = all[step.street]?.words.find((word) => !isAnte(word))?.split(":")[0];
+      if (!opener) return true;
       const seats = around(hand.frames[i]!.seats);
       const expected = step.street || seats.length > 2 ? [...seats.slice(1), seats[0]!].find((seat) => !seat.folded && seat.stack) : seats[0];
       return expected?.id === opener;
@@ -75,12 +79,15 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
     }
     const [id, verb] = [word.slice(0, word.indexOf(":")), word[word.indexOf(":") + 1]!.toLowerCase()];
     if ("uwhl".includes(verb)) return undefined;
+    if (verb === "a") continue;
     const before = hand.frames[i - 1]!;
     const own = before.seats.find((seat) => seat.id === id)!.paid;
     const top = Math.max(...before.seats.map((seat) => seat.paid));
     const to = hand.frames[i]!.seats.find((seat) => seat.id === id)!.paid;
-    if (verb === "p") big = Math.max(big, to);
-    if ("ap".includes(verb)) continue;
+    if (verb === "p") {
+      big = Math.max(big, to);
+      continue;
+    }
     const isRaise = to > top;
     moves.push({ id, street: at, move: isRaise ? (top ? "r" : "b") + to : verb === "i" ? "c" : verb, size: isRaise ? (to - top) / (before.pot + top - own) : (top - own) / before.pot, raises });
     if (isRaise) {
@@ -139,8 +146,10 @@ export function spotAt(hand: Hand, index: number, prefixOnly = false): Spot | un
   // A draw game needs enough unseen cards for the hidden hand and every remaining draw. (Counted, not looked up in the
   // deck: that comes with the ranking tables, which the figure's page can't load.)
   if (draw && 52 - new Set(shown).size < 5 + 10 * (lastStreet(game) - street)) return undefined;
+  const ante = Number(/^\s*ante\s+(\d+)\s*$/mi.exec(hand.block)?.[1]);
   return {
     game,
+    ...(ante ? { ante } : {}),
     start: {
       street,
       board: [...frame.board],

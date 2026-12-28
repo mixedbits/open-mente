@@ -269,8 +269,11 @@ describe("a hand the learner builds", () => {
       if (next.does === "done") {
         expect(reply.out).toBe(0);
         expect(reply.block).toContain("street show");
+        expect(reply.block).toMatch(/^ante 2$/m);
         expect(reply.block).toMatch(/street third "P\d:a16 /);
         expect(reply.block).not.toContain(":a2 ");
+        expect(reply.block).toMatch(/^seat P1 500 /m);
+        expect(reply.frames[0]!.seats.map(({ stack }) => stack)).toEqual(Array(8).fill(500));
         expect(reply.block).toContain(hiddenCard);
         expect(Object.values(reply.end).reduce((all, chips) => all + chips, 0)).toBe(4000);
         return;
@@ -306,7 +309,10 @@ describe("a hand the learner builds", () => {
       const { next } = reply;
       if (next.does === "done") {
         expect(reply.out).toBe(0);
+        expect(reply.block).toMatch(/^ante 2$/m);
         expect(reply.block).toMatch(/street third "P\d:a16 /);
+        expect(reply.block).toMatch(/^seat P1 500 /m);
+        expect(reply.frames[0]!.seats.map(({ stack }) => stack)).toEqual(Array(8).fill(500));
         expect(reply.block).toContain("street show");
         expect(Object.values(reply.end).reduce((all, chips) => all + chips, 0)).toBe(4000);
         return;

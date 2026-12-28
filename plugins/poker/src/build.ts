@@ -502,27 +502,20 @@ export function rowsOf(draft: Draft): { rows: string[]; out: number } {
     for (const { collapse, out, quiet } of tries) {
       const kept = seats.map((_, i) => i).filter((i) => !out.includes(i));
       if (kept.length < 2 || kept.length > AT_THE_TABLE || (!collapse && out.length)) continue;
-      const collapsing = collapse && sum(antes) > 0;
+      const uniform = kept.length ? antes[kept[0]!]! : 0;
+      const collapsing =
+        collapse &&
+        uniform > 0 &&
+        kept.every((seat) => antes[seat] === uniform && seats[seat]!.stack > uniform) &&
+        sum(antes) <= MOST_CHIPS;
       if (collapse && !collapsing && !out.length) continue;
-      // Someone all in for the ante starts with their stack and pays it all; another keeps the combined antes. The
-      // table has no pot row for Stud or 2–7, so a long hand shows the antes as one action instead.
-      const allIn = (seat: number) => antes[seat] === seats[seat]!.stack && antes[seat]! > 0;
-      const anteSeat = kept.find((seat) => !allIn(seat)) ?? kept[0]!;
-      const individual = new Set(collapsing ? kept.filter((seat) => seat !== anteSeat && allIn(seat)) : []);
-      const totalAntes = collapsing ? sum(antes.filter((_, seat) => !individual.has(seat))) : 0;
-      const stackOf = (seat: number) => {
-        if (!collapsing) return seats[seat]!.stack;
-        if (seat === anteSeat) return seats[seat]!.stack - antes[seat]! + totalAntes;
-        if (individual.has(seat)) return seats[seat]!.stack;
-        return seats[seat]!.stack - antes[seat]!;
-      };
-      if (kept.some((seat) => stackOf(seat) < 1 || stackOf(seat) > MOST_CHIPS)) continue;
+      // A long hand shows the shared antes as one action, marked for the table reader so the real starting
+      // stacks stay as they were and the one action still pays every seat's ante.
+      const anteSeat = kept[0]!;
+      const totalAntes = collapsing ? sum(antes) : 0;
       const anteWords: Word[] = [];
-      for (const seat of kept) {
-        if (collapsing && seat === anteSeat) {
-          if (totalAntes) anteWords.push([seat, `a${totalAntes}`]);
-        } else if (antes[seat]! > 0 && (!collapsing || individual.has(seat))) anteWords.push([seat, `a${antes[seat]!}`]);
-      }
+      if (collapsing) anteWords.push([anteSeat, `a${totalAntes}`]);
+      else for (const seat of kept) if (antes[seat]! > 0) anteWords.push([seat, `a${antes[seat]!}`]);
       const streetWords: Word[][] = words.map((street, i) => {
         const shown = street.filter(([seat]) => !out.includes(seat));
         if (quiet && shown.length && shown.every(([, word]) => word === "k")) return i ? [] : anteWords;
@@ -533,7 +526,8 @@ export function rowsOf(draft: Draft): { rows: string[]; out: number } {
       if (steps > MOST_STEPS) continue;
       const rows = [
         `game ${game}`,
-        ...seats.flatMap(({ name, cards }, i) => (out.includes(i) ? [] : [`seat ${name} ${stackOf(i)}${cards ? ` ${cards}` : ""}`])),
+        ...(collapsing ? [`ante ${uniform}`] : []),
+        ...seats.flatMap(({ name, stack, cards }, i) => (out.includes(i) ? [] : [`seat ${name} ${stack}${cards ? ` ${cards}` : ""}`])),
         ...streetWords.map((street, i) => {
           const details = stud
             ? streetDeals[i]?.length
