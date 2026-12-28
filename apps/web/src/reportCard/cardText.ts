@@ -142,9 +142,10 @@ function practiceStep(c: ConceptReport, at: string): string {
 
 /**
  * What to practice: the concepts not holding up at Mastered, most urgent first, each with what moves it up (GI2, with
- * its dates); then any open mix-up and any slips; or, when everything is mastered and holding, keeping them fresh.
+ * its dates); then any open mix-ups and any slips; or, when everything is mastered and holding, keeping them fresh. When no concepts are recorded, it says so instead.
  */
 function practiceLine(card: ReportCard): string {
+  if (!card.concepts.length) return "No concepts are recorded for this milestone.";
   const at = card.passedAt;
   const needs = card.concepts
     .filter((c) => c.placed || ratingOf(c) !== "mastered" || trendOf(c, at) !== null)
@@ -153,7 +154,8 @@ function practiceLine(card: ReportCard): string {
   const { open, slips } = mixUps(card);
   if (open.length) {
     const concepts = [...new Set(open.map((x) => x.concept))];
-    parts.push(`clear the mix-up still open on ${titles(concepts.map((title) => ({ title })))}`);
+    const which = open.length === 1 ? "the mix-up" : `the ${open.length} mix-ups`;
+    parts.push(`clear ${which} still open on ${titles(concepts.map((title) => ({ title })))}`);
   }
   if (slips) parts.push("slow down and check each step");
   if (!parts.length) parts.push("all concepts are mastered: keep them fresh with your reviews");

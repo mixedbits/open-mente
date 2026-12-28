@@ -113,6 +113,13 @@ describe("what a report card says (GI6)", () => {
   it("adds an open mix-up and slips to what to practice, and what to do when all is mastered", () => {
     const open = card([concept({ level: "mastered", score: 0.95, mixUpsOpen: ["one-sided limits"], slips: 2 })]);
     expect(tutorComment(open).practice).toBe("Clear the mix-up still open on Limits; slow down and check each step.");
+    const twoOnOne = card([concept({ level: "mastered", score: 0.95, mixUpsOpen: ["one-sided limits", "limit at a point"] })]);
+    expect(tutorComment(twoOnOne).practice).toBe("Clear the 2 mix-ups still open on Limits.");
+    const oneOnEach = card([
+      concept({ level: "mastered", score: 0.95, mixUpsOpen: ["one-sided limits"] }),
+      concept({ id: "c2", title: "Continuity", level: "mastered", score: 0.9, mixUpsOpen: ["continuity means no holes"] }),
+    ]);
+    expect(tutorComment(oneOnEach).practice).toBe("Clear the 2 mix-ups still open on Limits and Continuity.");
     const allMastered = card([concept({ level: "mastered", score: 0.95 }), concept({ id: "c2", title: "Continuity", level: "mastered", score: 0.9 })]);
     expect(tutorComment(allMastered)).toEqual({
       wentWell: "Limits and Continuity mastered.",
@@ -122,6 +129,13 @@ describe("what a report card says (GI6)", () => {
     expect(tutorComment(placed)).toEqual({
       wentWell: "Limits placed out.",
       practice: "Limits: show it holds up, in a lesson or in practice.",
+    });
+  });
+
+  it("says no concepts are recorded on an empty card, not that all are mastered", () => {
+    expect(tutorComment(card([]))).toEqual({
+      wentWell: "You passed the milestone.",
+      practice: "No concepts are recorded for this milestone.",
     });
   });
 });
