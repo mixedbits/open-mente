@@ -166,7 +166,10 @@ export function SpaceRoom({
   const reorder = (material: SpaceView["material"]) => {
     setError(null);
     setView((v) => v && { ...v, material });
-    api.orderSpaceMaterial(goal.slug, material.map((m) => m.sourceId)).then(refreshAsk).catch((e: Error) => {
+    api.orderSpaceMaterial(goal.slug, material.map((m) => m.sourceId)).then(({ material: saved }) => {
+      setView((v) => v && { ...v, material: saved });
+      refreshAsk();
+    }).catch((e: Error) => {
       setError(e.message);
       void load();
     });

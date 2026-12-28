@@ -115,7 +115,8 @@ type NewSpace = z.infer<typeof NewSpaceSchema> | z.infer<typeof HandedPageSchema
  * the copy (RT6): `POST …/tutor/:message/change` (made as priced) and `…/undo`. A question and a change are turns the
  * gateway runs to the end whatever the page does (JB1): `GET …/tutor/turn` (the one under way, or the last that failed),
  * `GET …/tutor/turns/:id` (its events so far and the rest, as server-sent events), `POST …/tutor/stop` (Stop).
- * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started.
+ * Also `/api/goals/:id/suggested-goals`, for any goal: the goals its tutor suggested that were started, and
+ * `PUT /api/goals/:id/space/material/:sourceId/parent` to file a material under one parent material (RF5).
  */
 export async function handleSpace(deps: SpaceApiDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const one = /^\/api\/goals\/([A-Za-z0-9-]+)\/space(\/depth|\/material|\/order|\/tutor|\/tutor\/turn|\/tutor\/stop|\/goals|\/ask|\/reads)?$/.exec(path);
