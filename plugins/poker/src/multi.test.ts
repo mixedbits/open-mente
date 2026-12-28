@@ -202,11 +202,10 @@ test("a three-handed decision can be taken back with the same cards, and bad sav
   const base = ask({ action: "players", state: ask({ action: "deal" })!.game, value: 3 })!;
   const acted = ask({ action: "c", state: base.game })!;
   const back = ask({ action: "back", state: acted.game });
-  if (back) {
-    expect(back.game.deal.cards).toEqual(base.game.deal.cards);
-    expect(back.game.deal.log).toEqual([]);
-    expect(back.game.isTaken).toBe(true);
-  }
+  expect(back).not.toBeNull();
+  expect(back!.game.deal.cards).toEqual(base.game.deal.cards);
+  expect(back!.game.deal.log).toEqual([]);
+  expect(back!.game.isTaken).toBe(true);
   const good = session(threeDeal(0));
   expect(restore(good)).toEqual(good);
   for (const bad of [
@@ -531,13 +530,12 @@ test("four to six player decisions can be taken back with the same cards, and ba
     const base = ask({ action: "players", state: ask({ action: "deal" })!.game, value: players })!;
     const acted = ask({ action: "c", state: base.game })!;
     const back = ask({ action: "back", state: acted.game });
-    if (back) {
-      expect(back.game.deal.cards).toEqual(base.game.deal.cards);
-      expect(back.game.deal.log).toEqual(base.game.deal.log);
-      expect(back.game.deal.players).toBe(players);
-      expect(back.game.isTaken).toBe(true);
-      expect(back.can).toEqual(base.can);
-    }
+    expect(back).not.toBeNull();
+    expect(back!.game.deal.cards).toEqual(base.game.deal.cards);
+    expect(back!.game.deal.log).toEqual(base.game.deal.log);
+    expect(back!.game.deal.players).toBe(players);
+    expect(back!.game.isTaken).toBe(true);
+    expect(back!.can).toEqual(base.can);
     const good = sessionFor(base.game.deal as MultiDeal);
     expect(restore(good)).toEqual(good);
     for (const bad of [
@@ -549,11 +547,61 @@ test("four to six player decisions can be taken back with the same cards, and ba
       { ...good, deal: { ...good.deal, log: ["r1"] } },
       { ...good, deal: { ...good.deal, log: ["r1.5"] } },
       { ...good, deal: { ...good.deal, button: players } },
+      { ...good, deal: { ...good.deal, stacks: Array(players).fill(200) } },
       { ...good, deal: { ...good.deal, game: "omaha" } },
       { ...good, from: { block: "x", step: 0 } },
     ])
       expect(() => restore(bad)).toThrow();
   }
+});
+
+test("a long six-player hand fits the table's 40 steps and replays", () => {
+  // Preflop the learner raises to 4 and everyone calls. Flop: five checks, Opp3 bets 2, everyone calls.
+  // Turn: Opp4 and Opp5 check, leaving the learner to act. Uncapped turn and river bets reached 41-43 steps.
+  const log = [
+    "r4", "c", "c", "c", "c", "c",
+    "k", "k", "k", "k", "k", "r2", "c", "c", "c", "c", "c",
+    "k", "k",
+  ];
+  const saved = sessionFor(dealFor(6, 3, log));
+  let reply = ask({ action: "resume", state: JSON.parse(JSON.stringify(saved)) })!;
+  expect(reply).not.toBeNull();
+  // The no-more-bets projection reserves the longest possible showdown, so a small bet is refused;
+  // only the all-in raise, which ends the betting at once, still fits.
+  expect(reply.can?.raise).toEqual({ min: 194, max: 194 });
+  expect(ask({ action: "b2", state: reply.game })).toBeNull();
+  for (let i = 0; i < 20 && !reply.result; i++) {
+    expect(reply.steps).toBeLessThanOrEqual(40);
+    const table = readTable(reply.block);
+    if (table.drill) throw Error();
+    expect(table.hand.frames).toHaveLength(reply.steps);
+    reply = ask({ action: reply.can!.call ? "c" : "k", state: reply.game })!;
+    expect(reply).not.toBeNull();
+  }
+  expect(reply.result).not.toBe("");
+  expect(reply.steps).toBeLessThanOrEqual(40);
+  expect(reply.steps).toBe(38);
+  const table = readTable(reply.block);
+  if (table.drill) throw Error();
+  expect(table.hand.frames).toHaveLength(reply.steps);
+  expect(table.hand.frames.at(-1)!.pot).toBe(0);
+  expect(reply.finished).toBeDefined();
+  expect(reply.finished!.code.startsWith("holdem6;")).toBe(true);
+  const replay = readTable(`kind: poker.table\ntitle: Texas Hold’em\nhand: ${reply.finished!.code}`);
+  if (replay.drill) throw Error();
+  expect(replay.hand.frames.at(-1)!.pot).toBe(0);
+  // All in finishes the same hand with fewer steps and is still drawable.
+  let allIn = ask({ action: "resume", state: JSON.parse(JSON.stringify(saved)) })!;
+  while (!allIn.result) {
+    const action = allIn.can?.raise ? "b" + allIn.can.raise.max : allIn.can!.call ? "c" : "k";
+    allIn = ask({ action, state: allIn.game })!;
+    expect(allIn).not.toBeNull();
+    expect(allIn.steps).toBeLessThanOrEqual(40);
+  }
+  const allInTable = readTable(allIn.block);
+  if (allInTable.drill) throw Error();
+  expect(allInTable.hand.frames).toHaveLength(allIn.steps);
+  expect(allInTable.hand.frames.at(-1)!.pot).toBe(0);
 });
 
 test("GTO study is unavailable with four to six players, returns to Standard, and other games stay heads-up", () => {

@@ -23,7 +23,7 @@ import {
   multiHistoryLine,
   multiCards,
   multiNames,
-  MIN_MULTI_PLAYERS,
+  multiFits,
   type MultiDeal,
   type MultiSeat,
   type MultiState,
@@ -303,19 +303,18 @@ export function restore(kept: unknown): Session {
   if (multi) {
     const players = s.deal.players!;
     const button = s.deal.button;
-    const stacks = (s.deal as MultiDeal).stacks;
     if (
       game !== "holdem" ||
       s.from !== undefined ||
       s.method !== undefined ||
+      (s.deal as MultiDeal).stacks !== undefined ||
       !Number.isInteger(button) || button! < 0 || button! >= players ||
       isButton !== (button === 0) ||
       cards.length !== multiCards(players) ||
-      !log.every((move) => /^(?:[fk]|c|r[1-9]\d{0,8})$/.test(move)) ||
-      (stacks !== undefined && (!Array.isArray(stacks) || stacks.length !== players || !stacks.every((chips) => Number.isInteger(chips) && chips > 0)))
+      !log.every((move) => /^(?:[fk]|c|r[1-9]\d{0,8})$/.test(move))
     )
       throw Error("This table can't be read any more.");
-    const deal: MultiDeal = { game: "holdem", isButton, players, button: button as MultiSeat, cards, log, ...(stakes ? { stakes } : {}), ...(stacks ? { stacks: [...stacks] } : {}) };
+    const deal: MultiDeal = { game: "holdem", isButton, players, button: button as MultiSeat, cards, log, ...(stakes ? { stakes } : {}) };
     const state = multiState(deal);
     if (!state || (state.toAct !== undefined && state.toAct !== 0)) throw Error("This table can't be read any more.");
     return {
@@ -485,7 +484,7 @@ export function seen(game: Session) {
   };
 }
 
-/** What the learner sees in a multiway Hold'em hand: two to six seats, unknown cards hidden until shown. */
+/** What the learner sees in a multiway Hold'em hand: three to six seats, unknown cards hidden until shown. */
 function seenMulti(game: Session) {
   const deal = game.deal as MultiDeal;
   const players = deal.players;
@@ -494,7 +493,13 @@ function seenMulti(game: Session) {
   const { block, steps } = multiTable(deal, info)!;
   const { hand, made, shown, foldedNames, winners } = multiKnown(info);
   const { stack, forced } = sizesOf("holdem", deal.stakes);
-  const can = info.can;
+  let can = info.can;
+  if (can?.raise) {
+    if (!multiFits(deal, "r" + can.raise.min)) {
+      const allIn = can.raise.max > can.raise.min && multiFits(deal, "r" + can.raise.max);
+      can = allIn ? { call: can.call, raise: { min: can.raise.max, max: can.raise.max } } : { call: can.call };
+    }
+  }
   const net = info.done ? info.net : 0;
   const position =
     deal.button === 0
@@ -547,7 +552,6 @@ function seenMulti(game: Session) {
   const words = [
     `Playing ${countWord(players)}-player Texas Hold’em for practice chips, no limit, blinds ${forced[0]} and ${forced[1]}, ${stack} each at the start of a hand. The learner ${position} with ${holds}`,
     game.level ? `Opponent setting: ${levels[game.level]}.` : "",
-    game.level === "gto" ? `GTO study isn't available with ${countWord(players)} players; the opponents use the quick estimate.` : "",
     board.length ? `Board ${board.join(" ")}.` : "",
     !info.done && can ? legalText : "",
     betting.length ? `Moves (k check, c call, f fold, b bet, r raise to): ${betting.join("; ")}.` : "",
@@ -632,7 +636,6 @@ function finishMulti(game: Session, info: MultiState) {
 /** The opponent's moves and the boards to come, until the learner is to act or the hand is over. */
 function advanceMulti(game: Session, from: number): Reply {
   delete game.method;
-  if (game.level === "gto") game.level = "standard";
   const level: Level = game.level ?? "standard";
   for (;;) {
     const info = multiState(game.deal as MultiDeal);
@@ -645,11 +648,18 @@ function advanceMulti(game: Session, from: number): Reply {
     if (info.toAct === undefined) throw Error("This table can't be read any more.");
     const view = multiView(info, info.toAct);
     if (!view) throw Error("This table can't be read any more.");
-    const calm = info.actions.length > 30 || view.raisesThisStreet >= 4;
-    const move = multiDecide(view, random, { level, reads: level === "adaptive" ? game.reads : undefined, calm });
-    const action = opponentAction(info, move);
-    const next = { ...game.deal, log: [...game.deal.log, action] };
-    if (!multiState(next as MultiDeal)) throw Error("That move can't be made here.");
+    const deal = game.deal as MultiDeal;
+    const raiseFits = !!view.raise && multiFits(deal, "r" + view.raise.min);
+    const calm = info.actions.length > 30 || view.raisesThisStreet >= 4 || !raiseFits;
+    const fits = (move: string) => move.startsWith("r") && !multiFits(deal, move);
+    let move = multiDecide(view, random, { level, reads: level === "adaptive" ? game.reads : undefined, calm });
+    let action = opponentAction(info, move);
+    if (fits(action)) {
+      move = multiDecide(view, random, { level, reads: level === "adaptive" ? game.reads : undefined, calm: true });
+      action = opponentAction(info, move);
+    }
+    const next = { ...deal, log: [...deal.log, action] };
+    if (!multiState(next)) throw Error("That move can't be made here.");
     game.deal = next;
   }
 }
@@ -750,6 +760,7 @@ export function practice(data: unknown) {
   if (multi) {
     const normalized = multiAction(info!, action);
     if (!normalized) return null;
+    if (normalized.startsWith("r") && !multiFits(game.deal as MultiDeal, normalized)) return null;
     const { said, short } = multiCoach(info!, action);
     game.deal = { ...game.deal, log: [...game.deal.log, normalized] };
     game.said = said;

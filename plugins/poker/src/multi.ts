@@ -18,11 +18,7 @@ export type MultiDeal = Deal & {
   /** Starting chips by logical seat; the usual stack for each when left out. */
   stacks?: number[];
 };
-/** The three-handed names, kept for older callers. */
-export const MULTI_NAMES = ["You", "Opp1", "Opp2"] as const;
 export const multiNames = (players: number): string[] => ["You", ...Array.from({ length: players - 1 }, (_, i) => `Opp${i + 1}`)];
-/** Each player's two cards, then the five board cards, for three players. */
-export const MULTI_CARDS = 11;
 export const multiCards = (players: number) => players * 2 + 5;
 
 export const isMultiDeal = (deal: Deal): deal is MultiDeal =>
@@ -151,6 +147,44 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
 
 export function multiHand(deal: MultiDeal, seat: MultiSeat): string[] {
   return deal.cards.slice(seat * 2, seat * 2 + 2);
+}
+
+/** The table draws at most 40 steps, counting the opening frame, street rows, actions and showdown. */
+export const TABLE_STEPS = 40;
+
+/**
+ * Steps the table will have if nobody bets or raises again: the moves so far, everyone still to act
+ * calling or checking, each later street checked around, and a showdown with as many awards as a
+ * split pot could need. A hand that stays within this budget always fits the table.
+ */
+export function multiProjectedSteps(info: MultiState): number {
+  if (info.done) return multiTable(info.deal, info)?.steps ?? Infinity;
+  const { res, draft } = info;
+  const currentStreet = Math.max(0, res.words.length - 1);
+  const moves = res.words.reduce((sum, words) => sum + words.length, 0);
+  const waiting = res.next.does === "move" ? res.waiting.length : 0;
+  const active = draft.seats.map((_, i) => i).filter((i) => !res.folded.has(i));
+  const top = Math.max(0, ...res.paid);
+  const final = active.map((i) => {
+    const left = res.stacks[i] ?? 0;
+    const call = Math.min(left, Math.max(0, top - (res.paid[i] ?? 0)));
+    const remaining = left - call;
+    return { remaining, own: draft.seats[i]!.stack - remaining };
+  });
+  const levels = [...new Set(final.map(({ own }) => own))].sort((a, b) => a - b);
+  const awards = Math.max(1, levels.reduce((sum, level) => sum + final.filter(({ own }) => own >= level).length, 0));
+  const chipsPlayers = final.filter(({ remaining }) => remaining > 0).length;
+  const futureStreets = Math.max(0, lastStreet("holdem") - currentStreet);
+  const futureMoves = chipsPlayers >= 2 ? chipsPlayers * futureStreets : 0;
+  // Four street rows and a showdown frame (with its awards) once the hand reaches the river.
+  return 1 + 4 + moves + waiting + futureMoves + (active.length >= 2 ? 1 + awards : awards);
+}
+
+/** Whether a move can be made and the rest of the hand checked and called within the table's 40 steps. */
+export function multiFits(deal: MultiDeal, action: string): boolean {
+  const next = { ...deal, log: [...deal.log, action] } as MultiDeal;
+  const info = multiState(next);
+  return !!info && multiProjectedSteps(info) <= TABLE_STEPS;
 }
 
 /** The public information an opponent sees, plus its own cards. Never another hand or a card still to come. */
