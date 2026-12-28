@@ -296,6 +296,20 @@ street draw1 deal="A:4:5s B:0"`;
   expect(reply.game.deal.cards).not.toContain("2c");
   expect(reply.game.deal.cards.slice(0, 5)).toEqual(["As", "Kd", "Qh", "5s", "3d"]);
 });
+test("a lesson continuation can take a move back and retry it", () => {
+  const first = ask({ action: "from", block: three, step: 11 })!;
+  const move = first.can!.call ? "c" : "k";
+  const played = ask({ action: move, state: JSON.parse(JSON.stringify(first.game)) })!;
+  const back = ask({ action: "back", state: JSON.parse(JSON.stringify(played.game)) })!;
+  expect(back.game.isTaken).toBe(true);
+  expect(back.game.hands).toBe(first.game.hands);
+  expect(back.game.won).toBe(first.game.won);
+  expect(back.game.deal.cards).toEqual(first.game.deal.cards);
+  expect(back.game.deal.log).toEqual([]);
+  expect(back.block).toBe(first.block);
+  const retry = ask({ action: move, state: JSON.parse(JSON.stringify(back.game)) })!;
+  expect(retry.game.deal.log).toEqual([move]);
+});
 test("a save of another hand, or one that was changed, is refused", () => {
   const { game } = ask({ action: "from", block: three, step: 12 })!;
   expect(ask({ action: "resume", state: game })!.game).toEqual(game);
