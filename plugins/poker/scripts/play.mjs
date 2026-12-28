@@ -289,7 +289,7 @@ try {
   // Opened again, the same three-handed hand comes back.
   await show({ kept: { state: threeKept }, dark: false });
   await ready();
-  assert.match(await frame.locator(".state").textContent(), /Your move|You (win|lose)|Opp1/);
+  assert.match(await frame.locator(".state").textContent(), /Your move|That leaves you|You end up even|Opp1/);
   await frame.getByRole("combobox", { name: "Players" }).selectOption("2 players");
   await page.waitForFunction(() => {
     const g = events.filter((e) => e.type === "keep").at(-1)?.state?.game;
@@ -348,7 +348,7 @@ try {
   // Opened again, the same six-player hand comes back.
   await show({ kept: { state: sixKept }, dark: false });
   await ready();
-  assert.match(await frame.locator(".state").textContent(), /Your move|You (win|lose)|Opp[1-5]/);
+  assert.match(await frame.locator(".state").textContent(), /Your move|That leaves you|You end up even|Opp[1-5]/);
   await frame.getByRole("combobox", { name: "Players" }).selectOption("2 players");
   await page.waitForFunction(() => {
     const g = events.filter((e) => e.type === "keep").at(-1)?.state?.game;

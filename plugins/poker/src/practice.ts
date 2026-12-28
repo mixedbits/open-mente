@@ -532,14 +532,16 @@ function seenMulti(game: Session) {
       for (const name of foldedNames) parts.push(name === "You" ? "You fold." : `${name} folds.`);
     }
     if (winners.some((w) => w.name !== "You") || winners.length > 1)
-      parts.push(winners.map((w) => `${w.name} ${w.name === "You" ? "win" : "wins"} ${chips(w.chips)}`).join(", ") + ".");
+      parts.push(
+        winners.map((w) => `${w.name} ${w.name === "You" ? "take" : "takes"} ${chips(w.chips)} from the pot`).join(", ") + ".",
+      );
   }
   const result =
     !info.done
       ? ""
       : parts.join(" ") +
         " " +
-        (net > 0 ? `You win ${chips(net)}.` : net < 0 ? `You lose ${chips(-net)}.` : "You end up even.") +
+        (net > 0 ? `That leaves you ${chips(net)} ahead.` : net < 0 ? `That leaves you ${chips(-net)} behind.` : "You end up even.") +
         (game.isTaken ? " It isn't counted: you took a move back." : "");
   const streetNames = ["pre", "flop", "turn", "river"] as const;
   const betting = streetNames.flatMap((name, at) => {
@@ -616,18 +618,19 @@ function multiAction(info: MultiState, action: string): string | undefined {
   return "r" + to;
 }
 
-function opponentAction(info: MultiState, move: string): string {
+/** The opponent's move in the builder's log form; an impossible move is a bug, never a quiet call or check. */
+export function opponentAction(info: MultiState, move: string): string {
   const next = info.res.next;
-  if (next.does !== "move") return "k";
-  if (move === "f") return next.call > 0 ? "f" : next.call ? "f" : "k";
-  if (move === "k") return next.call === 0 ? "k" : "c";
-  if (move === "c") return next.call > 0 ? "c" : "k";
+  if (next.does !== "move") throw Error("That move can't be made here.");
+  if (move === "f" && next.call > 0) return "f";
+  if (move === "k" && next.call === 0) return "k";
+  if (move === "c" && next.call > 0) return "c";
   const match = /^[br](\d{1,9})$/.exec(move);
   if (match && next.raise) {
     const to = Number(match[1]);
     if (to >= next.raise.min && to <= next.raise.max) return "r" + to;
   }
-  return next.call > 0 ? "c" : "k";
+  throw Error("That move can't be made here.");
 }
 
 function finishMulti(game: Session, info: MultiState) {
