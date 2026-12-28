@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchWithToken, readToken, TOKEN_HEADER, withoutToken, withToken, type TokenPlace } from "./token.ts";
+import { fetchWithToken, readToken, TOKEN_HEADER, withoutKey, withKey, type TokenPlace } from "./token.ts";
 
 // The launch's token (D152).
 
@@ -77,31 +77,42 @@ describe("sending the token", () => {
   });
 });
 
+/** SHA-512 of "abc123\n/api/figures/f1/image", its first half: the gateway's test has the same (setup.test.ts). */
+const KEY_F1 = "e8e93268d533a08de3644a61199689600f837850fbb88371bd3ea5f075068758";
+
 describe("an element's address", () => {
-  it("has the token in it, for the gateway's API only", () => {
-    expect(withToken("/api/figures/f1/image", "abc123")).toBe("/api/figures/f1/image?t=abc123");
-    expect(withToken("/api/library/7/original?v=2026", "abc123")).toBe("/api/library/7/original?v=2026&t=abc123");
-    expect(withToken("data:image/png;base64,AAAA", "abc123")).toBe("data:image/png;base64,AAAA");
-    expect(withToken("https://example.com/a.png", "abc123")).toBe("https://example.com/a.png");
+  it("has a key in it, for the gateway's API only, and never the token", () => {
+    expect(withKey("/api/figures/f1/image", "abc123")).toBe(`/api/figures/f1/image?t=${KEY_F1}`);
+    expect(withKey("/api/library/7/original?v=2026", "abc123")).toMatch(/^\/api\/library\/7\/original\?v=2026&t=[0-9a-f]{64}$/);
+    expect(withKey("/api/library/7/original?v=2026", "abc123")).not.toContain("abc123");
+    expect(withKey("data:image/png;base64,AAAA", "abc123")).toBe("data:image/png;base64,AAAA");
+    expect(withKey("https://example.com/a.png", "abc123")).toBe("https://example.com/a.png");
+  });
+
+  it("has another key for another path or launch, and the same one whatever the version asked for", () => {
+    const key = (path: string, token = "abc123") => new URL(withKey(path, token), "http://localhost").searchParams.get("t");
+    expect(key("/api/figures/f2/image")).not.toBe(KEY_F1);
+    expect(key("/api/figures/f1/image", "abc124")).not.toBe(KEY_F1);
+    expect(key("/api/figures/f1/image?v=2")).toBe(KEY_F1);
   });
 
   it("is left as it is without a token", () => {
-    expect(withToken("/api/figures/f1/image", null)).toBe("/api/figures/f1/image");
+    expect(withKey("/api/figures/f1/image", null)).toBe("/api/figures/f1/image");
   });
 });
 
 describe("a picture's address as it is kept (a figure pasted into a note)", () => {
   const origin = "http://127.0.0.1:51234";
-  it("loses the token, and becomes the page's own path", () => {
-    expect(withoutToken(`${origin}/api/figures/f1/image?t=abc123`, origin)).toBe("/api/figures/f1/image");
-    expect(withoutToken(`${origin}/api/library/7/snapshot/image/2?v=2026&t=abc123`, origin)).toBe("/api/library/7/snapshot/image/2?v=2026");
-    expect(withoutToken("/api/art/x/image?t=abc123", origin)).toBe("/api/art/x/image");
+  it("loses its key, and becomes the page's own path", () => {
+    expect(withoutKey(`${origin}/api/figures/f1/image?t=abc123`, origin)).toBe("/api/figures/f1/image");
+    expect(withoutKey(`${origin}/api/library/7/snapshot/image/2?v=2026&t=abc123`, origin)).toBe("/api/library/7/snapshot/image/2?v=2026");
+    expect(withoutKey("/api/art/x/image?t=abc123", origin)).toBe("/api/art/x/image");
   });
 
   it("leaves any other address as it is", () => {
-    expect(withoutToken("data:image/png;base64,AAAA", origin)).toBe("data:image/png;base64,AAAA");
-    expect(withoutToken("https://example.com/a.png?t=1", origin)).toBe("https://example.com/a.png?t=1");
-    expect(withoutToken("http://127.0.0.1:9999/api/figures/f/image?t=1", origin)).toBe("http://127.0.0.1:9999/api/figures/f/image?t=1");
-    expect(withoutToken(`${origin}/logo.svg?t=1`, origin)).toBe(`${origin}/logo.svg?t=1`);
+    expect(withoutKey("data:image/png;base64,AAAA", origin)).toBe("data:image/png;base64,AAAA");
+    expect(withoutKey("https://example.com/a.png?t=1", origin)).toBe("https://example.com/a.png?t=1");
+    expect(withoutKey("http://127.0.0.1:9999/api/figures/f/image?t=1", origin)).toBe("http://127.0.0.1:9999/api/figures/f/image?t=1");
+    expect(withoutKey(`${origin}/logo.svg?t=1`, origin)).toBe(`${origin}/logo.svg?t=1`);
   });
 });

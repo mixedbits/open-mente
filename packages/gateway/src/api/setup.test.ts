@@ -8,6 +8,7 @@ import type { StreamEvent, Streamer } from "../models/runtime.ts";
 import { createGateway, listen } from "../server.ts";
 import { friendlyModelError } from "./setup.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
+import { addressKey } from "./http.ts";
 
 let home: string;
 let server: Server;
@@ -506,25 +507,34 @@ describe("local request guard", () => {
     for (const site of ["cross-site", "same-site"]) {
       expect(await raw("/api/setup/state", { host: `127.0.0.1:${port}`, "sec-fetch-site": site })).toBe(403);
       expect(await raw("/api/setup/state", fromApp({ "sec-fetch-site": site }))).toBe(403);
-      expect(await raw(`/api/figures/x/image?t=${TEST_TOKEN}`, { host: `127.0.0.1:${port}`, "sec-fetch-site": site })).toBe(403);
+      expect(await raw(`/api/figures/x/image?t=${addressKey(TEST_TOKEN, "/api/figures/x/image")}`, { host: `127.0.0.1:${port}`, "sec-fetch-site": site })).toBe(403);
     }
     expect(await raw("/api/setup/state", fromApp({ "sec-fetch-site": "same-origin" }))).toBe(200);
     expect(await raw("/api/setup/state", fromApp({ "sec-fetch-site": "none" }))).toBe(200);
   });
 
-  it("takes the token in the address only for what the page loads as an element, and only to read it", async () => {
+  it("takes a key in the address only for what the page loads as an element, and only to read it; never the token (D205)", async () => {
     const host = { host: `127.0.0.1:${port}` };
-    // Not an element's route: the address's token is not looked at.
-    expect(await raw(`/api/setup/state?t=${TEST_TOKEN}`, host)).toBe(401);
-    expect(await raw(`/api/health?t=${TEST_TOKEN}`, host)).toBe(401);
-    // An element's route: the token is taken (no such picture here, so not found), a wrong one refused.
-    for (const path of ["/api/figures/x/image", "/api/art/x/image", "/api/library/1/snapshot/image/0", "/api/library/1/original", "/api/assignments/1/pages/0", "/api/sessions/s/phone/photo/check:0"]) {
-      expect([401, 403], path).not.toContain(await raw(`${path}?t=${TEST_TOKEN}`, host));
+    const key = (path: string) => addressKey(TEST_TOKEN, path);
+    // Not an element's route: the address is not looked at.
+    for (const path of ["/api/setup/state", "/api/health"]) {
+      expect(await raw(`${path}?t=${TEST_TOKEN}`, host)).toBe(401);
+      expect(await raw(`${path}?t=${key(path)}`, host)).toBe(401);
+    }
+    // An element's route: its key is taken (no such picture here, so not found); another path's, the token itself and a wrong one are refused.
+    for (const path of ["/api/figures/x/image", "/api/art/x/image", "/api/library/1/snapshot/image/0", "/api/library/1/original", "/api/assignments/1/pages/0", "/api/sessions/s/phone/photo/check%3A0"]) {
+      expect([401, 403], path).not.toContain(await raw(`${path}?t=${key(path)}`, host));
+      expect(await raw(`${path}?t=${key("/api/figures/other/image")}`, host), path).toBe(403);
+      expect(await raw(`${path}?t=${TEST_TOKEN}`, host), path).toBe(403);
       expect(await raw(`${path}?t=wrong`, host), path).toBe(403);
       expect(await raw(path, host), path).toBe(401);
     }
+    // A key is no token.
+    expect(await raw("/api/setup/state", fromApp({ "x-openmente-token": key("/api/setup/state") }))).toBe(403);
+    // The page makes the same key (the web's token.test.ts has this one).
+    expect(addressKey("abc123", "/api/figures/f1/image")).toBe("e8e93268d533a08de3644a61199689600f837850fbb88371bd3ea5f075068758");
     // Only to read it: a request that changes something sends the header.
-    expect(await raw(`/api/sessions/s/phone/photo/check:0?t=${TEST_TOKEN}`, { ...host, "content-type": "application/json" }, "DELETE")).toBe(401);
+    expect(await raw(`/api/sessions/s/phone/photo/check:0?t=${key("/api/sessions/s/phone/photo/check:0")}`, { ...host, "content-type": "application/json" }, "DELETE")).toBe(401);
   });
 
   it("requires JSON for state-changing requests", async () => {

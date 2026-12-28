@@ -2,7 +2,7 @@ import { call, readEvents, send, sendAs } from "./http.ts";
 import type { PracticeItem } from "./practice.ts";
 import type { Band } from "./session.ts";
 import { followTurn, newTurnKey, stopOnAbort, type StopWhich, type TurnEnd, type TutorTurnView } from "./turns.ts";
-import { withToken } from "./token.ts";
+import { withKey } from "./token.ts";
 
 // Homework (HW1a, D170): a goal's assignments, uploaded, their questions split out, with the learner's working.
 export interface AssignmentQuestion {
@@ -95,10 +95,10 @@ export const pagesReadable = (slug: string) => call<{ readable: boolean }>(`/api
 export const readAssignmentPage = (slug: string, page: string, signal: AbortSignal) => send<{ text: string; model: string }>("POST", `/api/goals/${encodeURIComponent(slug)}/assignments/read`, { page }, signal).then((r) => r.text);
 /** Page `position` (from 0) kept with the assignment: the next, or one sent again. */
 export const addAssignmentPage = (id: number, position: number, data: string) => sendAs<{ pages: number }>("POST", `/api/assignments/${id}/pages`, { position, data });
-export const assignmentPageUrl = (id: number, position: number) => withToken(`/api/assignments/${id}/pages/${position}`);
+export const assignmentPageUrl = (id: number, position: number) => withKey(`/api/assignments/${id}/pages/${position}`);
 /** The PDF it was read from (base64), kept with the assignment (HW5). */
 export const keepAssignmentPdf = (id: number, data: string) => sendAs<{ ok: true }>("PUT", `/api/assignments/${id}/pdf`, { data });
-export const assignmentPdfUrl = (id: number) => withToken(`/api/assignments/${id}/pdf`);
+export const assignmentPdfUrl = (id: number) => `/api/assignments/${id}/pdf`;
 
 /** A message of a question's conversation with the homework tutor (HW2). */
 export interface HomeworkMessage {

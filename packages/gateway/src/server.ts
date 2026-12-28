@@ -107,7 +107,7 @@ export function resolveStaticPath(webDir: string, urlPath: string): string | nul
 
 /**
  * The app's pages are sent with its policy (D151): they reach this gateway and nothing else. And with no Referer
- * (D152): a picture's address can hold the launch's token.
+ * (D152): a picture's address has a key (D205).
  */
 const PAGE_HEADERS = { "content-security-policy": APP_CSP, "referrer-policy": "no-referrer" };
 

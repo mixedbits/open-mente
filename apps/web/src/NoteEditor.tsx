@@ -8,7 +8,7 @@ import katex from "katex";
 import { useEffect, useRef, useState } from "react";
 import { loadMathLive } from "./MathAnswer.tsx";
 import { katexMacros } from "./MathText.tsx";
-import { withToken, withoutToken } from "./api/token.ts";
+import { withKey, withoutKey } from "./api/token.ts";
 import { NoteBlocks, toggleBlock } from "./noteBlocks.ts";
 import { formulaSpans, typedFormula, withFormulas } from "./noteFormulas.ts";
 
@@ -312,8 +312,8 @@ function Toolbar({ editor, onImage, canLink }: { editor: Editor; onImage: (file:
  * images can be pasted, dropped or chosen. `onChange` gets the document after every edit.
  */
 /**
- * A note's pictures never keep the launch's token (D152): a figure copied from a lesson and pasted here has it in its
- * address, taken out as it is read; it is put back only when the picture is shown.
+ * A note's pictures never keep a key of the launch's (D205): a figure copied from a lesson and pasted here has one in
+ * its address, taken out as it is read; one is put back only when the picture is shown.
  */
 const KeptImage = Image.extend({
   addAttributes() {
@@ -329,9 +329,9 @@ const KeptImage = Image.extend({
         default: null,
         parseHTML: (el: HTMLElement) => {
           const src = el.getAttribute("src");
-          return src === null ? null : withoutToken(src, window.location.origin);
+          return src === null ? null : withoutKey(src, window.location.origin);
         },
-        renderHTML: (attrs: { src?: string | null }) => (attrs.src ? { src: withToken(attrs.src) } : {}),
+        renderHTML: (attrs: { src?: string | null }) => (attrs.src ? { src: withKey(attrs.src) } : {}),
       },
     };
   },

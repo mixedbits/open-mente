@@ -3,7 +3,7 @@ import { InlineText } from "./MathText.tsx";
 import * as api from "./api.ts";
 import { ResourceTitle } from "./ResourceTitle.tsx";
 import type { NamedWork } from "./suggested.ts";
-import { withToken } from "./api/token.ts";
+import { withKey } from "./api/token.ts";
 import { appLink } from "./links.ts";
 
 /** What was found for a work, kept while the page is open: a reply shown again doesn't ask again. */
@@ -84,7 +84,7 @@ function TutorArtwork({ work, figure }: { work: NamedWork; figure?: number }) {
   }
   return (
     <figure className="artwork tutor-artwork">
-      <img src={withToken(found.image)} alt={[found.title, found.artist].filter(Boolean).join(", ")} loading="lazy" onError={() => setBroken(true)} />
+      <img src={withKey(found.image)} alt={[found.title, found.artist].filter(Boolean).join(", ")} loading="lazy" onError={() => setBroken(true)} />
       <figcaption>
         <span className="figure-title">
           {figure ? <strong className="figure-number">Figure {figure}. </strong> : null}
