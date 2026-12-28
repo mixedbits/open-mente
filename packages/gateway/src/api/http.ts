@@ -58,10 +58,10 @@ function hostnameOf(hostHeader: string): string {
 export const TOKEN_HEADER = "x-openmente-token";
 
 /**
- * The routes the page loads as elements (a picture, the saved page's frame), which can't send a header: their token
- * may come in the address instead, as `?t=`. GET only.
+ * The routes the page loads as elements (a picture, the saved page's frame), which can't send a header: they may have
+ * a key in the address instead, as `?t=` (`addressKey`). GET only.
  */
-const TOKEN_IN_ADDRESS_ROUTES = [
+const KEY_IN_ADDRESS_ROUTES = [
   /^\/api\/art\/[^/]+\/image$/,
   /^\/api\/figures\/[^/]+\/image$/,
   /^\/api\/library\/\d+\/snapshot\/image\/\d+$/,
@@ -72,18 +72,22 @@ const TOKEN_IN_ADDRESS_ROUTES = [
   /^\/api\/.+\/phone\/photo\/[^/]+$/,
 ];
 
-/** Whether the token in the address is taken for this request. */
-function takesTokenInAddress(req: IncomingMessage, url: URL): boolean {
-  return req.method === "GET" && TOKEN_IN_ADDRESS_ROUTES.some((route) => route.test(url.pathname));
+/**
+ * The key an element's address has in place of the launch's token (D205): it opens that one path, for this launch, and
+ * the token can't be worked out from it. The page makes the same one (`withKey` in apps/web). Half of the SHA-512, so
+ * the key of a longer path can't be worked out from a shorter one's either.
+ */
+export function addressKey(token: string, pathname: string): string {
+  return createHash("sha512").update(`${token}\n${pathname}`).digest("hex").slice(0, 64);
 }
 
-/** The token the request carries: its header, or for an element's route its address. Null when it has none. */
-function tokenOf(req: IncomingMessage, url: URL): string | null {
+/** What the request gives, and what it must be: the token in its header, or for an element's route its address's key. Null when it gives none. */
+function keyOf(req: IncomingMessage, url: URL, token: string): { given: string; wanted: string } | null {
   const header = req.headers[TOKEN_HEADER];
-  if (typeof header === "string") return header;
+  if (typeof header === "string") return { given: header, wanted: token };
   const inAddress = url.searchParams.get("t");
-  if (inAddress !== null && takesTokenInAddress(req, url)) return inAddress;
-  return null;
+  if (inAddress === null || req.method !== "GET" || !KEY_IN_ADDRESS_ROUTES.some((route) => route.test(url.pathname))) return null;
+  return { given: inAddress, wanted: addressKey(token, url.pathname) };
 }
 
 /** Compared in constant time: both are hashed first, so their lengths don't matter either. */
@@ -99,7 +103,8 @@ export function sameToken(given: string, token: string): boolean {
  * - come from the page it was served with, if a browser says where from: Origin, when sent, is this address exactly
  *   (scheme, host and port), and Sec-Fetch-Site, when sent, is `same-origin` or `none` (another site's picture or
  *   script tag sends no Origin, but does send that);
- * - carry the launch's token (D152), which only the app's page and the gateway's own clients have;
+ * - carry the launch's token (D152), which only the app's page and the gateway's own clients have, or for an element's
+ *   route the key made from it for that path (D205);
  * - be JSON when it changes something (which forces a CORS preflight we never approve).
  */
 export function checkLocalRequest(req: IncomingMessage, url: URL, token: string): HttpError | null {
@@ -115,11 +120,11 @@ export function checkLocalRequest(req: IncomingMessage, url: URL, token: string)
   if (site !== undefined && site !== "same-origin" && site !== "none") {
     return new HttpError(403, "forbidden_site", "Cross-site requests are not allowed.");
   }
-  const given = tokenOf(req, url);
-  if (given === null) {
+  const key = keyOf(req, url, token);
+  if (key === null) {
     return new HttpError(401, "token_required", "This request has no key. Open OpenMente from the app.");
   }
-  if (!sameToken(given, token)) {
+  if (!sameToken(key.given, key.wanted)) {
     return new HttpError(403, "wrong_token", "This request's key is wrong. Open OpenMente from the app.");
   }
   if (req.method !== "GET" && req.method !== "HEAD") {

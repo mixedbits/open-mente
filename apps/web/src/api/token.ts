@@ -1,8 +1,10 @@
+import nacl from "tweetnacl";
+
 /**
  * The launch's token (D152): every request to the gateway's `/api` carries it, so no other program or web page can
  * use the gateway. The desktop app opens the page at `…/#t=<token>`; the page keeps it for this tab (a reload still
  * has it) and takes it out of the address at once. Requests send it as a header; what the page loads as an element
- * (a picture, the saved page's frame), which can't send one, has it in its address (`withToken`).
+ * (a picture, the saved page's frame), which can't send one, has a key made from it in its address (`withKey`).
  */
 
 export const TOKEN_HEADER = "x-openmente-token";
@@ -50,21 +52,24 @@ export function startWithToken(): void {
 }
 
 /**
- * The address of something the page loads as an element (a picture, the saved page's frame), with the token in it:
- * the gateway takes it there for those routes only. The page sends no Referer, so the address goes nowhere else.
+ * The address of something the page loads as an element (a picture, the saved page's frame), with its key in it: the
+ * gateway takes one there for those routes only. Never the token itself (D205): the key opens this one path, for this
+ * launch. The gateway makes the same one (`addressKey` in its http.ts). Not WebCrypto, which can't answer at once.
  */
-export function withToken(path: string, token: string | null = launchToken): string {
+export function withKey(path: string, token: string | null = launchToken): string {
   if (!token || !path.startsWith("/api/")) return path;
-  const joiner = path.includes("?") ? "&" : "?";
-  return `${path}${joiner}t=${encodeURIComponent(token)}`;
+  const { pathname } = new URL(path, "http://localhost");
+  const hash = nacl.hash(new TextEncoder().encode(`${token}\n${pathname}`));
+  const key = [...hash.subarray(0, 32)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${path}${path.includes("?") ? "&" : "?"}t=${key}`;
 }
 
 /**
- * A picture's address as it may be kept (in a note, say): a copy of the page's own picture, pasted, has the token in
- * its address; it is taken out, and the address made the page's own path (shown again with the token of the day,
- * `withToken`). Any other address is left as it is.
+ * A picture's address as it may be kept (in a note, say): a copy of the page's own picture, pasted, has a key in
+ * its address; it is taken out, and the address made the page's own path (shown again with the key of the day,
+ * `withKey`). Any other address is left as it is.
  */
-export function withoutToken(src: string, origin: string): string {
+export function withoutKey(src: string, origin: string): string {
   let url: URL;
   try {
     url = new URL(src, origin);

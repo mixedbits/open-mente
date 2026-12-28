@@ -8,7 +8,7 @@ import katex from "katex";
 import { useEffect, useRef, useState } from "react";
 import { loadMathLive } from "./MathAnswer.tsx";
 import { katexMacros } from "./MathText.tsx";
-import { withToken, withoutToken } from "./api/token.ts";
+import { withKey, withoutKey } from "./api/token.ts";
 import { NoteBlocks, toggleBlock } from "./noteBlocks.ts";
 import { formulaSpans, typedFormula, withFormulas } from "./noteFormulas.ts";
 
@@ -329,9 +329,9 @@ const KeptImage = Image.extend({
         default: null,
         parseHTML: (el: HTMLElement) => {
           const src = el.getAttribute("src");
-          return src === null ? null : withoutToken(src, window.location.origin);
+          return src === null ? null : withoutKey(src, window.location.origin);
         },
-        renderHTML: (attrs: { src?: string | null }) => (attrs.src ? { src: withToken(attrs.src) } : {}),
+        renderHTML: (attrs: { src?: string | null }) => (attrs.src ? { src: withKey(attrs.src) } : {}),
       },
     };
   },

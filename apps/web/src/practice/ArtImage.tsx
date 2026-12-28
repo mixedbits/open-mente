@@ -1,6 +1,6 @@
 import type * as api from "../api.ts";
 import type { PracticeItem } from "../api.ts";
-import { withToken } from "../api/token.ts";
+import { withKey } from "../api/token.ts";
 import { appLink } from "../links.ts";
 
 /** "Water Lilies — Claude Monet, 1906, Oil on canvas" */
@@ -12,7 +12,7 @@ export function ArtImage({ item }: { item: PracticeItem }) {
   const shown = item.artwork;
   return (
     <figure className="artwork">
-      <img src={withToken(item.image)} alt={shown ? label(shown) : "The artwork for this question"} loading="lazy" />
+      <img src={withKey(item.image)} alt={shown ? label(shown) : "The artwork for this question"} loading="lazy" />
       <figcaption>
         {shown ? <span>{label(shown)}</span> : item.medium ? <span>{item.medium}</span> : null}
         <span className="hint">

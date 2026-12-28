@@ -1,5 +1,5 @@
 import { ApiError, call, send, sendAs } from "./http.ts";
-import { withToken } from "./token.ts";
+import { withKey } from "./token.ts";
 import type { Grade } from "./learners.ts";
 import type { ExtensionView, PlanView } from "./plan.ts";
 import type { Estimate, PlanFrom } from "./usage.ts";
@@ -186,7 +186,7 @@ export interface LessonFigure {
   /** The course reading it is from (SC2b), when not the goal's own document. */
   from?: string;
 }
-export const figureImage = (id: string) => withToken(`/api/figures/${encodeURIComponent(id)}/image`);
+export const figureImage = (id: string) => withKey(`/api/figures/${encodeURIComponent(id)}/image`);
 export const saveDocument = (slug: string, title: string, pages: string[]) => send<{ document: DocumentInfo }>("POST", `/api/goals/${encodeURIComponent(slug)}/document`, { title, pages });
 /** Keep the PDF itself with the goal, on this computer, for planning its roadmap (D133). */
 export const savePdf = (slug: string, pdf: { name: string; pages: number; encrypted: boolean; corrected: boolean; send: PlanFrom | null; sendTo: string | null; data: string }) =>
