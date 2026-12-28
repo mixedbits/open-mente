@@ -107,6 +107,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     adaptive: "Exploits frequent folds, calls and bets across this session.",
     gto: "Samples local solver strategies. Limited bet sizes and estimated ranges. Uses a quick estimate if a solve fails.",
   };
+  const notes = new Map<HTMLInputElement, HTMLElement>();
   const inputs = (Object.keys(levels) as Level[]).map(level => {
     const input = made("input");
     input.type = "radio";
@@ -115,7 +116,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     input.setAttribute("aria-label",levels[level]);
     input.setAttribute("aria-description", descriptions[level]);
     const label = made("label");
-    label.append(input,made("strong","",levels[level]),made("small","",descriptions[level]));
+    const note = made("small","",descriptions[level]);
+    notes.set(input, note);
+    label.append(input,made("strong","",levels[level]),note);
     options.append(label);
     return input;
   });
@@ -213,7 +216,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       if (!main.isConnected) return;
       const keep = (words: string) => app.keep({ game: reply.game }, words);
       keep(reply.words);
-      if (!reply.result && reply.game.deal.game === "holdem") analyze(main, reply.block, -1, reply.words, keep);
+      if (!reply.result && reply.game.deal.game === "holdem" && (reply.game.deal.players ?? 2) === 2) analyze(main, reply.block, -1, reply.words, keep);
       // A hand is kept once it is over, before it is played out, and not when a move of it is taken back. Playing on from a lesson isn't a session.
       if (!leave && action !== "level" && (reply.finished ? action !== "resume" : action === "back")) void hands.keep(reply.game.session, reply.game.dealt, reply.finished).catch(() => {});
       if (reply.solve?.length) {
@@ -270,7 +273,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     live = { hand: table.hand, step: last };
     if (main.isConnected) app.tell?.({ live: standingOf(table.hand), by: ME });
     return table.hand.frames.slice(reply.from, reply.steps).flatMap(({ action, actor, street, board: cards }, i, all) =>
-      actor === reply.names[1] ? [action.replace(" · ", " ") + "."] : action === street && cards.length > (all[i - 1]?.board.length ?? 0) ? [`${street}: ${cards.join(" ")}.`] : [],
+      actor !== reply.names[0] ? [action.replace(" · ", " ") + "."] : action === street && cards.length > (all[i - 1]?.board.length ?? 0) ? [`${street}: ${cards.join(" ")}.`] : [],
     );
   }
 
@@ -353,11 +356,16 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const { page } = looked;
     const list = made("ul");
     for (const hand of session.hands.slice(page * A_PAGE, (page + 1) * A_PAGE)) {
-      const [id = "", , yours = "", , ...streets] = hand.code.split(";");
+      const parts = hand.code.split(";");
+      const id = parts[0] ?? "";
+      const three = id === "holdem3";
+      const yours = parts[2] ?? "";
+      const streets = parts.slice(three ? 5 : 4);
       const board = streets.flatMap((street) => (/^(?:[2-9TJQKA][cdhs])+\//.test(street) ? street.split("/")[0]! : [])).join("");
       const item = made("li");
       const what = made("span");
-      what.append(...cardsOf(yours), ...(board ? ["on ", ...cardsOf(board)] : []), made("small", "", `Hand ${hand.n}${id === "holdem" ? "" : ` · ${GAMES[id as keyof typeof GAMES]?.title ?? id}`}${hand.isTaken ? " · a move taken back, not counted" : ""}`));
+      const title = id === "holdem" ? "" : id === "holdem3" ? " · Three-handed Hold’em" : ` · ${GAMES[id as keyof typeof GAMES]?.title ?? id}`;
+      what.append(...cardsOf(yours), ...(board ? ["on ", ...cardsOf(board)] : []), made("small", "", `Hand ${hand.n}${title}${hand.isTaken ? " · a move taken back, not counted" : ""}`));
       const look = button("Replay", () => replayHand(hand, game));
       look.setAttribute("aria-label", `Replay hand ${hand.n}`);
       const play = made("span", "sim-controls");
@@ -433,21 +441,30 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
     opponent.hidden = game.deal.game !== "holdem";
     if (opponent.hidden) opponent.open = false;
+    const three = (game.deal.players ?? 2) === 3;
     const level = game.level ?? "standard";
     shown = { level, game };
-    current.textContent = "Opponent · " + levels[level];
+    current.textContent = "Opponent · " + levels[three && level === "gto" ? "standard" : level];
     const samples = game.reads ? game.reads.pre.leads + game.reads.pre.faced + game.reads.post.leads + game.reads.post.faced : 0;
     method.textContent = level === "adaptive"
       ? samples ? `${samples} ${samples === 1 ? "move" : "moves"} observed` : "Learning"
-      : game.method ? methods[game.method] : "";
+      : game.method ? methods[game.method] : three ? "Three players" : "";
     for (const input of inputs) {
-      input.disabled = false;
+      const isGto = input.value === "gto";
+      input.disabled = three && isGto;
       input.checked = input.value === level;
+      input.title = three && isGto ? "GTO study isn't available with three players." : "";
+      input.setAttribute("aria-description", three && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level]);
+      const note = notes.get(input);
+      if (note) note.textContent = three && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level];
       input.onchange = () => void send("level", game, { value: input.value });
     }
     renderHistory();
     tally.textContent = game.hands ? `${signed(game.won)} chips · ${game.hands} ${game.hands === 1 ? "hand" : "hands"}` : "";
-    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), opener("stakes", "Stakes", game), opener("hands", "Hands", game), button("Build a hand", () => builder(game))]))];
+    const players = !leave && game.game === "holdem"
+      ? [choice("Players", "players", [["2 players", 2], ["3 players", 3]], game.players === 3 ? 3 : 2, (n) => void send("players", game, { value: n }))]
+      : [];
+    const quiet = [row("quiet", ...(canTakeBack ? [button("Take back", () => void send("back", game))] : []), ...(leave ? leaving() : [picker(game), ...players, opener("stakes", "Stakes", game), opener("hands", "Hands", game), button("Build a hand", () => builder(game))]))];
     void unfold(game);
     if (throwing) return offer(hadFocus, ...throws(throwing, news, game), ...quiet);
     if (!can) {
