@@ -92,6 +92,8 @@ export interface Goal extends Required<Omit<GoalInput, "integrity" | "grade">> {
   /** A sub-goal (H2): the goal and the concept of it that this goal expands. */
   parentGoalId?: string | null;
   folderId?: string;
+  /** The research folder this space is filed in (only research spaces have one). */
+  researchFolderId?: string;
   parentConceptId?: string | null;
   /** What the learner said this topic should cover, when they broke it down. */
   context?: string | null;

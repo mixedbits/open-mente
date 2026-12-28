@@ -38,18 +38,19 @@ const depth = z.enum(DEPTHS).optional();
 const leftOut = z.array(z.string().max(1000)).max(500).optional();
 /** The PDF that text was read from (PD1), base64, and the text of each of its pages: kept, to be read as its pages. */
 const pdf = z.strictObject({ data: z.string().min(1).max(Math.ceil(MAX_PDF_BYTES * 1.4)), pages: z.array(z.string().max(20_000)).min(1).max(2000) }).optional();
+const folderId = z.uuid().optional();
 const NewSpaceSchema = z.union([
   // A link: the page is downloaded and its readable text kept (RD1a).
-  z.strictObject({ url: z.string().trim().min(1).max(2000), depth }),
+  z.strictObject({ url: z.string().trim().min(1).max(2000), depth, folderId }),
   // A document read on the learner's side (a PDF or text file): its text, and what to call it.
-  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().max(600_000), leftOut, pdf, depth })
+  z.strictObject({ title: z.string().trim().min(2).max(300), text: z.string().trim().max(600_000), leftOut, pdf, depth, folderId })
     // A scan has none (PD2): the page says which PDFs are.
     .refine((d) => (d.pdf && !d.text) || d.text.length >= 400, "That document has too little text to study."),
 ]);
 /** What a request adding material may hold: a PDF's bytes and its text, or a handed page. */
 const MAX_MATERIAL_BODY = Math.ceil(MAX_PDF_BYTES * 1.5) + MAX_PAGE_BODY;
 /** A page as the desktop app's window has it (OV5): only its pictures and styles are downloaded. */
-const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000), html: z.string().min(1), depth });
+const HandedPageSchema = z.strictObject({ url: z.string().trim().min(1).max(2000), html: z.string().min(1), depth, folderId });
 
 /** The most a page's picture may be, in base64, as with a lesson's question (GU3b). */
 const PICTURE_MAX = 3_000_000;
@@ -257,6 +258,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
     });
     const space = markSpace(store, goal.id);
     if (body.depth) chooseDepth(store, space, body.depth);
+    if (body.folderId) store.moveResearchSpace(goal.id, body.folderId);
     const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: url ? "site" : "text", title: sourceTitle(article.title), url: url ? new URL(url).toString() : null, concepts: [] }));
     saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images, original);
     return { slug: goal.slug, goalId: goal.id, sourceId: source.id };

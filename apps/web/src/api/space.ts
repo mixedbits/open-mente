@@ -304,7 +304,7 @@ export const deleteArchivedSpaceTutor = (slug: string, at: string) => sendAs<Spa
 /** A file read on this computer, or pasted text. `leftOut`: what a PDF hid on its pages, left out of its text (PI1). */
 /** `pdf`: the PDF the text was read from (base64) and each page's text, kept to be read as its pages (PD1). */
 export type DocumentInput = { title: string; text: string; leftOut?: string[]; pdf?: { data: string; pages: string[] } };
-export const createSpace = (input: ({ url: string } | DocumentInput) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"] }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
+export const createSpace = (input: ({ url: string } | DocumentInput) & { /** How well you want to understand it. */ depth?: SpaceDepth["id"]; /** The research folder to file it in. */ folderId?: string }) => send<{ slug: string; /** The link already had a space: this is it. */ existing?: boolean }>("POST", "/api/spaces", input);
 /** Add another link, file or pasted text to a space. No model is called. */
 /** The PDF at a link (PD2), to be read here and added as a file. */
 export async function downloadPdf(url: string): Promise<File> {

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { openmenteHome } from "../config.ts";
 import { handleConceptRoutes } from "./learner-concept-routes.ts";
 import { handleGoalFolders } from "./goal-folders.ts";
+import { handleResearchFolders } from "./research-folders.ts";
 import { handleGoalRoutes } from "./learner-goal-routes.ts";
 import { handleProfileRoutes } from "./learner-profile-routes.ts";
 import type { LearnerDeps, RouteContext } from "./learner-shared.ts";
@@ -16,6 +17,7 @@ export async function handleLearner(deps: LearnerDeps, req: IncomingMessage, res
   // No path belongs to two of these, so each is asked in turn until one answers.
   if (await handleProfileRoutes(ctx, path, method)) return true;
   if (await handleGoalFolders(ctx, path, method)) return true;
+  if (await handleResearchFolders(ctx, path, method)) return true;
   if (await handleGoalRoutes(ctx, path, method)) return true;
   return handleConceptRoutes(ctx, path, method);
 }

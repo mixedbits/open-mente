@@ -9,6 +9,7 @@ import { base64 } from "./phone/encoding.ts";
 import { SaveFromWindow, usePageSaved, type SaveTo } from "./SaveFromWindow.tsx";
 import { assumedBackground, backgroundGoal } from "./assumes.ts";
 import { useQueue } from "./queueContext.ts";
+import { useResearchFolders, useRefreshResearchFolders } from "./app/FolderList.tsx";
 
 const savedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const range = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
@@ -181,6 +182,10 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
   // The link already has a space: say so and offer it, instead of landing there unexplained.
   const [existing, setExisting] = useState<string | null>(null);
   const [level, setLevel] = useState<SpaceDepth["id"]>("conversational");
+  const folders = useResearchFolders();
+  const refreshFolders = useRefreshResearchFolders();
+  const [destination, setDestination] = useState("");
+  const folderId = folders.some(f => f.id === destination) ? destination : "";
   usePageSaved((saved) => {
     if (saved.isNew) onCreated(saved.slug);
   });
@@ -212,6 +217,15 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
         <div className="field">
           <span>What do you want to read?</span>
         </div>
+        {folders.length > 0 && (
+          <label className="field">
+            <span>Folder</span>
+            <select aria-label="Research folder" value={folderId} onChange={e => setDestination(e.target.value)}>
+              <option value="">No folder (Unfiled)</option>
+              {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </label>
+        )}
         {existing ? (
           <div className="actions" role="status">
             <span>You already have a research space for that link.</span>
@@ -223,9 +237,14 @@ export function SpaceNew({ onCreated, onCancel }: { onCreated: (slug: string) =>
             submit="Open the space"
             saveTo={{ depth: level }}
             onSubmit={async (input) => {
-              const made = await api.createSpace({ ...input, depth: level });
-              if (made.existing) setExisting(made.slug);
-              else onCreated(made.slug);
+              try {
+                const made = await api.createSpace({ ...input, depth: level, ...(folderId ? { folderId } : {}) });
+                if (made.existing) setExisting(made.slug);
+                else onCreated(made.slug);
+              } catch (e) {
+                if (e instanceof api.ApiError && e.status === 404) refreshFolders();
+                throw e;
+              }
             }}
             onCancel={onCancel}
           />

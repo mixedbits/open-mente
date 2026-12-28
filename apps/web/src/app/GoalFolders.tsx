@@ -1,19 +1,22 @@
 import { useGoalDrag } from "./useGoalDrag.tsx";
-import { useFolderList } from "./FolderList.tsx";
+import { useGoalFolderList, useResearchFolderList } from "./FolderList.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuChevronRight, LuFolder, LuFolderPlus, LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
 import * as api from "../api.ts";
 import { Modal } from "../Modal.tsx";
 import type { NavRow, ShellProps } from "./AppShell.tsx";
 
-export function grouped(rows: NavRow[], folders: api.GoalFolder[]) {
+type Kind = "goal" | "research";
+
+export function grouped(rows: NavRow[], folders: { id: string; name: string }[], kind: Kind = "goal") {
   const groups = new Map<string, NavRow[]>();
   for (const f of folders) groups.set(f.id, []);
   const unfiled: NavRow[] = [];
   groups.set("", unfiled);
   let group = unfiled;
   for (const row of rows) {
-    if (!row.depth) group = groups.get(row.g.folderId ?? "") ?? unfiled;
+    const filed = kind === "research" ? row.g.researchFolderId : row.g.folderId;
+    if (!row.depth) group = groups.get(filed ?? "") ?? unfiled;
     group.push(row);
   }
   return groups;
@@ -35,31 +38,35 @@ function readClosed(key: string): string[] {
   return [];
 }
 
-export function GoalFolders({
-  owner,
-  rows,
-  active,
-  onMoved,
-  onNewGoal,
-  children,
-}: Pick<ShellProps, "onMoved" | "onNewGoal"> & {
+function FolderSection({ kind, owner, rows, active, onMoved, onNew, children }: {
+  kind: Kind;
   owner: string;
   rows: NavRow[];
   active: string | null;
+  onMoved: ShellProps["onMoved"];
+  onNew: () => void;
   children: (rows: NavRow[], move?: (g: api.Goal) => void) => ReactNode;
 }) {
-  const key = "goals.closed." + owner;
+  const key = (kind === "research" ? "research.closed." : "goals.closed.") + owner;
   const [closed, setClosed] = useState(() => readClosed(key));
   const [edit, setEdit] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const { sorted, setFolders, retry, status } = useFolderList();
-  const groups = grouped(rows, sorted);
+  const goalList = useGoalFolderList();
+  const researchList = useResearchFolderList();
+  const { sorted, setFolders, retry, status } = kind === "research" ? researchList : goalList;
+  const groups = grouped(rows, sorted, kind);
   const ready = (!busy || !!edit) && status === "ready";
+  const apiKind = {
+    deleteFolder: kind === "research" ? api.deleteResearchFolder : api.deleteGoalFolder,
+    createFolder: kind === "research" ? api.createResearchFolder : api.createGoalFolder,
+    renameFolder: kind === "research" ? api.renameResearchFolder : api.renameGoalFolder,
+    move: kind === "research" ? api.moveResearchSpace : api.moveGoal,
+  };
   const drag = useGoalDrag(rows, groups, (goal, id) => {
     if (ready) void save({ kind: "Move to folder", goal }, id);
-  });
+  }, kind);
   const newFolder = useRef<HTMLButtonElement>(null);
   const affected = edit?.kind === "Delete folder" ? (groups.get(edit.folder.id)?.filter((row) => !row.depth).length ?? 0) : 0;
   const selected = sorted.length ? [...groups].find(([, items]) => items.some((r) => r.g.slug === active))?.[0] : undefined;
@@ -80,20 +87,21 @@ export function GoalFolders({
     try {
       if (action.kind === "Delete folder") {
         const id = action.folder.id;
-        await api.deleteGoalFolder(id);
+        await apiKind.deleteFolder(id);
         for (const { g, depth } of rows) {
-          if (!depth && g.folderId === id) onMoved(g.id, null);
+          const filed = kind === "research" ? g.researchFolderId : g.folderId;
+          if (!depth && filed === id) onMoved(g.id, null, kind);
         }
         setFolders((list) => list.filter((f) => f.id !== id));
         setClosed((ids) => ids.filter((i) => i !== id && i !== ""));
         requestAnimationFrame(() => newFolder.current?.focus());
       } else if (action.kind === "Move to folder") {
-        await api.moveGoal(action.goal.id, value || null);
-        onMoved(action.goal.id, value || null);
+        await apiKind.move(action.goal.id, value || null);
+        onMoved(action.goal.id, value || null, kind);
         setClosed((ids) => ids.filter((id) => id !== value));
       } else {
         const saved =
-          action.kind === "New folder" ? await api.createGoalFolder(value) : await api.renameGoalFolder(action.folder.id, value);
+          action.kind === "New folder" ? await apiKind.createFolder(value) : await apiKind.renameFolder(action.folder.id, value);
         setFolders((list) => [...list.filter((f) => f.id !== saved.id), saved]);
       }
       setEdit(null);
@@ -103,7 +111,9 @@ export function GoalFolders({
         setEdit(null);
         retry((n) => n + 1);
         setError("");
-        setNotice("This goal or folder is no longer available. Check the updated list.");
+        setNotice(kind === "research"
+          ? "This research space or folder is no longer available. Check the updated list."
+          : "This goal or folder is no longer available. Check the updated list.");
         return;
       }
       const message = e instanceof Error ? e.message : "Could not save changes.";
@@ -117,24 +127,28 @@ export function GoalFolders({
     setEdit(null);
     setError("");
   };
+  const research = kind === "research";
+  const label = research ? "Research" : "Goals";
+  const filedOf = (g: api.Goal) => (research ? g.researchFolderId : g.folderId);
+  const newFolderLabel = research ? "New research folder" : "New folder";
   return (
     <>
-      <div className="nav-head">
+      <div className={`nav-head${research ? " nav-section" : ""}`}>
         <span className="nav-label" style={{ marginRight: "auto" }}>
-          Goals
+          {label}
         </span>
         <button
           type="button"
           className="nav-add"
           ref={newFolder}
           disabled={!ready}
-          aria-label="New folder"
-          title="New folder"
+          aria-label={newFolderLabel}
+          title={newFolderLabel}
           onClick={() => setEdit({ kind: "New folder" })}
         >
           <LuFolderPlus aria-hidden />
         </button>
-        <button type="button" className="nav-add" aria-label="New goal" title="New goal" onClick={onNewGoal}>
+        <button type="button" className="nav-add" aria-label={research ? "New research space" : "New goal"} title={research ? "New research space" : "New goal"} onClick={onNew}>
           <LuPlus aria-hidden />
         </button>
       </div>
@@ -171,7 +185,7 @@ export function GoalFolders({
                     type="button"
                     className="folder-toggle"
                     aria-expanded={open}
-                    title={id ? name : "Goals without a folder"}
+                    title={id ? name : research ? "Research spaces without a folder" : "Goals without a folder"}
                     onClick={() => setClosed((ids) => (open ? [...ids, id] : ids.filter((i) => i !== id)))}
                   >
                     <LuChevronRight aria-hidden />
@@ -208,7 +222,7 @@ export function GoalFolders({
                   (items.length ? (
                     children(items, !ready ? undefined : (goal) => setEdit({ kind: "Move to folder", goal }))
                   ) : (
-                    <small className="folder-empty">No goals</small>
+                    <small className="folder-empty">{research ? "No research spaces" : "No goals"}</small>
                   ))}
               </div>
             );
@@ -228,15 +242,19 @@ export function GoalFolders({
                 <p>
                   {affected === 0
                     ? "This folder is empty."
-                    : `${affected} ${affected === 1 ? "goal" : "goals"} will move to Unfiled with all subgoals.`}{" "}
-                  Your lessons, notes, bookmarks and reviews will stay intact.
+                    : research
+                      ? `${affected} ${affected === 1 ? "research space" : "research spaces"} will move to Unfiled.`
+                      : `${affected} ${affected === 1 ? "goal" : "goals"} will move to Unfiled with all subgoals.`}{" "}
+                  {research
+                    ? "Their material, notes and conversations will stay intact."
+                    : "Your lessons, notes, bookmarks and reviews will stay intact."}
                 </p>
               </div>
             ) : edit.kind === "Move to folder" ? (
               <label className="field">
                 <span>{edit.goal.statement}</span>
-                <select name="value" defaultValue={edit.goal.folderId ?? ""}>
-                  <option value="">{edit.goal.folderId ? "Remove from folder" : "No folder (Unfiled)"}</option>
+                <select name="value" defaultValue={filedOf(edit.goal) ?? ""}>
+                  <option value="">{filedOf(edit.goal) ? "Remove from folder" : "No folder (Unfiled)"}</option>
                   {sorted.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.name}
@@ -264,4 +282,22 @@ export function GoalFolders({
       )}
     </>
   );
+}
+
+export function GoalFolders(props: Pick<ShellProps, "onMoved" | "onNewGoal"> & {
+  owner: string;
+  rows: NavRow[];
+  active: string | null;
+  children: (rows: NavRow[], move?: (g: api.Goal) => void) => ReactNode;
+}) {
+  return <FolderSection {...props} kind="goal" onNew={props.onNewGoal} />;
+}
+
+export function ResearchFolders(props: Pick<ShellProps, "onMoved" | "onNewSpace"> & {
+  owner: string;
+  rows: NavRow[];
+  active: string | null;
+  children: (rows: NavRow[], move?: (g: api.Goal) => void) => ReactNode;
+}) {
+  return <FolderSection {...props} kind="research" onNew={props.onNewSpace} />;
 }

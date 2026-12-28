@@ -211,6 +211,11 @@ export class Store {
   moveGoal(goalId: string, folderId: string | null) { folders.moveGoal(this.#ctx, goalId, folderId); }
   deleteGoalFolder(id: string) { folders.deleteGoalFolder(this.#ctx, id); }
 
+  listResearchFolders() { return folders.listResearchFolders(this.#ctx); }
+  saveResearchFolder(name: string, id?: string) { return folders.saveResearchFolder(this.#ctx, name, id); }
+  moveResearchSpace(goalId: string, folderId: string | null) { folders.moveResearchSpace(this.#ctx, goalId, folderId); }
+  deleteResearchFolder(id: string) { folders.deleteResearchFolder(this.#ctx, id); }
+
   /** The goals of the learner being shown (none before anyone is set up). */
   listGoals(): Goal[] {
     return goals.listGoals(this.#ctx);
