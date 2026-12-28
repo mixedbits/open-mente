@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Goal } from "../state/store.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { clip } from "../lenient.ts";
+import { fenced } from "../prompts/material.ts";
 
 /**
  * Graded work (DESIGN §11, M6b). The tutor teaches and gives feedback but never writes graded
@@ -41,7 +42,11 @@ Reply ONLY with JSON in a \`\`\`json code block: { "ghostwritten": true|false, "
 
 /** Ask a second model whether a reply about graded work does the work for the learner. */
 export async function checkGradedReply(deps: LlmDeps, goal: Goal, question: string, reply: string): Promise<{ ghostwritten: boolean; reason: string }> {
-  const user = [`Learner's goal: ${goal.statement}`, `Learner's question:\n"""\n${question.slice(0, 4000)}\n"""`, `Tutor's reply:\n"""\n${reply.slice(0, TUTOR_REPLY_TOKENS * 4)}\n"""`].join("\n\n");
+  const user = [
+    `Learner's goal:\n${fenced("goal", goal.statement)}`,
+    `Learner's question:\n${fenced("question", question.slice(0, 4000))}`,
+    `Tutor's reply:\n${fenced("reply", reply.slice(0, TUTOR_REPLY_TOKENS * 4))}`,
+  ].join("\n\n");
   const { value } = await jsonCall(deps, "grader", "integrity", CHECK_SYSTEM, user, VerdictSchema, { maxTokens: 1500 });
   return value;
 }

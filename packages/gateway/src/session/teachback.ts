@@ -7,6 +7,7 @@ import { ONLY_THE_RUBRIC } from "./grading.ts";
 import { jsonCall, type LlmDeps } from "./llm.ts";
 import { atMost, text } from "../lenient.ts";
 import { audienceLines } from "../learner/band.ts";
+import { fenced } from "../prompts/material.ts";
 
 /**
  * Teach-back (F1–F2, the Feynman technique; DESIGN §13c): explain the concept, simply, to someone
@@ -94,7 +95,7 @@ export async function studentQuestions(deps: LlmDeps, goal: Goal, concept: { tit
     ...audienceLines(goal),
     `You are: ${audience.label}. You know: ${audience.knows}.`,
     `The concept being explained to you: ${concept.title}`,
-    `The explanation:\n<<<explanation\n${explanation.replace(/[<>]{3,}/g, " ").slice(0, 6000)}\nexplanation>>>`,
+    `The explanation:\n${fenced("explanation", explanation.slice(0, 6000))}`,
     "Reply with the JSON only.",
   ].join("\n\n");
   const { value, model } = await aboutGradedWork(true, () => jsonCall(deps, "tutor", "tutor", STUDENT_SYSTEM, user, QuestionsSchema, { maxTokens: 1500 }));
@@ -151,18 +152,31 @@ export async function gradeTeachBack(
   goal: Goal,
   x: { concept: { title: string; masteryCriteria: string }; audience: Audience; keyIdeas: string[]; places: Place[]; explanation: string; questions: string[]; answers: string[] },
 ): Promise<TeachGrade> {
-  const clean = (t: string, max: number) => t.replace(/[<>]{3,}/g, " ").slice(0, max);
   const user = [
     `Learner's language: ${goal.language}`,
     ...audienceLines(goal),
-    `Concept: ${x.concept.title}. Mastery means: ${x.concept.masteryCriteria}`,
+    `Concept:\n${fenced("concept", x.concept.title)}\nMastery means:\n${fenced("criteria", x.concept.masteryCriteria)}`,
     `The listener: ${x.audience.label}, who knows: ${x.audience.knows}.`,
     `Rubric:\n${TEACH_RUBRIC.map((r) => `- ${r}`).join("\n")}`,
-    x.keyIdeas.length ? `Key ideas of the concept (from the lesson):\n${x.keyIdeas.map((k) => `- ${k}`).join("\n")}` : null,
-    x.places.length ? `Places the learner can go back to:\n${x.places.map((p, i) => `${i + 1}. ${p.kind === "lesson" ? "Lesson section" : "Their source"}: ${clean(p.label, 200).replace(/\s+/g, " ")}`).join("\n")}` : "Places the learner can go back to: none listed (use null).",
-    `The learner's explanation:\n<<<explanation\n${clean(x.explanation, 6000)}\nexplanation>>>`,
+    x.keyIdeas.length ? `Key ideas of the concept (from the lesson):\n${fenced("ideas", x.keyIdeas.map((k) => `- ${k}`).join("\n"))}` : null,
+    x.places.length
+      ? `Places the learner can go back to:\n${fenced(
+          "places",
+          x.places
+            .map((p, i) => `${i + 1}. ${p.kind === "lesson" ? "Lesson section" : "Their source"}: ${p.label.replace(/\s+/g, " ").slice(0, 200)}`)
+            .join("\n"),
+        )}`
+      : "Places the learner can go back to: none listed (use null).",
+    `The learner's explanation:\n${fenced("explanation", x.explanation.slice(0, 6000))}`,
     x.questions.length
-      ? `The listener's questions and the learner's answers:\n${x.questions.map((q, i) => `Q${i + 1}: ${clean(q, 400)}\nA${i + 1}: <<<answer\n${clean(x.answers[i] ?? "", 2000) || "(no answer)"}\nanswer>>>`).join("\n")}`
+      ? `The listener's questions and the learner's answers:\n${x.questions
+          .map((q, i) =>
+            [
+              fenced("question", `Q${i + 1}: ${q.replace(/\s+/g, " ").slice(0, 400)}`),
+              fenced("answer", `A${i + 1}: ${(x.answers[i] ?? "").slice(0, 2000) || "(no answer)"}`),
+            ].join("\n"),
+          )
+          .join("\n")}`
       : "The listener had no questions (rubric point about answering questions counts as met).",
   ]
     .filter(Boolean)
@@ -213,16 +227,15 @@ export async function gradeSimplify(
   goal: Goal,
   x: { concept: { title: string; masteryCriteria: string }; audience: Audience; keyIdeas: string[]; short: string; analogy: string },
 ): Promise<{ score: number; feedback: string; model: string }> {
-  const clean = (t: string, max: number) => t.replace(/[<>]{3,}/g, " ").slice(0, max);
   const user = [
     `Learner's language: ${goal.language}`,
     ...audienceLines(goal),
-    `Concept: ${x.concept.title}. Mastery means: ${x.concept.masteryCriteria}`,
+    `Concept:\n${fenced("concept", x.concept.title)}\nMastery means:\n${fenced("criteria", x.concept.masteryCriteria)}`,
     `The listener: ${x.audience.label}, who knows: ${x.audience.knows}.`,
     `Rubric:\n${SIMPLIFY_RUBRIC.map((r) => `- ${r}`).join("\n")}`,
-    x.keyIdeas.length ? `Key ideas of the concept:\n${x.keyIdeas.map((k) => `- ${k}`).join("\n")}` : null,
-    `The learner's short version:\n<<<short\n${clean(x.short, 1200)}\nshort>>>`,
-    `The learner's analogy:\n<<<analogy\n${clean(x.analogy, 1200)}\nanalogy>>>`,
+    x.keyIdeas.length ? `Key ideas of the concept:\n${fenced("ideas", x.keyIdeas.map((k) => `- ${k}`).join("\n"))}` : null,
+    `The learner's short version:\n${fenced("short", x.short.slice(0, 1200))}`,
+    `The learner's analogy:\n${fenced("analogy", x.analogy.slice(0, 1200))}`,
   ]
     .filter(Boolean)
     .join("\n\n");

@@ -123,8 +123,10 @@ describe("transcript facts", () => {
     store.addTutorMessage(sid, "user", "Can you draw it first?");
     const transcript = new Transcript({ store, streamer: m.streamer, config: async () => config, resolve });
     expect(await transcript.afterSession(sid)).toBe(2);
-    expect(m.prompts[0]).toContain("A closed set is compact.");
-    expect(m.prompts[0]).toContain("Can you draw it first?");
+    const blocks = (name: string) => [...m.prompts[0]!.matchAll(new RegExp(`<<<(${name}_[0-9a-f]{16})\\n([\\s\\S]*?)\\n\\1>>>`, "g"))].map((x) => x[2]!);
+    expect(blocks("answer")).toEqual(["A closed set is compact."]);
+    expect(blocks("question")).toEqual(["Can you draw it first?"]);
+    expect(blocks("reflection")).toEqual(["Pictures helped."]);
     expect(facts(store, "Mathematics")[0]).toMatchObject({ kind: "mistake", text: "Confuses compactness with closedness.", sessionId: sid, goalSlug: t.topo.slug });
     expect(facts(store, null)[0]).toMatchObject({ kind: "prefers", field: null });
     // The same facts again add nothing.

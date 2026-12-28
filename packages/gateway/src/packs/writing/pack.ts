@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { gradeOpenAnswer } from "../../session/grading.ts";
+import { fenced } from "../../prompts/material.ts";
 import { choiceFields, gradeChoice, keyCheckOnlyChoices, shuffleChoice, verifyChoice } from "../choice.ts";
 import type { GradeResult, Pack, PackContext } from "../types.ts";
 import { atMost, text as lenientText } from "../../lenient.ts";
@@ -64,7 +65,7 @@ const normalize = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
 
 async function grade(item: WritingItem, response: string, ctx: PackContext): Promise<GradeResult> {
   if (item.type === "choice") return gradeChoice(item, response);
-  const question = item.type === "revise" ? `${item.prompt}\n\nPassage to revise:\n"""\n${item.passage}\n"""` : item.prompt;
+  const question = item.type === "revise" ? `${item.prompt}\n\nPassage to revise:\n${fenced("passage", item.passage)}` : item.prompt;
   const g = await gradeOpenAnswer(ctx, ctx.goal, { question, rubric: item.rubric }, response, []);
   let score = g.score;
   let feedback = g.feedback;

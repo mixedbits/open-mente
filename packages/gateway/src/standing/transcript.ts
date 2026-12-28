@@ -9,6 +9,7 @@ import { level } from "./text.ts";
 import { standingView, type SubfieldView } from "./view.ts";
 import { text } from "../lenient.ts";
 import { audienceLines } from "../learner/band.ts";
+import { fenced } from "../prompts/material.ts";
 
 /**
  * The field tutor's transcript (K4, DESIGN §13a). The tutor is an expert in the field with no
@@ -241,16 +242,20 @@ export class Transcript {
       ...audienceLines(goal),
       `Field: ${field.field} → ${field.name}. Concept studied: ${focus.title}.`,
       summary.practice ? `Practice: ${summary.practice.correct} of ${summary.practice.answered} right first try.` : null,
-      (summary.newMisconceptions ?? []).length ? `Misconceptions found this lesson: ${summary.newMisconceptions!.join("; ")}` : null,
+      (summary.newMisconceptions ?? []).length ? `Misconceptions found this lesson:\n${fenced("misconceptions", summary.newMisconceptions!.join("; "))}` : null,
       checks.length
-        ? `Their explanations:\n${checks.map((c) => `- (${Math.round((c.score ?? 0) * 100)}%) "${(c.answer ?? "").slice(0, 500)}"${c.misconception ? ` — shows: ${c.misconception}` : ""}`).join("\n")}`
+        ? `Their explanations:\n${checks
+            .map((c) => `- (${Math.round((c.score ?? 0) * 100)}%) ${fenced("answer", (c.answer ?? "").slice(0, 500))}${c.misconception ? ` — shows:\n${fenced("misconception", c.misconception)}` : ""}`)
+            .join("\n")}`
         : null,
       taught
-        ? `Their teach-back (${Math.round((taught.result?.score ?? 0) * 100)}%): "${(taught.explanation ?? "").slice(0, 700)}"${(taught.result?.gaps ?? []).length ? `\nWhere it was thin: ${(taught.result?.gaps ?? []).map((g) => g.gap).filter(Boolean).join("; ").slice(0, 500)}` : ""}`
+        ? `Their teach-back (${Math.round((taught.result?.score ?? 0) * 100)}%):\n${fenced("explanation", (taught.explanation ?? "").slice(0, 700))}${
+            (taught.result?.gaps ?? []).length ? `\nWhere it was thin:\n${fenced("gaps", (taught.result?.gaps ?? []).map((g) => g.gap).filter(Boolean).join("; ").slice(0, 500))}` : ""
+          }`
         : null,
-      asked.length ? `Questions they asked the tutor:\n${asked.map((m) => `- ${m.text.slice(0, 300)}`).join("\n")}` : null,
-      summary.reflection ? `Their reflection: ${summary.reflection.slice(0, 600)}` : null,
-      known.length ? `Already in the transcript:\n${known.slice(0, 40).map((f) => `- ${f.text}`).join("\n")}` : "The transcript is empty so far.",
+      asked.length ? `Questions they asked the tutor:\n${asked.map((m) => `- ${fenced("question", m.text.slice(0, 300))}`).join("\n")}` : null,
+      summary.reflection ? `Their reflection:\n${fenced("reflection", summary.reflection.slice(0, 600))}` : null,
+      known.length ? `Already in the transcript:\n${fenced("known", known.slice(0, 40).map((f) => `- ${f.text}`).join("\n"))}` : "The transcript is empty so far.",
       "Reply with the JSON only.",
     ]
       .filter(Boolean)
