@@ -226,6 +226,18 @@ test("the coach's words give the price and share against the field, never hidden
   expect(seen(session(threeDeal(0), { said })).words).not.toMatch(/7c|2h|Qs|Js/);
 });
 
+test("multiway tutor words keep whole codes and leave out the oldest past hand first", () => {
+  const start = session(threeDeal(0));
+  const code = codeOf(seen(start).block);
+  const past = Array.from({ length: 4 }, (_, i) => `${i} ${"x".repeat(230)} hand: ${code}${";".padEnd(300, "a")}!`);
+  const { words } = seen(session(threeDeal(0), { past }));
+  expect(words.length).toBeLessThanOrEqual(2000);
+  expect(words.endsWith("a!")).toBe(true);
+  expect(words).not.toContain(past[0]);
+  expect(words).toContain(`kind: poker.table|hand: ${code}`);
+  expect(words).toContain("two rows: kind: poker.table");
+});
+
 test("players choice deals three-handed Hold'em, rotates the button, keeps history and resumes", () => {
   let reply = ask({ action: "deal" })!;
   expect(reply.game.deal.players).toBeUndefined();
