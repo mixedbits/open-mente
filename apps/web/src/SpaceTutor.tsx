@@ -838,6 +838,7 @@ export function SpaceTutor({
               {/* With a change the words may ask for, the same range as the row above: never the question's alone. */}
               {estimate && <CostHint estimate={footEstimate(estimate, offer, read.now)} per={offer ? "question with its change" : "question"} />}
               {!offer && <MoreWith most={ask?.drawing} />}
+              {!offer && asksForDocument(asked) && <MoreWith most={ask?.document} what="a document" />}
               {who && ` · ${whereAnswered(who, ask?.reads ?? "parts")}`}
             </span>
             <ModelChoice role="tutor" compact />
@@ -850,6 +851,11 @@ export function SpaceTutor({
       {view && !who && <p className="hint">Connect a model in Settings to ask.</p>}
     </div>
   );
+}
+
+/** Whether the learner's words ask the tutor to write a new document (RT10b). */
+export function asksForDocument(question: string): boolean {
+  return /\b(?:create|write|make|add|generate|draft|produce|compose|build)\b[\s\S]*\b(?:doc|document|markdown|md|guide|explainer|handout|notes|article|write-?up)\b/i.test(question);
 }
 
 /** The cost under the box: the question's, or, while its words may change the copy and the change is priced for them, the question's and the change's. */

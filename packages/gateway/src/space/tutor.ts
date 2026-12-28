@@ -636,7 +636,7 @@ export async function askTutor(
   const change = await changeFor(deps, store, goal, changeAsked(saysChange(end.change), input), input, onChanging);
   // A new Markdown document the learner asked for (RT10b): filed under the open material, or as a sibling when it is
   // already a child (the material tree stays one level deep, D208).
-  let madeDocument: { sourceId: number; title: string } | null = null;
+  let pendingDocument: { title: string; markdown: string; parent: number | null } | null = null;
   const documentAsk = documentRequested(end.document, input);
   if (documentAsk) {
     deps.onDocument?.("writing");
@@ -649,8 +649,7 @@ export async function askTutor(
     const parent = open ? (open.parent_source_id ?? open.id) : null;
     const others = spaceMaterial(store, goal.id).map((m) => m.title).filter((title) => title !== open?.title);
     const written = await withUsage({ goalId: goal.id }, () => writeResearchDocument(deps, goal, documentAsk, { openTitle: open?.title ?? null, otherTitles: others }));
-    madeDocument = createSpaceDocument(store, goal.id, written.title, written.markdown, parent);
-    deps.onDocument?.("saved");
+    pendingDocument = { title: written.title, markdown: written.markdown, parent };
   }
   // The sketch: from its field, else a block written in a sentence, else the block after the JSON (as asked).
   let sketch = end.fieldSketch;
@@ -676,6 +675,10 @@ export async function askTutor(
   if (deps.signal?.aborted && !change?.made?.version) throw new CancelledError();
   // Both turns are kept together, or neither: a question whose answer failed isn't left hanging in the conversation.
   return store.db.tx(() => {
+    if (deps.signal?.aborted && !change?.made?.version) throw new CancelledError();
+    // Created in the same transaction as the messages: Stop or a failure keeps nothing, and a saved reply always has its document.
+    const madeDocument = pendingDocument ? createSpaceDocument(store, goal.id, pendingDocument.title, pendingDocument.markdown, pendingDocument.parent) : null;
+    if (madeDocument) deps.onDocument?.("saved");
     // Kept with the conversation it was asked in, which another window may have put away meanwhile.
     const archivedAt = store.db.get<{ archived_at: string | null }>("SELECT archived_at FROM space_messages WHERE id = ? AND goal_id = ?", before, goal.id)?.archived_at ?? null;
     return {
@@ -710,6 +713,9 @@ export function documentRequested(value: unknown, input: TutorInput): string | n
   const question = input.question?.trim();
   if (!question || input.explain || input.selection) return null;
   const yes = value === true || value === "true" || (typeof value === "object" && value !== null && !Array.isArray(value));
+  // The learner's own words must ask for a document, not merely be a question a planted instruction in a reading tried
+  // to turn into one: the model flag alone doesn't create anything.
+  if (!/\b(?:create|write|make|add|generate|draft|produce|compose|build)\b[\s\S]*\b(?:doc|document|markdown|md|guide|explainer|handout|notes|article|write-?up)\b/i.test(question)) return null;
   return yes ? question.slice(0, SPACE_QUESTION_CHARS) : null;
 }
 

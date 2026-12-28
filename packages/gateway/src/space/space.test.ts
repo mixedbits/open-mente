@@ -1635,6 +1635,8 @@ describe("the research tutor writes a Markdown document (RT10b)", () => {
     const { slug } = await (await post("/api/spaces", { title: "Parent", text: "parent material ".repeat(80) })).json();
     const space = await (await fetch(`${base}/api/goals/${slug}/space`)).json();
     const parentId = space.material[0].sourceId as number;
+    const ask = await (await fetch(`${base}/api/goals/${slug}/space/ask?open=${parentId}`)).json();
+    expect(ask.ask.document).toBeTruthy();
     replies.push(
       { sentences: [{ text: "I'll write that document.", passage: null, quote: null }], document: true },
       { title: "Explains X", markdown: doc("Explains X") },
@@ -1675,6 +1677,8 @@ describe("the research tutor writes a Markdown document (RT10b)", () => {
   it("only creates a document from a typed learner question, not a selection or an explanation", () => {
     expect(documentRequested(true, { question: "Create a doc explaining X" })).toBe("Create a doc explaining X");
     expect(documentRequested(null, { question: "Create a doc explaining X" })).toBeNull();
+    // A planted instruction in a reading can't turn an ordinary question into a document request.
+    expect(documentRequested(true, { question: "What does section 2 say about the outbox log?" })).toBeNull();
     expect(documentRequested(true, { question: "Explain this", selection: { sourceId: 1, text: "some words" } })).toBeNull();
     expect(documentRequested(true, { question: "Explain this simply", explain: true, selection: { sourceId: 1, text: "some words" } })).toBeNull();
   });
@@ -1683,5 +1687,8 @@ describe("the research tutor writes a Markdown document (RT10b)", () => {
     const markdown = "# Doc\n\n" + "Some clear explanatory text with enough words. ".repeat(10) + "\n\n```figure\nnot a figure\n```\n";
     expect(keepValidFigures(markdown)).not.toContain("```figure");
     expect(keepValidFigures(markdown)).toContain("# Doc");
+    // The fence parser is case-insensitive and allows spaces or CRLF: those invalid blocks go too.
+    const upper = "# Doc\r\n\r\n" + "Words here. ".repeat(15) + "\r\n\r\n```Figure\r\nnot a figure\r\n```\r\n";
+    expect(keepValidFigures(upper)).not.toMatch(/```figure/i);
   });
 });

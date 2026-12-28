@@ -575,9 +575,14 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
   const { part, copy, copyTokens, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
   const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
-  const [estimate, drawing, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, withDrawing(part))), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
+  const [estimate, drawing, document, sources] = await Promise.all([
+    quickEstimate(() => estimateCalls(ctx, [part])),
+    quickEstimate(() => estimateCalls(ctx, withDrawing(part))),
+    quickEstimate(() => estimateCalls(ctx, [{ purpose: "space_document", calls: [1, 1] }])),
+    quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)])),
+  ]);
   const cached = until === null ? null : { tokens: copyTokens, until: new Date(until).toISOString() };
-  sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, choice: copy.choice, leftOut: copy.leftOut.length, cached } });
+  sendJson(res, 200, { ask: { estimate, drawing, document, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, choice: copy.choice, leftOut: copy.leftOut.length, cached } });
 }
 
 /** POST /space/reads { sourceId, whole } — whether the tutor is sent a long document whole with each question, or its parts (RT9). No model is called. */

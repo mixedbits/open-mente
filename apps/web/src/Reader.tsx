@@ -26,7 +26,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 
 
 /** What the copy is, for the versions menu: when it was saved, how long, and that highlights use it. */
 function copyAbout(snapshot: Snapshot): string {
-  const saved = snapshot.via === "link" ? "A copy saved" : "Text you pasted";
+  const saved = snapshot.via === "link" ? "A copy saved" : snapshot.tutor ? "A document written by the tutor" : "Text you pasted";
   const looks = !snapshot.original && snapshot.via === "link" ? " Save a new copy to see the page as it looks." : "";
   return `${saved} on ${day(snapshot.retrievedAt)} · ${snapshot.words.toLocaleString()} words. Highlights and quotes use this copy, even if the page changes.${looks}`;
 }

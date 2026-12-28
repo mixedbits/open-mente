@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FIGURES_HELP } from "figurefactory";
-import { drawFigure, figureBlocks } from "../draw/figure.ts";
+import { textParts } from "@openmente/sketch/fences";
+import { drawFigure } from "../draw/figure.ts";
 import type { LlmDeps } from "../session/llm.ts";
 import { jsonCall } from "../session/llm.ts";
 import type { Goal } from "../state/store.ts";
@@ -61,11 +62,9 @@ function stripWrappingFence(text: string): string {
 
 /** Keep the figure blocks FigureFactory can draw; an invalid one is left out rather than saved broken. */
 export function keepValidFigures(markdown: string): string {
-  let out = markdown;
-  for (const block of figureBlocks(markdown)) {
-    if (drawFigure(block).ok) continue;
-    const escaped = block.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp("```figure[ \\t]*\\n" + escaped + "\\n```\\s*", "g"), "");
-  }
-  return out.trim();
+  return textParts(markdown)
+    .filter((part) => !(part.kind === "fence" && part.line && part.lang === "figure" && !drawFigure(part.body.trim()).ok))
+    .map((part) => part.text)
+    .join("")
+    .trim();
 }
