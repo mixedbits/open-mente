@@ -128,7 +128,7 @@ const GradeSchema = z.object({
 const GRADE_SYSTEM = `You grade a teach-back for OpenMente, a personal tutor: a learner explained a concept to a listener below their own level, then answered that listener's questions. Be fair and exact, as a careful examiner.
 
 Return ONLY JSON in a \`\`\`json code block: { "score": 0.0–1.0, "feedback": "...", "gaps": [ { "gap": "...", "place": 2 } ], "misconception": "..." | null, "jargon": ["..."] }
-- score: the fraction of the rubric the whole exchange genuinely satisfies. A false statement costs more than a missing one. Don't reward length, confidence or jargon. A point is earned only by what the learner explained: one that never says what the concept is or how it works scores at most 0.1, though nothing in it is false and no question was dodged.
+- score: the fraction of the rubric the whole exchange genuinely satisfies. A false statement costs more than a missing one. Don't reward length, confidence or jargon. An explanation that never says what the concept is or how it works scores at most 0.1, whatever other points are met.
 - feedback: 2–4 sentences in the learner's language: what was explained well, then the most important thing to fix. Don't hand over a model explanation.
 - gaps: up to 4 specific things the explanation got wrong, skipped, or left unexplained for this listener. For each, "place" is the number of the place (from the list given) where the learner should re-read; null if none fits. An explanation with no gaps has an empty list.
 - misconception: if the exchange reveals a specific wrong belief, name it in under 15 words; otherwise null.
