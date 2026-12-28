@@ -153,3 +153,12 @@ describe("Markdown and a copy's blocks (MD1)", () => {
     expect(Date.now() - start).toBeLessThan(2000);
   });
 });
+
+it("keeps a FigureFactory figure fence as a figure block through reading and writing Markdown", () => {
+  const spec = JSON.stringify({ type: "sequence", title: "A flow", steps: [] });
+  const blocks = readMarkdown(`# Notes\n\n\`\`\`figure\n${spec}\n\`\`\`\n`);
+  expect(blocks).toContainEqual({ type: "code", lang: "figure", text: spec });
+  const written = toMarkdown(blocks);
+  expect(written).toContain("```figure\n" + spec + "\n```");
+  expect(readMarkdown(written)).toEqual(blocks);
+});

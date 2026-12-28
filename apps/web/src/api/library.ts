@@ -75,6 +75,8 @@ export interface SnapshotBlock {
   number?: number;
   /** Has formulas, as TeX between `$…$` (or `$$…$$` on their own line). */
   math?: true;
+  /** A code block's language: "figure" is drawn by FigureFactory. */
+  lang?: string;
   /** A figure's image, by its number among the copy's saved images. */
   image?: number;
   /** A table's caption, its rows, and how many of them at the top are headers (OV4). */

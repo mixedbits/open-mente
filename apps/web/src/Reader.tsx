@@ -6,6 +6,7 @@ import * as api from "./api.ts";
 import { NotebookPane } from "./Notebooks.tsx";
 import { selectionText } from "./selection.ts";
 import { BlockText, styledRun } from "./BlockText.tsx";
+import { FigureBlock } from "./FigureBlock.tsx";
 import { CopyTextEditor } from "./CopyTextEditor.tsx";
 import { firstPageOf, PdfPages } from "./PdfPages.tsx";
 import { anchorOf, fingerprint, useNoteMarks, type Anchor } from "./marks.ts";
@@ -836,6 +837,14 @@ export function Reader({
             </>
           );
           if (b.type === "figure") return <ReaderFigure key={i} className={at(i)} mark={changeMark(i)} block={b} sourceId={source.id} version={snapshot.retrievedAt} />;
+          if (b.type === "code" && b.lang === "figure") {
+            return (
+              <figure key={i} className={at(i)} title={tutorTitle(i)}>
+                {changeMark(i)}
+                <FigureBlock block={b.text.trim()} />
+              </figure>
+            );
+          }
           return <BlockText key={i} block={b} className={at(i)} title={tutorTitle(i)}>{text}</BlockText>;
         })}
       </div>
