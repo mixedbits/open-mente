@@ -839,10 +839,10 @@ export function Reader({
           if (b.type === "figure") return <ReaderFigure key={i} className={at(i)} mark={changeMark(i)} block={b} sourceId={source.id} version={snapshot.retrievedAt} />;
           if (b.type === "code" && b.lang === "figure") {
             return (
-              <figure key={i} className={at(i)} title={tutorTitle(i)}>
+              <div key={i} className={at(i)} title={tutorTitle(i)}>
                 {changeMark(i)}
                 <FigureBlock block={b.text.trim()} />
-              </figure>
+              </div>
             );
           }
           return <BlockText key={i} block={b} className={at(i)} title={tutorTitle(i)}>{text}</BlockText>;

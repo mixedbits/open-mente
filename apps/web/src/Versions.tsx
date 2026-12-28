@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { BlockText, styledRun } from "./BlockText.tsx";
+import { FigureBlock } from "./FigureBlock.tsx";
 import type { CopyLeftOut, CopyVersion, SnapshotBlock } from "./api.ts";
 
 /**
@@ -126,6 +127,7 @@ export const TUTOR_WORDS = "Changed by the tutor at your request";
 /** A version's block, its words marked as the tutor's when they are (RT8). */
 function VersionBlock({ block }: { block: SnapshotBlock }) {
   const tutor = block.tutor ? { className: "reader-tutor", title: TUTOR_WORDS } : {};
+  if (block.type === "code" && block.lang === "figure") return <div {...tutor}><FigureBlock block={block.text.trim()} /></div>;
   return <BlockText block={block} {...tutor}>{styledRun(block.text, block.styles, 0, block.text.length)}</BlockText>;
 }
 
