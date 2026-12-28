@@ -3,7 +3,7 @@ import { answer } from "./answer.ts";
 import { codeOf, rowsOf } from "./code.ts";
 import { deck } from "./equity.ts";
 import { multiCoach, multiDecide, multiKnown, multiNames, multiState, multiTable, multiView, type MultiDeal, type MultiSeat } from "./multi.ts";
-import { practice, restore, seen, type Session } from "./practice.ts";
+import { opponentAction, practice, restore, seen, type Session } from "./practice.ts";
 import { readTable } from "./table.ts";
 
 type Reply = NonNullable<Awaited<ReturnType<typeof practice>>>;
@@ -130,6 +130,21 @@ test("an unshown opponent's cards and cards still to come stay out of the table,
   expect(shownDown.words).toContain("Opp2 showed Qs Js");
 });
 
+test("a two-way split names each share of the pot and then the learner's profit", () => {
+  // A royal flush on the board; Opp2 folds to the flop bet, then You and Opp1 split 10 chips.
+  const splitCards = "2c 3d 4c 5d 7h 8h As Ks Qs Js Ts".split(" ");
+  const splitDeal = threeDeal(0, ["c", "c", "k", "r2", "f", "c", "k", "k", "k", "k"], { cards: splitCards });
+  const info = multiState(splitDeal)!;
+  expect(info.done).toBe(true);
+  expect(info.net).toBe(1);
+  expect(info.res.awards).toEqual([[1, "w5"], [0, "w5"]]);
+  const shown = seen(session(splitDeal));
+  expect(shown.result).toContain("You take 5 chips from the pot, Opp1 takes 5 chips from the pot.");
+  expect(shown.result.endsWith("That leaves you 1 chip ahead.")).toBe(true);
+  expect(shown.result).not.toMatch(/You win 5 chips/);
+  expect(shown.words).toContain(shown.result);
+});
+
 test("both opponents decide from their own cards and the public table only, and their moves are legal", () => {
   // Opp1 is the button and acts first; swapping the other two hands and the board changes neither view nor move.
   const fixed = "As Ad Ks Kd Qs Js 2c 7h 9d 3c 4h".split(" ");
@@ -156,14 +171,50 @@ test("both opponents decide from their own cards and the public table only, and 
   expect(info.actions.filter((action) => action.logical === 1).length).toBeGreaterThan(0);
   expect(info.actions.filter((action) => action.logical === 2).length).toBeGreaterThan(0);
   for (const action of info.actions) expect(action.move).toMatch(/^(?:[fk]|c|r[1-9]\d{0,8})$/);
-  // Every choice made by multiDecide can be appended to the hand.
-  for (const seat of [1, 2] as const) {
-    const view = multiView(info, seat);
-    if (!view) continue;
-    const move = multiDecide(view, () => 0.6);
-    const next = { ...(reply.game.deal as MultiDeal), log: [...(reply.game.deal as MultiDeal).log, move] };
-    if (move === "f" || move === "k" || move === "c" || /^r\d+$/.test(move)) expect(multiState(next)).toBeDefined();
+  // Every opponent decision in that hand gets a legal choice from multiDecide itself, whatever it rolls.
+  const dealNow = reply.game.deal as MultiDeal;
+  let decided = 0;
+  for (const [at, action] of info.actions.entries()) {
+    if (action.logical === 0) continue;
+    const before = multiState({ ...dealNow, log: dealNow.log.slice(0, at) })!;
+    expect(before.toAct, `before action ${at}`).toBe(action.logical);
+    const view = multiView(before, action.logical)!;
+    expect(view, `view for ${action.logical} at ${at}`).toBeDefined();
+    for (const list of [
+      [0.1, 0.65, 0.42, 0.91],
+      [0.9, 0.2, 0.77, 0.3],
+    ]) {
+      let i = 0;
+      const move = multiDecide(view, () => list[i++ % list.length]!);
+      const next = before.res.next;
+      if (next.does !== "move") throw Error();
+      if (move === "f") expect(next.call, `f at ${at}`).toBeGreaterThan(0);
+      else if (move === "k") expect(next.call, `k at ${at}`).toBe(0);
+      else if (move === "c") expect(next.call, `c at ${at}`).toBeGreaterThan(0);
+      else {
+        expect(move, `move at ${at}`).toMatch(/^r[1-9]\d{0,8}$/);
+        expect(next.raise, `raise at ${at}`).toBeDefined();
+        expect(Number(move.slice(1))).toBeGreaterThanOrEqual(next.raise!.min);
+        expect(Number(move.slice(1))).toBeLessThanOrEqual(next.raise!.max);
+      }
+      expect(multiState({ ...before.deal, log: [...before.deal.log, move] }), `${move} at ${at}`).toBeDefined();
+    }
+    decided++;
   }
+  expect(decided).toBeGreaterThanOrEqual(2);
+});
+
+test("opponentAction refuses an impossible move instead of turning it into a call or check", () => {
+  const facing = multiState(threeDeal(0, ["c"]))!;
+  expect(opponentAction(facing, "f")).toBe("f");
+  expect(opponentAction(facing, "c")).toBe("c");
+  expect(opponentAction(facing, "r6")).toBe("r6");
+  expect(opponentAction(facing, "b6")).toBe("r6");
+  for (const bad of ["k", "r1", "r201", "r999999", "b1"]) expect(() => opponentAction(facing, bad), bad).toThrow();
+  const open = multiState(threeDeal(0, ["c", "c"]))!;
+  expect(opponentAction(open, "k")).toBe("k");
+  expect(opponentAction(open, "r4")).toBe("r4");
+  for (const bad of ["f", "c", "r1", "r201", "r999999"]) expect(() => opponentAction(open, bad), bad).toThrow();
 });
 
 test("the coach's words give the price and share against the field, never hidden cards or a best move", () => {
