@@ -183,11 +183,31 @@ card and the pot.
 
 - `inspect-table` takes a block and a zero-based step. Use -1 for the last position. In the example,
   A has 98 chips and faces 4 into 8. The amount to match is capped by the remaining stack.
+- `decision` adds visible made hands at a step. For three- to eight-seat Hold’em after the flop it
+  also reports the seat to act, pot odds and a labelled estimate of the actor’s equity and call EV.
+  Known cards—including supplied folded cards and one visible card of a hidden hand—are removed
+  from the deck; a partially known hidden hand keeps its known card. Hidden opponents are sampled
+  from ranges weighted only by their public betting, replayed with the pot, sizes, raise count and
+  all-in actions. When every live hand is visible and the board needs at most two cards, the share
+  is exact over runouts; otherwise it is a seeded estimate reporting completed weighted trials and
+  the uniform-hand baseline count. Main and side pots are split by total contribution in each
+  runout: `multiway.pots` lists each actor-eligible pot’s size, eligible seats and actor equity.
+  Call price and EV count only pots the actor can win, so a short all-in call cannot win the rest
+  of a larger bet; `estimatedEquity` is expected return over the total final actor-eligible pot,
+  break-even is the share of that total needed, and EV is equity × contestable pot − call. It
+  never uses hidden cards or future showdown cards, and it is not a GTO solution or an optimal
+  action. Uncalled returns are non-betting actions; with all opponents all-in, a last player who
+  owes nothing has nothing to decide. If the actor’s cards are hidden, only the public price is
+  given; preflop multiway spots and other games are refused in `multiway.reason`. Tutor facts for
+  a multiway table use its visible postflop step (a complete replay uses its first public postflop
+  step), never future streets or showdown reveals.
 - `equity` takes a game, comma-separated hands, a board and dead cards. Use an empty string for
   no board or dead cards. For example, try `omaha8`, `As2dQcJh,KhKs9d9h`, `3c4sKd8cTd` and `""`.
   The first player wins low and the second wins high. Complete deals include the best five cards.
   For Stud supply seven cards per hand, or six and a shared seventh card. In 2–7, mark replacements
-  with `??` and list discards as dead. The calculator assumes no further discards or betting.
+  with `??` and list discards as dead. It handles two to eight Hold’em hands, so `????` is an
+  unknown two-card hand; multiway shares are labelled estimates, not GTO solutions. The calculator
+  assumes no further discards or betting and never reveals unknown cards.
 - `range-equity` takes a Hold’em hero hand, a range of up to twelve weighted opponent combinations,
   a board and dead cards. With `KcQc` against `AsJs@1,AcAd@3` on `Ks9d7c4h2s`, hero wins 25%.
   Supply weights after removing blocked cards. Repeat with different weights to test an assumption.
@@ -198,6 +218,7 @@ card and the pot.
 Showdown equity assumes one pot, uniform unseen cards and fractional splits without rake.
 Up to two missing cards are enumerated exactly. Larger spaces use 3,000 repeatable samples per matchup.
 These shares describe the specified holdings and runout assumptions. They do not establish GTO play.
+Multiway Hold’em shares use the same pot and runout assumptions and are estimates, never solver output.
 The host withholds the analysis tools during guarded questions.
 
 ## The solver
@@ -258,8 +279,10 @@ and keeps its seat order, with `A` for Opp1 and `B` for Opp2.
 Call `decision` with the same block and step as `inspect-table`. It reports visible hand
 categories and, for standard heads-up Hold’em from the blinds, replays the bets before
 giving the actor and legal sizes. A raise is the total on this street. Break-even share
-assumes no further betting or rake. If actions are absent, do not infer a recommendation.
-Practice uses the same local rules, verified offline against PokerKit.
+assumes no further betting or rake. For three- to eight-seat Hold’em after the flop it
+adds the multiway facts and labelled estimates described in the tools section, and refuses
+other games or preflop multiway spots there. If actions are absent, do not infer a
+recommendation. Practice uses the same local rules, verified offline against PokerKit.
 
 To check a claim, put a separate line such as `Pot: 8`, `To match A: 4` or
 `Hand A: High card` after the fenced table. Each refers to its last frame.
@@ -317,4 +340,7 @@ its cards. Ask the tutor about an unopened pot or a single raise to 2.5 big
 blinds with no callers. It can compare the precomputed frequencies and chip
 values for that position. The chart assumes no limps and only one re-raise
 size (7.5 big blinds). Other sizes and incomplete information are left
-unpriced. Postflop analysis stays heads-up.
+unpriced. The solver and its verified action hints remain heads-up only.
+After the flop in three- to eight-player Hold’em, `decision` instead gives
+labelled public-play estimates as described above; they do not imply GTO
+optimality.

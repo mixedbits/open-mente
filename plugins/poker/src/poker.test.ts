@@ -4,6 +4,25 @@ import { expect, test } from "vitest";
 import { answer, grade } from "./answer.ts";
 import { BLOCK, draw, readTable, presentation } from "./table.ts";
 
+test("the plugin manifest strings stay inside the host schema limits", () => {
+  const raw = JSON.parse(readFileSync(new URL("../plugin.json", import.meta.url), "utf8")) as {
+    manifest: {
+      about?: string;
+      guidance?: string;
+      kinds?: { help: string; asking?: string; beside?: string }[];
+      tools?: { description: string }[];
+    };
+  };
+  const manifest = raw.manifest;
+  expect(manifest.about?.length ?? 0).toBeLessThanOrEqual(240);
+  expect(manifest.guidance?.length ?? 0).toBeLessThanOrEqual(1000);
+  for (const kind of manifest.kinds ?? []) {
+    expect(kind.help.length).toBeLessThanOrEqual(800);
+    expect(kind.asking?.length ?? 0).toBeLessThanOrEqual(900);
+    expect(kind.beside?.length ?? 0).toBeLessThanOrEqual(900);
+  }
+  for (const tool of manifest.tools ?? []) expect(tool.description.length).toBeLessThanOrEqual(400);
+});
 test("the still shows the learner's cards, pot and call only", () => {
   const result = answer({ id: 1, method: "still", kind: "table", description: { spot: "river-call-v1" } })! as {
     svg: string;
