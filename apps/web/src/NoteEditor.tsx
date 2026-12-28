@@ -312,8 +312,8 @@ function Toolbar({ editor, onImage, canLink }: { editor: Editor; onImage: (file:
  * images can be pasted, dropped or chosen. `onChange` gets the document after every edit.
  */
 /**
- * A note's pictures never keep the launch's token (D152): a figure copied from a lesson and pasted here has it in its
- * address, taken out as it is read; it is put back only when the picture is shown.
+ * A note's pictures never keep a key of the launch's (D205): a figure copied from a lesson and pasted here has one in
+ * its address, taken out as it is read; one is put back only when the picture is shown.
  */
 const KeptImage = Image.extend({
   addAttributes() {

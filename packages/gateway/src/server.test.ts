@@ -94,7 +94,7 @@ describe("gateway", () => {
     for (const page of ["/", "/goals/some-goal"]) {
       const res = await fetch(`${base}${page}`);
       expect(res.headers.get("content-security-policy")).toBe(APP_CSP);
-      // No Referer from the app's pages (D152): a picture's address can hold the launch's token.
+      // No Referer from the app's pages (D152): a picture's address has a key (D205).
       expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     }
     expect((await fetch(`${base}/assets/app.js`)).headers.get("content-security-policy")).toBeNull();
