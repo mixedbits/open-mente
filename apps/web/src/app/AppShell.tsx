@@ -103,7 +103,7 @@ function NavList({ rows, move, progress, activeSlug, onOpenGoal, tutorsAtWork = 
   return (
     <ul className="nav">
       {rows.map(({ g, depth }) => (
-        <li key={g.id} style={depth ? { paddingLeft: depth * 12 } : undefined}>
+        <li key={g.id} data-move-root={move && !depth && !g.parentSlug ? g.id : undefined} style={depth ? { paddingLeft: depth * 12 } : undefined}>
           {/* (The name is cut short to fit: hovering shows all of it.) */}
           <button type="button" className={g.slug === activeSlug ? "active" : ""} title={navName(g)} onClick={() => onOpenGoal(g.slug)}>
             <span className="nav-title">{navName(g)}</span>
@@ -112,7 +112,7 @@ function NavList({ rows, move, progress, activeSlug, onOpenGoal, tutorsAtWork = 
               <span style={{ width: `${Math.round((progress[g.slug] ?? 0) * 100)}%` }} />
             </span>
           </button>
-          {move && !depth && !g.parentSlug && <button type="button" className="move-goal" title="Move to folder" aria-label={`Move ${navName(g)} to folder`} onClick={() => move(g)}><LuFolderInput aria-hidden /></button>}
+          {move && !depth && !g.parentSlug && <button type="button" className="move-goal" title="Drag or click to move to a folder" aria-label={`Move ${navName(g)} to folder`} onClick={() => move(g)}><LuFolderInput aria-hidden /></button>}
         </li>
       ))}
     </ul>

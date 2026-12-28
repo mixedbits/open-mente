@@ -1,3 +1,4 @@
+import { useGoalDrag } from "./useGoalDrag.tsx";
 import { useFolderList } from "./FolderList.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuChevronRight, LuFolder, LuFolderPlus, LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
@@ -55,6 +56,10 @@ export function GoalFolders({
   const [error, setError] = useState("");
   const { sorted, setFolders, retry, status } = useFolderList();
   const groups = grouped(rows, sorted);
+  const ready = (!busy || !!edit) && status === "ready";
+  const drag = useGoalDrag(rows, groups, (goal, id) => {
+    if (ready) void save({ kind: "Move to folder", goal }, id);
+  });
   const newFolder = useRef<HTMLButtonElement>(null);
   const affected = edit?.kind === "Delete folder" ? (groups.get(edit.folder.id)?.filter((row) => !row.depth).length ?? 0) : 0;
   const selected = sorted.length ? [...groups].find(([, items]) => items.some((r) => r.g.slug === active))?.[0] : undefined;
@@ -70,6 +75,7 @@ export function GoalFolders({
   }, [closed, key]);
 
   async function save(action: Edit, value: string) {
+    setNotice("");
     setBusy(true);
     try {
       if (action.kind === "Delete folder") {
@@ -100,7 +106,9 @@ export function GoalFolders({
         setNotice("This goal or folder is no longer available. Check the updated list.");
         return;
       }
-      setError(e instanceof Error ? e.message : "Could not save changes.");
+      const message = e instanceof Error ? e.message : "Could not save changes.";
+      if (edit) setError(message);
+      else setNotice(message);
     } finally {
       setBusy(false);
     }
@@ -119,7 +127,7 @@ export function GoalFolders({
           type="button"
           className="nav-add"
           ref={newFolder}
-          disabled={status !== "ready"}
+          disabled={!ready}
           aria-label="New folder"
           title="New folder"
           onClick={() => setEdit({ kind: "New folder" })}
@@ -143,6 +151,7 @@ export function GoalFolders({
           Retry loading folders
         </button>
       )}
+      {drag.preview}
       {!sorted.length
         ? children(rows)
         : [...sorted, { id: "", name: "Unfiled" }].map((folder) => {
@@ -150,7 +159,13 @@ export function GoalFolders({
             const items = groups.get(id)!;
             const open = !closed.includes(id);
             return (
-              <div key={id} className="goal-folder">
+              <div
+                key={id}
+                className="goal-folder"
+                data-folder-target={id}
+                data-drop={drag.target === id || undefined}
+                onPointerDown={ready ? drag.start : undefined}
+              >
                 <div className="nav-head">
                   <button
                     type="button"
@@ -169,7 +184,7 @@ export function GoalFolders({
                       <button
                         type="button"
                         className="nav-add"
-                        disabled={status !== "ready"}
+                        disabled={!ready}
                         title="Rename folder"
                         aria-label={`Rename folder ${name}`}
                         onClick={() => setEdit({ kind: "Rename folder", folder })}
@@ -179,7 +194,7 @@ export function GoalFolders({
                       <button
                         type="button"
                         className="nav-add"
-                        disabled={status !== "ready"}
+                        disabled={!ready}
                         title="Delete folder"
                         aria-label={`Delete folder ${name}`}
                         onClick={() => setEdit({ kind: "Delete folder", folder })}
@@ -191,7 +206,7 @@ export function GoalFolders({
                 </div>
                 {open &&
                   (items.length ? (
-                    children(items, status !== "ready" ? undefined : (goal) => setEdit({ kind: "Move to folder", goal }))
+                    children(items, !ready ? undefined : (goal) => setEdit({ kind: "Move to folder", goal }))
                   ) : (
                     <small className="folder-empty">No goals</small>
                   ))}

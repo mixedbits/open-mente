@@ -1,6 +1,6 @@
 # OpenMente — Plan & status
 
-[Open milestones](#mvp-roadmap) · [Known gaps](#known-gaps-carry-forward) · [Longer-term work](#after-the-mvp) · [Completed and retired work](PLAN-HISTORY.md)
+[Open milestones](#mvp-roadmap) · [Known gaps](#known-gaps-carry-forward) · [Longer-term work](#after-the-mvp) · [Completed and retired work](PLAN-HISTORY.md) · [Goal folders and drag-and-drop](PLAN-HISTORY.md#milestones)
 
 Update this roadmap in the PR that changes the work. Move finished and superseded entries to [the history](PLAN-HISTORY.md), preserving their IDs and PR links. Keep unfinished follow-ups here. Design decisions live in [DESIGN.md](docs/DESIGN.md).
 
