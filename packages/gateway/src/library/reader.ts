@@ -320,36 +320,55 @@ function objectsAsPictures(document: Document): void {
   }
 }
 
-/** A page whose content is a standalone diagram in SVG: its visible labels, as paragraphs, when Readability finds no article. */
+/**
+ * A page whose content is a standalone diagram in SVG: its visible labels become paragraphs in place, when
+ * Readability finds no article. Non-rendered SVG parts (defs, symbols, patterns, etc.) and script contents are ignored.
+ */
 function diagramArticle(document: Document, url: string, host: string | null, leftOut: string[]): Article | null {
   if (!document.body) return null;
-  const labels: string[] = [];
-  const walk = (node: DomNode) => {
-    if (node.nodeType === 1 && (node.tagName ?? "").toLowerCase() === "svg") {
-      const visit = (inner: DomNode) => {
-        if (inner.nodeType === 1) {
-          const tag = (inner.tagName ?? "").toLowerCase();
-          if (tag === "text") {
-            const text = clean(inner.textContent);
-            if (text) labels.push(text);
-            return;
-          }
-          if (tag === "title" || tag === "desc") return;
-        }
-        for (const c of Array.from(inner.childNodes)) visit(c);
-      };
-      visit(node);
-      const alt = clean(node.getAttribute?.("aria-label"));
-      if (!labels.length && alt) labels.push(alt);
-      return;
-    }
-    for (const c of Array.from(node.childNodes)) walk(c);
+  const source = parseHTML(`<!doctype html><html><body>${document.body.innerHTML ?? ""}</body></html>`).document;
+  const hidden = ["script", "style", "desc", "title", "metadata"];
+  const nonRendered = new Set([...hidden, "defs", "symbol", "pattern", "marker", "clippath", "mask", "filter", "lineargradient", "radialgradient"]);
+  const visibleText = (node: Node): string => {
+    if (node.nodeType === 3) return node.nodeValue ?? "";
+    if (node.nodeType !== 1) return "";
+    const tag = (node as Element).tagName.toLowerCase();
+    if (hidden.includes(tag)) return "";
+    return Array.from(node.childNodes).map(visibleText).join("");
   };
-  walk(document.body as unknown as DomNode);
-  if (!labels.length) return null;
-  const root = document.querySelector("article, main, body") as unknown as DomNode | null;
-  const blocks = [...(root ? toBlocks(root.innerHTML ?? "", url) : []), ...labels.map((text) => ({ type: "paragraph" as const, text }))];
-  if (words(blocks) < 40) return null;
+  let labels = 0;
+  try {
+    for (const svg of Array.from(source.querySelectorAll("svg"))) {
+      const texts: string[] = [];
+      for (const node of Array.from(svg.querySelectorAll("text"))) {
+        let skipped = false;
+        for (let at: Element | null = node.parentElement; at && at !== svg.parentElement; at = at.parentElement) {
+          if (nonRendered.has(at.tagName.toLowerCase())) {
+            skipped = true;
+            break;
+          }
+        }
+        if (skipped) continue;
+        const text = clean(visibleText(node));
+        if (text) texts.push(text);
+      }
+      const alt = clean(svg.getAttribute("aria-label"));
+      if (!texts.length && alt) texts.push(alt);
+      const paragraph = source.createElement("div");
+      for (const text of texts) {
+        const p = source.createElement("p");
+        p.textContent = text;
+        paragraph.appendChild(p);
+      }
+      labels += texts.length;
+      svg.replaceWith(paragraph);
+    }
+  } catch {
+    return null;
+  }
+  if (!labels) return null;
+  const blocks = toBlocks(source.body?.innerHTML ?? "", url);
+  if (words(blocks) < 15) return null;
   const meta = (name: string) => clean((document.querySelector(`meta[property="${name}"]`)?.getAttribute("content") ?? "") as string);
   return {
     title: clean(document.querySelector("title")?.textContent) || meta("og:title") || host || "Untitled article",
