@@ -1654,4 +1654,19 @@ export const MIGRATIONS: readonly string[] = [
     WHEN NEW.folder_id IS NOT NULL AND (NEW.parent_goal_id IS NOT NULL OR NEW.space OR NEW.learner_id IS NOT OLD.learner_id)
     BEGIN UPDATE goals SET folder_id = NULL WHERE id = NEW.id; END;
   `,
+  // Research spaces keep folders of their own: goals and spaces can't share one, and deleting a folder keeps its spaces.
+  `
+  CREATE TABLE research_folders (
+    id TEXT PRIMARY KEY,
+    learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    UNIQUE (learner_id, name_key)
+  );
+  ALTER TABLE goals ADD COLUMN research_folder_id TEXT REFERENCES research_folders(id) ON DELETE SET NULL;
+  CREATE INDEX goals_research_folder ON goals(research_folder_id);
+  CREATE TRIGGER unfile_moved_space AFTER UPDATE OF parent_goal_id, space, learner_id ON goals
+    WHEN NEW.research_folder_id IS NOT NULL AND (NEW.parent_goal_id IS NOT NULL OR COALESCE(NEW.space, 0) <> 1 OR NEW.learner_id IS NOT OLD.learner_id)
+    BEGIN UPDATE goals SET research_folder_id = NULL WHERE id = NEW.id; END;
+  `,
 ];

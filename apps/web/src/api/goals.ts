@@ -32,6 +32,8 @@ export interface Goal extends Required<Omit<GoalInput, "grade">> {
   /** A topic's own goal (H2): the concept of the goal above that it expands. */
   parentConceptId?: string | null;
   folderId?: string;
+  /** The research folder this space is filed in. */
+  researchFolderId?: string;
   /** A research space (RS1): the goal owns its material, and its path is planned from it. */
   space?: boolean;
   /** How deeply you chose to understand a space's material. */
@@ -224,3 +226,9 @@ export const createGoalFolder = (name: string) => sendAs<{ folder: GoalFolder }>
 export const renameGoalFolder = (id: string, name: string) => sendAs<{ folder: GoalFolder }>("PATCH", `/api/goal-folders/${encodeURIComponent(id)}`, { name }).then(r => r.folder);
 export const deleteGoalFolder = (id: string) => sendAs<{ ok: true }>("DELETE", `/api/goal-folders/${encodeURIComponent(id)}`, {});
 export const moveGoal = (id: string, folderId: string | null) => sendAs<{ ok: true }>("PUT", `/api/goals/${encodeURIComponent(id)}/folder`, { folderId });
+export interface ResearchFolder { id: string; name: string }
+export const listResearchFolders = () => call<{ folders: ResearchFolder[] }>("/api/research-folders").then(r => r.folders);
+export const createResearchFolder = (name: string) => sendAs<{ folder: ResearchFolder }>("POST", "/api/research-folders", { name }).then(r => r.folder);
+export const renameResearchFolder = (id: string, name: string) => sendAs<{ folder: ResearchFolder }>("PATCH", `/api/research-folders/${encodeURIComponent(id)}`, { name }).then(r => r.folder);
+export const deleteResearchFolder = (id: string) => sendAs<{ ok: true }>("DELETE", `/api/research-folders/${encodeURIComponent(id)}`, {});
+export const moveResearchSpace = (id: string, folderId: string | null) => sendAs<{ ok: true }>("PUT", `/api/goals/${encodeURIComponent(id)}/research-folder`, { folderId });

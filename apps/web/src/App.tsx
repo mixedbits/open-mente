@@ -68,10 +68,13 @@ export function App() {
       <HowMadeContext.Provider value={setHowMade}>
       <FolderProvider refreshGoals={app.setGoals} key={learners.find(l => l.current)?.id ?? ""}>
       <AppShell
-        onMoved={(id, folderId) => app.setGoals(list => list.map(g => {
+        onMoved={(id, folderId, kind = "goal") => app.setGoals(list => list.map(g => {
           if (g.id !== id) return g;
           const next = { ...g };
-          if (folderId) next.folderId = folderId;
+          if (kind === "research") {
+            if (folderId) next.researchFolderId = folderId;
+            else delete next.researchFolderId;
+          } else if (folderId) next.folderId = folderId;
           else delete next.folderId;
           return next;
         }))}

@@ -2,18 +2,19 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { NavRow } from "./AppShell.tsx";
 
-export function dropTarget(rows: NavRow[], goalId: string, target: string | undefined, groups: Map<string, NavRow[]>) {
+export function dropTarget(rows: NavRow[], goalId: string, target: string | undefined, groups: Map<string, NavRow[]>, kind: "goal" | "research" = "goal") {
   const row = rows.find((r) => r.g.id === goalId);
-  if (!row || row.depth || row.g.parentSlug || row.g.space || target === undefined || !groups.has(target)) return;
-  if ((row.g.folderId ?? "") !== target) return row.g;
+  if (!row || row.depth || row.g.parentSlug || (kind === "goal" ? row.g.space : !row.g.space) || target === undefined || !groups.has(target)) return;
+  const filed = kind === "research" ? row.g.researchFolderId : row.g.folderId;
+  if ((filed ?? "") !== target) return row.g;
 }
 
 // Pointer capture works in desktop webviews without changing native file-drop handling.
-export function useGoalDrag(rows: NavRow[], groups: Map<string, NavRow[]>, move: (goal: NavRow["g"], id: string) => void) {
+export function useGoalDrag(rows: NavRow[], groups: Map<string, NavRow[]>, move: (goal: NavRow["g"], id: string) => void, kind: "goal" | "research" = "goal") {
   const [drag, setDrag] = useState<{ title: string; target?: string | undefined; x: number; y: number } | null>(null);
-  const latest = useRef({ rows, groups, move });
+  const latest = useRef({ rows, groups, move, kind });
   useEffect(() => {
-    latest.current = { rows, groups, move };
+    latest.current = { rows, groups, move, kind };
   });
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
@@ -29,7 +30,7 @@ export function useGoalDrag(rows: NavRow[], groups: Map<string, NavRow[]>, move:
       nav = sidebar;
     const source = rows.find((r) => r.g.id === goal);
     if (!source) return;
-    const title = source.g.statement;
+    const title = kind === "research" ? source.g.statement.replace(/^Understand "(.*)"$/, "$1") : source.g.statement;
     const { pointerId, clientX, clientY } = e;
     let x = clientX,
       y = clientY,
@@ -39,12 +40,12 @@ export function useGoalDrag(rows: NavRow[], groups: Map<string, NavRow[]>, move:
 
     function destination() {
       const folder = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-folder-target]");
-      return folder && nav.contains(folder) ? folder.dataset.folderTarget : undefined;
+      return folder && nav.contains(folder) && folder.dataset.folderKind === latest.current.kind ? folder.dataset.folderTarget : undefined;
     }
     function render() {
       const target = destination();
-      const { rows, groups } = latest.current;
-      setDrag({ title, x, y, target: dropTarget(rows, goal, target, groups) ? target : undefined });
+      const { rows, groups, kind } = latest.current;
+      setDrag({ title, x, y, target: dropTarget(rows, goal, target, groups, kind) ? target : undefined });
     }
     function scroll() {
       if (!button.isConnected) return cancel();
@@ -112,8 +113,8 @@ export function useGoalDrag(rows: NavRow[], groups: Map<string, NavRow[]>, move:
       x = p.clientX;
       y = p.clientY;
       const target = destination();
-      const { rows, groups, move } = latest.current;
-      const root = dropTarget(rows, goal, target, groups);
+      const { rows, groups, move, kind } = latest.current;
+      const root = dropTarget(rows, goal, target, groups, kind);
       cancel();
       if (moving && root && target !== undefined) move(root, target);
     }

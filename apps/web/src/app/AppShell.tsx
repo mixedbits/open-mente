@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
-import { GoalFolders } from "./GoalFolders.tsx";
-import { LuFolderInput, LuPlus, LuSettings } from "react-icons/lu";
+import { GoalFolders, ResearchFolders } from "./GoalFolders.tsx";
+import { LuFolderInput, LuSettings } from "react-icons/lu";
 import * as api from "../api.ts";
 import type { Goal } from "../api.ts";
 import { inSpace } from "../Home.tsx";
 import { Brand } from "./Onboarding.tsx";
 
 export interface ShellProps {
-  onMoved: (id: string, folderId: string | null) => void;
+  onMoved: (id: string, folderId: string | null, kind?: "goal" | "research") => void;
   /** Everyone who learns here (D99); the one marked current is who the page shows. */
   learners: api.LearnerRef[];
   onShowLearner: (id: string) => void;
@@ -144,11 +144,9 @@ function SidebarNav({ learners, onMoved, goals, progress, activeSlug, onOpenGoal
         {(rows, move) => <NavList rows={rows} {...(move ? { move } : {})} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} tutorsAtWork={tutorsAtWork} />}
       </GoalFolders>
       {/* Research spaces have their own place: they start from material, not from a goal. */}
-      <div className="nav-head nav-section">
-        <span className="nav-label">Research</span>
-        <button type="button" className="nav-add" aria-label="New research space" title="New research space" onClick={onNewSpace}><LuPlus aria-hidden="true" /></button>
-      </div>
-      <NavList rows={nested(goals).filter(({ g }) => space(g))} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} tutorsAtWork={tutorsAtWork} />
+      <ResearchFolders key={"research-" + owner} owner={owner} rows={nested(goals).filter(({ g }) => space(g))} active={activeSlug} onMoved={onMoved} onNewSpace={onNewSpace}>
+        {(rows, move) => <NavList rows={rows} {...(move ? { move } : {})} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} tutorsAtWork={tutorsAtWork} />}
+      </ResearchFolders>
     </nav>
   );
 }

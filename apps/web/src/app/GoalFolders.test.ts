@@ -34,3 +34,24 @@ it("only moves a current study root into another known group, including Unfiled"
   for (const dest of ["math", "deleted", undefined]) expect(dropTarget(rows, "a", dest, groups)).toBeUndefined();
   expect(dropTarget(rows, "c", "", groups)).toBeUndefined();
 });
+
+it("groups and moves research spaces in their own folders", () => {
+  const space = (slug: string, researchFolderId?: string) => {
+    const r = { g: { id: slug, slug, space: true, researchFolderId }, depth: 0 } as NavRow;
+    return r;
+  };
+  const rows = [space("paper", "papers"), space("book"), space("web", "papers")];
+  const folders = [{ id: "papers", name: "Papers" }, { id: "empty", name: "Empty" }];
+  const groups = grouped(rows, folders, "research");
+  expect(groups.get("papers")).toEqual([rows[0], rows[2]]);
+  expect(groups.get("empty")).toEqual([]);
+  expect(groups.get("")).toEqual([rows[1]]);
+  expect(dropTarget(rows, "book", "papers", groups, "research")).toBe(rows[1]!.g);
+  expect(dropTarget(rows, "paper", "", groups, "research")).toBe(rows[0]!.g);
+  expect(dropTarget(rows, "book", "", groups, "research")).toBeUndefined();
+  // A study goal can't be dropped on a research folder, and a space can't be dropped on a goal folder.
+  const study = { g: { id: "math", slug: "math" }, depth: 0 } as NavRow;
+  const goalGroups = grouped([study], folders);
+  expect(dropTarget([study], "math", "papers", goalGroups, "research")).toBeUndefined();
+  expect(dropTarget(rows, "book", "papers", groups, "goal")).toBeUndefined();
+});
