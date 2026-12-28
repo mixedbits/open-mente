@@ -55,6 +55,321 @@ type Word = [seat: number, word: string];
 type FinalHand = { cards?: string[]; fromShown?: boolean; missing?: number[] };
 type DrawMade = { seat: number; slots: number[]; cards: string[] };
 
+type StreetCard = { seat: number; card: string };
+
+/** The table while a hand is being played, and what a move may change on it. */
+interface Table {
+  draft: Draft;
+  game: Built;
+  seats: Draft["seats"];
+  count: number;
+  limit: "no" | "pot" | "fixed";
+  dealt: number;
+  stud: boolean;
+  draw: boolean;
+  community: boolean;
+  blinds: [number, number];
+  smallAt: number;
+  bigAt: number;
+  antes: number[];
+  stacks: number[];
+  /** What each has put in beside the antes. */
+  live: number[];
+  paid: number[];
+  folded: Set<number>;
+  words: Word[][];
+  board: string[];
+  hands: string[][];
+  used: Set<string>;
+  streetDeals: StreetCard[][];
+  streetDraws: DrawMade[][];
+  awards: Word[];
+  least: number;
+  fixed: [number, number];
+  /** What there was to match when a seat last acted on this street. */
+  met: Map<number, number>;
+  waiting: number[];
+  pendingOpen?: number[];
+  drawing: boolean;
+  drawQueue: number[];
+  done: number;
+}
+
+function put(t: Table, seat: number, chips: number) {
+  t.stacks[seat]! -= chips;
+  t.paid[seat]! += chips;
+  t.live[seat]! += chips;
+}
+const left = (t: Table) => t.seats.map((_, i) => i).filter((i) => !t.folded.has(i));
+const activeFrom = (t: Table, first: number) => t.seats.map((_, i) => (first + i) % t.count).filter((i) => !t.folded.has(i));
+/** What a seat has to match. A big blind too short for the whole blind is still called at the whole, while others can play for it. */
+const price = (t: Table, seat: number) =>
+  Math.max(...t.paid, !t.stud && t.words.length === 1 && left(t).some((i) => i !== seat && t.stacks[i]) ? t.blinds[1]! : 0);
+const fromSeat = (t: Table, first: number) => t.seats.map((_, i) => (first + i) % t.count).filter((i) => !t.folded.has(i) && t.stacks[i]);
+/** Those still to act, in turn. With the others all in, one who owes nothing has nothing to decide. */
+function roundOf(t: Table, first: number) {
+  const can = fromSeat(t, first);
+  return can.length > 1 ? can : can.filter((i) => t.paid[i]! < price(t, i));
+}
+const potOf = (t: Table) => sum(t.antes) + sum(t.live);
+const betAt = (t: Table, street: number) => (street < 2 ? t.fixed[0] : t.fixed[1]);
+const raiseOf = (t: Table, seat: number) => {
+  const top = price(t, seat);
+  const all = t.paid[seat]! + t.stacks[seat]!;
+  // With the others all in, more would only come back.
+  if (all <= top || !left(t).some((i) => i !== seat && t.stacks[i])) return undefined;
+  const before = t.met.get(seat);
+  if (t.limit === "fixed") {
+    const bet = betAt(t, t.words.length - 1);
+    const bets = Math.floor(top / bet);
+    // Someone all in for less than a raise doesn't let those who have acted raise again.
+    if (bets >= MOST_BETS || (before !== undefined && bets === Math.floor(before / bet))) return undefined;
+    const most = (bets + 1) * bet;
+    const max = Math.min(all, most);
+    return { min: Math.min(max, most), max, all, isBet: !top };
+  }
+  if (before !== undefined && top - before < t.least) return undefined;
+  const most = t.limit === "no" ? all : 2 * top + potOf(t) - t.paid[seat]!;
+  const max = Math.min(all, most);
+  return { min: Math.min(max, top + t.least), max, all, isBet: !top };
+};
+/** Once a street is over, what nobody called goes back. */
+function giveBack(t: Table) {
+  const [most, second] = t.paid.toSorted((a, b) => b - a) as [number, number];
+  if (most === second) return;
+  const seat = t.paid.indexOf(most);
+  t.words.at(-1)!.push([seat, `u${most - second}`]);
+  t.paid[seat] = second;
+  t.live[seat]! -= most - second;
+  t.stacks[seat]! += most - second;
+}
+
+const upCards = (t: Table, seat: number, street: number) => {
+  const count = 1 + Math.min(street, 3);
+  return t.hands[seat]!.slice(2, 2 + count);
+};
+const showWorth = (t: Table, cards: string[]) => {
+  const ranks = cards.map((card) => RANKS.indexOf(card[0]!));
+  const times = (rank: number) => ranks.filter((other) => other === rank).length;
+  const sorted = ranks.toSorted((a, b) => times(b) - times(a) || b - a);
+  return [...sorted.map(times), ...sorted, ...(t.game === "stud" ? cards.map(height).sort((a, b) => b - a) : [])];
+};
+/** The best hand showing opens: pairs first, then high cards; Stud breaks ties by suit, Hi/Lo by seat. */
+function opener(t: Table, street: number, active: number[]) {
+  const worth = (seat: number) => showWorth(t, upCards(t, seat, street));
+  let best = active[0]!;
+  let bestWorth = worth(best);
+  for (const seat of active.slice(1)) {
+    const next = worth(seat);
+    let better = false;
+    for (let i = 0; i < Math.max(bestWorth.length, next.length); i++) {
+      const a = next[i] ?? 0;
+      const b = bestWorth[i] ?? 0;
+      if (a !== b) {
+        better = a > b;
+        break;
+      }
+    }
+    if (better) {
+      best = seat;
+      bestWorth = next;
+    }
+  }
+  return best;
+}
+const unknownUp = (t: Table, street: number, active: number[]) => active.some((seat) => upCards(t, seat, street).includes("??"));
+
+/** Stud: the lowest upcard brings it in. */
+function startStud(t: Table) {
+  let low = -1;
+  for (let i = 0; i < t.count; i++) {
+    const card = t.hands[i]![2]!;
+    if (card === "??") continue;
+    if (low < 0 || height(card) < height(t.hands[low]![2]!)) low = i;
+  }
+  const bringInSeat = Math.max(0, low);
+  const chips = Math.min(t.draft.bringIn ?? 0, t.stacks[bringInSeat]!);
+  if (chips) {
+    put(t, bringInSeat, chips);
+    t.words[0]!.push([bringInSeat, `p${chips}`]);
+  }
+  t.least = t.draft.bringIn ?? 0;
+  return bringInSeat;
+}
+/** The button games: the small and big blinds. */
+function postBlinds(t: Table) {
+  for (const [seat, blind] of [[t.smallAt, t.blinds[0]!], [t.bigAt, t.blinds[1]!]] as const) {
+    const chips = Math.min(blind, t.stacks[seat]!);
+    if (!chips) continue;
+    put(t, seat, chips);
+    t.words[0]!.push([seat, `p${chips}`]);
+  }
+}
+
+/** 2–7: throws away the slots named and deals their replacements, then goes on to the next player. */
+function dealDraw(t: Table, move: string): boolean {
+  if (!t.draw) return false;
+  if (!t.drawing) {
+    if (t.waiting.length || t.words.length - 1 >= 3 || left(t).length < 2) return false;
+    giveBack(t);
+    t.words.push([]);
+    t.streetDeals.push([]);
+    t.streetDraws.push([]);
+    t.paid = t.paid.map(() => 0);
+    t.met.clear();
+    t.least = t.blinds[1]!;
+    t.drawing = true;
+    t.drawQueue = activeFrom(t, 1);
+  }
+  if (!t.drawing || !t.drawQueue.length) return false;
+  const seat = t.drawQueue[0]!;
+  let parsed: { slots: number[]; cards: string[] } | undefined;
+  if (move === "d" || move === "d0") parsed = { slots: [], cards: [] };
+  else {
+    const match = /^d([1-5]{1,5}):((?:[2-9TJQKA][cdhs]|\?\?){1,5})$/.exec(move);
+    if (match) {
+      const slotsText = match[1]!;
+      const cards = cardsIn(match[2]!);
+      const slots = [...slotsText].map(Number);
+      if (new Set(slots).size === slots.length && slots.every((slot, i) => !i || slot > slots[i - 1]!) && cards.length === slots.length) parsed = { slots, cards };
+    }
+  }
+  if (!parsed) return false;
+  const fresh = new Set<string>();
+  let valid = true;
+  for (const card of parsed.cards) {
+    if (card === "??") continue;
+    if (!deck.includes(card) || t.used.has(card) || fresh.has(card)) {
+      valid = false;
+      break;
+    }
+    fresh.add(card);
+  }
+  if (!valid) return false;
+  for (const [i, slot] of parsed.slots.entries()) {
+    const card = parsed.cards[i]!;
+    t.hands[seat]![slot - 1] = card;
+  }
+  for (const card of parsed.cards) if (card !== "??") t.used.add(card);
+  t.streetDraws.at(-1)!.push({ seat, slots: parsed.slots, cards: parsed.cards });
+  t.drawQueue.shift();
+  if (!t.drawQueue.length) {
+    t.drawing = false;
+    t.waiting = roundOf(t, 1);
+  }
+  return true;
+}
+
+/** The board games: the flop, turn and river cards. */
+function dealBoard(t: Table, move: string): boolean {
+  const cards = cardsIn(move.slice(1));
+  const street = t.words.length - 1;
+  if (!t.community || t.waiting.length || t.board.length >= 5 || left(t).length < 2 || cards.length !== [3, 1, 1][street] || new Set(cards).size !== cards.length || cards.some((card) => t.used.has(card) || !deck.includes(card))) return false;
+  giveBack(t);
+  for (const card of cards) t.used.add(card);
+  t.board.push(...cards);
+  t.words.push([]);
+  t.streetDeals.push([]);
+  t.streetDraws.push([]);
+  t.paid = t.paid.map(() => 0);
+  t.least = t.blinds[1]!;
+  t.met.clear();
+  t.waiting = roundOf(t, 1);
+  return true;
+}
+
+/** Stud: one card to each player still in, and whoever shows best opens unless an unknown upcard hides it. */
+function dealStud(t: Table, move: string): boolean {
+  const street = t.words.length - 1;
+  if (!t.stud || t.waiting.length || t.pendingOpen || t.drawing || street >= 4 || left(t).length < 2) return false;
+  const active = left(t);
+  if (move.length !== 1 + 2 * active.length) return false;
+  const tokens = cardsIn(move.slice(1));
+  if (tokens.length !== active.length) return false;
+  const seen = new Set<string>();
+  let valid = true;
+  for (const card of tokens) {
+    if (card === "??") continue;
+    if (!deck.includes(card) || t.used.has(card) || seen.has(card)) {
+      valid = false;
+      break;
+    }
+    seen.add(card);
+  }
+  if (!valid) return false;
+  giveBack(t);
+  t.words.push([]);
+  t.streetDeals.push([]);
+  t.streetDraws.push([]);
+  for (const [i, seat] of active.entries()) {
+    const card = tokens[i]!;
+    t.hands[seat]!.push(card);
+    if (card !== "??") t.used.add(card);
+    t.streetDeals.at(-1)!.push({ seat, card });
+  }
+  t.paid = t.paid.map(() => 0);
+  t.met.clear();
+  t.least = t.draft.bringIn ?? 0;
+  const nextStreet = t.words.length - 1;
+  const bettors = active.filter((seat) => t.stacks[seat]);
+  if (bettors.length >= 2) {
+    if (unknownUp(t, nextStreet, active)) {
+      t.pendingOpen = bettors;
+      t.waiting = [];
+    } else t.waiting = roundOf(t, opener(t, nextStreet, active));
+  } else t.waiting = [];
+  return true;
+}
+
+/** One betting move: fold, check, call, or raise to the amount named. */
+function bet(t: Table, move: string): boolean {
+  const seat = t.waiting[0];
+  if (seat === undefined) return false;
+  const top = Math.max(...t.paid);
+  const due = price(t, seat);
+  const cost = Math.min(t.stacks[seat]!, due - t.paid[seat]!);
+  const street = t.words.at(-1)!;
+  if (move === "f") {
+    t.folded.add(seat);
+    street.push([seat, "f"]);
+    t.waiting = left(t).length < 2 ? [] : t.waiting.slice(1);
+  } else if (move === "k" || move === "c") {
+    if ((move === "c") !== cost > 0) return false;
+    // More than anyone has put in yet, where the big blind was short: the table needs the amount.
+    street.push([seat, t.paid[seat]! + cost > top ? `${top ? "r" : "b"}${t.paid[seat]! + cost}` : move]);
+    put(t, seat, cost);
+    t.waiting = t.waiting.slice(1);
+  } else {
+    const to = Number(/^r(\d{1,9})$/.exec(move)?.[1]);
+    const can = raiseOf(t, seat);
+    if (!can || !(to >= can.min && to <= can.max)) return false;
+    t.least = Math.max(t.least, to - due);
+    street.push([seat, `${top ? "r" : "b"}${to}`]);
+    put(t, seat, to - t.paid[seat]!);
+    t.waiting = fromSeat(t, seat + 1).filter((i) => i !== seat);
+  }
+  t.met.set(seat, Math.max(due, t.paid[seat]!));
+  // The last one with chips, who owes nothing, has nothing to decide.
+  if (t.waiting.length === 1 && fromSeat(t, 0).length === 1 && t.paid[t.waiting[0]!]! >= price(t, t.waiting[0]!)) t.waiting = [];
+  return true;
+}
+
+/** A log move: who opens when an upcard is unknown, a draw, a board, a Stud deal, or a bet. */
+function applyMove(t: Table, move: string): boolean {
+  if (t.pendingOpen) {
+    const seat = /^~(\d)$/.exec(move) ? Number(move.slice(1)) : -1;
+    if (!t.pendingOpen.includes(seat) || t.folded.has(seat) || !t.stacks[seat]) return false;
+    t.pendingOpen = undefined;
+    t.waiting = roundOf(t, seat);
+    return true;
+  }
+  if (move[0] === "d") return dealDraw(t, move);
+  if (move[0] === "=") return dealBoard(t, move);
+  if (move[0] === "+") return dealStud(t, move);
+  if (t.pendingOpen || t.drawing) return false;
+  return bet(t, move);
+}
+
 /** Plays a hand as far as it goes. A move that can't be made ends it there: `log` is what was played. */
 export function play(draft: Draft) {
   const { game, seats, log, won } = draft;
@@ -63,340 +378,105 @@ export function play(draft: Draft) {
   const stud = isStud(game);
   const draw = game === "27";
   const community = !stud && !draw;
-  const blinds = draft.blinds ?? [0, 0];
+  const blinds: [number, number] = draft.blinds ?? [0, 0];
   const [smallAt, bigAt] = count === 2 ? [0, 1] : [1, 2];
   const antes = stud
     ? seats.map(({ stack }) => Math.min(draft.ante ?? 0, stack))
     : seats.map(({ stack }, i) => (draft.isBigAnte && i !== bigAt ? 0 : Math.min(draft.ante ?? 0, stack)));
   const stacks = seats.map(({ stack }, i) => stack - antes[i]!);
-  let paid = seats.map(() => 0);
-  /** What each has put in beside the antes. */
-  const live = seats.map(() => 0);
-  const folded = new Set<number>();
-  const words: Word[][] = [[]];
-  const board: string[] = [];
   const hands: string[][] = seats.map(({ cards }) => {
     const list = cards ? cardsIn(cards) : [];
     return list.length === dealt ? list : Array(dealt).fill("??");
   });
   const used = new Set<string>();
   for (const hand of hands) for (const card of hand) if (card !== "??") used.add(card);
-  const streetDeals: { seat: number; card: string }[][] = [[]];
-  const streetDraws: DrawMade[][] = [[]];
-  const awards: Word[] = [];
-  const put = (seat: number, chips: number) => {
-    stacks[seat]! -= chips;
-    paid[seat]! += chips;
-    live[seat]! += chips;
-  };
-  const left = () => seats.map((_, i) => i).filter((i) => !folded.has(i));
-  const activeFrom = (first: number) => seats.map((_, i) => (first + i) % count).filter((i) => !folded.has(i));
-  /** What a seat has to match. A big blind too short for the whole blind is still called at the whole, while others can play for it. */
-  const price = (seat: number) => Math.max(...paid, !stud && words.length === 1 && left().some((i) => i !== seat && stacks[i]) ? blinds[1]! : 0);
-  const from = (first: number) => seats.map((_, i) => (first + i) % count).filter((i) => !folded.has(i) && stacks[i]);
-  /** Those still to act, in turn. With the others all in, one who owes nothing has nothing to decide. */
-  const round = (first: number) => {
-    const can = from(first);
-    return can.length > 1 ? can : can.filter((i) => paid[i]! < price(i));
-  };
-  const pot = () => sum(antes) + sum(live);
-  let least = blinds[1]!;
-  let bringInSeat = -1;
-  if (stud) {
-    let low = -1;
-    for (let i = 0; i < count; i++) {
-      const card = hands[i]![2]!;
-      if (card === "??") continue;
-      if (low < 0 || height(card) < height(hands[low]![2]!)) low = i;
-    }
-    bringInSeat = Math.max(0, low);
-    const chips = Math.min(draft.bringIn ?? 0, stacks[bringInSeat]!);
-    if (chips) {
-      put(bringInSeat, chips);
-      words[0]!.push([bringInSeat, `p${chips}`]);
-    }
-    least = draft.bringIn ?? 0;
-  } else {
-    for (const [seat, blind] of [[smallAt, blinds[0]!], [bigAt, blinds[1]!]] as const) {
-      const chips = Math.min(blind, stacks[seat]!);
-      if (!chips) continue;
-      put(seat, chips);
-      words[0]!.push([seat, `p${chips}`]);
-    }
-  }
   const fixed: [number, number] = stud
     ? [draft.bets?.[0] ?? GAMES[game].bets![0]!, draft.bets?.[1] ?? GAMES[game].bets!.at(-1)!]
     : [blinds[1]!, blinds[1]! * 2];
-  const betAt = (street: number) => (street < 2 ? fixed[0] : fixed[1]);
-  /** What there was to match when a seat last acted on this street. */
-  const met = new Map<number, number>();
-  const raiseOf = (seat: number) => {
-    const top = price(seat);
-    const all = paid[seat]! + stacks[seat]!;
-    // With the others all in, more would only come back.
-    if (all <= top || !left().some((i) => i !== seat && stacks[i])) return undefined;
-    const before = met.get(seat);
-    if (limit === "fixed") {
-      const bet = betAt(words.length - 1);
-      const bets = Math.floor(top / bet);
-      // Someone all in for less than a raise doesn't let those who have acted raise again.
-      if (bets >= MOST_BETS || (before !== undefined && bets === Math.floor(before / bet))) return undefined;
-      const most = (bets + 1) * bet;
-      const max = Math.min(all, most);
-      return { min: Math.min(max, most), max, all, isBet: !top };
-    }
-    if (before !== undefined && top - before < least) return undefined;
-    const most = limit === "no" ? all : 2 * top + pot() - paid[seat]!;
-    const max = Math.min(all, most);
-    return { min: Math.min(max, top + least), max, all, isBet: !top };
+  const t: Table = {
+    draft,
+    game,
+    seats,
+    count,
+    limit,
+    dealt,
+    stud,
+    draw,
+    community,
+    blinds,
+    smallAt,
+    bigAt,
+    antes,
+    stacks,
+    live: seats.map(() => 0),
+    paid: seats.map(() => 0),
+    folded: new Set<number>(),
+    words: [[]],
+    board: [],
+    hands,
+    used,
+    streetDeals: [[]],
+    streetDraws: [[]],
+    awards: [],
+    least: blinds[1]!,
+    fixed,
+    met: new Map<number, number>(),
+    waiting: [],
+    drawing: false,
+    drawQueue: [],
+    done: 0,
   };
-  /** Once a street is over, what nobody called goes back. */
-  const giveBack = () => {
-    const [most, second] = paid.toSorted((a, b) => b - a) as [number, number];
-    if (most === second) return;
-    const seat = paid.indexOf(most);
-    words.at(-1)!.push([seat, `u${most - second}`]);
-    paid[seat] = second;
-    live[seat]! -= most - second;
-    stacks[seat]! += most - second;
-  };
-  const upCards = (seat: number, street: number) => {
-    const count = 1 + Math.min(street, 3);
-    return hands[seat]!.slice(2, 2 + count);
-  };
-  const showWorth = (cards: string[]) => {
-    const ranks = cards.map((card) => RANKS.indexOf(card[0]!));
-    const times = (rank: number) => ranks.filter((other) => other === rank).length;
-    const sorted = ranks.toSorted((a, b) => times(b) - times(a) || b - a);
-    return [...sorted.map(times), ...sorted, ...(game === "stud" ? cards.map(height).sort((a, b) => b - a) : [])];
-  };
-  /** The best hand showing opens: pairs first, then high cards; Stud breaks ties by suit, Hi/Lo by seat. */
-  const opener = (street: number, active: number[]) => {
-    const worth = (seat: number) => showWorth(upCards(seat, street));
-    let best = active[0]!;
-    let bestWorth = worth(best);
-    for (const seat of active.slice(1)) {
-      const next = worth(seat);
-      let better = false;
-      for (let i = 0; i < Math.max(bestWorth.length, next.length); i++) {
-        const a = next[i] ?? 0;
-        const b = bestWorth[i] ?? 0;
-        if (a !== b) {
-          better = a > b;
-          break;
-        }
-      }
-      if (better) {
-        best = seat;
-        bestWorth = next;
-      }
-    }
-    return best;
-  };
-  const unknownUp = (street: number, active: number[]) => active.some((seat) => upCards(seat, street).includes("??"));
-  let waiting: number[] = stud
-    ? round(bringInSeat + 1).filter((i) => i !== bringInSeat)
-    : round(bigAt + 1);
-  let pendingOpen: number[] | undefined;
-  let drawing = false;
-  let drawQueue: number[] = [];
-  let done = 0;
+  const bringInSeat = stud ? startStud(t) : (postBlinds(t), -1);
+  t.waiting = stud ? roundOf(t, bringInSeat + 1).filter((i) => i !== bringInSeat) : roundOf(t, bigAt + 1);
   for (const move of log) {
-    if (pendingOpen) {
-      const seat = /^~(\d)$/.exec(move) ? Number(move.slice(1)) : -1;
-      if (!pendingOpen.includes(seat) || folded.has(seat) || !stacks[seat]) break;
-      pendingOpen = undefined;
-      waiting = round(seat);
-      done++;
-      continue;
-    }
-    if (move[0] === "d") {
-      if (!draw) break;
-      if (!drawing) {
-        if (waiting.length || words.length - 1 >= 3 || left().length < 2) break;
-        giveBack();
-        words.push([]);
-        streetDeals.push([]);
-        streetDraws.push([]);
-        paid = paid.map(() => 0);
-        met.clear();
-        least = blinds[1]!;
-        drawing = true;
-        drawQueue = activeFrom(1);
-      }
-      if (!drawing || !drawQueue.length) break;
-      const seat = drawQueue[0]!;
-      let parsed: { slots: number[]; cards: string[] } | undefined;
-      if (move === "d" || move === "d0") parsed = { slots: [], cards: [] };
-      else {
-        const match = /^d([1-5]{1,5}):((?:[2-9TJQKA][cdhs]|\?\?){1,5})$/.exec(move);
-        if (match) {
-          const slotsText = match[1]!;
-          const cards = cardsIn(match[2]!);
-          const slots = [...slotsText].map(Number);
-          if (new Set(slots).size === slots.length && slots.every((slot, i) => !i || slot > slots[i - 1]!) && cards.length === slots.length) parsed = { slots, cards };
-        }
-      }
-      if (!parsed) break;
-      const fresh = new Set<string>();
-      let valid = true;
-      for (const card of parsed.cards) {
-        if (card === "??") continue;
-        if (!deck.includes(card) || used.has(card) || fresh.has(card)) {
-          valid = false;
-          break;
-        }
-        fresh.add(card);
-      }
-      if (!valid) break;
-      for (const [i, slot] of parsed.slots.entries()) {
-        const card = parsed.cards[i]!;
-        hands[seat]![slot - 1] = card;
-      }
-      for (const card of parsed.cards) if (card !== "??") used.add(card);
-      streetDraws.at(-1)!.push({ seat, slots: parsed.slots, cards: parsed.cards });
-      drawQueue.shift();
-      if (!drawQueue.length) {
-        drawing = false;
-        waiting = round(1);
-      }
-      done++;
-      continue;
-    }
-    if (move[0] === "=") {
-      const cards = cardsIn(move.slice(1));
-      const street = words.length - 1;
-      if (!community || waiting.length || board.length >= 5 || left().length < 2 || cards.length !== [3, 1, 1][street] || new Set(cards).size !== cards.length || cards.some((card) => used.has(card) || !deck.includes(card))) break;
-      giveBack();
-      for (const card of cards) used.add(card);
-      board.push(...cards);
-      words.push([]);
-      streetDeals.push([]);
-      streetDraws.push([]);
-      paid = paid.map(() => 0);
-      least = blinds[1]!;
-      met.clear();
-      waiting = round(1);
-      done++;
-      continue;
-    }
-    if (move[0] === "+") {
-      const street = words.length - 1;
-      if (!stud || waiting.length || pendingOpen || drawing || street >= 4 || left().length < 2) break;
-      const active = left();
-      if (move.length !== 1 + 2 * active.length) break;
-      const tokens = cardsIn(move.slice(1));
-      if (tokens.length !== active.length) break;
-      const seen = new Set<string>();
-      let valid = true;
-      for (const card of tokens) {
-        if (card === "??") continue;
-        if (!deck.includes(card) || used.has(card) || seen.has(card)) {
-          valid = false;
-          break;
-        }
-        seen.add(card);
-      }
-      if (!valid) break;
-      giveBack();
-      words.push([]);
-      streetDeals.push([]);
-      streetDraws.push([]);
-      for (const [i, seat] of active.entries()) {
-        const card = tokens[i]!;
-        hands[seat]!.push(card);
-        if (card !== "??") used.add(card);
-        streetDeals.at(-1)!.push({ seat, card });
-      }
-      paid = paid.map(() => 0);
-      met.clear();
-      least = draft.bringIn ?? 0;
-      const nextStreet = words.length - 1;
-      const bettors = active.filter((seat) => stacks[seat]);
-      if (bettors.length >= 2) {
-        if (unknownUp(nextStreet, active)) {
-          pendingOpen = bettors;
-          waiting = [];
-        } else waiting = round(opener(nextStreet, active));
-      } else waiting = [];
-      done++;
-      continue;
-    }
-    if (pendingOpen || drawing) break;
-    const seat = waiting[0];
-    if (seat === undefined) break;
-    const top = Math.max(...paid);
-    const due = price(seat);
-    const cost = Math.min(stacks[seat]!, due - paid[seat]!);
-    const street = words.at(-1)!;
-    if (move === "f") {
-      folded.add(seat);
-      street.push([seat, "f"]);
-      waiting = left().length < 2 ? [] : waiting.slice(1);
-    } else if (move === "k" || move === "c") {
-      if ((move === "c") !== cost > 0) break;
-      // More than anyone has put in yet, where the big blind was short: the table needs the amount.
-      street.push([seat, paid[seat]! + cost > top ? `${top ? "r" : "b"}${paid[seat]! + cost}` : move]);
-      put(seat, cost);
-      waiting = waiting.slice(1);
-    } else {
-      const to = Number(/^r(\d{1,9})$/.exec(move)?.[1]);
-      const can = raiseOf(seat);
-      if (!can || !(to >= can.min && to <= can.max)) break;
-      least = Math.max(least, to - due);
-      street.push([seat, `${top ? "r" : "b"}${to}`]);
-      put(seat, to - paid[seat]!);
-      waiting = from(seat + 1).filter((i) => i !== seat);
-    }
-    met.set(seat, Math.max(due, paid[seat]!));
-    // The last one with chips, who owes nothing, has nothing to decide.
-    if (waiting.length === 1 && from(0).length === 1 && paid[waiting[0]!]! >= price(waiting[0]!)) waiting = [];
-    done++;
+    if (!applyMove(t, move)) break;
+    t.done++;
   }
 
   const played = {
-    words,
-    waiting,
-    board,
-    stacks,
-    paid: [...paid],
-    antes,
-    folded,
-    awards,
+    words: t.words,
+    waiting: t.waiting,
+    board: t.board,
+    stacks: t.stacks,
+    paid: [...t.paid],
+    antes: t.antes,
+    folded: t.folded,
+    awards: t.awards,
     isShown: false,
-    log: log.slice(0, done),
-    hands,
-    streetDeals,
-    streetDraws,
-    used,
+    log: log.slice(0, t.done),
+    hands: t.hands,
+    streetDeals: t.streetDeals,
+    streetDraws: t.streetDraws,
+    used: t.used,
     reveals: [] as number[],
   };
-  const make = (next: Next, isShown = false, reveals: number[] = []) => ({ ...played, awards, isShown, reveals, next });
-  if (pendingOpen) return make({ does: "first", seats: pendingOpen });
-  if (drawing) {
-    const seat = drawQueue[0]!;
-    return make({ does: "draw", seat, street: GAMES[game].streets[words.length - 1]!, cards: [...hands[seat]!] });
+  const make = (next: Next, isShown = false, reveals: number[] = []) => ({ ...played, awards: t.awards, isShown, reveals, next });
+  if (t.pendingOpen) return make({ does: "first", seats: t.pendingOpen });
+  if (t.drawing) {
+    const seat = t.drawQueue[0]!;
+    return make({ does: "draw", seat, street: GAMES[game].streets[t.words.length - 1]!, cards: [...t.hands[seat]!] });
   }
-  if (waiting.length) {
-    const seat = waiting[0]!;
-    const raise = raiseOf(seat);
-    return make({ does: "move", seat, call: Math.min(stacks[seat]!, price(seat) - paid[seat]!), pot: pot(), ...(raise ? { raise } : {}) });
+  if (t.waiting.length) {
+    const seat = t.waiting[0]!;
+    const raise = raiseOf(t, seat);
+    return make({ does: "move", seat, call: Math.min(t.stacks[seat]!, price(t, seat) - t.paid[seat]!), pot: potOf(t), ...(raise ? { raise } : {}) });
   }
-  giveBack();
-  const inIt = left();
+  giveBack(t);
+  const { board, live, awards } = t;
+  const inIt = left(t);
   if (community) {
-    if (board.length < 5 && inIt.length >= 2) {
-      const street = words.length;
+    if (t.board.length < 5 && inIt.length >= 2) {
+      const street = t.words.length;
       return make({ does: "board", street: GAMES[game].streets[street]!, count: street === 1 ? 3 : 1 });
     }
   } else if (stud) {
-    const street = words.length - 1;
+    const street = t.words.length - 1;
     if (street < 4 && inIt.length >= 2) return make({ does: "deal", street: GAMES[game].streets[street + 1]!, seats: inIt });
   } else if (draw) {
-    const street = words.length - 1;
+    const street = t.words.length - 1;
     if (street < 3 && inIt.length >= 2) {
-      const seat = activeFrom(1)[0]!;
-      return make({ does: "draw", seat, street: GAMES[game].streets[street + 1]!, cards: [...hands[seat]!] });
+      const seat = activeFrom(t, 1)[0]!;
+      return make({ does: "draw", seat, street: GAMES[game].streets[street + 1]!, cards: [...t.hands[seat]!] });
     }
   }
   const isShown = inIt.length > 1;
