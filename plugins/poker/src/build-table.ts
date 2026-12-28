@@ -2,7 +2,7 @@ import { deepControl } from "./deep.ts";
 import { background } from "./background.ts";
 import { controlStyles } from "@openmente/simulation-sdk/controls";
 import type { build, Built, Draft, Next } from "./build.ts";
-import { bin, button, cardsOf, made, row, SUITS } from "./dom.ts";
+import { bin, button, made, row, SUITS } from "./dom.ts";
 import { GAMES, isStud } from "./games.ts";
 import { replayTable } from "./lesson-table.ts";
 import { draw } from "./motion.ts";
@@ -38,6 +38,11 @@ export function placeOf(seat: number, count: number, game?: Built): string {
   return ["Button", "Small blind", "Big blind"][seat] ?? (seat === count - 1 ? "Cutoff" : seat === 3 ? "Under the gun" : `Under the gun +${seat - 3}`);
 }
 const mostFor = (game: Built) => (isStud(game) || game === "27" ? 8 : MOST_PLAYERS);
+function cardSpans(text: string): HTMLElement[] {
+  return (text.match(/../g) ?? []).map((card) =>
+    made("span", `card${card !== "??" && /[dh]/.test(card[1]!) ? " red" : ""}`, card === "??" ? "??" : card[0]! + SUITS[card[1]!]! + " "),
+  );
+}
 const fresh = (): Draft => ({ title: "", game: "holdem", seats: ["P1", "P2"].map((name) => ({ name, stack: 20_000 })), blinds: [100, 200], ante: 0, log: [] });
 /** A card as typed, or ?? for one nobody saw. */
 function cardIn(text: string): string | undefined {
@@ -172,8 +177,9 @@ export function buildTable(
   }
 
   /** All 52, by suit. Those in play can't be chosen. */
-  function deck(count: number, used: ReadonlySet<string>, chosen: string[], changed: (cards: string[]) => void, allowUnknown = false) {
+  function deck(count: number, used: ReadonlySet<string>, chosen: string[], changed: (cards: string[]) => void, allowUnknown: boolean | ((chosen: readonly string[]) => boolean) = false) {
     const element = made("div", "deck");
+    const canUnknown = () => (typeof allowUnknown === "function" ? allowUnknown(chosen) : allowUnknown);
     for (const suit of "shdc") {
       for (const rank of RANKS) {
         const card = rank + suit;
@@ -186,20 +192,24 @@ export function buildTable(
           if (chosen.includes(card)) chosen.splice(chosen.indexOf(card), 1);
           else if (chosen.length < count) chosen.push(card);
           one.setAttribute("aria-pressed", String(chosen.includes(card)));
+          syncUnknown();
           changed(chosen);
         };
         element.append(one);
       }
       element.append(made("span", "gap"));
     }
+    let unknown: HTMLButtonElement | undefined;
+    const syncUnknown = () => { if (unknown) unknown.disabled = !canUnknown(); };
     if (allowUnknown) {
-      const unknown = made("button", "", "??");
+      unknown = made("button", "", "??");
       unknown.type = "button";
       unknown.setAttribute("aria-label", "Unknown card");
       unknown.title = "A card you didn’t see";
       unknown.onclick = () => {
-        if (chosen.length >= count) return;
+        if (chosen.length >= count || !canUnknown()) return;
         chosen.push("??");
+        syncUnknown();
         changed(chosen);
       };
       const back = made("button", "", "⌫");
@@ -209,9 +219,11 @@ export function buildTable(
       back.onclick = () => {
         if (!chosen.length) return;
         chosen.pop();
+        syncUnknown();
         changed(chosen);
       };
       element.append(unknown, back);
+      syncUnknown();
     }
     return element;
   }
@@ -259,7 +271,7 @@ export function buildTable(
             seats();
             players.querySelectorAll<HTMLElement>("[aria-expanded]")[i]?.focus({ preventScroll: true });
           });
-          const label = () => show.replaceChildren(...(seat.cards ? cardsOf(seat.cards) : ["Add cards"]));
+          const label = () => show.replaceChildren(...(seat.cards ? cardSpans(seat.cards) : ["Add cards"]));
           label();
           show.setAttribute("aria-label", `Cards of ${seat.name || placeOf(i, draft.seats.length, draft.game)}${seat.cards ? `: ${seat.cards}` : ", not seen"}`);
           show.setAttribute("aria-expanded", String(opened === i));
@@ -277,7 +289,7 @@ export function buildTable(
               delete seat.shown;
               label();
               if (cards.length === dealt) show.click();
-            }, isStud(draft.game) || draft.game === "27"));
+            }, (cards) => draft.game === "27" || (isStud(draft.game) && cards.length < 2)));
           return box;
         }),
       );
@@ -334,7 +346,7 @@ export function buildTable(
           delete draft.bets;
         }
         opened = -1;
-        seats();
+        setup(hand);
       })),
       ...(standard
         ? [

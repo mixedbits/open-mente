@@ -418,7 +418,7 @@ export function play(draft: Draft) {
     const next: Next = { does: "show", seat: unseen, ...(stud || draw ? { missing: finals[unseen]!.missing } : {}) };
     return make(next, isShown);
   }
-  const reveals = seats.flatMap((_, i) => (finals[i]!.fromShown ? [i] : []));
+  const reveals = seats.flatMap((_, i) => (inIt.includes(i) && finals[i]!.fromShown ? [i] : []));
 
   // A pot for each amount someone is all in for. What the big blind paid for everyone is in the first.
   const bigAnte = !stud && draft.isBigAnte === true;
@@ -436,6 +436,7 @@ export function play(draft: Draft) {
   }
   const holds = finals.map((final) => (final.cards ? final.cards.join("") : undefined));
   const results: string[] = [];
+  const settledStacks = [...stacks];
   let asked = 0;
   const pay = (verb: string, chips: number, winners: number[]) => {
     // An odd chip goes to the first after the button.
@@ -454,7 +455,11 @@ export function play(draft: Draft) {
     if (those.length === 1) pay("w", chips, those);
     else if (!known.length) {
       const winner = won?.[asked++];
-      if (winner === undefined || !those.includes(winner)) return make({ does: "winner", seats: those, chips }, isShown, reveals);
+      if (winner === undefined || !those.includes(winner)) {
+        awards.length = 0;
+        for (let i = 0; i < stacks.length; i++) stacks[i] = settledStacks[i]!;
+        return make({ does: "winner", seats: those, chips }, isShown, reveals);
+      }
       pay("w", chips, [winner]);
     } else {
       const ranked = known.map((i) => ({ i, ...rankOf(game, cardsIn(holds[i]!), board) }));
@@ -601,6 +606,10 @@ export function build(value: unknown) {
     const finalCount = isStud(draft.game) ? 7 : GAMES[draft.game].dealt;
     const taken = new Set(current.used);
     for (const [i, seat] of draft.seats.entries()) {
+      if (current.folded.has(i)) {
+        delete seat.shown;
+        continue;
+      }
       if (typeof seat.shown !== "string" || seat.shown === "-") continue;
       const cards = cardsIn(seat.shown);
       const own = current.hands[i]!;
