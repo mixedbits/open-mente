@@ -136,8 +136,13 @@ mod linux {
             libc::SYS_accept4,
             libc::SYS_sendto,
             libc::SYS_sendmsg,
+            libc::SYS_sendmmsg,
             libc::SYS_recvfrom,
             libc::SYS_recvmsg,
+            libc::SYS_recvmmsg,
+            libc::SYS_io_uring_setup,
+            libc::SYS_io_uring_enter,
+            libc::SYS_io_uring_register,
             libc::SYS_ptrace,
             libc::SYS_process_vm_readv,
             libc::SYS_process_vm_writev,
@@ -148,7 +153,20 @@ mod linux {
             libc::SYS_pivot_root,
             libc::SYS_chroot,
         ];
-        let mut filter = vec![SockFilter { code: LD_W_ABS, jt: 0, jf: 0, k: 0 }]; // offsetof(seccomp_data, nr) = 0
+        // Only the native ABI: x32 or 32-bit compatibility calls mustn't slip round the list by another number.
+        const AUDIT_ARCH: u32 = if cfg!(target_arch = "x86_64") {
+            0xc000_003e
+        } else if cfg!(target_arch = "aarch64") {
+            0xc000_00b7
+        } else {
+            0
+        };
+        let mut filter = vec![
+            SockFilter { code: LD_W_ABS, jt: 0, jf: 0, k: 4 }, // offsetof(seccomp_data, arch)
+            SockFilter { code: JEQ_K, jt: 1, jf: 0, k: AUDIT_ARCH },
+            SockFilter { code: RET_K, jt: 0, jf: 0, k: deny },
+            SockFilter { code: LD_W_ABS, jt: 0, jf: 0, k: 0 }, // offsetof(seccomp_data, nr)
+        ];
         for nr in blocked {
             filter.push(SockFilter { code: JEQ_K, jt: 1, jf: 0, k: nr as u32 });
             filter.push(SockFilter { code: RET_K, jt: 0, jf: 0, k: deny });
@@ -191,9 +209,6 @@ mod linux {
         // Its own folder and engine; the runtime itself; shared libraries may run, other system files are read only.
         added = added.and_then(|_| add_path(ruleset, folder, full, handled, true));
         added = added.and_then(|_| add_path(ruleset, program, READ_FILE | EXECUTE, handled, true));
-        if let Some(parent) = program.parent() {
-            added = added.and_then(|_| add_path(ruleset, parent, read, handled, false));
-        }
         for path in ["/usr", "/etc", "/bin", "/sbin", "/proc/self"] {
             added = added.and_then(|_| add_path(ruleset, Path::new(path), read, handled, false));
         }
@@ -399,10 +414,12 @@ mod windows {
         let (sid, made) = app_container(&name)?;
         let result = (|| -> Result<()> {
             grant(folder, sid, true)?;
+            // The runtime may already be readable to every AppContainer (Program Files, Windows). Grant where this user
+            // can; a refused grant only leaves it less able to start, never more able to reach anything.
             if let Some(parent) = program.parent() {
-                grant(parent, sid, true)?;
+                let _ = grant(parent, sid, true);
             }
-            grant(program, sid, false)?;
+            let _ = grant(program, sid, false);
 
             let program_text = program.to_str().ok_or_else(|| wasmtime::format_err!("Plugin confinement: the program's path isn't UTF-8"))?;
             let program_w = wide(program_text);
