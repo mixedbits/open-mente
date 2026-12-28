@@ -2,7 +2,8 @@ import { randomInt } from "node:crypto";
 import { deck } from "./equity.ts";
 import { codeOf } from "./code.ts";
 import { boardAt, DEPTHS, GAMES, hasBoard, isStud, lastStreet, PLAIN, sizesOf, TIMES, type Game, type Stakes } from "./games.ts";
-import { isLevel, levels, methods, observe, readCounts, type Level, type Method, type Reads } from "./levels.ts";
+import { worth } from "./ahead.ts";
+import { isLevel, isOffered, levels, methods, observe, readCounts, type Level, type Method, type Reads } from "./levels.ts";
 import { solverPlay } from "./solver-play.ts";
 import type { SolveEvent } from "./solver-play.ts";
 import { RESPONSE_BUDGET_MS } from "./solver-limits.ts";
@@ -92,10 +93,15 @@ export function coach(view: View, move: string): { said: string; short: string }
   const pot = before.pot + call;
   const need = call / pot;
   const exact = likely * pot - call;
-  const gain = Math.round(exact);
-  const does = gain === 0 ? `${likely > need ? "gains" : "loses"} less than a chip` : `${gain > 0 ? "gains" : "loses"} about ${chips(Math.abs(gain))}`;
-  const worth = `${move === "c" ? "Calling" : "A call"} ${Math.abs(exact) < 0.1 * call ? "about breaks even" : does + " on average"}${street === lastStreet(game) || call === before.stacks[0] || !before.stacks[1] ? "" : ", if nobody bets again"}.`;
-  return { said: `Pot odds: ${call} to win ${before.pot}, so a call needs ${percent(need)}. Your share was ${about}. ${worth}`, short: `${short}, call ${call} needs ${percent(need)}.` };
+  const does = (exact: number) => {
+    const gain = Math.round(exact);
+    if (Math.abs(exact) < 0.1 * call) return "about breaks even";
+    return (gain === 0 ? `${exact > 0 ? "gains" : "loses"} less than a chip` : `${gain > 0 ? "gains" : "loses"} about ${chips(Math.abs(gain))}`) + " on average";
+  };
+  const isOver = street === lastStreet(game) || call === before.stacks[0] || !before.stacks[1];
+  const later = isOver || game === "holdem" || game === "omaha8" ? "" : ` With the bets to come, by our estimate, it ${does(worth(view, 9173301, true).at(-1)!.ev)}.`;
+  const value = `${move === "c" ? "Calling" : "A call"} ${does(exact)}${isOver ? "" : ", if nobody bets again"}.${later}`;
+  return { said: `Pot odds: ${call} to win ${before.pot}, so a call needs ${percent(need)}. Your share was ${about}. ${value}`, short: `${short}, call ${call} needs ${percent(need)}.` };
 }
 
 function fresh(game: Game, isButton: boolean, stakes?: Stakes): Deal {
@@ -213,7 +219,7 @@ function advance(game: Session, from: number) {
         game.method = "estimate";
         solve.push({street: state.street, method: "estimate", reason: "unsupported"});
       }
-      const move = game.level === "beginner" && state.game === "holdem" ? beginner(view,random,calm)
+      const move = game.level === "beginner" ? beginner(view,random,calm)
         : decide(view,random,calm,game.level === "adaptive" ? game.reads : undefined);
       state = add(game, move);
     }
@@ -225,11 +231,12 @@ function advance(game: Session, from: number) {
 
 function begin(deal: Deal, before?: Partial<Session>): Session {
   const { won = 0, hands = 0, past = [], from, stakes, session = newSession(), dealt = 0 } = before ?? {};
-  let reads = before?.reads;
+  const prior = before?.deal;
+  // What was seen of the learner in one game says little of another.
+  let reads = prior && prior.game !== deal.game ? undefined : before?.reads;
   const multi = isMultiDeal(deal);
   const level = before?.level === "gto" && multi ? undefined : before?.level;
-  const prior = before?.deal;
-  if (prior?.game === "holdem" && !before?.isTaken) {
+  if (prior && prior.game === deal.game && !before?.isTaken) {
     if (isMultiDeal(prior)) {
       const state = multiState(prior);
       if (state?.done) reads = observe(reads, multiMoves(prior));
@@ -455,7 +462,7 @@ export function seen(game: Session) {
     spot
       ? `Playing on from step ${game.from!.step} of the lesson's hand as ${spot.names[0]} against ${spot.names[1]}, whose cards and those to come are dealt anew.${hasBoard(deal.game) ? ` The learner acts ${deal.isButton ? "last" : "first"} after the flop.` : ""} They have ${holds}`
       : `Playing two-player ${title} for practice chips, ${limit === "fixed" ? "fixed limit" : limit + " limit"}, ${sizes}, ${stack} each at the start of a hand. The learner ${isStud(deal.game) ? "has" : (deal.isButton ? "has the button" : "is in the big blind") + " with"} ${holds}`,
-    deal.game === "holdem" && game.level ? `Opponent setting: ${levels[game.level]}.` : "",
+    game.level && isOffered(game.level, deal.game) ? `Opponent setting: ${levels[game.level]}.` : "",
     board.length ? `Board ${board.join(" ")}.` : "",
     up[1].length ? `Of these ${up[0].join(" ")} lie open; the opponent shows ${up[1].join(" ")}.` : "",
     !end && can ? `Legal: ${can.call ? "fold or call " + can.call : "check"}${can.raise ? ", or " + (Math.max(...state.paid) ? "raise to " : "bet ") + can.raise.min + (can.raise.max === can.raise.min ? "" : "–" + can.raise.max) : ""}.` : "",
@@ -706,7 +713,7 @@ export function practice(data: unknown) {
     session.game === "holdem" && session.players !== undefined && isMultiCount(session.players) ? session.players : 2;
   const untouched = multi ? !info!.actions.some((action) => action.logical === 0) : beforeLast(game.deal, now!) === undefined;
   if (action === "level") {
-    if (game.deal.game !== "holdem" || !isLevel(value)) return null;
+    if (!isLevel(value) || !isOffered(value, game.deal.game)) return null;
     if ((multi || (game.players ?? 2) > 2) && value === "gto") return null;
     if (value !== game.level) delete game.method;
     game.level = value;
