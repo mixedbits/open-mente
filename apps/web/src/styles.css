@@ -2055,3 +2055,9 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .goal-folder .nav-add { flex: none; margin-right: 2px; }
 .folder-toggle { overflow: hidden; }
 .folder-toggle svg, .folder-toggle small { flex-shrink: 0; }
+
+.goal-folder [data-move-root] > button { cursor: grab; user-select: none; -webkit-user-select: none; }
+.goal-folder [data-move-root] > .move-goal { touch-action: none; }
+.goal-folder[data-drop] { border-radius: 9px; background: var(--accent-soft, var(--surface-2)); outline: 2px solid var(--accent); }
+.goal-folder[data-drop] .folder-toggle { color: var(--accent-text); }
+.goal-preview { position: fixed; pointer-events: none; z-index: 10000; max-width: 184px; padding: 8px 12px; border-radius: 9px; background: var(--surface); color: var(--fg); border: 1px solid var(--accent); box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
