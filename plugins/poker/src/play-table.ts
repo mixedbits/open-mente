@@ -444,7 +444,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   }
 
   function tell(reply: Reply, hadFocus: boolean) {
-    const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all } = reply;
+    const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all, note } = reply;
     opponent.hidden = game.deal.game !== "holdem";
     if (opponent.hidden) opponent.open = false;
     const three = (game.deal.players ?? 2) > 2;
@@ -481,7 +481,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       return;
     }
     const { call, raise } = can;
-    status.textContent = `Your move${leave ? ` as ${reply.names[0]}` : ""}${hand ? `, with ${hand}` : ""}.${news ? " " + news : ""}${call ? ` ${call} to call, ${pot} in the pot.` : ""}`;
+    status.textContent = `Your move${leave ? ` as ${reply.names[0]}` : ""}${hand ? `, with ${hand}` : ""}.${news ? " " + news : ""}${call ? ` ${call} to call, ${pot} in the pot.` : ""}${note ? ` ${note}` : ""}`;
     const move = (text: string, sent: string, className = "") => button(text, () => void send(sent, game), className);
     const moves = [...(call ? [move("Fold", "f")] : []), call ? move(`Call ${call}`, "c", "main") : move("Check", "k", "main")];
     if (!raise) return offer(hadFocus, row("moves", ...moves), ...quiet);

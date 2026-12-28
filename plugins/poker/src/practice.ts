@@ -472,6 +472,7 @@ export function seen(game: Session) {
     throwing: isDraw ? hand : undefined,
     /** What the opponent did with its cards on this draw. */
     news: theirDraw && !end ? `The opponent ${drew(theirDraw.move)}.` : "",
+    note: "",
     pot,
     top: Math.max(...state.paid),
     can,
@@ -494,12 +495,19 @@ function seenMulti(game: Session) {
   const { hand, made, shown, foldedNames, winners } = multiKnown(info);
   const { stack, forced } = sizesOf("holdem", deal.stakes);
   let can = info.can;
+  let heldBack = false;
   if (can?.raise) {
     if (!multiFits(deal, "r" + can.raise.min)) {
+      heldBack = true;
       const allIn = can.raise.max > can.raise.min && multiFits(deal, "r" + can.raise.max);
       can = allIn ? { call: can.call, raise: { min: can.raise.max, max: can.raise.max } } : { call: can.call };
     }
   }
+  const note = heldBack
+    ? can?.raise
+      ? "Raising is normally allowed; smaller raises are held back to fit the table’s 40 steps, leaving all in."
+      : "Raising is normally allowed; it is held back to fit the table’s 40 steps."
+    : "";
   const net = info.done ? info.net : 0;
   const position =
     deal.button === 0
@@ -542,9 +550,10 @@ function seenMulti(game: Session) {
     });
     return words.length ? [`${name}: ${words.join(", ")}`] : [];
   });
+  const cappedAllIn = heldBack && !!can?.raise && can.raise.min === can.raise.max && can.raise.min === info.all;
   const legalText = !can
     ? ""
-    : `Legal: ${can.call ? "fold or call " + can.call : "check"}${can.raise ? ", or " + (info.top ? "raise to " : "bet ") + can.raise.min + (can.raise.max === can.raise.min ? "" : "–" + can.raise.max) : ""}.`;
+    : `Legal: ${can.call ? "fold or call " + can.call : "check"}${can.raise ? ", or " + (cappedAllIn ? `go all in for ${can.raise.min}` : (info.top ? "raise to " : "bet ") + can.raise.min + (can.raise.max === can.raise.min ? "" : "–" + can.raise.max)) : ""}.${note ? ` ${note}` : ""}`;
   const toAct = info.toAct === 0 ? "The learner" : info.toAct === undefined ? "" : names[info.toAct];
   const statusLine = info.done
     ? result
@@ -581,6 +590,7 @@ function seenMulti(game: Session) {
     made: small(made),
     throwing: undefined as string[] | undefined,
     news: "",
+    note,
     pot: info.pot,
     top: info.top,
     can,

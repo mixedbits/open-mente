@@ -604,6 +604,25 @@ test("a long six-player hand fits the table's 40 steps and replays", () => {
   expect(allInTable.hand.frames.at(-1)!.pot).toBe(0);
 });
 
+test("a raise held back to fit the table is explained in the learner note and tutor words", () => {
+  // With the learner on the button and three callers in front, raising to 4 would leave no room for the rest.
+  const saved = sessionFor(dealFor(6, 0, ["c", "c", "c"]));
+  const reply = ask({ action: "resume", state: JSON.parse(JSON.stringify(saved)) })!;
+  expect(reply).not.toBeNull();
+  expect(reply.can).toEqual({ call: 2, raise: { min: 200, max: 200 } });
+  expect(reply.note).toBe("Raising is normally allowed; smaller raises are held back to fit the table’s 40 steps, leaving all in.");
+  expect(reply.words).toContain(
+    "Legal: fold or call 2, or go all in for 200. Raising is normally allowed; smaller raises are held back to fit the table’s 40 steps, leaving all in.",
+  );
+  expect(ask({ action: "b4", state: reply.game })).toBeNull();
+  const allIn = ask({ action: "r200", state: reply.game });
+  expect(allIn).not.toBeNull();
+  expect(allIn!.steps).toBeLessThanOrEqual(40);
+  const table = readTable(allIn!.block);
+  if (table.drill) throw Error();
+  expect(table.hand.frames).toHaveLength(allIn!.steps);
+});
+
 test("GTO study is unavailable with four to six players, returns to Standard, and other games stay heads-up", () => {
   for (const players of [4, 5, 6] as const) {
     const two = ask({ action: "deal" })!;

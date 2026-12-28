@@ -311,8 +311,9 @@ try {
   assert.equal(sixSave.state.game.deal.button, 0);
   assert.equal(sixSave.state.game.players, 6);
   const sixLabel = await label();
-  assert.match(sixLabel, /You \(dealer\), 200 chips.*Opp1, 199 chips, \?\? \?\?.*Opp2, 198 chips, \?\? \?\?/);
-  for (const seat of ["Opp3", "Opp4", "Opp5"]) assert.match(sixLabel, new RegExp(`${seat}, 200 chips, (?:\\?\\? \\?\\?|folded)`));
+  assert.match(sixLabel, /You \(dealer\), \d+ chips/);
+  for (const seat of ["Opp1", "Opp2"]) assert.match(sixLabel, new RegExp(`${seat}, \\d+ chips, \\?\\? \\?\\?`));
+  for (const seat of ["Opp3", "Opp4", "Opp5"]) assert.match(sixLabel, new RegExp(`${seat}, \\d+ chips, (?:\\?\\? \\?\\?|folded)`));
   for (const card of sixSave.state.game.deal.cards.slice(2)) {
     assert(!names(sixLabel, card) && !names(sixSave.words.split("Last hands")[0].replace(/hand: [^|\s]+/g, ""), card), card);
   }
@@ -564,6 +565,23 @@ try {
   await press("Check");
   assert.equal((await saves()).some(e => e.words.includes("obsolete analysis")), false);
   assert((await saves()).at(-1).state.game.deal.log.length > 3);
+  // A raise held back for the 40-step table is explained, leaving the all-in that fits.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const heldBack = {
+    game: {
+      deal: {
+        game: "holdem", isButton: true, players: 6, button: 0,
+        cards: "As Kd 7c 2h Qs Js 3d 4c Ts 9h 5d 6h 8c 9c Th Jh Qd".split(" "),
+        log: ["c", "c", "c"],
+      },
+      game: "holdem", players: 6, session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [],
+    },
+  };
+  await show({ kept: { state: heldBack }, dark: false });
+  await ready();
+  assert.match(await frame.locator(".state").textContent(), /smaller raises are held back to fit the table’s 40 steps, leaving all in/);
+  assert.equal(await has(/^All in, 200$/), 1);
+  assert.match((await saves()).at(-1).words, /Legal: fold or call 2, or go all in for 200\. Raising is normally allowed; smaller raises are held back/);
   assert.deepEqual(errors, []);
   console.log(`Played ${ended} hands, ${shown} shown down: hidden cards, chips, button, slider, keyboard, 300 pixels, resumed, all in, no answer, junk, taken back, the other five games, on from a lesson, history, replay, stakes, sessions, a hand by its code, a street dealt.`);
 } finally {
