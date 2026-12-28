@@ -73,7 +73,11 @@ export function answer(request: PluginRequest) {
       }
       case "facts": {
         const block = tables(request.text).at(-1);
-        return block ? inspect(block, request.place === "tutor" ? 0 : -1) : null;
+        if (!block) return null;
+        const step = request.place === "tutor" ? 0 : -1;
+        const table = readTable(block);
+        if (!table.drill && table.hand.frames[0]!.seats.length > 2) return decision(block, step);
+        return inspect(block, step);
       }
       case "tool": {
         const a = request.args;
