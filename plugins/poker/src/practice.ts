@@ -420,7 +420,7 @@ function wordsWithTable(block: string, lines: string[], game: Session, useCode: 
 
 /** Within a sentence. A hand told by its ranks, K-J-7-4-3, stays as it is. */
 const small = (text: string) => (text[1] === "-" ? text : text.charAt(0).toLowerCase() + text.slice(1));
-const drew = (move: string) => (move.length > 1 ? `drew ${move.length - 1}` : "stood pat");
+const drew = (move: string) => (move.length > 1 ? `drew ${move.length - 1} card${move.length === 2 ? "" : "s"}` : "stood pat");
 /** What the learner may know of the table: for the frame to draw, and in words for the tutor. */
 export function seen(game: Session) {
   if (isMultiDeal(game.deal)) return seenMulti(game);

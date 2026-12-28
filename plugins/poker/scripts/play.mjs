@@ -223,6 +223,14 @@ try {
       const cards = frame.locator(".cards button");
       if (await cards.count()) {
         assert(!(await frame.evaluate(() => document.activeElement.textContent === "Stand pat")));
+        const tableCards = frame.locator('svg [data-k="seat0cards"] > g > g');
+        assert.equal(await tableCards.count(), 5);
+        await tableCards.nth(0).click();
+        assert.equal(await tableCards.nth(0).getAttribute("aria-pressed"), "true");
+        assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 -26/);
+        await tableCards.nth(0).click();
+        assert.equal(await tableCards.nth(0).getAttribute("aria-pressed"), "false");
+        assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 0/);
         await cards.nth(0).click();
         await cards.nth(4).press("Enter");
         await cards.nth(0).press("Space");
@@ -231,6 +239,8 @@ try {
         assert.equal(dealt.length, 40);
         save = await press("Draw 1");
         assert.match(save.state.game.deal.log.findLast((move) => /^d/.test(move)), /^d/);
+        await frame.locator(".draw-news").waitFor();
+        assert.match(await frame.locator(".draw-news").textContent(), /^The opponent (?:drew \d+ cards?|stood pat)\.$/);
         isDrawn = true;
       } else await press(/^Call|^Check/);
     }

@@ -70,6 +70,9 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     .quiet select,.panel select{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:9px;min-height:36px;padding:4px 6px;max-width:100%}
     .cards button{flex:1 1 44px;font-size:16px;min-height:46px}
     .cards button[aria-pressed=true]{background:var(--soft);border-color:var(--sim-accent);opacity:.65;text-decoration:line-through}
+    .play svg [data-k="seat0cards"] .discard-card{cursor:pointer;transition:filter .15s}
+    .play svg [data-k="seat0cards"] .discard-card:hover,.play svg [data-k="seat0cards"] .discard-card:focus-visible{filter:drop-shadow(0 0 3px var(--sim-accent))}
+    .draw-news{grid-column:1/-1;margin:6px 0 0;font-size:13px;font-weight:500;color:var(--sim-accent)}
     .quiet{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
     .quiet button{font-weight:500;font-size:13px}
     .said{box-sizing:border-box;margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--line)}
@@ -133,12 +136,14 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   const aloud = made("p", "aloud");
   aloud.setAttribute("aria-live", "polite");
   const tally = made("small");
+  const newsLine = made("p", "draw-news");
+  newsLine.hidden = true;
   state.append(status, tally);
   const controls = made("div");
   const said = made("p", "said");
   said.setAttribute("aria-live", "polite");
   const panel = made("section", "panel");
-  main.append(opponent, state, controls, said, panel, aloud);
+  main.append(opponent, state, newsLine, controls, said, panel, aloud);
   past ??= history(app);
   const hands = past;
   const queued = statsQueues.get(app);
@@ -426,25 +431,87 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     buildTable(root, dark, { ask: app.ask, ...(app.analyze ? { analyze: app.analyze } : {}), record: app.record, records: app.records, say: keep, ...(app.tell && app.onTold ? { talk: { tell: app.tell, onTold: app.onTold } } : {}) }, again, (block, step, act) =>
       playTable(root, dark, { action: "from", block, step }, { ...app, keep: (_, words) => keep(words) }, { text: "Back to the hand", act }));
   }
-  /** In 2–7: which cards go. */
+  /** In 2–7: cards on the table (and the button row) choose what to throw away. */
   function throws(cards: string[], news: string, game: Reply["game"]) {
     status.textContent = `${news ? news + " " : ""}Which cards do you throw away?`;
     const chosen = new Set<number>();
-    const draw = button("Stand pat", () => void send("d" + [...chosen].sort().join(""), game), "main");
-    const places = cards.map((card, i) => {
-      const element = button(card[0]! + SUITS[card[1]!]!, () => {
-        if (!chosen.delete(i + 1)) chosen.add(i + 1);
-        element.setAttribute("aria-pressed", String(chosen.has(i + 1)));
-        draw.textContent = chosen.size ? `Draw ${chosen.size}` : "Stand pat";
+    let isLeaving = false;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const cardEls = [...board.querySelectorAll<SVGGElement>('[data-k="seat0cards"] > g > g')];
+    const buttons: HTMLButtonElement[] = [];
+    const cardsState = cards.map((_, i) => ({ base: cardEls[i]?.getAttribute("transform") ?? "", y: 0, opacity: 1, raf: 0 }));
+    const apply = (index: number) => {
+      const el = cardEls[index], st = cardsState[index];
+      if (!el || !st) return;
+      el.setAttribute("transform", `translate(0 ${st.y.toFixed(2)}) ${st.base}`);
+      el.style.opacity = st.opacity === 1 ? "" : String(st.opacity);
+    };
+    const slide = (index: number, y: number, opacity: number, duration = 170): Promise<void> => {
+      const st = cardsState[index];
+      if (!st || !cardEls[index]) return Promise.resolve();
+      if (st.raf) cancelAnimationFrame(st.raf);
+      if (still || duration <= 0) {
+        st.y = y; st.opacity = opacity; apply(index); return Promise.resolve();
+      }
+      const fromY = st.y, fromOpacity = st.opacity, started = performance.now();
+      return new Promise((resolve) => {
+        const step = (now: number) => {
+          const part = Math.min(1, (now - started) / duration);
+          st.y = fromY + (y - fromY) * part;
+          st.opacity = fromOpacity + (opacity - fromOpacity) * part;
+          apply(index);
+          if (part < 1) st.raf = requestAnimationFrame(step);
+          else { st.raf = 0; resolve(); }
+        };
+        st.raf = requestAnimationFrame(step);
       });
+    };
+    const draw = button("Stand pat", () => undefined, "main");
+    const toggle = (place: number) => {
+      if (isLeaving) return;
+      const index = place - 1;
+      const selected = !chosen.has(place);
+      if (selected) chosen.add(place); else chosen.delete(place);
+      buttons[index]?.setAttribute("aria-pressed", String(selected));
+      cardEls[index]?.setAttribute("aria-pressed", String(selected));
+      void slide(index, selected ? -26 : 0, 1);
+      draw.textContent = chosen.size ? `Draw ${chosen.size}` : "Stand pat";
+    };
+    cardEls.forEach((el, index) => {
+      el.classList.add("discard-card");
+      el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
+      el.setAttribute("aria-pressed", "false");
+      el.setAttribute("aria-label", `Throw away ${cards[index]}`);
+      el.addEventListener("click", () => toggle(index + 1));
+      el.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggle(index + 1);
+      });
+    });
+    const places = cards.map((card, i) => {
+      const element = button(card[0]! + SUITS[card[1]!]!, () => toggle(i + 1));
       element.setAttribute("aria-pressed", "false");
+      buttons[i] = element;
       return element;
     });
+    draw.onclick = async () => {
+      if (isLeaving || isBusy) return;
+      isLeaving = true;
+      draw.disabled = true;
+      for (const one of places) one.disabled = true;
+      for (const el of cardEls) el.setAttribute("tabindex", "-1");
+      await Promise.all([...chosen].map((place) => slide(place - 1, -78, 0, 240)));
+      void send("d" + [...chosen].sort().join(""), game);
+    };
     return [row("moves cards", ...places), row("moves", draw)];
   }
 
   function tell(reply: Reply, hadFocus: boolean) {
     const { game, can, result, pot, top, made: hand, canTakeBack, throwing, news, all, note } = reply;
+    newsLine.textContent = news;
+    newsLine.hidden = !news;
     opponent.hidden = game.deal.game !== "holdem";
     if (opponent.hidden) opponent.open = false;
     const three = (game.deal.players ?? 2) > 2;

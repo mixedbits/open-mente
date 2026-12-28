@@ -6,7 +6,7 @@ the lesson writer and tutor. All calculations run locally with practice chips.
 ## Play poker
 
 **Play poker** on a poker goal's page opens a table for two, for practice chips, with any of the six games below. For Texas Hold’em, **Players** chooses two (default) through six; the other five games stay two-handed. The learner
-folds, checks, calls, bets with a slider or a part of the pot where the size is free, and in 2–7 picks the cards to throw away.
+folds, checks, calls, bets with a slider or a part of the pot where the size is free, and in 2–7 clicks the cards to throw away (they lift above the kept cards and leave when you draw); the table says how many cards the opponent drew.
 The hand and the score are kept, and opening the table again goes on with the same hand. Another game comes with the next hand,
 or at once if nothing has been done in this one.
 
