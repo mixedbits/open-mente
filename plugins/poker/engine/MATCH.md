@@ -74,37 +74,33 @@ the existing policy. The new policy removes that timeout from the practice path.
 
 ## Adaptive play
 
-Run `node scripts/levels.ts 200 24806 3` from `plugins/poker` (the defaults): 200 hands per block,
-three blocks per pattern, 600 hands per scripted player. Each block is a fresh session with its
-own seeded deals; within a block each deal is played by Standard and Adaptive with the same cards,
-button position and action seeds. Adaptive learns only from earlier hands against that player and
-starts fresh in each block. The scripted Standard row uses the same postflop value model as
-Standard without Adaptive's reads. Results are net chips per hand at 100 BB.
+Run `node scripts/levels.ts 200 24806 8` from `plugins/poker` (the defaults, also available as `pnpm --filter @openmente/plugin-poker bench:adaptive`): 200 hands per block, eight blocks per pattern, 1,600 hands per scripted player (6,400 across the four patterns). The recorded run used seed 24806; its block seeds were 24806, 25815, 26824, 27833, 28842, 29851, 30860 and 31869 (`seed + 1009 × block`). Each block is a fresh session with its own seeded deals; within a block each deal is played by Standard and Adaptive with the same cards, button position and action seeds. Adaptive learns only from earlier hands against that player and starts fresh in each block. The scripted Standard row uses the same postflop value model as Standard without Adaptive's reads. Results are net chips per hand at 100 BB. The recorded run took about 4.6 minutes.
 
 | Scripted player | Standard | Adaptive | Difference | 95% CI | Paired SE | Run SE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Always checks or calls | 43.938 | 46.772 | +2.833 | -18.561 to +24.227 | 2.376 | 4.972 |
-| Folds to any voluntary bet or raise | 1.515 | 1.915 | +0.400 | +0.350 to +0.450 | 0.049 | 0.012 |
-| Opens for about the pot whenever possible, calls raises | 22.778 | 33.150 | +10.372 | -14.919 to +35.662 | 4.173 | 5.877 |
-| Standard-style value player | 1.790 | 2.285 | +0.495 | -1.860 to +2.850 | 0.602 | 0.547 |
+| Always checks or calls | 39.313 | 40.879 | +1.566 | -2.528 to +5.660 | 1.513 | 1.731 |
+| Folds to any voluntary bet or raise | 1.476 | 1.886 | +0.410 | +0.333 to +0.487 | 0.030 | 0.032 |
+| Opens for about the pot whenever possible, calls raises | 19.249 | 27.670 | +8.421 | +2.344 to +14.499 | 2.516 | 2.570 |
+| Standard-style value player | 0.170 | 0.769 | +0.599 | -0.355 to +1.554 | 0.512 | 0.404 |
 
 The paired standard error treats each hand difference as independent; learning links hands, so the
-run standard error (spread of the three block gains) is the one used in the 95% intervals, with the
-two-sided Student t multiplier for two degrees of freedom (4.303 rather than 1.96). With three blocks
-that interval is still approximate. Using a positive lower confidence bound as the criterion, only
-the fold-heavy opponent is conclusive; the calling, betting and Standard-style results are
-inconclusive at this sample size. These are diagnostics against scripted strategies, not a ranking
-against people or a measure of exploitability.
+run standard error (spread of the eight block gains) is the one used in the 95% intervals, with the
+two-sided Student t multiplier for seven degrees of freedom (2.365 rather than 1.96). With eight
+blocks that interval is still approximate. Using a positive lower confidence bound as the criterion,
+the fold-heavy and always-betting opponents are conclusive; the calling and Standard-style results
+are inconclusive at this sample size. These are diagnostics against scripted strategies, not a
+ranking against people or a measure of exploitability.
 
-The learning curve averages the cumulative gain over the three blocks at three points in each
-session (chips per hand, 95% interval in brackets):
+The learning curve averages the cumulative gain over the eight blocks at three points in each
+session (chips per hand, 95% interval in brackets). The checkpoints are descriptive and not adjusted
+for looking at three points.
 
 | Scripted player | 50 hands | 100 hands | 200 hands |
 | --- | ---: | ---: | ---: |
-| Always checks or calls | -1.907 [-30.203, +26.389] | +1.047 [-26.345, +28.439] | +2.833 [-18.561, +24.227] |
-| Folds to any voluntary bet or raise | +0.360 [+0.002, +0.718] | +0.383 [+0.158, +0.609] | +0.400 [+0.350, +0.450] |
-| Opens for about the pot whenever possible, calls raises | +3.147 [-17.061, +23.355] | +4.870 [-18.277, +28.017] | +10.372 [-14.919, +35.662] |
-| Standard-style value player | +0.787 [-0.331, +1.905] | +0.827 [+0.118, +1.536] | +0.495 [-1.860, +2.850] |
+| Always checks or calls | -1.985 [-9.341, +5.371] | -0.260 [-6.410, +5.890] | +1.566 [-2.528, +5.660] |
+| Folds to any voluntary bet or raise | +0.273 [+0.156, +0.389] | +0.349 [+0.280, +0.418] | +0.410 [+0.333, +0.487] |
+| Opens for about the pot whenever possible, calls raises | +0.658 [-6.494, +7.809] | +5.450 [-1.226, +12.126] | +8.421 [+2.344, +14.499] |
+| Standard-style value player | +1.107 [+0.258, +1.957] | +1.206 [+0.125, +2.288] | +0.599 [-0.355, +1.554] |
 
 Adaptive uses a prior of 40% folds and 45% leads, each with the weight of 12 observations.
 It adjusts the likelihood of bluffs in the learner’s range and the chance of being called.
