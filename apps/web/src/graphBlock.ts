@@ -156,10 +156,17 @@ export function readGraphBlock(src: string): GraphBlock | null {
     // The letters a line may use: its axes (x, y, z; or r, for a polar one, with theta), e, the name and variable of
     // "f(x) =", and letters given a value. Any other letter would be read as one more axis ("y = a*x^2" a surface over
     // x and a), which nobody asked for.
+    const integral = integralOf(line);
+    // An area under a curve: plain body in its one variable (or values given for letters) and numeric ends.
+    const areaBody = integral?.body.replace(/^\$+|\$+$/g, "").replace(/\s*d([a-z])$/, "") ?? "";
+    const areaFrom = integral?.from.replace(/^\$+|\$+$/g, "") ?? "";
+    const areaTo = integral?.to.replace(/^\$+|\$+$/g, "") ?? "";
+    const areaAllowed = !!integral && /^[a-z]$/.test(integral.variable) && plainEquation(areaBody) && end(areaFrom) !== null && end(areaTo) !== null;
     const polar = /^r\s*(?:\(\s*theta\s*\))?\s*=/.test(line);
     const named = /^([A-Za-z])\s*\(\s*([A-Za-z])\s*\)\s*=/.exec(line);
-    const letters = lettersOf(named ? line.slice(named[0].length) : line);
-    const own = (l: string) => l === "e" || l === named?.[2] || l === integralOf(line)?.variable || (polar ? l === "r" : /^[xyz]$/.test(l));
+    // For an integral, letters come from its integrand alone (not \mathrm{d} or bounds).
+    const letters = integral ? lettersOf(areaBody) : lettersOf(named ? line.slice(named[0].length) : line);
+    const own = (l: string) => l === "e" || l === named?.[2] || l === integral?.variable || (polar ? l === "r" : /^[xyz]$/.test(l));
     const free = letters.filter((l) => !own(l));
     let closed: Map<string, string> | null = new Map();
     for (const l of new Set(free)) {
@@ -170,19 +177,13 @@ export function readGraphBlock(src: string): GraphBlock | null {
       }
       closed.set(l, v);
     }
-    const integral = integralOf(line);
-    // An area under a curve: plain body in its one variable (or values given for letters) and numeric ends.
-    const areaBody = integral?.body.replace(/^\$+|\$+$/g, "").replace(/\s*d([a-z])$/, "") ?? "";
-    const areaFrom = integral?.from.replace(/^\$+|\$+$/g, "") ?? "";
-    const areaTo = integral?.to.replace(/^\$+|\$+$/g, "") ?? "";
-    const areaAllowed = !!integral && /^[a-z]$/.test(integral.variable) && plainEquation(areaBody) && end(areaFrom) !== null && end(areaTo) !== null;
     const usable = closed !== null && !(polar && letters.some((l) => /^[xyz]$/.test(l)));
     const lineOk = plainEquation(line) && !limitOf(line);
     if (usable && items.length < FUNCTIONS_MAX && tried < TRIED_MAX && performance.now() - started < READ_LIMIT.ms && (integral ? areaAllowed : lineOk)) {
       tried++;
       try {
         // Each letter's value written out in numbers: what a value is built on is taken where that value was written.
-        const readLine = integral ? `integral ${areaBody} from ${areaFrom} to ${areaTo}` : line;
+        const readLine = integral ? `integral ${areaBody} d${integral.variable} from ${areaFrom} to ${areaTo}` : line;
         parsed = readGraph([...[...closed!].map(([l, v]) => `${l} = ${v}`), readLine].join("\n"));
       } catch {
         // Not something that can be drawn.
@@ -204,7 +205,9 @@ export function readGraphBlock(src: string): GraphBlock | null {
   if (!ranged && kind === "plane") {
     const areas = same.map((i) => i.parsed.graph).filter((g): g is Extract<typeof g, { kind: "curve" }> & { area: NonNullable<Extract<typeof g, { kind: "curve" }>["area"]> } => g.kind === "curve" && !!g.area).map((g) => g.area);
     if (areas.length) {
-      const min = Math.min(...areas.map((a) => a.from)), max = Math.max(...areas.map((a) => a.to));
+      const bounds = areas.flatMap((a) => [a.from, a.to]);
+      const min = same.length === 1 ? Math.min(...bounds) : Math.min(range.min, ...bounds);
+      const max = same.length === 1 ? Math.max(...bounds) : Math.max(range.max, ...bounds);
       const pad = (max - min || 1) * 0.3;
       viewRange = { min: min - pad, max: max + pad };
     }

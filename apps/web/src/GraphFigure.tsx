@@ -83,7 +83,9 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
   const plot = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [drawnSpec, setDrawnSpec] = useState<GraphBlock | null>(null);
   // Light or dark: drawn again in the theme's colors when the computer changes over.
   const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
@@ -105,6 +107,11 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
   // Read when it is first in view too, in turn: reading works the lines out a little, and a text can hold many blocks.
   const [spec, setSpec] = useState<GraphBlock | null | undefined>(undefined);
   useEffect(() => {
+    setSpec(undefined);
+    setDrawnSpec(null);
+    setSavedNote(null);
+    setSaveError(false);
+    setFailed(false);
     if (!seen) return;
     let live = true;
     inTurn(() => {
@@ -113,7 +120,7 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
     return () => {
       live = false;
     };
-  }, [block, seen]);
+  }, [block, read, seen]);
   // A picture in space counts against the few a browser keeps, from when it is first drawn until it goes.
   const counted = useRef(false);
   useEffect(
@@ -160,6 +167,7 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
         if (state.over) return void fail();
         try {
           await P.react(el, data, layout, graphModebarConfig(spec.title));
+          if (live) setDrawnSpec(spec);
         } catch {
           if (live) fail();
         }
@@ -179,16 +187,19 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
 
   if (spec === null || failed) return <pre><code>{block}</code></pre>;
   const fileName = graphFileName(spec?.title) + ".png";
+  const isDrawn = !!spec && drawnSpec === spec;
   const savePicture = async () => {
     const el = plot.current;
-    if (!el || saving || !plotly) return;
+    if (!el || saving || !isDrawn || !plotly) return;
     setSaving(true);
+    setSaveError(false);
+    setSavedNote(null);
     try {
       const P = await plotly;
-      await P.downloadImage(el, { format: "png", filename: graphFileName(spec?.title), width: 1200, height: 800 });
+      await P.downloadImage(el, { format: "png", filename: graphFileName(spec.title), width: 1200, height: 800 });
       setSavedNote(fileName);
     } catch {
-      setSavedNote(null);
+      setSaveError(true);
     } finally {
       setSaving(false);
     }
@@ -197,8 +208,8 @@ export default function GraphFigure({ block, read = readGraphBlock }: {
     <figure className="graph-figure" data-kind={spec?.kind ?? "plane"}>
       <div ref={plot} className="graph-figure-plot" role="img" aria-label={spec ? `Graph of ${spec.items.map((i) => i.text).join("; ")}` : "Graph"} />
       <div className="graph-figure-tools">
-        <button type="button" className="btn ghost small" disabled={!spec || saving} onClick={() => void savePicture()}>{saving ? "Saving…" : "Save PNG"}</button>
-        <span className="hint" role="status">{savedNote ? `Saved ${savedNote} in your Downloads folder.` : "The camera in the top-right corner (or Save PNG) downloads into your Downloads folder."}</span>
+        <button type="button" className="btn ghost small" disabled={!isDrawn || saving} onClick={() => void savePicture()}>{saving ? "Preparing…" : "Save PNG"}</button>
+        <span className="hint" role="status">{saveError ? "Couldn't download the PNG. Try the camera in the top-right corner." : savedNote ? `Downloading ${savedNote} to your Downloads folder.` : "The camera in the top-right corner (or Save PNG) downloads into your Downloads folder."}</span>
       </div>
       {spec && <GraphCaption spec={spec} />}
     </figure>

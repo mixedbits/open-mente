@@ -148,6 +148,28 @@ describe("integrals and areas under curves in a graph block", () => {
     const tex = readGraphBlock("\\int_{0}^{1} x^2 \\, dx");
     expect(tex?.items).toHaveLength(1);
   });
+  it("takes other integration variables and \\mathrm{d}x typesetting", () => {
+    for (const [line, kind] of [["integral t^2 dt from 0 to 1", "t"], ["integral y^2 dy from 0 to 1", "y"], ["integral r^2 dr from 0 to 1", "r"]] as const) {
+      const c = readGraphBlock(line)!.items[0]!.parsed.graph;
+      if (c.kind !== "curve") throw new Error("expected a curve");
+      expect(c.x).toBe(kind);
+      expect(c.area!.value).toBeCloseTo(1 / 3, 4);
+    }
+    const tex = readGraphBlock("\\int_{0}^{1} x^2 \\mathrm{d}x")!.items[0]!.parsed.graph;
+    if (tex.kind !== "curve") throw new Error("expected a curve");
+    expect(tex.area!.value).toBeCloseTo(1 / 3, 4);
+  });
+  it("widens the default view for a mixed block, frames a lone area, and integrates away from the default view", () => {
+    const mixed = readGraphBlock("integral x^2 from 0.1 to 0.2\ny = x^2")!;
+    expect(mixed.range.min).toBeLessThan(-10);
+    expect(mixed.range.max).toBeGreaterThan(10);
+    const far = readGraphBlock("integral sqrt(x - 20) from 20 to 25")!;
+    const c = far.items[0]!.parsed.graph;
+    if (c.kind !== "curve") throw new Error("expected a curve");
+    expect(c.area!.value).toBeGreaterThan(0);
+    expect(far.range.min).toBeLessThan(20);
+    expect(far.range.max).toBeGreaterThan(25);
+  });
   it("refuses an area with no value for a letter, non-numeric ends, or a long power", () => {
     expect(readGraphBlock("integral k*x from 0 to 1")).toBeNull();
     expect(readGraphBlock("integral x^2 from zero to one")).toBeNull();

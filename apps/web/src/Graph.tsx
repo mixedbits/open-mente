@@ -32,7 +32,7 @@ type PlotElement = HTMLDivElement & {
   layout?: { xaxis?: { range?: [number, number] }; yaxis?: { range?: [number, number] } };
 };
 /** What the plot is given besides its data and layout. Scrolling (or a trackpad's pinch) zooms (GC2). */
-const CONFIG = { ...graphModebarConfig(), modeBarButtonsToRemove: ["sendDataToCloud", "editInChartStudio", "lasso2d", "select2d"] };
+const CONFIG = { ...graphModebarConfig(undefined, { scrollZoom: true }), displayModeBar: "hover" as const };
 /** How long working out one drawing may take, and reading its key points (GC7): past it, it stops with a message. */
 const DRAW_MS = 3000;
 const POINTS_MS = 1000;

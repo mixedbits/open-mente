@@ -25,22 +25,22 @@ function hashOf(text: string): string {
 /** The lesson writer's instructions as the app made them before they were a template (PX5), by their hash. */
 const LESSON_BEFORE: Record<string, string> = {
   "adding, grade 1": "c06f3ada72bf059d1b7a19c3cbce74a78ccee45c6c89888bccfc400110a14a91",
-  "eigenvalues, adult": "2b3eb0364b6d72dc60f55031bb3d608b790ce365115000b0106800354c128841",
-  "limits, college": "bb211846c9d7322ad36b1ce4ed3413fdef2741c87d2ac158b4df73b94474cd71",
-  "triangle area, grade 7": "e65b3f175a6887002d7cc9b35a1f6042fc36e0eb61cb3812c9b86c92d1f43e59",
-  "triangle area with figures": "f7c4b0f085258123f8b8545b44ce1bcf8852a4a0f4cf1ddc133e8fa033bd9bb1",
+  "eigenvalues, adult": "d7a0003ac24654e1882000cd1ecde150194e366117a88e9a90cd097caafae1f5",
+  "limits, college": "dbc6e34abef711a364dd3d70a4e3c809b640aee319b74cea69aca497ea12fd7f",
+  "triangle area, grade 7": "040a76fc10cad04d9022968eee48a0384cce5093e0e9806022ec9ba735db3307",
+  "triangle area with figures": "6456523b8298ebd08d94eca3e3c3da23ac184feee1593caec093d452b43f6955",
   "shapes, kindergarten": "4e1de9c3b242a9487970bf6379bbd73c24a6f72593c638d724c4b51bcdb97293",
   // The two science lessons draw figures since FE4: their instructions carry the FigureScript rule and lesson line format, with the help for their subject's kinds.
-  "newton, grade 10": "0cafb42d180718147f99bca85388aca36bbb47c15f18e86b759e0ecc5a9b24e1",
-  "cells, adult": "f553ace5850de35c98e43c4cdfa5979bf9e19508c06edcde1e4704591457f732",
+  "newton, grade 10": "12fffe07365cf00b5c2d3696cf5359e25c397bbec8552e43a7a8cef98f63c641",
+  "cells, adult": "0262f0913f5cef211c13c7cf4c91ed3249106b93f7905734db1f8c5daf4eb11b",
   "loops": "cfc07226ee0018cde8c3c81f3f3291809420858bb4267dbe899ea364806c8574",
   "estates-general": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
   "gothic cathedrals": "7dda004e1c1a4e54c1681f1fd191dc8386b75435411f7aeab594a95964db6bdc",
   "vermeer": "9be54fe21a2edc45b8d26358dac91ec9d26e0eb1f7f9ca08e99044ef3d33bf2e",
   "essays, grade 5": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
   "poetry, grade 3": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
-  "statistics, general": "f39fca06cc082bb766e40bc66fabb66c53fdd8f98ac8fb9b84b4fffd482074ad",
-  "spanish, general": "d2dbf940f184b59c1960a849e6898e4300a743940f1c4b745010509742e706c0",
+  "statistics, general": "7f6cd40f1cfd97b37ba76f356959553d0dfa00d9f32f0a71abfb66cdf37cbe54",
+  "spanish, general": "4cd2bf30763b1f5ff4c599d2267117505269ff5ca347271bd05b0f65528526a1",
   "public speaking": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
 };
 

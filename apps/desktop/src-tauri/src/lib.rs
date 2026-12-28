@@ -122,11 +122,6 @@ pub fn stays_in_app(url: &Url, app_page: Option<&Url>) -> bool {
     is_splash(url) || the_apps_page || matches!(url.scheme(), "about" | "blob" | "data")
 }
 
-/// The main window, made here (not from the config alone) so that a link meant for a new window
-/// ("Open the original", a resource's page, where to get an API key) opens in the learner's
-/// browser. The web view opens no windows of its own, so without this such a link does nothing.
-/// The page asks with `window.open` (`links.ts` in the web app): a click on the link itself never
-/// gets here, because the shell plugin's page script cancels it.
 /// Downloads the app's own page makes (a saved graph's PNG, a PDF) are kept in the system Downloads folder
 /// (Wry's default destination, with a numbered name when one is already there). Without a download handler
 /// Wry cancels them on macOS, even though the plot says "download succeeded".
@@ -134,6 +129,11 @@ pub fn is_download_allowed(url: &Url) -> bool {
     matches!(url.scheme(), "blob" | "data")
 }
 
+/// The main window, made here (not from the config alone) so that a link meant for a new window
+/// ("Open the original", a resource's page, where to get an API key) opens in the learner's
+/// browser. The web view opens no windows of its own, so without this such a link does nothing.
+/// The page asks with `window.open` (`links.ts` in the web app): a click on the link itself never
+/// gets here, because the shell plugin's page script cancels it.
 fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").expect("the main window is configured");
     let opener = app.clone();

@@ -10,13 +10,14 @@ export function graphFileName(title?: string | null): string {
 }
 
 /** Mode bar config for a graph: camera PNG into Downloads, zoom/pan, and standard plot tools. */
-export function graphModebarConfig(title?: string | null): Record<string, unknown> {
+export function graphModebarConfig(title?: string | null, { scrollZoom = false }: { scrollZoom?: boolean } = {}): Record<string, unknown> {
   return {
     displayModeBar: true,
     displaylogo: false,
+    showSendToCloud: false,
     responsive: true,
-    scrollZoom: true,
+    scrollZoom,
     toImageButtonOptions: { format: "png", filename: graphFileName(title), width: 1200, height: 800 },
-    modeBarButtonsToRemove: ["sendDataToCloud", "editInChartStudio", "lasso2d", "select2d"],
+    modeBarButtonsToRemove: ["sendChartToCloud", "lasso2d", "select2d"],
   };
 }

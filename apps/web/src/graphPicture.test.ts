@@ -13,13 +13,17 @@ describe("saving a graph picture into Downloads", () => {
     const cfg = graphModebarConfig("Integral of x^2") as {
       displayModeBar: boolean;
       displaylogo: boolean;
+      showSendToCloud: boolean;
+      scrollZoom: boolean;
       toImageButtonOptions: { format: string; filename: string };
       modeBarButtonsToRemove: string[];
     };
     expect(cfg.displayModeBar).toBe(true);
     expect(cfg.displaylogo).toBe(false);
+    expect(cfg.showSendToCloud).toBe(false);
+    expect(cfg.scrollZoom).toBe(false);
     expect(cfg.toImageButtonOptions).toMatchObject({ format: "png", filename: "openmente-graph-integral-of-x-2" });
     expect(cfg.modeBarButtonsToRemove).not.toContain("toImage");
-    expect(cfg.modeBarButtonsToRemove).toContain("sendDataToCloud");
+    expect(cfg.modeBarButtonsToRemove).toContain("sendChartToCloud");
   });
 });
