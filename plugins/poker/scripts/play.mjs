@@ -207,6 +207,7 @@ try {
   // The other games, a hand of each: what is unseen stays unseen, and it all fits.
   await page.locator("iframe").evaluate((el) => (el.width = "300"));
   for (const [id, title] of [["omaha", "Omaha"], ["omaha8", "Omaha Hi/Lo"], ["stud", "Seven-Card Stud"], ["stud8", "Seven-Card Stud Hi/Lo"], ["27", "2–7 Triple Draw"]]) {
+    if (id === "27") await page.emulateMedia({ reducedMotion: "no-preference" });
     await frame.getByRole("combobox", { name: /^(Game|Next hand)$/ }).selectOption(title);
     await page.waitForFunction((id) => events.filter((e) => e.type === "keep").at(-1).state.game.game === id, id);
     await ready();
@@ -223,7 +224,6 @@ try {
       const cards = frame.locator(".cards button");
       if (await cards.count()) {
         assert(!(await frame.evaluate(() => document.activeElement.textContent === "Stand pat")));
-        if (id === "27") await page.emulateMedia({ reducedMotion: "no-preference" });
         const tableCards = frame.locator('svg [data-k="seat0cards"] > g > g');
         assert.equal(await tableCards.count(), 5);
         await tableCards.nth(0).click();
@@ -232,12 +232,11 @@ try {
         assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 -26/);
         if (id === "27") {
           const live = await page.evaluate(() => [...events].reverse().find((e) => e.type === "tell" && e.data?.live)?.data.live);
-          if (live) {
-            await page.evaluate((at) => frames[0].postMessage({ om: "widget", type: "told", data: { show: ["You", "pot"], at } }, "*"), live);
-            await page.waitForTimeout(60);
-            assert.equal(await tableCards.nth(0).getAttribute("aria-pressed"), "true");
-            assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 -26/);
-          }
+          assert(live, "the open practice table announced its position");
+          await page.evaluate((at) => frames[0].postMessage({ om: "widget", type: "told", data: { show: ["You", "pot"], at } }, "*"), live);
+          await page.waitForTimeout(60);
+          assert.equal(await tableCards.nth(0).getAttribute("aria-pressed"), "true");
+          assert.match(await tableCards.nth(0).getAttribute("transform"), /^translate\(0 -26/);
         }
         await tableCards.nth(0).click();
         await page.waitForTimeout(220);
@@ -253,13 +252,13 @@ try {
         assert.match(save.state.game.deal.log.findLast((move) => /^d/.test(move)), /^d/);
         await frame.locator(".draw-news").waitFor();
         assert.match(await frame.locator(".draw-news").textContent(), /^The opponent (?:drew \d+ cards?|stood pat)\.$/);
-        if (id === "27") await page.emulateMedia({ reducedMotion: "reduce" });
         isDrawn = true;
       } else await press(/^Call|^Check/);
     }
     assert.equal(await has("Next hand"), 1, title);
     assert.equal(isDrawn, id === "27");
     await picture(id + "-end");
+    if (id === "27") await page.emulateMedia({ reducedMotion: "reduce" });
   }
   await frame.getByRole("combobox", { name: /^(Game|Next hand)$/ }).selectOption("Texas Hold’em");
   await ready();

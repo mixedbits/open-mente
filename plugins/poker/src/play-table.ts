@@ -137,6 +137,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
   aloud.setAttribute("aria-live", "polite");
   const tally = made("small");
   const newsLine = made("p", "draw-news");
+  newsLine.setAttribute("aria-live", "polite");
   newsLine.hidden = true;
   state.append(status, tally);
   const controls = made("div");
@@ -440,7 +441,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     status.textContent = question;
     const chosen = new Set<number>();
     let isLeaving = false;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
     let cardEls: SVGGElement[] = [];
     let states: { base: string; y: number; opacity: number; raf: number }[] = [];
     const face = (card: string) => card[0]! + SUITS[card[1]!]!;
@@ -457,7 +458,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       const st = states[index];
       if (!st || !cardEls[index]) return Promise.resolve();
       if (st.raf) cancelAnimationFrame(st.raf);
-      if (still || duration <= 0) {
+      if (isStill() || duration <= 0) {
         st.y = y; st.opacity = opacity; apply(index); return Promise.resolve();
       }
       const fromY = st.y, fromOpacity = st.opacity, started = performance.now();
