@@ -359,6 +359,7 @@ export function play(draft: Draft) {
     waiting,
     board,
     stacks,
+    paid: [...paid],
     antes,
     folded,
     awards,

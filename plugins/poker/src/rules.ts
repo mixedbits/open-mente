@@ -14,6 +14,10 @@ export interface Deal {
   start?: Start;
   /** What it is played for; the usual sizes without it. */
   stakes?: Stakes;
+  /** Three-handed Hold'em practice only: three seats, with `cards` as You, Opp1, Opp2, then the board. */
+  players?: 3;
+  /** Three-handed Hold'em practice only: the logical seat with the button (0 You, 1 Opp1, 2 Opp2). */
+  button?: 0 | 1 | 2;
 }
 export interface Start {
   street: number;
@@ -111,6 +115,7 @@ const bringsIn = ([[you], [them]]: State["up"]): Seat => (height(you!) < height(
 
 /** Plays a deal through; undefined when a move in it couldn't be made. */
 export function played(deal: Deal): State | undefined {
+  if (deal.players === 3) return undefined;
   const { game, isButton, cards, log, start, stakes } = deal;
   const { stack, forced, bets } = sizesOf(game, stakes);
   const button: Seat = isButton ? 0 : 1;

@@ -193,7 +193,7 @@ try {
   // The other games, a hand of each: what is unseen stays unseen, and it all fits.
   await page.locator("iframe").evaluate((el) => (el.width = "300"));
   for (const [id, title] of [["omaha", "Omaha"], ["omaha8", "Omaha Hi/Lo"], ["stud", "Seven-Card Stud"], ["stud8", "Seven-Card Stud Hi/Lo"], ["27", "2–7 Triple Draw"]]) {
-    await frame.getByRole("combobox").selectOption(title);
+    await frame.getByRole("combobox", { name: /^(Game|Next hand)$/ }).selectOption(title);
     await page.waitForFunction((id) => events.filter((e) => e.type === "keep").at(-1).state.game.game === id, id);
     await ready();
     while ((await saves()).at(-1).state.game.deal.game !== id) await press((await has("Next hand")) ? "Next hand" : (await has("Fold")) ? "Fold" : /^Check|^Call/);
@@ -224,8 +224,66 @@ try {
     assert.equal(isDrawn, id === "27");
     await picture(id + "-end");
   }
-  await frame.getByRole("combobox").selectOption("Texas Hold’em");
+  await frame.getByRole("combobox", { name: /^(Game|Next hand)$/ }).selectOption("Texas Hold’em");
   await ready();
+
+  // Three-handed Hold'em: two hidden opponents, hidden cards, the GTO setting unavailable, and back to two.
+  const players = frame.getByRole("combobox", { name: "Players" });
+  assert.equal(await players.locator("option:checked").textContent(), "2 players");
+  const beforeThree = (await saves()).length;
+  await players.selectOption("3 players");
+  await page.waitForFunction((n) => events.filter((e) => e.type === "keep").length > n, beforeThree);
+  await ready();
+  let threeSave = (await saves()).at(-1);
+  assert.equal(threeSave.state.game.deal.players, 3);
+  assert.equal(threeSave.state.game.deal.button, 0);
+  assert.match(await label(), /You \(dealer\), 200 chips, [2-9TJQKA][cdhs] [2-9TJQKA][cdhs].*Opp1, 199 chips, \?\? \?\?.*Opp2, 198 chips, \?\? \?\?/);
+  for (const card of threeSave.state.game.deal.cards.slice(2, 6)) {
+    assert(!names(await label(), card) && !names(threeSave.words.split("Last hands")[0].replace(/hand: [^|\s]+/g, ""), card), card);
+  }
+  assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+  await frame.locator(".opponent summary").click();
+  assert.equal(await frame.getByRole("radio", { name: "GTO study" }).isDisabled(), true);
+  assert.equal(await frame.getByRole("radio", { name: "Standard" }).isDisabled(), false);
+  await frame.locator(".opponent summary").click();
+  // Play the hand out, then the next hand moves the button to Opp1.
+  for (let moves = 0; !(await has("Next hand")) && moves < 30; moves++) {
+    assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+    threeSave = await press((await has("Fold")) ? "Fold" : /^(?:Call|Check)/);
+  }
+  assert.equal(await has("Next hand"), 1);
+  assert(threeSave.state.game.hands >= 1);
+  // The completed three-handed hand replays from Hands with the right seats.
+  const hands3 = frame.getByRole("button", { name: "Hands", exact: true });
+  if ((await hands3.getAttribute("aria-expanded")) === "false") await hands3.click();
+  await frame.locator(".panel li").first().waitFor();
+  assert.match(await frame.locator(".panel li").first().textContent(), /Three-handed Hold’em/);
+  await frame.locator(".panel li").first().getByRole("button").click();
+  await frame.getByRole("slider", { name: "Hand step" }).press("End");
+  assert.match(await frame.locator(".status").textContent(), /Pot 0/);
+  assert.match(await label(), /(?:You|Opp1|Opp2) \(dealer\)/);
+  await frame.getByRole("button", { name: "Back to the table" }).click();
+  await ready();
+  const backHands = frame.getByRole("button", { name: "Hands", exact: true });
+  if ((await backHands.getAttribute("aria-expanded")) === "true") await backHands.click();
+  const threeKept = threeSave.state;
+  threeSave = await press("Next hand");
+  assert.equal(threeSave.state.game.deal.players, 3);
+  assert.equal(threeSave.state.game.deal.button, 1);
+  assert.match(await label(), /Opp1 \(dealer\)/);
+  assert.match(await label(), /Opp2, .*You, /);
+  // Opened again, the same three-handed hand comes back.
+  await show({ kept: { state: threeKept }, dark: false });
+  await ready();
+  assert.match(await frame.locator(".state").textContent(), /Your move|You (win|lose)|Opp1/);
+  await frame.getByRole("combobox", { name: "Players" }).selectOption("2 players");
+  await page.waitForFunction(() => {
+    const g = events.filter((e) => e.type === "keep").at(-1)?.state?.game;
+    return g && g.deal.players === undefined && g.players === undefined;
+  });
+  await ready();
+  assert.equal(await frame.getByRole("combobox", { name: "Players" }).locator("option:checked").textContent(), "2 players");
+  assert.equal(await frame.getByRole("combobox", { name: "Players" }).count(), 1);
 
   // A lesson's hand is played on from where it can be, and gone back to at the same step.
   const lesson = 'kind: poker.table\ntitle: Three to the flop\nseat A 100 AsKd\nseat B 60\nseat C 150 7h7d\nstreet pre "B:p1 C:p2 A:r6 B:c C:c"\nstreet flop "B:k C:k A:b9 B:f C:r30" cards=Kc7s2d';
