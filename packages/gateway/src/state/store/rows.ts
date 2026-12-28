@@ -113,6 +113,7 @@ export interface GoalRow {
   created_at: string;
   updated_at: string;
   parent_goal_id: string | null;
+  folder_id: string | null;
   parent_concept_id: string | null;
   context: string | null;
   space: number | null;
@@ -142,6 +143,7 @@ export const toGoal = (r: GoalRow): Goal => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   parentGoalId: r.parent_goal_id ?? null,
+  ...(r.folder_id ? { folderId: r.folder_id } : {}),
   parentConceptId: r.parent_concept_id ?? null,
   context: r.context ?? null,
   space: !!r.space,

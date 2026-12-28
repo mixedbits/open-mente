@@ -1639,4 +1639,19 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE library_sources ADD COLUMN tutor_reads_whole INTEGER NOT NULL DEFAULT 0;
   `,
+  // Navigation only. Existing goals start unfiled and deleting a folder preserves its goals.
+  `
+  CREATE TABLE goal_folders (
+    id TEXT PRIMARY KEY,
+    learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    UNIQUE (learner_id, name_key)
+  );
+  ALTER TABLE goals ADD COLUMN folder_id TEXT REFERENCES goal_folders(id) ON DELETE SET NULL;
+  CREATE INDEX goals_folder ON goals(folder_id);
+  CREATE TRIGGER unfile_moved_goal AFTER UPDATE OF parent_goal_id, space, learner_id ON goals
+    WHEN NEW.folder_id IS NOT NULL AND (NEW.parent_goal_id IS NOT NULL OR NEW.space OR NEW.learner_id IS NOT OLD.learner_id)
+    BEGIN UPDATE goals SET folder_id = NULL WHERE id = NEW.id; END;
+  `,
 ];
