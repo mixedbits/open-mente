@@ -40,7 +40,7 @@ export function placeOf(seat: number, count: number, game?: Built): string {
 const mostFor = (game: Built) => (isStud(game) || game === "27" ? 8 : MOST_PLAYERS);
 function cardSpans(text: string): HTMLElement[] {
   return (text.match(/../g) ?? []).map((card) =>
-    made("span", `card${card !== "??" && /[dh]/.test(card[1]!) ? " red" : ""}`, card === "??" ? "??" : card[0]! + SUITS[card[1]!]! + " "),
+    made("span", `card${card !== "??" && /[dh]/.test(card[1]!) ? " red" : ""}`, card === "??" ? "?? " : card[0]! + SUITS[card[1]!]! + " "),
   );
 }
 const fresh = (): Draft => ({ title: "", game: "holdem", seats: ["P1", "P2"].map((name) => ({ name, stack: 20_000 })), blinds: [100, 200], ante: 0, log: [] });
@@ -201,7 +201,7 @@ export function buildTable(
     }
     let unknown: HTMLButtonElement | undefined;
     const syncUnknown = () => { if (unknown) unknown.disabled = !canUnknown(); };
-    if (allowUnknown) {
+    if (typeof allowUnknown === "boolean" ? allowUnknown : allowUnknown([])) {
       unknown = made("button", "", "??");
       unknown.type = "button";
       unknown.setAttribute("aria-label", "Unknown card");
