@@ -1,4 +1,5 @@
 import { deck } from "./equity.ts";
+import { multiway } from "./multiway.ts";
 import { categoryOf, legal, played, type Start } from "./rules.ts";
 import { spotAt, type Spot } from "./spot.ts";
 import { handView, readTable } from "./table.ts";
@@ -57,7 +58,8 @@ export function decision(block: string, step: number) {
   const table = readTable(block);
   if (table.drill) return null;
   const { hand } = table;
-  const view = handView(hand, step === -1 ? hand.frames.length - 1 : step);
+  const index = step === -1 ? hand.frames.length - 1 : step;
+  const view = handView(hand, index);
   const seats = view.seats.map((seat) => {
     const known = seat.cards.length && ![...seat.cards, ...view.board].includes("??");
     const ready = !view.game.startsWith("omaha") || view.board.length >= 3;
@@ -65,6 +67,10 @@ export function decision(block: string, step: number) {
     return made ? { ...seat, made } : seat;
   });
   const result = { ...view, seats };
+  if (seats.length > 2) {
+    const facts = multiway(hand, index);
+    return facts ? { ...result, multiway: facts } : result;
+  }
   const spot = seats.length === 2 && spotAt(hand, view.step, true);
   if (!spot) return result;
   const { start, names } = spot;
