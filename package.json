@@ -15,6 +15,7 @@
     "test": "pnpm -r test",
     "eval:planner": "pnpm --filter @openmente/gateway eval:planner",
     "eval:math": "pnpm --filter @openmente/gateway eval:math",
+    "eval:injection": "pnpm --filter @openmente/gateway eval:injection",
     "e2e": "node --env-file-if-exists=.env.local e2e/run.ts",
     "pr:screenshots": "node e2e/attach.ts",
     "licenses:generate": "node scripts/licenses/third-party.mjs"
