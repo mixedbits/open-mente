@@ -4,30 +4,38 @@ import { lastStreet, sizesOf } from "./games.ts";
 import { tendencies, type Level, type Reads } from "./levels.ts";
 import { categoryOf, rankOf, type Deal, type Legal } from "./rules.ts";
 
-/** Three-handed Texas Hold'em practice: logical seats are You, Opp1 and Opp2. */
-export type MultiSeat = 0 | 1 | 2;
+/** Multiway Texas Hold'em practice: logical seats are You, then Opp1 to Opp5. */
+export type MultiSeat = 0 | 1 | 2 | 3 | 4 | 5;
+export type MultiCount = 3 | 4 | 5 | 6;
+export const MIN_MULTI_PLAYERS = 3;
+export const MAX_MULTI_PLAYERS = 6;
+export const isMultiCount = (value: unknown): value is MultiCount =>
+  typeof value === "number" && Number.isInteger(value) && value >= MIN_MULTI_PLAYERS && value <= MAX_MULTI_PLAYERS;
 export type MultiDeal = Deal & {
   game: "holdem";
-  players: 3;
+  players: MultiCount;
   button: MultiSeat;
   /** Starting chips by logical seat; the usual stack for each when left out. */
-  stacks?: [number, number, number];
+  stacks?: number[];
 };
-export const MULTI_NAMES = ["You", "Opp1", "Opp2"] as const;
-/** Each player's two cards, then the five board cards. */
-export const MULTI_CARDS = 11;
+export const multiNames = (players: number): string[] => ["You", ...Array.from({ length: players - 1 }, (_, i) => `Opp${i + 1}`)];
+export const multiCards = (players: number) => players * 2 + 5;
 
-export const isMultiDeal = (deal: Deal): deal is MultiDeal => deal.players === 3;
-const draftSeat = (deal: MultiDeal, logical: MultiSeat) => (logical - deal.button + 3) % 3;
-const logicalSeat = (deal: MultiDeal, seat: number): MultiSeat => ((deal.button + seat) % 3) as MultiSeat;
+export const isMultiDeal = (deal: Deal): deal is MultiDeal =>
+  typeof deal.players === "number" && isMultiCount(deal.players) && typeof deal.button === "number";
+const draftSeat = (deal: MultiDeal, logical: number) =>
+  (((logical - deal.button) % deal.players) + deal.players) % deal.players;
+const logicalSeat = (deal: MultiDeal, seat: number): MultiSeat => ((deal.button + seat) % deal.players) as MultiSeat;
+const seatsOf = (players: number): MultiSeat[] => Array.from({ length: players }, (_, i) => i as MultiSeat);
 
 /** A draft for the builder's rules, whose seats run from the button on. */
 function draftOf(deal: MultiDeal): Draft {
   const { stack, forced } = sizesOf("holdem", deal.stakes);
-  const seats = ([0, 1, 2] as const).map((offset) => {
-    const seat = ((deal.button + offset) % 3) as MultiSeat;
+  const names = multiNames(deal.players);
+  const seats = seatsOf(deal.players).map((offset) => {
+    const seat = ((deal.button + offset) % deal.players) as MultiSeat;
     return {
-      name: MULTI_NAMES[seat],
+      name: names[seat]!,
       stack: deal.stacks?.[seat] ?? stack,
       cards: deal.cards.slice(seat * 2, seat * 2 + 2).join(""),
     };
@@ -63,6 +71,12 @@ export interface MultiState {
 
 /** Replays the stored actions with boards dealt from the stored cards; undefined if any move is illegal. */
 export function multiState(deal: MultiDeal): MultiState | undefined {
+  if (!isMultiDeal(deal) || deal.game !== "holdem") return undefined;
+  const count = deal.players;
+  if (deal.button !== undefined && !seatsOf(count).includes(deal.button)) return undefined;
+  if (deal.cards.length !== multiCards(count)) return undefined;
+  if (deal.stacks !== undefined && (deal.stacks.length !== count || deal.stacks.some((chips) => !Number.isInteger(chips) || chips <= 0)))
+    return undefined;
   const draft = draftOf(deal);
   const actions: MultiAction[] = [];
   let boardUsed = 0;
@@ -70,10 +84,10 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
     let res = play(draft);
     if (res.log.length !== draft.log.length) return undefined;
     while (res.next.does === "board") {
-      const count = res.next.count;
-      const cards = deal.cards.slice(6 + boardUsed, 6 + boardUsed + count);
-      if (cards.length !== count) return undefined;
-      boardUsed += count;
+      const dealCount = res.next.count;
+      const cards = deal.cards.slice(2 * deal.players + boardUsed, 2 * deal.players + boardUsed + dealCount);
+      if (cards.length !== dealCount) return undefined;
+      boardUsed += dealCount;
       draft.log.push("=" + cards.join(""));
       res = play(draft);
       if (res.log.length !== draft.log.length) return undefined;
@@ -103,7 +117,7 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
   const next = res.next;
   const folded = new Set<MultiSeat>();
   for (const seat of res.folded) folded.add(logicalSeat(deal, seat));
-  const liveOpponents = ([1, 2] as const).filter((seat) => !folded.has(seat)).length;
+  const liveOpponents = seatsOf(count).filter((seat) => seat !== 0 && !folded.has(seat)).length;
   const { stack } = sizesOf("holdem", deal.stakes);
   const start = deal.stacks?.[0] ?? stack;
   const can: Legal | undefined =
@@ -135,6 +149,44 @@ export function multiHand(deal: MultiDeal, seat: MultiSeat): string[] {
   return deal.cards.slice(seat * 2, seat * 2 + 2);
 }
 
+/** The table draws at most 40 steps, counting the opening frame, street rows, actions and showdown. */
+export const TABLE_STEPS = 40;
+
+/**
+ * Steps the table will have if nobody bets or raises again: the moves so far, everyone still to act
+ * calling or checking, each later street checked around, and a showdown with as many awards as a
+ * split pot could need. A hand that stays within this budget always fits the table.
+ */
+export function multiProjectedSteps(info: MultiState): number {
+  if (info.done) return multiTable(info.deal, info)?.steps ?? Infinity;
+  const { res, draft } = info;
+  const currentStreet = Math.max(0, res.words.length - 1);
+  const moves = res.words.reduce((sum, words) => sum + words.length, 0);
+  const waiting = res.next.does === "move" ? res.waiting.length : 0;
+  const active = draft.seats.map((_, i) => i).filter((i) => !res.folded.has(i));
+  const top = Math.max(0, ...res.paid);
+  const final = active.map((i) => {
+    const left = res.stacks[i] ?? 0;
+    const call = Math.min(left, Math.max(0, top - (res.paid[i] ?? 0)));
+    const remaining = left - call;
+    return { remaining, own: draft.seats[i]!.stack - remaining };
+  });
+  const levels = [...new Set(final.map(({ own }) => own))].sort((a, b) => a - b);
+  const awards = Math.max(1, levels.reduce((sum, level) => sum + final.filter(({ own }) => own >= level).length, 0));
+  const chipsPlayers = final.filter(({ remaining }) => remaining > 0).length;
+  const futureStreets = Math.max(0, lastStreet("holdem") - currentStreet);
+  const futureMoves = chipsPlayers >= 2 ? chipsPlayers * futureStreets : 0;
+  // Four street rows and a showdown frame (with its awards) once the hand reaches the river.
+  return 1 + 4 + moves + waiting + futureMoves + (active.length >= 2 ? 1 + awards : awards);
+}
+
+/** Whether a move can be made and the rest of the hand checked and called within the table's 40 steps. */
+export function multiFits(deal: MultiDeal, action: string): boolean {
+  const next = { ...deal, log: [...deal.log, action] } as MultiDeal;
+  const info = multiState(next);
+  return !!info && multiProjectedSteps(info) <= TABLE_STEPS;
+}
+
 /** The public information an opponent sees, plus its own cards. Never another hand or a card still to come. */
 export interface MultiView {
   seat: MultiSeat;
@@ -158,7 +210,7 @@ export function multiView(info: MultiState, seat: MultiSeat): MultiView | undefi
   const words = res.words.at(-1) ?? [];
   const aggressive = (seatIndex: number) =>
     words.filter(([who, word]) => who === seatIndex && /^[br]/.test(word)).length;
-  const liveOpponents = ([0, 1, 2] as const).filter((other) => other !== seat && !info.folded.has(other)).length;
+  const liveOpponents = seatsOf(deal.players).filter((other) => other !== seat && !info.folded.has(other)).length;
   return {
     seat,
     hand: multiHand(deal, seat),
@@ -177,7 +229,7 @@ export function multiView(info: MultiState, seat: MultiSeat): MultiView | undefi
 
 /** A player's share of the pot against the other hands still in, treating them as unknown and uniform. */
 export function multiShare(hand: readonly string[], board: readonly string[], opponents: number, rounds = 320): number {
-  const count = Math.max(1, Math.min(2, opponents));
+  const count = Math.max(1, Math.min(MAX_MULTI_PLAYERS - 1, opponents));
   const known = new Set([...hand, ...board]);
   const pool = deck.filter((card) => !known.has(card));
   const need = Math.max(0, 5 - board.length) + 2 * count;
@@ -218,7 +270,7 @@ export interface MultiChoice {
   calm?: boolean;
 }
 
-/** A practice opponent's move for one of the two other seats. Only its own cards and public play are passed in. */
+/** A practice opponent's move for one of the other seats. Only its own cards and public play are passed in. */
 export function multiDecide(view: MultiView, random: () => number, { level = "standard", reads, calm = false }: MultiChoice = {}): string {
   const { hand, board, street, pot, call, raise, top, liveOpponents, raisesThisStreet, ownRaisesThisStreet, isRiver } = view;
   const others = Math.max(1, liveOpponents);
@@ -229,7 +281,8 @@ export function multiDecide(view: MultiView, random: () => number, { level = "st
   const { folding, aggression } = read;
   const cap = level === "beginner" ? 1 : 2;
   const canRaise = !!raise && !calm && ownRaisesThisStreet < cap && raisesThisStreet < 5;
-  const strong = fair + (others >= 2 ? 0.18 : 0.13) - 0.09 * aggression;
+  const boost = others === 1 ? 0.13 : others === 2 ? 0.18 : Math.min(0.28, 0.18 + 0.04 * (others - 2));
+  const strong = fair + boost - 0.09 * aggression;
   const bet = (sharePart: number) => {
     const part = sharePart || [0.5, 0.67, 0.8, 1][Math.floor(random() * 4)]!;
     let to = Math.max(raise!.min, top + Math.round(part * (pot + call)));
@@ -289,15 +342,17 @@ export function multiKnown(info: MultiState): { hand: string[]; made: string; sh
   const hand = multiHand(deal, 0);
   const board = res.board;
   const made = categoryOf("holdem", hand, board);
-  const names = (seat: MultiSeat) => MULTI_NAMES[seat];
-  const foldedNames = ([0, 1, 2] as const).filter((seat) => folded.has(seat)).map(names);
+  const names = multiNames(deal.players);
+  const seats = seatsOf(deal.players);
+  const name = (seat: MultiSeat) => names[seat]!;
+  const foldedNames = seats.filter((seat) => folded.has(seat)).map(name);
   const shown =
     res.next.does === "done" && res.isShown
-      ? ([1, 2] as const)
-          .filter((seat) => !folded.has(seat))
+      ? seats
+          .filter((seat) => seat !== 0 && !folded.has(seat))
           .map((seat) => {
             const cards = multiHand(deal, seat);
-            return { name: names(seat), hand: cards, made: categoryOf("holdem", cards, board) };
+            return { name: name(seat), hand: cards, made: categoryOf("holdem", cards, board) };
           })
       : [];
   const totals = new Map<MultiSeat, number>();
@@ -309,9 +364,9 @@ export function multiKnown(info: MultiState): { hand: string[]; made: string; sh
       totals.set(logical, (totals.get(logical) ?? 0) + chips);
     }
   }
-  const winners = ([0, 1, 2] as const).flatMap((seat) => {
+  const winners = seats.flatMap((seat) => {
     const chips = totals.get(seat) ?? 0;
-    return chips ? [{ name: names(seat), chips }] : [];
+    return chips ? [{ name: name(seat), chips }] : [];
   });
   return { hand, made, shown, foldedNames, winners };
 }

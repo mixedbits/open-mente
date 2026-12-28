@@ -299,6 +299,64 @@ try {
   assert.equal(await frame.getByRole("combobox", { name: "Players" }).locator("option:checked").textContent(), "2 players");
   assert.equal(await frame.getByRole("combobox", { name: "Players" }).count(), 1);
 
+  // Four to six players: pick six, keep five opponents hidden, fit narrow width, replay and rotate the button.
+  const players6 = frame.getByRole("combobox", { name: "Players" });
+  assert.equal(await players6.locator("option").count(), 5);
+  const beforeSix = (await saves()).length;
+  await players6.selectOption("6 players");
+  await page.waitForFunction((n) => events.filter((e) => e.type === "keep").length > n, beforeSix);
+  await ready();
+  let sixSave = (await saves()).at(-1);
+  assert.equal(sixSave.state.game.deal.players, 6);
+  assert.equal(sixSave.state.game.deal.button, 0);
+  assert.equal(sixSave.state.game.players, 6);
+  const sixLabel = await label();
+  assert.match(sixLabel, /You \(dealer\), \d+ chips/);
+  for (const seat of ["Opp1", "Opp2"]) assert.match(sixLabel, new RegExp(`${seat}, \\d+ chips, \\?\\? \\?\\?`));
+  for (const seat of ["Opp3", "Opp4", "Opp5"]) assert.match(sixLabel, new RegExp(`${seat}, \\d+ chips, (?:\\?\\? \\?\\?|folded)`));
+  for (const card of sixSave.state.game.deal.cards.slice(2)) {
+    assert(!names(sixLabel, card) && !names(sixSave.words.split("Last hands")[0].replace(/hand: [^|\s]+/g, ""), card), card);
+  }
+  assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+  await frame.locator(".opponent summary").click();
+  assert.equal(await frame.getByRole("radio", { name: "GTO study" }).isDisabled(), true);
+  assert.equal(await frame.getByRole("radio", { name: "Standard" }).isDisabled(), false);
+  await frame.locator(".opponent summary").click();
+  for (let moves = 0; !(await has("Next hand")) && moves < 60; moves++) {
+    assert(await frame.evaluate(() => document.documentElement.scrollWidth <= 300));
+    sixSave = await press((await has("Fold")) ? "Fold" : /^(?:Call|Check)/);
+  }
+  assert.equal(await has("Next hand"), 1);
+  assert(sixSave.state.game.hands >= 1);
+  const hands6 = frame.getByRole("button", { name: "Hands", exact: true });
+  if ((await hands6.getAttribute("aria-expanded")) === "false") await hands6.click();
+  await frame.locator(".panel li").first().waitFor();
+  assert.match(await frame.locator(".panel li").first().textContent(), /Six-handed Hold’em/);
+  await frame.locator(".panel li").first().getByRole("button").click();
+  await frame.getByRole("slider", { name: "Hand step" }).press("End");
+  assert.match(await frame.locator(".status").textContent(), /Pot 0/);
+  assert.match(await label(), /(?:You|Opp[1-5]) \(dealer\)/);
+  await frame.getByRole("button", { name: "Back to the table" }).click();
+  await ready();
+  const backHands6 = frame.getByRole("button", { name: "Hands", exact: true });
+  if ((await backHands6.getAttribute("aria-expanded")) === "true") await backHands6.click();
+  const sixKept = sixSave.state;
+  sixSave = await press("Next hand");
+  assert.equal(sixSave.state.game.deal.players, 6);
+  assert.equal(sixSave.state.game.deal.button, 1);
+  assert.match(await label(), /Opp1 \(dealer\)/);
+  // Opened again, the same six-player hand comes back.
+  await show({ kept: { state: sixKept }, dark: false });
+  await ready();
+  assert.match(await frame.locator(".state").textContent(), /Your move|You (win|lose)|Opp[1-5]/);
+  await frame.getByRole("combobox", { name: "Players" }).selectOption("2 players");
+  await page.waitForFunction(() => {
+    const g = events.filter((e) => e.type === "keep").at(-1)?.state?.game;
+    return g && g.deal.players === undefined && g.players === undefined;
+  });
+  await ready();
+  assert.equal(await frame.getByRole("combobox", { name: "Players" }).locator("option:checked").textContent(), "2 players");
+
   // A lesson's hand is played on from where it can be, and gone back to at the same step.
   const lesson = 'kind: poker.table\ntitle: Three to the flop\nseat A 100 AsKd\nseat B 60\nseat C 150 7h7d\nstreet pre "B:p1 C:p2 A:r6 B:c C:c"\nstreet flop "B:k C:k A:b9 B:f C:r30" cards=Kc7s2d';
   await page.locator("iframe").evaluate((el) => (el.width = "300"));
@@ -507,6 +565,23 @@ try {
   await press("Check");
   assert.equal((await saves()).some(e => e.words.includes("obsolete analysis")), false);
   assert((await saves()).at(-1).state.game.deal.log.length > 3);
+  // A raise held back for the 40-step table is explained, leaving the all-in that fits.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const heldBack = {
+    game: {
+      deal: {
+        game: "holdem", isButton: true, players: 6, button: 0,
+        cards: "As Kd 7c 2h Qs Js 3d 4c Ts 9h 5d 6h 8c 9c Th Jh Qd".split(" "),
+        log: ["c", "c", "c"],
+      },
+      game: "holdem", players: 6, session: "s1", dealt: 1, won: 0, hands: 0, past: [], decisions: [],
+    },
+  };
+  await show({ kept: { state: heldBack }, dark: false });
+  await ready();
+  assert.match(await frame.locator(".state").textContent(), /smaller raises are held back to fit the table’s 40 steps, leaving all in/);
+  assert.equal(await has(/^All in, 200$/), 1);
+  assert.match((await saves()).at(-1).words, /Legal: fold or call 2, or go all in for 200\. Raising is normally allowed; smaller raises are held back/);
   assert.deepEqual(errors, []);
   console.log(`Played ${ended} hands, ${shown} shown down: hidden cards, chips, button, slider, keyboard, 300 pixels, resumed, all in, no answer, junk, taken back, the other five games, on from a lesson, history, replay, stakes, sessions, a hand by its code, a street dealt.`);
 } finally {
