@@ -444,7 +444,13 @@ export function buildTable(
     const refused = made("p", "wrong", wrong);
     refused.setAttribute("role", "alert");
     page(board, state, refused, ...rows, row("quiet", undo, button("Players", () => setup(hand)), button("All hands", () => void list())));
-    if (reply.out) state.after(made("p", "hint", `${reply.out === 1 ? "1 player without a bet isn’t" : `${reply.out} players without a bet aren’t`} drawn, for room.`));
+    if (reply.out) {
+      const folded = isStud(draft.game) || draft.game === "27";
+      const who = folded
+        ? reply.out === 1 ? "1 player who folded at once isn’t" : `${reply.out} players who folded at once aren’t`
+        : reply.out === 1 ? "1 player without a bet isn’t" : `${reply.out} players without a bet aren’t`;
+      state.after(made("p", "hint", `${who} drawn, for room.`));
+    }
     draw(board, presentation(shown, shown.frames.length - 1, dark).still.svg, true);
     tell(block, next.does === "done" ? "has just set up a hand" : "is setting up a hand, and is not done yet", -1, reply.analysis);
     main.querySelector<HTMLElement>(".moves .main,.deck button:enabled")?.focus({ preventScroll: true });

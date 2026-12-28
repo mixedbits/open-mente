@@ -489,32 +489,69 @@ export function rowsOf(draft: Draft): { rows: string[]; out: number } {
   const showNames = (list: readonly number[]) =>
     seats.flatMap(({ name, shown }, i) => (list.includes(i) && shown && shown !== "-" ? [`${name}:${shown}`] : []));
   if (!community) {
-    const streetWords: Word[][] = words.map((street, i) => [...(i ? [] : antes.flatMap((n, seat): Word[] => (n ? [[seat, `a${n}`]] : []))), ...street]);
     const isOver = awards.length > 0;
-    if (isOver && !isShown) streetWords.at(-1)!.push(...awards);
     const isShowdown = isOver && isShown;
     const shows = showNames(reveals);
-    const rows = [
-      `game ${game}`,
-      ...seats.map(({ name, stack, cards }) => `seat ${name} ${stack}${cards ? ` ${cards}` : ""}`),
-      ...streetWords.map((street, i) => {
-        const details = stud
-          ? streetDeals[i]?.length
-            ? ` deal="${streetDeals[i]!.map(({ seat, card }) => `${seats[seat]!.name}:${card}`).join(" ")}"`
-            : ""
-          : streetDraws[i]?.length
-            ? ` deal="${streetDraws[i]!
-                .toSorted((a, b) => a.seat - b.seat)
-                .map(({ seat, slots, cards }) => `${seats[seat]!.name}:${slots.length ? `${slots.join("")}:${cards.join("")}` : "0"}`)
-                .join(" ")}"`
-            : "";
-        return `street ${streets[i]}${say(street)}${i ? details : ""}`;
-      }),
-      ...(isShowdown ? [`street show${say(awards)}${shows.length ? ` deal="${shows.join(" ")}"` : ""}`] : []),
-    ];
-    const steps = 1 + sum(streetWords.map((street) => 1 + street.length)) + (isShowdown ? 1 + awards.length : 0);
-    if (seats.length > AT_THE_TABLE || steps > MOST_STEPS) throw Error("This hand is too long for the table, which has room for 8 players and 40 steps.");
-    return { rows, out: 0 };
+    // Those whose only move was to fold at once. In the button games the button stays, for its place.
+    const idle = seats.flatMap((_, i) => ((stud || i) && folded.has(i) && words.flat().filter(([seat]) => seat === i).length === 1 && words[0]!.some(([seat]) => seat === i) ? [i] : []));
+    // First everything; then the antes as one action; then without those who only folded too. If a street is
+    // only checks, leaving those steps out is the last way to make room.
+    const plain: { collapse: boolean; out: number[]; quiet?: boolean }[] = [{ collapse: false, out: [] }, { collapse: true, out: [] }];
+    if (idle.length) plain.push({ collapse: true, out: idle });
+    const tries = [...plain, ...plain.map((tryOne) => ({ ...tryOne, quiet: true }))];
+    for (const { collapse, out, quiet } of tries) {
+      const kept = seats.map((_, i) => i).filter((i) => !out.includes(i));
+      if (kept.length < 2 || kept.length > AT_THE_TABLE || (!collapse && out.length)) continue;
+      const collapsing = collapse && sum(antes) > 0;
+      if (collapse && !collapsing && !out.length) continue;
+      // Someone all in for the ante starts with their stack and pays it all; another keeps the combined antes. The
+      // table has no pot row for Stud or 2–7, so a long hand shows the antes as one action instead.
+      const allIn = (seat: number) => antes[seat] === seats[seat]!.stack && antes[seat]! > 0;
+      const anteSeat = kept.find((seat) => !allIn(seat)) ?? kept[0]!;
+      const individual = new Set(collapsing ? kept.filter((seat) => seat !== anteSeat && allIn(seat)) : []);
+      const totalAntes = collapsing ? sum(antes.filter((_, seat) => !individual.has(seat))) : 0;
+      const stackOf = (seat: number) => {
+        if (!collapsing) return seats[seat]!.stack;
+        if (seat === anteSeat) return seats[seat]!.stack - antes[seat]! + totalAntes;
+        if (individual.has(seat)) return seats[seat]!.stack;
+        return seats[seat]!.stack - antes[seat]!;
+      };
+      if (kept.some((seat) => stackOf(seat) < 1 || stackOf(seat) > MOST_CHIPS)) continue;
+      const anteWords: Word[] = [];
+      for (const seat of kept) {
+        if (collapsing && seat === anteSeat) {
+          if (totalAntes) anteWords.push([seat, `a${totalAntes}`]);
+        } else if (antes[seat]! > 0 && (!collapsing || individual.has(seat))) anteWords.push([seat, `a${antes[seat]!}`]);
+      }
+      const streetWords: Word[][] = words.map((street, i) => {
+        const shown = street.filter(([seat]) => !out.includes(seat));
+        if (quiet && shown.length && shown.every(([, word]) => word === "k")) return i ? [] : anteWords;
+        return [...(i ? [] : anteWords), ...shown];
+      });
+      if (isOver && !isShown) streetWords.at(-1)!.push(...awards);
+      const steps = 1 + sum(streetWords.map((street) => 1 + street.length)) + (isShowdown ? 1 + awards.length : 0);
+      if (steps > MOST_STEPS) continue;
+      const rows = [
+        `game ${game}`,
+        ...seats.flatMap(({ name, cards }, i) => (out.includes(i) ? [] : [`seat ${name} ${stackOf(i)}${cards ? ` ${cards}` : ""}`])),
+        ...streetWords.map((street, i) => {
+          const details = stud
+            ? streetDeals[i]?.length
+              ? ` deal="${streetDeals[i]!.map(({ seat, card }) => `${seats[seat]!.name}:${card}`).join(" ")}"`
+              : ""
+            : streetDraws[i]?.length
+              ? ` deal="${streetDraws[i]!
+                  .toSorted((a, b) => a.seat - b.seat)
+                  .map(({ seat, slots, cards }) => `${seats[seat]!.name}:${slots.length ? `${slots.join("")}:${cards.join("")}` : "0"}`)
+                  .join(" ")}"`
+              : "";
+          return `street ${streets[i]}${say(street)}${i ? details : ""}`;
+        }),
+        ...(isShowdown ? [`street show${say(awards)}${shows.length ? ` deal="${shows.join(" ")}"` : ""}`] : []),
+      ];
+      return { rows, out: out.length };
+    }
+    throw Error("This hand is too long for the table, which has room for 8 players and 40 steps.");
   }
   // Those whose only move was to fold at once. The button stays, for its place.
   const idle = seats.flatMap((_, i) => (i && folded.has(i) && words.flat().filter(([seat]) => seat === i).length === 1 && words[0]!.some(([seat]) => seat === i) ? [i] : []));
