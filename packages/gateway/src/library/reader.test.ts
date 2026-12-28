@@ -166,6 +166,17 @@ describe("the reader (RD1)", () => {
     await expect(fetchPage("https://x.test/a", serves("")).then((h) => extractArticle(h, "https://x.test/a"))).rejects.toThrow(/paste its text/);
   });
 
+  it("reads a standalone SVG diagram as its visible labels when there is no article", () => {
+    const labels = ["One commit, one log, four views", "synchronous write ends at the record", "orders DB: system of record, sync durable write, outbox row inside the same transaction", "outbox / CDC log: one arrow in per commit, ordered stream out, relay retries to delivery, idempotent consumers", "status cache: invalidate key, fresh in seconds", "search index: consume event, tens of seconds", "monthly report: batch, next period", "recommender: retrain, next cycle", "dashed replay path rebuilds any dropped view from the log"];
+    const svg = `<svg role="img" aria-label="Record derived views">${labels.map((t) => `<text x="10" y="10">${t}</text>`).join("")}<script>alert(1)</script></svg>`;
+    const html = `<html><head><title>Record derived views — Study Lab</title><meta property="og:site_name" content="Study Lab"></head><body><div class="stage">${svg}</div></body></html>`;
+    const a = extractArticle(html, "https://study.test/diagram.html");
+    expect(a.title).toBe("Record derived views — Study Lab");
+    expect(a.site).toBe("Study Lab");
+    expect(a.blocks.map((b) => b.text)).toEqual(labels.map((t) => t));
+    expect(a.blocks.every((b) => b.type === "paragraph")).toBe(true);
+  });
+
   it("says what to do when there is no article, a sign-in wall, a PDF, or something that isn't a link", async () => {
     expect(() => extractArticle("<html><body><div id=app></div></body></html>", "https://x.test/")).toThrow(/paste its text/);
     await expect(fetchPage("ftp://x.test/a", serves(""))).rejects.toThrow(/http/);
