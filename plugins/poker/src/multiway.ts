@@ -49,6 +49,7 @@ interface ReplayState {
   folded: Set<number>;
   stack: number[];
   paid: number[];
+  contributed: number[];
   pot: number;
   top: number;
   raises: number;
@@ -68,6 +69,7 @@ function replay(hand: Hand, index: number, rows: StreetRow[], currentStreet: num
   });
   let pot = hand.frames[0]!.pot;
   let paid = names.map(() => 0);
+  const contributed = names.map(() => 0);
   let top = 0;
   let raises = 0;
   let acted = new Set<number>();
@@ -97,6 +99,7 @@ function replay(hand: Hand, index: number, rows: StreetRow[], currentStreet: num
       if (verb === "a" || verb === "p") {
         const chips = Math.min(stack[i]!, Math.max(0, Number.isFinite(amount) ? amount : 0));
         stack[i]! -= chips;
+        contributed[i]! += chips;
         pot += chips;
         if (verb === "p") {
           paid[i]! += chips;
@@ -108,6 +111,7 @@ function replay(hand: Hand, index: number, rows: StreetRow[], currentStreet: num
         const back = Math.min(Math.max(0, Number.isFinite(amount) ? amount : 0), paid[i]!);
         paid[i]! -= back;
         stack[i]! += back;
+        contributed[i]! -= back;
         pot = Math.max(0, pot - back);
         top = Math.max(0, ...paid);
         // An uncalled return is not a betting action: it changes no turn or raise count.
@@ -127,6 +131,7 @@ function replay(hand: Hand, index: number, rows: StreetRow[], currentStreet: num
         const cost = Math.min(stack[i]!, Math.max(0, topBefore - paid[i]!));
         stack[i]! -= cost;
         paid[i]! += cost;
+        contributed[i]! += cost;
         pot += cost;
         acted.add(i);
         actions.push({ seat, street, move: "c", size: cost / Math.max(1, potBefore), raises: raisesBefore });
@@ -142,6 +147,7 @@ function replay(hand: Hand, index: number, rows: StreetRow[], currentStreet: num
         const size = isRaise ? (target - topBefore) / Math.max(1, potBefore + call) : chips / Math.max(1, potBefore);
         stack[i]! -= chips;
         paid[i]! = target;
+        contributed[i]! += chips;
         pot += chips;
         const move = isRaise ? (topBefore ? "r" : "b") : "c";
         actions.push({ seat, street, move, size, raises: raisesBefore });
@@ -155,7 +161,7 @@ function replay(hand: Hand, index: number, rows: StreetRow[], currentStreet: num
       } else continue;
     }
   }
-  return { names, folded, stack, paid, pot, top, raises, acted, ...(last === undefined ? {} : { last }), actions };
+  return { names, folded, stack, paid, contributed, pot, top, raises, acted, ...(last === undefined ? {} : { last }), actions };
 }
 
 /** The seat next to act on this postflop street, from the public actions before this step. */
@@ -191,6 +197,7 @@ export interface MultiwayFacts {
   potOdds?: number;
   breakEven?: number;
   contestablePot?: number;
+  pots?: { amount: number; eligible: string[]; actorEquity: number }[];
   estimatedEquity?: number;
   uniformEquity?: number;
   estimatedCallEv?: number;
@@ -209,6 +216,44 @@ interface HiddenSeat {
   card?: number;
 }
 
+interface Pot {
+  chips: number;
+  eligible: number[];
+}
+
+/** Main and side pots the actor can win if they call, built from total contributions. */
+function actorPots(
+  seats: ReturnType<typeof handView>["seats"],
+  actor: string,
+  toCall: number,
+  contributions: number[],
+  basePot: number,
+): { pots: Pot[]; total: number } | undefined {
+  const actorIdx = seats.findIndex((seat) => seat.id === actor);
+  if (actorIdx < 0) return;
+  const finalContrib = seats.map((seat, i) => (contributions[i] ?? 0) + (i === actorIdx ? toCall : 0));
+  const liveIdx = seats.flatMap((seat, i) => (seat.folded ? [] : [i]));
+  if (!liveIdx.includes(actorIdx)) return;
+  const levels = [...new Set(liveIdx.map((i) => finalContrib[i]!))].sort((a, b) => a - b);
+  const allPots: Pot[] = [];
+  let under = 0;
+  for (const [j, level] of levels.entries()) {
+    const upTo = j === levels.length - 1 ? Infinity : level;
+    let chips = 0;
+    for (const amount of finalContrib) chips += Math.max(0, Math.min(amount, upTo) - under);
+    const eligible = liveIdx.filter((i) => finalContrib[i]! >= level);
+    const previous = allPots.at(-1);
+    if (previous && previous.eligible.length === eligible.length && previous.eligible.every((seat, k) => seat === eligible[k])) {
+      previous.chips += chips;
+    } else allPots.push({ chips, eligible });
+    under = level;
+  }
+  if (!allPots.length) allPots.push({ chips: 0, eligible: liveIdx });
+  if (basePot > 0) allPots[0]!.chips += basePot;
+  const pots = allPots.filter((pot) => pot.chips > 0 && pot.eligible.includes(actorIdx));
+  return { pots, total: pots.reduce((sum, pot) => sum + pot.chips, 0) };
+}
+
 interface Estimate {
   estimatedEquity: number;
   uniformEquity?: number;
@@ -217,6 +262,7 @@ interface Estimate {
   baselineTrials?: number;
   hiddenOpponents: number;
   visibleOpponents: number;
+  pots: { chips: number; eligible: number[]; equity: number }[];
 }
 
 function equityAt(
@@ -225,18 +271,22 @@ function equityAt(
   street: number,
   view: ReturnType<typeof handView>,
   actor: string,
+  pots: Pot[],
+  totalPot: number,
   hiddenSeats: HiddenSeat[],
   fixed: Map<string, [number, number]>,
   hiddenActions: Map<string, ReplayAction[]>,
   liveOpponents: string[],
 ): Estimate | undefined {
   const frame = hand.frames[index]!;
-  const actorSeat = view.seats.find((seat) => seat.id === actor);
+  const actorIdx = view.seats.findIndex((seat) => seat.id === actor);
+  const actorSeat = view.seats[actorIdx];
   if (!actorSeat || actorSeat.cards.length !== 2 || actorSeat.cards.includes("??") || view.board.includes("??")) return;
   const own = actorSeat.cards.map((card) => deck.indexOf(card));
   if (own.some((card) => card < 0)) return;
   const board = view.board.map((card) => deck.indexOf(card));
   if (board.some((card) => card < 0)) return;
+  if (!totalPot || !pots.length) return;
   // Every supplied visible card comes out of the deck, including folded cards and one card of a hidden hand.
   const known = new Set<number>([...own, ...board]);
   for (const seat of frame.seats) {
@@ -260,32 +310,48 @@ function equityAt(
   const streetBoard = new Map<number, number[]>();
   for (let s = 1; s <= street; s++) streetBoard.set(s, boardAtStreet(s));
 
+  const seatIndex = new Map(view.seats.map((seat, i) => [seat.id, i]));
+  const liveIdx = view.seats.flatMap((seat, i) => (seat.folded ? [] : [i]));
+  const baseHands: ([number, number] | undefined)[] = view.seats.map((seat, i) =>
+    i === actorIdx ? (own as [number, number]) : fixed.get(seat.id),
+  );
+  const hiddenIdx = hiddenSeats.map((hidden) => seatIndex.get(hidden.seat)!);
+  const potReturns = (end: number[], hands: ([number, number] | undefined)[]) => {
+    const scores = new Map<number, number>();
+    for (const i of liveIdx) {
+      const hand = hands[i];
+      if (!hand) return;
+      scores.set(i, rank([...hand, ...end], "holdem").best);
+    }
+    const mine = scores.get(actorIdx)!;
+    return pots.map((pot) => {
+      let best = -Infinity;
+      for (const i of pot.eligible) best = Math.max(best, scores.get(i)!);
+      if (mine !== best) return 0;
+      const winners = pot.eligible.filter((i) => scores.get(i) === best).length;
+      return pot.chips / winners;
+    });
+  };
+
   if (!hiddenSeats.length) {
-    const opponents = [...fixed.values()];
-    if (!opponents.length) return;
+    if (liveOpponents.some((id) => !baseHands[seatIndex.get(id)!])) return;
     const need = 5 - board.length;
     if (need < 0 || need > 2 || free.length < need) return;
     const runouts: number[][] = [];
     if (!need) runouts.push([]);
     else if (need === 1) for (const card of free) runouts.push([card]);
     else for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) runouts.push([free[i]!, free[j]!]);
-    let won = 0;
+    let totalReturn = 0;
+    const potWon = pots.map(() => 0);
     for (const extra of runouts) {
-      const end = [...board, ...extra];
-      const mine = rank([...own, ...end], "holdem").best;
-      let best = -Infinity;
-      let ties = 0;
-      for (const opponent of opponents) {
-        const score = rank([opponent[0], opponent[1], ...end], "holdem").best;
-        if (score > best) {
-          best = score;
-          ties = 1;
-        } else if (score === best) ties++;
-      }
-      if (mine > best) won += 1;
-      else if (mine === best) won += 1 / (1 + ties);
+      const returns = potReturns([...board, ...extra], baseHands);
+      if (!returns) return;
+      returns.forEach((chips, j) => {
+        potWon[j]! += chips;
+        totalReturn += chips;
+      });
     }
-    const share = won / runouts.length;
+    const share = totalReturn / runouts.length / totalPot;
     return {
       estimatedEquity: share,
       uniformEquity: share,
@@ -293,6 +359,7 @@ function equityAt(
       trials: runouts.length,
       hiddenOpponents: 0,
       visibleOpponents: liveOpponents.length,
+      pots: pots.map((pot, j) => ({ ...pot, equity: potWon[j]! / runouts.length / pot.chips })),
     };
   }
 
@@ -330,11 +397,13 @@ function equityAt(
     const { next } = randomStream(9173301);
     let won = 0;
     let rounds = 0;
+    const potWon = pots.map(() => 0);
     for (let trial = 0; trial < target; trial++) {
       const used = new Set(initialUsed);
-      const opponents: [number, number][] = [...fixed.values()];
+      const hands = [...baseHands];
       let ok = true;
-      for (const range of prepared) {
+      for (let k = 0; k < prepared.length; k++) {
+        const range = prepared[k]!;
         let chosen: [number, number] | undefined;
         for (let attempt = 0; attempt < 80; attempt++) {
           let index: number;
@@ -361,7 +430,7 @@ function equityAt(
         }
         used.add(chosen[0]);
         used.add(chosen[1]);
-        opponents.push(chosen);
+        hands[hiddenIdx[k]!] = chosen;
       }
       if (!ok) continue;
       const remaining = deck.flatMap((_, i) => (used.has(i) ? [] : [i]));
@@ -372,21 +441,19 @@ function equityAt(
         [remaining[i], remaining[j]] = [remaining[j]!, remaining[i]!];
       }
       const end = [...board, ...remaining.slice(0, need)];
-      const mine = rank([...own, ...end], "holdem").best;
-      let best = -Infinity;
-      let ties = 0;
-      for (const opponent of opponents) {
-        const score = rank([opponent[0], opponent[1], ...end], "holdem").best;
-        if (score > best) {
-          best = score;
-          ties = 1;
-        } else if (score === best) ties++;
-      }
+      const returns = potReturns(end, hands);
+      if (!returns) continue;
       rounds++;
-      if (mine > best) won += 1;
-      else if (mine === best) won += 1 / (1 + ties);
+      returns.forEach((chips, j) => {
+        potWon[j]! += chips;
+        won += chips;
+      });
     }
-    return { equity: rounds ? won / rounds : undefined, rounds };
+    return {
+      equity: rounds ? won / rounds / totalPot : undefined,
+      rounds,
+      pots: pots.map((pot, j) => ({ ...pot, equity: rounds ? potWon[j]! / rounds / pot.chips : 0 })),
+    };
   };
 
   const weighted = run(true, 500);
@@ -400,6 +467,7 @@ function equityAt(
     baselineTrials: baseline.rounds,
     hiddenOpponents: hiddenSeats.length,
     visibleOpponents: liveOpponents.length - hiddenSeats.length,
+    pots: weighted.pots,
   };
 }
 
@@ -454,7 +522,7 @@ export function multiway(hand: Hand, index: number): MultiwayFacts | undefined {
     ...(actor ? { actor } : {}),
     pot: view.pot,
     limitations:
-      "Visible cards and public actions only; one shared pot, hidden ranges estimated when needed, uniform runout, no further betting or rake. " +
+      "Visible cards and public actions only; main and side pots by contribution, hidden ranges estimated when needed, uniform runout, no further betting or rake. " +
       NOT_GTO +
       " Other games and preflop multiway spots are not estimated here.",
   };
@@ -471,20 +539,11 @@ export function multiway(hand: Hand, index: number): MultiwayFacts | undefined {
   const actorSeat = view.seats.find((seat) => seat.id === actor);
   const toCall = actorSeat?.toMatch ?? 0;
   result.toCall = toCall;
-  // Only chips the actor can match count toward the price. A short all-in call cannot win
-  // the part of an opponent's bet beyond the actor's remaining chips.
-  const contestable = (() => {
-    if (!toCall || !actorSeat) return view.pot;
-    const streetPaid = view.seats.reduce((sum, seat) => sum + seat.paidThisStreet, 0);
-    const startPot = Math.max(0, view.pot - streetPaid);
-    const actorFinal = actorSeat.paidThisStreet + toCall;
-    const matched = view.seats.reduce(
-      (sum, seat) => sum + (seat.id === actor ? 0 : Math.min(seat.paidThisStreet, actorFinal)),
-      0,
-    );
-    return startPot + actorFinal + matched;
-  })();
-  if (toCall > 0) {
+  const contributions = view.seats.map((seat) => state.contributed[state.names.indexOf(seat.id)] ?? 0);
+  const basePot = Math.max(0, view.pot - contributions.reduce((sum, chips) => sum + chips, 0));
+  const built = actorPots(view.seats, actor, toCall, contributions, basePot);
+  const contestable = built?.total ?? 0;
+  if (toCall > 0 && contestable > 0) {
     result.contestablePot = contestable;
     result.potOdds = toCall / contestable;
     result.breakEven = result.potOdds;
@@ -510,6 +569,8 @@ export function multiway(hand: Hand, index: number): MultiwayFacts | undefined {
     street,
     view,
     actor,
+    built?.pots ?? [],
+    contestable,
     hidden,
     fixed,
     hiddenActions,
@@ -524,17 +585,26 @@ export function multiway(hand: Hand, index: number): MultiwayFacts | undefined {
   result.exact = estimate.exact;
   result.trials = estimate.trials;
   if (estimate.baselineTrials !== undefined) result.baselineTrials = estimate.baselineTrials;
+  result.pots = estimate.pots.map((pot) => ({
+    amount: pot.chips,
+    eligible: pot.eligible.map((i) => view.seats[i]!.id),
+    actorEquity: pot.equity,
+  }));
   result.equityMethod = estimate.exact
     ? `exact over ${estimate.trials} runout${estimate.trials === 1 ? "" : "s"} for visible hands`
     : `seeded estimate: ${estimate.trials} completed weighted trials; ${estimate.baselineTrials ?? 0} completed baseline trials with uniform hidden hands`;
+  const price =
+    "Actor equity is expected return divided by the total final actor-eligible pot across main and side pots; break-even is the share of that total needed. ";
   result.assumptions = estimate.exact
-    ? `Exact share against ${live.length} visible opponent${live.length === 1 ? "" : "s"} over the possible runouts; known visible cards removed, single shared pot, no further betting or rake. ` +
+    ? `Exact share against ${live.length} visible opponent${live.length === 1 ? "" : "s"} over the possible runouts; known visible cards removed, side pots by contribution, no further betting or rake. ` +
+      price +
       NOT_GTO
     : `This is an estimate against ${live.length} live opponent${live.length === 1 ? "" : "s"} ` +
       `(${estimate.visibleOpponents} visible fixed, ${estimate.hiddenOpponents} hidden). ` +
       "Hidden opponents’ hands are assumed drawn from ranges weighted only by their public actions; known cards are never dealt, " +
-      "and a partially known hidden hand is restricted to its known card. Uniform runout, single shared pot, no further betting. " +
+      "and a partially known hidden hand is restricted to its known card. Uniform runout, side pots by contribution, no further betting. " +
+      price +
       NOT_GTO;
-  if (toCall > 0) result.estimatedCallEv = estimate.estimatedEquity * contestable - toCall;
+  if (toCall > 0 && contestable > 0) result.estimatedCallEv = estimate.estimatedEquity * contestable - toCall;
   return result;
 }

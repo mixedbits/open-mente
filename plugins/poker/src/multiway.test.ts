@@ -171,8 +171,7 @@ street turn "B:k A:k" cards=4d`;
   expect(JSON.stringify(foldedView)).not.toContain("Kh");
 });
 
-test("a short all-in call prices only the chips the actor can match", () => {
-  const short = `kind: poker.table
+test("a short all-in call prices only the chips the actor can match", () => {  const short = `kind: poker.table
 seat A 200 QsQd
 seat B 200 JsJc
 seat C 12 AsAd
@@ -190,6 +189,36 @@ street flop "B:b100" cards=2c7d9h`;
   expect(view.multiway.potOdds).toBeCloseTo(10 / 26, 12);
   expect(view.multiway.estimatedEquity).toBeGreaterThan(0.7);
   expect(view.multiway.estimatedCallEv).toBeCloseTo(view.multiway.estimatedEquity * 26 - 10, 9);
+});
+
+test("side pots split the actor’s return between main and side pots", () => {
+  const side = `kind: poker.table
+seat A 300 QsQd
+seat B 20 AsAd
+seat C 300 JsJc
+street pre "B:p1 C:p2 A:c B:c C:k"
+street flop "B:b18 C:r100" cards=2c7d9h`;
+  const view = tool("decision", { block: side, step: -1 })!;
+  expect(view.multiway).toMatchObject({
+    supported: true,
+    actor: "A",
+    exact: true,
+    toCall: 100,
+    contestablePot: 224,
+  });
+  expect(view.multiway.pots).toMatchObject([
+    { amount: 60, eligible: ["A", "B", "C"] },
+    { amount: 164, eligible: ["A", "C"] },
+  ]);
+  expect(view.multiway.pots[0].actorEquity).toBeCloseTo(0.08748615725359912, 12);
+  expect(view.multiway.pots[1].actorEquity).toBeCloseTo(0.8947951273532669, 12);
+  expect(view.multiway.breakEven).toBeCloseTo(100 / 224, 12);
+  expect(view.multiway.estimatedEquity).toBeCloseTo(
+    (0.08748615725359912 * 60 + 0.8947951273532669 * 164) / 224,
+    12,
+  );
+  expect(view.multiway.estimatedCallEv).toBeCloseTo(52, 0);
+  expect(view.multiway.estimatedCallEv).toBeCloseTo(view.multiway.estimatedEquity * 224 - 100, 9);
 });
 
 test("hidden ranges use replayed action sizes, pots, raises and all-in actions", () => {
