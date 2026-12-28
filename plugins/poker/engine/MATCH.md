@@ -135,13 +135,16 @@ the price and counts no later bet. Each deal is played twice, with the seats swa
 | Omaha | 13,000 | +0.89 | +0.38 to +1.40 |
 | Seven-Card Stud | 2,000 | +2.36 | +1.18 to +3.54 |
 | Seven-Card Stud Hi/Lo | 2,000 | +1.08 | +0.04 to +2.13 |
-| 2–7 Triple Draw | 4,000 | +1.16 | +0.13 to +2.18 |
+| 2–7 Triple Draw | 5,000 | +1.57 | +0.69 to +2.44 |
 
 Run `node scripts/match.ts 500 827431 <offset> <game>` from `plugins/poker`, with offsets 0, 500, 1,000 and so on, and add the
 batches up as above. The first 3,000 Omaha hands left it open (+0.50, −0.53 to +1.54), so 10,000 more were played.
 
 **Omaha Hi/Lo keeps the first opponent.** Looking ahead gained only 0.03 small bets a hand there (3,504 hands, −0.03 to
 +0.09), and it lost to a player who always bets, whom the first opponent beats.
+
+**Hold’em keeps its own.** Tried after the flop in two-player Hold’em, looking ahead lost to the opponent above by 1.52
+chips a hand (53,458 hands, ±0.23).
 
 Against two players who never look at their cards, in small bets per 100 hands (small samples):
 
