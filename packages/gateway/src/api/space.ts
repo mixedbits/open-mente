@@ -258,7 +258,7 @@ async function createSpace({ deps, store, home, req, res }: SpaceContext): Promi
     });
     const space = markSpace(store, goal.id);
     if (body.depth) chooseDepth(store, space, body.depth);
-    if (body.folderId) store.moveResearchSpace(goal.id, body.folderId);
+    if (body.folderId) store.moveResearchSpace(goal.id, body.folderId, profile.id);
     const source = addSource(store, goal.id, SourceInputSchema.parse({ kind: url ? "site" : "text", title: sourceTitle(article.title), url: url ? new URL(url).toString() : null, concepts: [] }));
     saveSnapshot(store, source.id, article, url ? "link" : "paste", url, new Date(), images, original);
     return { slug: goal.slug, goalId: goal.id, sourceId: source.id };

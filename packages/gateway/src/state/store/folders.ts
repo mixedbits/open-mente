@@ -83,9 +83,9 @@ export function saveResearchFolder(ctx: StoreContext, input: string, existing?: 
   return saveFolder(ctx, input, existing, "research_folders");
 }
 
-export function moveResearchSpace(ctx: StoreContext, goalId: string, folderId: string | null) {
+export function moveResearchSpace(ctx: StoreContext, goalId: string, folderId: string | null, learnerId?: string) {
   ctx.db.tx(() => {
-    const owner = ctx.store.currentLearnerId();
+    const owner = learnerId ?? ctx.store.currentLearnerId();
     const goal = ctx.db.get<{ parent_goal_id: string | null; space: number }>(
       "SELECT parent_goal_id, space FROM goals WHERE id = ? AND learner_id = ?",
       goalId,

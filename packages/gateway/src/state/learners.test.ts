@@ -480,7 +480,9 @@ describe("research folders (RF1)", () => {
       const goals = (await (await send("GET", "/goals")).json()).goals as { id: string; slug: string; space?: boolean; researchFolderId?: string }[];
       const filed = goals.find((g) => g.slug === slug)!;
       expect(filed).toMatchObject({ space: true, researchFolderId: a.id });
+      const beforeBad = { goals: store.listGoals().length, sources: store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM library_sources")!.n };
       expect((await send("POST", "/spaces", { title: "Bad folder", text, folderId: "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
+      expect({ goals: store.listGoals().length, sources: store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM library_sources")!.n }).toEqual(beforeBad);
       const path = "/goals/" + filed.id + "/research-folder";
       for (const folderId of [b.id, null]) {
         expect((await send("PUT", path, { folderId })).status).toBe(200);
@@ -492,6 +494,45 @@ describe("research folders (RF1)", () => {
       expect((await send("PUT", "/goals/" + ordinary.id + "/research-folder", { folderId: a.id })).status).toBe(400);
       expect((await send("DELETE", "/research-folders/" + a.id)).status).toBe(200);
       expect((await send("PUT", path, { folderId: a.id })).status).toBe(404);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("files a new space for the learner who asked even if another learner is shown while the link is read", async () => {
+    const { ada, maya } = two();
+    store.switchLearner(ada.id);
+    const folder = store.saveResearchFolder("Papers");
+    const article = `<html><head><title>Attention</title></head><body><article>${"<p>Attention lets a model weigh every token in a passage, and the weights depend on the question and the context around it.</p>".repeat(8)}</article></body></html>`;
+    let read = false;
+    const server = createGateway({
+      token: TEST_TOKEN,
+      home,
+      store,
+      streamer: {} as never,
+      fetchPage: async () => {
+        if (!read) {
+          read = true;
+          store.switchLearner(maya.id);
+        }
+        return new Response(article, { headers: { "content-type": "text/html" } });
+      },
+    });
+    const base = `http://127.0.0.1:${await listen(server, 0)}/api`;
+    try {
+      const res = await fetch(base + "/spaces", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: "https://example.test/attention", folderId: folder.id }),
+      });
+      expect(res.status, await res.clone().text()).toBe(201);
+      expect(store.currentLearner()!.id).toBe(maya.id);
+      const adas = store.goalsOf(ada.id);
+      expect(adas.filter((g) => g.space)).toMatchObject([{ researchFolderId: folder.id }]);
+      expect(store.goalsOf(maya.id).filter((g) => g.space)).toEqual([]);
+      expect(store.listResearchFolders()).toEqual([]); // Maya's list; Ada's folder stays in her list
+      store.switchLearner(ada.id);
+      expect(store.listResearchFolders()).toEqual([folder]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

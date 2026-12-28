@@ -213,7 +213,7 @@ export class Store {
 
   listResearchFolders() { return folders.listResearchFolders(this.#ctx); }
   saveResearchFolder(name: string, id?: string) { return folders.saveResearchFolder(this.#ctx, name, id); }
-  moveResearchSpace(goalId: string, folderId: string | null) { folders.moveResearchSpace(this.#ctx, goalId, folderId); }
+  moveResearchSpace(goalId: string, folderId: string | null, learnerId?: string) { folders.moveResearchSpace(this.#ctx, goalId, folderId, learnerId); }
   deleteResearchFolder(id: string) { folders.deleteResearchFolder(this.#ctx, id); }
 
   /** The goals of the learner being shown (none before anyone is set up). */

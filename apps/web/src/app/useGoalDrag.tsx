@@ -40,7 +40,7 @@ export function useGoalDrag(rows: NavRow[], groups: Map<string, NavRow[]>, move:
 
     function destination() {
       const folder = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-folder-target]");
-      return folder && nav.contains(folder) ? folder.dataset.folderTarget : undefined;
+      return folder && nav.contains(folder) && folder.dataset.folderKind === latest.current.kind ? folder.dataset.folderTarget : undefined;
     }
     function render() {
       const target = destination();

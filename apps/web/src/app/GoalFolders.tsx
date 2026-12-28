@@ -176,6 +176,7 @@ function FolderSection({ kind, owner, rows, active, onMoved, onNew, children }: 
               <div
                 key={id}
                 className="goal-folder"
+                data-folder-kind={kind}
                 data-folder-target={id}
                 data-drop={drag.target === id || undefined}
                 onPointerDown={ready ? drag.start : undefined}
