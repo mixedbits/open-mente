@@ -12,7 +12,8 @@
     "test": "vitest run",
     "seed:demo": "node scripts/seed-demo.ts",
     "eval:planner": "node evals/planner/run.ts",
-    "eval:math": "node evals/math/run.ts"
+    "eval:math": "node evals/math/run.ts",
+    "eval:injection": "node evals/injection/run.ts"
   },
   "dependencies": {
     "@openmente/plugin-sdk": "workspace:*",
