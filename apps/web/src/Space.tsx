@@ -358,7 +358,7 @@ export function SpaceStart({ summary, onRead }: { summary: GoalSummary; onRead: 
         <h2>Your material</h2>
         {space.material.length === 0 && <p className="muted">This space has no material yet. Add an article in Resources below.</p>}
         {space.material.map((m) => (
-          <div key={m.sourceId} className="material">
+          <div key={m.sourceId} className={`material${m.parentSourceId ? " is-child" : ""}`}>
             <div className="head-row">
               <div>
                 <strong>{m.title}</strong>

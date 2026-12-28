@@ -347,6 +347,42 @@ describe("research spaces (RS1)", () => {
     expect(prompts).toEqual([]);
   });
 
+  it("puts a material under one parent, one level deep, and keeps children with their parent", async () => {
+    const { slug } = await (await post("/api/spaces", { title: "Parent", text: "parent ".repeat(120) })).json();
+    const other = await (await post("/api/spaces", { title: "Other", text: "other ".repeat(120) })).json();
+    for (const title of ["Child", "Sibling"]) await post(`/api/goals/${slug}/space/material`, { title, text: `${title} `.repeat(120) });
+    type Listed = { sourceId: number; title: string; parentSourceId: number | null }[];
+    const read = async (at = slug) => (await (await fetch(`${base}/api/goals/${at}/space`)).json()).material as Listed;
+    const [parent, child, sibling] = (await read()).map((m) => m.sourceId) as [number, number, number];
+    const elsewhere = (await read(other.slug))[0]!.sourceId;
+    const put = (sourceId: number, parentId: number | null, at = slug) =>
+      fetch(`${base}/api/goals/${at}/space/material/${sourceId}/parent`, { method: "PUT", headers: json, body: JSON.stringify({ parentId }) });
+
+    expect((await put(child, parent)).status).toBe(200);
+    expect(await read()).toMatchObject([
+      { sourceId: parent, title: "Parent", parentSourceId: null },
+      { sourceId: child, title: "Child", parentSourceId: parent },
+      { sourceId: sibling, title: "Sibling", parentSourceId: null },
+    ]);
+    // Only one level: a child can't take a child, a material with children can't become a child, and the parent is in this space.
+    expect((await put(sibling, child)).status).toBe(400);
+    expect((await put(parent, sibling)).status).toBe(400);
+    expect((await put(parent, parent)).status).toBe(400);
+    expect((await put(child, elsewhere)).status).toBe(404);
+    expect((await put(elsewhere, parent, slug)).status).toBe(404);
+    // Moving/ordering keeps the parent before its child; a child's order among siblings is kept.
+    await post(`/api/goals/${slug}/space/order`, { sourceIds: [sibling, child, parent] });
+    expect((await read()).map((m) => [m.title, m.parentSourceId])).toEqual([["Sibling", null], ["Parent", null], ["Child", parent]]);
+    // The database refuses depth two and parents from another space even if called directly.
+    expect(() => store.db.run("UPDATE library_sources SET parent_source_id = ? WHERE id = ?", child, sibling)).toThrow(/one level deep/);
+    // Removing the parent keeps the child as a top-level material.
+    store.db.run("DELETE FROM library_sources WHERE id = ?", parent);
+    const after = await read();
+    expect(after.map((m) => m.title)).toEqual(["Sibling", "Child"]);
+    expect(after.find((m) => m.sourceId === child)!.parentSourceId).toBeNull();
+    expect(prompts).toEqual([]);
+  });
+
   it("takes several materials: added before the path, told apart when they share a heading, and the same link is the same space", async () => {
     const { slug } = await (await post("/api/spaces", { url: "https://papers.test/html/1" })).json();
     // The same link again (however it's spelled) opens the space that's there.

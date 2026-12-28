@@ -18,6 +18,8 @@ export interface SpaceMaterial {
   sections: { heading: string; words: number; /** The block of the copy it starts at. */ block: number }[];
   /** A scan's pages (PD2): pictures, with no text and so no sections. */
   scanPages?: number;
+  /** Its parent material in this space, when it is a child (one level deep). */
+  parentSourceId: number | null;
 }
 export interface SpaceDepth {
   id: "gist" | "conversational" | "working" | "expert";
@@ -322,5 +324,8 @@ export async function downloadPdf(url: string): Promise<File> {
 export const addSpaceMaterial = (slug: string, input: { url: string } | DocumentInput) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/material`, input);
 /** The space's materials in this order. */
 export const orderSpaceMaterial = (slug: string, sourceIds: number[]) => send<{ material: SpaceMaterial[] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/order`, { sourceIds });
+/** Put a material under another in this space, or back at the top level (`parentId: null`). */
+export const setSpaceMaterialParent = (slug: string, sourceId: number, parentId: number | null) =>
+  send<{ material: SpaceMaterial[] }>("PUT", `/api/goals/${encodeURIComponent(slug)}/space/material/${sourceId}/parent`, { parentId });
 export const getSpace = (slug: string) => call<SpaceView>(`/api/goals/${encodeURIComponent(slug)}/space`);
 export const chooseSpaceDepth = (slug: string, depth: SpaceDepth["id"]) => send<{ depth: SpaceDepth["id"]; targetLevel: Goal["targetLevel"] }>("POST", `/api/goals/${encodeURIComponent(slug)}/space/depth`, { depth });

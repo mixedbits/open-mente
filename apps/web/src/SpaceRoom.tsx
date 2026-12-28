@@ -166,7 +166,20 @@ export function SpaceRoom({
   const reorder = (material: SpaceView["material"]) => {
     setError(null);
     setView((v) => v && { ...v, material });
-    api.orderSpaceMaterial(goal.slug, material.map((m) => m.sourceId)).then(refreshAsk).catch((e: Error) => {
+    api.orderSpaceMaterial(goal.slug, material.map((m) => m.sourceId)).then(({ material: saved }) => {
+      setView((v) => v && { ...v, material: saved });
+      refreshAsk();
+    }).catch((e: Error) => {
+      setError(e.message);
+      void load();
+    });
+  };
+  const changeParent = (sourceId: number, parentId: number | null) => {
+    setError(null);
+    api.setSpaceMaterialParent(goal.slug, sourceId, parentId).then(({ material }) => {
+      setView((v) => v && { ...v, material });
+      refreshAsk();
+    }).catch((e: Error) => {
       setError(e.message);
       void load();
     });
@@ -244,6 +257,7 @@ export function SpaceRoom({
                   onOpen={(id) => (setSwitching(false), open(id))}
                   onRemove={(id) => void api.deleteSource(id).then(() => (setSwitching(false), load())).catch((e: Error) => setError(e.message))}
                   onReorder={reorder}
+                  onParent={changeParent}
                 />
                 {current && <button type="button" className="btn ghost small contents-close" aria-expanded onClick={() => setSwitching(false)}>Done ▴</button>}
               </>

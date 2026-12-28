@@ -82,6 +82,8 @@ export interface SpaceMaterial {
   sections: SpaceSection[];
   /** A scan's pages (PD2): pictures, with no text and so no sections. */
   scanPages?: number;
+  /** Its parent material in this space, when it is a child (one level deep). */
+  parentSourceId: number | null;
 }
 
 /** A stretch of material without headings is studied in parts of about this size (roughly 900 words). */
@@ -158,7 +160,7 @@ function snapshots(store: Store, goalId: string): (SnapRow & { parsed: Block[] }
 
 /** The space's material with its map of sections: free, from the material's own headings. */
 export function spaceMaterial(store: Store, goalId: string): SpaceMaterial[] {
-  return snapshots(store, goalId).map((r) => ({
+  const rows = snapshots(store, goalId).map((r) => ({
     sourceId: r.source_id,
     title: r.s_title,
     url: r.url,
@@ -166,8 +168,42 @@ export function spaceMaterial(store: Store, goalId: string): SpaceMaterial[] {
     words: r.words,
     retrievedAt: r.retrieved_at,
     sections: sectionsOf(r.parsed).map(({ heading, words, block }) => ({ heading, words, block })),
+    parentSourceId: store.db.get<{ parent: number | null }>("SELECT parent_source_id AS parent FROM library_sources WHERE id = ?", r.source_id)?.parent ?? null,
     ...(!r.parsed.length && isScanSource(store, r.source_id) ? { scanPages: documentPagesTo(store, r.source_id, Number.MAX_SAFE_INTEGER).length } : {}),
   }));
+  // Parents in their order, each followed by its children in theirs; a child whose parent isn't active is top-level.
+  const ids = new Set(rows.map((r) => r.sourceId));
+  const parents = rows.filter((r) => r.parentSourceId === null || !ids.has(r.parentSourceId));
+  const children = new Map<number, typeof rows>();
+  for (const r of rows) {
+    if (r.parentSourceId !== null && ids.has(r.parentSourceId)) {
+      const list = children.get(r.parentSourceId) ?? [];
+      list.push(r);
+      children.set(r.parentSourceId, list);
+    }
+  }
+  return parents.flatMap((p) => [p, ...(children.get(p.sourceId) ?? [])]);
+}
+
+/** Put a material under another in the same space, or back at the top level; one level deep at most. */
+export function setMaterialParent(store: Store, goalId: string, sourceId: number, parentId: number | null): void {
+  store.db.tx(() => {
+    const source = store.db.get<{ id: number }>("SELECT id FROM library_sources WHERE id = ? AND goal_id = ? AND status = 'active'", sourceId, goalId);
+    if (!source) throw new StateError("not_found", "Material not found.");
+    if (parentId === sourceId) throw new StateError("invalid", "A material can't be its own parent.");
+    if (parentId !== null) {
+      const parent = store.db.get<{ parent_source_id: number | null }>(
+        "SELECT parent_source_id FROM library_sources WHERE id = ? AND goal_id = ? AND status = 'active'",
+        parentId,
+        goalId,
+      );
+      if (!parent) throw new StateError("not_found", "Parent material not found.");
+      if (parent.parent_source_id !== null) throw new StateError("invalid", "Materials can be nested only one level deep.");
+      if (store.db.get("SELECT 1 FROM library_sources WHERE parent_source_id = ? AND goal_id = ?", sourceId, goalId))
+        throw new StateError("invalid", "A material with child materials can't become a child.");
+    }
+    store.db.run("UPDATE library_sources SET parent_source_id = ? WHERE id = ? AND goal_id = ?", parentId, sourceId, goalId);
+  });
 }
 
 const fold = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

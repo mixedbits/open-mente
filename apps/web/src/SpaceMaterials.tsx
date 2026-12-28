@@ -37,12 +37,13 @@ type Drag = { from: number; to: number; by: number; height: number };
  * touch, the grip alone, so the page still scrolls), or with the arrow keys on the grip. Followed by pointer events:
  * the desktop app's web view keeps the browser's own drag and drop for files.
  */
-export function SpaceMaterials({ material, openId, onOpen, onRemove, onReorder }: {
+export function SpaceMaterials({ material, openId, onOpen, onRemove, onReorder, onParent }: {
   material: SpaceMaterial[];
   openId: number | null;
   onOpen: (sourceId: number) => void;
   onRemove: (sourceId: number) => void;
   onReorder: (material: SpaceMaterial[]) => void;
+  onParent: (sourceId: number, parentId: number | null) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -63,6 +64,7 @@ export function SpaceMaterials({ material, openId, onOpen, onRemove, onReorder }
   function press(e: ReactPointerEvent, from: number) {
     dragged.current = false;
     if (e.button !== 0 || !e.isPrimary) return;
+    if ((e.target as Element).closest("select, label")) return;
     if (e.pointerType === "touch" && !(e.target as Element).closest("[data-grip]")) return;
     const box = list.current!;
     // Measured from the list's top, so a page that scrolls meanwhile doesn't move where the row lands.
@@ -122,33 +124,51 @@ export function SpaceMaterials({ material, openId, onOpen, onRemove, onReorder }
 
   return (
     <div ref={list} className={`contents-list ${drag ? "dragging" : ""}`}>
-      {material.map((m, i) => (
-        <div key={m.sourceId} className={`contents-doc ${drag?.from === i ? "dragged" : ""}`} style={shift(i)}>
-          <div className="contents-row" onPointerDown={(e) => press(e, i)}>
-            <button
-              type="button"
-              className="contents-grip"
-              data-grip={m.sourceId}
-              aria-label={`Move ${m.title}: up and down arrow keys`}
-              title="Drag to reorder"
-              onKeyDown={(e) => {
-                const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : i;
-                if (to === i) return;
-                e.preventDefault();
-                if (drag || to < 0 || to >= material.length) return;
-                refocus.current = m.sourceId;
-                put(i, to);
-              }}
-            >
-              <LuGripVertical aria-hidden="true" />
-            </button>
-            <button type="button" className={`contents-open ${m.sourceId === openId ? "active" : ""}`} aria-current={m.sourceId === openId ? "true" : undefined} onClick={(e) => (dragged.current && e.detail > 0 ? undefined : onOpen(m.sourceId))}>{m.title}</button>
+      {material.map((m, i) => {
+        const hasChildren = material.some((c) => c.parentSourceId === m.sourceId);
+        const parents = material.filter((p) => p.sourceId !== m.sourceId && !p.parentSourceId);
+        const children = material.filter((c) => c.parentSourceId === m.sourceId).length;
+        return (
+          <div key={m.sourceId} className={`contents-doc ${m.parentSourceId ? "is-child" : ""} ${drag?.from === i ? "dragged" : ""}`} style={shift(i)}>
+            <div className="contents-row" onPointerDown={(e) => press(e, i)}>
+              <button
+                type="button"
+                className="contents-grip"
+                data-grip={m.sourceId}
+                aria-label={`Move ${m.title}: up and down arrow keys`}
+                title="Drag to reorder"
+                onKeyDown={(e) => {
+                  const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : i;
+                  if (to === i) return;
+                  e.preventDefault();
+                  if (drag || to < 0 || to >= material.length) return;
+                  refocus.current = m.sourceId;
+                  put(i, to);
+                }}
+              >
+                <LuGripVertical aria-hidden="true" />
+              </button>
+              <button type="button" className={`contents-open ${m.sourceId === openId ? "active" : ""}`} aria-current={m.sourceId === openId ? "true" : undefined} onClick={(e) => (dragged.current && e.detail > 0 ? undefined : onOpen(m.sourceId))}>{m.title}</button>
+              <select
+                className="contents-parent"
+                aria-label={`Parent of ${m.title}`}
+                title={hasChildren ? "A material with child materials stays at the top level" : "Parent material"}
+                value={m.parentSourceId ?? ""}
+                disabled={hasChildren}
+                onChange={(e) => onParent(m.sourceId, e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">Top level</option>
+                {parents.map((p) => (
+                  <option key={p.sourceId} value={p.sourceId}>{p.title}</option>
+                ))}
+              </select>
+            </div>
+            <ConfirmButton className="icon-btn" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space?${children ? ` Its ${children === 1 ? "child material stays" : `${children} child materials stay`} as top-level material${children === 1 ? "" : "s"}.` : ""} Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => onRemove(m.sourceId)}>
+              <LuTrash2 aria-hidden="true" />
+            </ConfirmButton>
           </div>
-          <ConfirmButton className="icon-btn" label={`Remove ${m.title}`} ask={`Remove "${m.title}" from this space? Its saved copy and highlights' marks go with it; your notes stay.`} yes="Remove it" onConfirm={() => onRemove(m.sourceId)}>
-            <LuTrash2 aria-hidden="true" />
-          </ConfirmButton>
-        </div>
-      ))}
+        );
+      })}
       <span className="visually-hidden" role="status">{said}</span>
     </div>
   );
