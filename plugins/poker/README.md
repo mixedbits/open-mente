@@ -190,12 +190,14 @@ card and the pot.
   from ranges weighted only by their public betting, replayed with the pot, sizes, raise count and
   all-in actions. When every live hand is visible and the board needs at most two cards, the share
   is exact over runouts; otherwise it is a seeded estimate reporting completed weighted trials and
-  the uniform-hand baseline count. It never uses hidden cards or future showdown cards, and it is
-  not a GTO solution or an optimal action. Uncalled returns are non-betting actions; with all
-  opponents all-in, a last player who owes nothing has nothing to decide. If the actor’s cards are
-  hidden, only the public price is given; preflop multiway spots and other games are refused in
-  `multiway.reason`. Tutor facts for a multiway table use its visible postflop step (a complete
-  replay uses its first public postflop step), never future streets or showdown reveals.
+  the uniform-hand baseline count. Call price and EV count only chips the actor can match from
+  each opponent, so a short all-in call cannot win the rest of a larger bet. It never uses hidden
+  cards or future showdown cards, and it is not a GTO solution or an optimal action. Uncalled
+  returns are non-betting actions; with all opponents all-in, a last player who owes nothing has
+  nothing to decide. If the actor’s cards are hidden, only the public price is given; preflop
+  multiway spots and other games are refused in `multiway.reason`. Tutor facts for a multiway
+  table use its visible postflop step (a complete replay uses its first public postflop step),
+  never future streets or showdown reveals.
 - `equity` takes a game, comma-separated hands, a board and dead cards. Use an empty string for
   no board or dead cards. For example, try `omaha8`, `As2dQcJh,KhKs9d9h`, `3c4sKd8cTd` and `""`.
   The first player wins low and the second wins high. Complete deals include the best five cards.

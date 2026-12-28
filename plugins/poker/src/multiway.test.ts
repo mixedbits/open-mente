@@ -47,6 +47,8 @@ test("three-handed Hold’em flop gives visible made hands, the actor’s price 
   expect(facts.equityMethod).toContain("exact over");
   expect(facts.trials).toBeGreaterThan(1);
   expect(facts.assumptions).toMatch(/^Exact share/);
+  expect(facts.assumptions).not.toMatch(/estimate|labelled/i);
+  expect(facts.limitations).not.toContain("labelled estimate");
   expect(facts.limitations).toContain("not a GTO solution");
   expect(facts.limitations).toContain("heads-up");
   // The lesson writer's facts for a multiway table carry the same public facts.
@@ -167,6 +169,27 @@ street turn "B:k A:k" cards=4d`;
   expect(foldedView.multiway.trials).toBe(42);
   expect(JSON.stringify(foldedView)).not.toContain("KhQh");
   expect(JSON.stringify(foldedView)).not.toContain("Kh");
+});
+
+test("a short all-in call prices only the chips the actor can match", () => {
+  const short = `kind: poker.table
+seat A 200 QsQd
+seat B 200 JsJc
+seat C 12 AsAd
+street pre "B:p1 C:p2 A:c B:c C:k"
+street flop "B:b100" cards=2c7d9h`;
+  const view = tool("decision", { block: short, step: -1 })!;
+  expect(view.multiway).toMatchObject({
+    supported: true,
+    actor: "C",
+    exact: true,
+    toCall: 10,
+    contestablePot: 26,
+  });
+  expect(view.multiway.breakEven).toBeCloseTo(10 / 26, 12);
+  expect(view.multiway.potOdds).toBeCloseTo(10 / 26, 12);
+  expect(view.multiway.estimatedEquity).toBeGreaterThan(0.7);
+  expect(view.multiway.estimatedCallEv).toBeCloseTo(view.multiway.estimatedEquity * 26 - 10, 9);
 });
 
 test("hidden ranges use replayed action sizes, pots, raises and all-in actions", () => {

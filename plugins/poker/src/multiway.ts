@@ -190,6 +190,7 @@ export interface MultiwayFacts {
   toCall?: number;
   potOdds?: number;
   breakEven?: number;
+  contestablePot?: number;
   estimatedEquity?: number;
   uniformEquity?: number;
   estimatedCallEv?: number;
@@ -201,7 +202,7 @@ export interface MultiwayFacts {
   limitations?: string;
 }
 
-const NOT_GTO = "This is a labelled estimate, not a GTO solution; solve-spot and verified hints remain heads-up Hold’em only.";
+const NOT_GTO = "This is not a GTO solution; solve-spot and verified hints remain heads-up Hold’em only.";
 
 interface HiddenSeat {
   seat: string;
@@ -453,7 +454,7 @@ export function multiway(hand: Hand, index: number): MultiwayFacts | undefined {
     ...(actor ? { actor } : {}),
     pot: view.pot,
     limitations:
-      "Visible cards and public actions only; one shared pot, estimated hidden ranges, uniform runout, no further betting or rake. " +
+      "Visible cards and public actions only; one shared pot, hidden ranges estimated when needed, uniform runout, no further betting or rake. " +
       NOT_GTO +
       " Other games and preflop multiway spots are not estimated here.",
   };
@@ -470,8 +471,22 @@ export function multiway(hand: Hand, index: number): MultiwayFacts | undefined {
   const actorSeat = view.seats.find((seat) => seat.id === actor);
   const toCall = actorSeat?.toMatch ?? 0;
   result.toCall = toCall;
+  // Only chips the actor can match count toward the price. A short all-in call cannot win
+  // the part of an opponent's bet beyond the actor's remaining chips.
+  const contestable = (() => {
+    if (!toCall || !actorSeat) return view.pot;
+    const streetPaid = view.seats.reduce((sum, seat) => sum + seat.paidThisStreet, 0);
+    const startPot = Math.max(0, view.pot - streetPaid);
+    const actorFinal = actorSeat.paidThisStreet + toCall;
+    const matched = view.seats.reduce(
+      (sum, seat) => sum + (seat.id === actor ? 0 : Math.min(seat.paidThisStreet, actorFinal)),
+      0,
+    );
+    return startPot + actorFinal + matched;
+  })();
   if (toCall > 0) {
-    result.potOdds = toCall / (view.pot + toCall);
+    result.contestablePot = contestable;
+    result.potOdds = toCall / contestable;
     result.breakEven = result.potOdds;
   }
   const hiddenActions = new Map<string, ReplayAction[]>();
@@ -520,6 +535,6 @@ export function multiway(hand: Hand, index: number): MultiwayFacts | undefined {
       "Hidden opponents’ hands are assumed drawn from ranges weighted only by their public actions; known cards are never dealt, " +
       "and a partially known hidden hand is restricted to its known card. Uniform runout, single shared pot, no further betting. " +
       NOT_GTO;
-  if (toCall > 0) result.estimatedCallEv = estimate.estimatedEquity * (view.pot + toCall) - toCall;
+  if (toCall > 0) result.estimatedCallEv = estimate.estimatedEquity * contestable - toCall;
   return result;
 }
