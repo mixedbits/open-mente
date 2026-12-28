@@ -5,7 +5,7 @@ import { InlineText } from "../MathText.tsx";
 import { Modal } from "../Modal.tsx";
 import { ConceptHistoryChart } from "../practice/ConceptHistory.tsx";
 import { printBlocks } from "./cardPrint.ts";
-import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText } from "./cardText.ts";
+import { EARLIER_CARD, effortText, hasObjectives, mixUps, objectivesText, passedByText, questionLine, slipsText, tutorComment, TUTOR_COMMENT_NOTE } from "./cardText.ts";
 import { CARD_RATING_MEANS, cardCounts, cardRating, directionOf, directionText, dotsOf, LEGEND, nextText, RATING_NAME, ratingOf, trendOf, warningOf } from "./rating.ts";
 
 /**
@@ -137,10 +137,24 @@ export function ReportCardDialog({ slug, stored: given, onClose, review, lessons
         <MixUps card={card} />
 
         <p><strong>Effort:</strong> {effortText(card)}.</p>
+        <TutorComment card={card} />
         <Histories card={card} />
         <PdfActions slug={slug} stored={stored} onClose={onClose} />
       </div>
     </Modal>
+  );
+}
+
+/** The tutor's comment (GI6c): a line on what went well and a line on what to practice, from the card as kept; no model call. */
+function TutorComment({ card }: { card: ReportCard }) {
+  const { wentWell, practice } = tutorComment(card);
+  return (
+    <section aria-label="Tutor's comment">
+      <h3>Tutor's comment</h3>
+      <p><strong>What went well:</strong> <InlineText text={wentWell} /></p>
+      <p><strong>What to practice:</strong> <InlineText text={practice} /></p>
+      <p className="hint">{TUTOR_COMMENT_NOTE}</p>
+    </section>
   );
 }
 
