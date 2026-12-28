@@ -108,8 +108,8 @@ export const DEFAULT_SESSION_CALLS: Partial<Record<Purpose, [number, number]>> =
   grade: [2, 3],
   diagnose: [0, 1],
   answer_check: [0, 1],
-  // A lesson's check problems are worked out again independently, to catch a question that doesn't determine its answer (LQ2).
-  proofs: [0, 1],
+  // A lesson's check problems are worked out again independently; a lesson with more check questions may make two (LQ2).
+  proofs: [0, 2],
   // A lesson may ask for a check question for an objective it left without one (LQ1).
   checks: [0, 1],
   tutor: [0, 2],

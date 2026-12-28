@@ -194,13 +194,16 @@ async function writeLesson(deps: LlmDeps, goal: Goal, system: string, user: stri
 
 /** The lesson's check questions as they are asked: proved, without essays for the youngest, without a program on a pure-math concept. */
 async function checksToAsk(deps: LlmDeps & { verifier?: Verifier }, goal: Goal, concept: ConceptView, questions: Lesson["checkQuestions"], programming: boolean | undefined): Promise<CheckQuestion[]> {
-  const written = withoutEssays(goal, await proveChecks(deps.verifier, concept, questions, { ...deps, goal }));
+  const proved = await proveChecks(deps.verifier, concept, questions, { ...deps, goal });
+  const written = withoutEssays(goal, proved.checks);
   // A program asked for anyway, on a pure-math concept, is left out (unless nothing would be left).
   const plain = noCodeHere(concept, programming) ? written.filter((q) => !ASKS_FOR_CODE.test(q.question)) : written;
   const checks = plain.length ? plain : written;
   if (checks.length) return checks;
-  // (A multiple-choice question that wasn't proved is never asked: its key would grade the learner.)
-  return questions.filter((q) => q.kind !== "choice").map((q) => ({ ...q, answer: null, check: null, verified: false }));
+  // Only questions kept unproved may be asked without an answer: one refused (a check that restated the answer), one
+  // whose computation contradicted its answer, or one an independent answer disagreed with is never brought back.
+  // (A multiple-choice question that wasn't proved is never asked either: its key would grade the learner.)
+  return proved.unproved.map((q) => ({ ...q, answer: null, check: null, verified: false }));
 }
 
 /** Figures: only ones that were offered, by their codes, each once, two a section at most; what the page needs to show them. */
@@ -237,7 +240,7 @@ export async function moreChecks(
   const { value, model } = await jsonCall(deps, "tutor", "checks", MORE_SYSTEM, user, MoreSchema, { maxTokens: 6000 });
   // A multiple-choice question isn't written here (D102): only problems and explanations are proved and kept.
   const written = value.checkQuestions.slice(0, count).filter((q) => q.kind !== "choice");
-  const proved = withoutEssays(goal, await proveChecks(deps.verifier, concept, written, { ...deps, goal }));
+  const proved = withoutEssays(goal, (await proveChecks(deps.verifier, concept, written, { ...deps, goal })).checks);
   // Not asked twice, nor twice in this reply.
   const asked = new Set(lesson.checkQuestions.map((q) => q.question.trim().toLowerCase()));
   const checks = proved.filter((q) => {

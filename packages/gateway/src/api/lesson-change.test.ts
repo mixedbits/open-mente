@@ -280,7 +280,7 @@ describe("worked examples in a change", () => {
       ["Differentiate (3x+1)^2.", true],
       ["Differentiate e^(2x).", false],
     ]);
-    expect(streamedWords(sse)).toContain("Part of it couldn't be made: a worked example's answer didn't hold when code checked it");
+    expect(streamedWords(sse)).toContain("Part of it couldn't be made: a worked example's answer couldn't be proved by code");
     expect(lessonOf(id).checkQuestions).toEqual(CHECKS);
   });
 

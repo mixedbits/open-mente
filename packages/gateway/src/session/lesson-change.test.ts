@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChange, CHANGE_FENCE, holdBackChange, readChange, splitReply, type LessonChange } from "./lesson-change.ts";
+import { applyChange, CHANGE_FENCE, CHANGE_RULES, holdBackChange, readChange, splitReply, type LessonChange } from "./lesson-change.ts";
 import type { VerifiedLesson } from "./lesson.ts";
 
 const LESSON = {
@@ -63,6 +63,14 @@ describe("the change block in a streamed reply", () => {
     for (const piece of "Done.\n~~~ Lesson-Change\n{}".match(/[\s\S]{1,2}/g)!) words.push(piece);
     words.flush();
     expect(shown.join("")).toBe("Done.\n");
+  });
+});
+
+describe("the rules for changing a lesson", () => {
+  it("tell the tutor math and science examples are proved with units and a check must not restate the answer", () => {
+    expect(CHANGE_RULES).toContain("In math and science");
+    expect(CHANGE_RULES).toContain("with its unit");
+    expect(CHANGE_RULES).toContain("never just restate the answer");
   });
 });
 

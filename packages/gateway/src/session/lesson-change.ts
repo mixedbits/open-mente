@@ -87,7 +87,7 @@ Operations, as few and as small as do the job (never the whole lesson again):
 - {"op": "edit", "part": "s2.body", "find": "words copied exactly from that part", "replace": "what goes there"}: a small fix. Parts: intro, s<n>.heading, s<n>.body, s<n>.rule, s<n>.note, e<n>.steps.
 - {"op": "section", "id": "s2", "heading": "…", "body": "…", "rule": "…" or null, "note": "…" or null}: section 2 written again in full.
 - {"op": "section", "after": "s2", "heading": "…", "body": "…"}: a new section after s2 ("after": "start" puts it first). ${MAX_SECTIONS} sections at most.
-- {"op": "example", "id": "e1", "problem": "…", "steps": "…", "answer": "…", "check": "…", "variables": []}: worked example 1 written again; without "id", a new one (${MAX_EXAMPLES} at most). In math, "answer" is the final answer and "check" a SymPy expression computing it, as in the lesson's own examples: code proves it: an example whose answer is wrong isn't added, and one that can't be proved is shown marked as not checked. In programming, "code" is the whole program and "tests" assert lines it must pass; they are run.
+- {"op": "example", "id": "e1", "problem": "…", "steps": "…", "answer": "…", "check": "…", "variables": []}: worked example 1 written again; without "id", a new one (${MAX_EXAMPLES} at most). In math and science, "answer" is the final answer (for a physical quantity its value with its unit, like 9.8 m/s^2) and "check" a SymPy expression computing it, with units for a quantity, as in the lesson's own examples; never just restate the answer. Code proves it: an example whose answer is wrong or whose check only restates it isn't added, and one that can't be proved is shown marked as not checked. In programming, "code" is the whole program and "tests" assert lines it must pass; they are run.
 - {"op": "remove", "id": "s3"} or {"op": "remove", "id": "e2"}.
 - {"op": "intro", "text": "…"}; {"op": "keyIdeas", "items": ["…"]}; {"op": "commonMistakes", "items": ["…"]}.
 - A picture asked to go in the lesson ("add this diagram to the lesson"): a figure block in a section's body, put there by an "edit" that adds it after a sentence, or in a section written again or new. A figure that can't be drawn refuses the whole change. A sketch block already in the lesson may stay as it is, or be replaced by a figure.
@@ -341,7 +341,7 @@ async function proveFresh(verifier: Verifier | undefined, concept: ConceptView |
       examples.push(proved);
       continue;
     }
-    work.refused.push("a worked example's answer didn't hold when code checked it, so it wasn't put in");
+    work.refused.push("a worked example's answer couldn't be proved by code, so it wasn't put in");
     if (replaced) examples.push(replaced);
   }
   work.lesson = { ...work.lesson, workedExamples: examples };

@@ -123,7 +123,7 @@ describe("estimates", () => {
   });
 
   it("counts the call that works a lesson's check answers out again (LQ2)", async () => {
-    expect(DEFAULT_SESSION_CALLS.proofs).toEqual([0, 1]);
+    expect(DEFAULT_SESSION_CALLS.proofs).toEqual([0, 2]);
     const ctx = { db: store.db, config };
     const session = await estimateSession(ctx);
     const rest = Object.entries(DEFAULT_SESSION_CALLS)
@@ -132,7 +132,7 @@ describe("estimates", () => {
     const without = await estimateCalls(ctx, rest);
     const one = DEFAULT_PROFILES.proofs.input + DEFAULT_PROFILES.proofs.output;
     expect(session.costUsd![0]).toBe(without.costUsd![0]); // no answer check on a lesson without problems (low end)
-    expect(session.tokens[1] - without.tokens[1]).toBeCloseTo(one * 1.8, -1);
+    expect(session.tokens[1] - without.tokens[1]).toBeCloseTo(one * 2 * 1.8, -1);
   });
 });
 
