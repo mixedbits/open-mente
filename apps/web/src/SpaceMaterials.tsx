@@ -3,6 +3,15 @@ import { LuGripVertical, LuTrash2 } from "react-icons/lu";
 import type { SpaceMaterial } from "./api.ts";
 import { ConfirmButton } from "./Confirm.tsx";
 
+export function MaterialSwitch({ title, count, onExpand }: { title: string; count: number; onExpand: () => void }) {
+  return (
+    <button type="button" className="contents-current" aria-expanded={false} onClick={onExpand}>
+      <span className="contents-title" title={title}>{title}</span>
+      <span className="contents-switch">Switch ({count}) <span aria-hidden="true">▾</span></span>
+    </button>
+  );
+}
+
 /** How far the pointer goes before a press on a material is a drag, not a click that opens it. */
 const DRAG_FROM = 5;
 

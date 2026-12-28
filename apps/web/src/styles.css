@@ -1647,9 +1647,11 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .contents-list.dragging .contents-doc { transition: transform 0.12s; }
 .contents-list.dragging .contents-doc.dragged { position: relative; z-index: 1; transition: none; border-radius: 6px; background: var(--surface); box-shadow: var(--shadow); }
 .contents-list.dragging button { cursor: grabbing; }
-.contents-current { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.contents-current { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 32px; padding: 0; border: 0; border-radius: 8px; text-align: start; background: transparent; color: var(--fg); }
+.contents-current:hover, .contents-current:focus-visible { background: var(--surface-2); }
+.contents-current:is(:hover, :focus-visible) .contents-switch { color: var(--fg); }
 .contents-current .contents-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; }
-.contents-current .btn { flex: none; }
+.contents-switch { flex: none; padding: 0 12px; color: var(--muted); font-weight: 600; }
 .contents-close { justify-self: start; }
 .contents-open { color: var(--fg); font-weight: 600; }
 .contents-open.active { background: var(--surface); box-shadow: var(--shadow); }
