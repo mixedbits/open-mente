@@ -29,16 +29,22 @@ const lesson = {
 
 let reply: unknown = lesson;
 let quizReply: unknown = { answers: [] };
+let problemReply: unknown = { answers: [] };
 const quizzes: string[] = [];
+const problemsAsked: string[] = [];
 const streamer: Streamer = {
   streamSimple: (_m, c) =>
     (async function* (): AsyncGenerator<StreamEvent> {
-      // The independent answer check of multiple-choice questions (MC2) is its own call.
-      const quiz = (c.systemPrompt ?? "").includes("taking a quiz");
+      // The independent answer check of multiple-choice questions (MC2) and of check problems (LQ2) are their own calls.
+      const system = c.systemPrompt ?? "";
+      const quiz = system.includes("taking a quiz");
+      const solving = system.includes("solving problems from a lesson's check");
       if (quiz) quizzes.push(String(c.messages[0]!.content));
-      else seen = `${c.systemPrompt ?? ""}\n${String(c.messages[0]!.content)}`;
+      if (solving) problemsAsked.push(String(c.messages[0]!.content));
+      else if (!quiz) seen = `${system}\n${String(c.messages[0]!.content)}`;
       if (quiz && quizReply === null) throw new Error("no grader");
-      yield { type: "text_delta", delta: "```json\n" + JSON.stringify(quiz ? quizReply : reply) + "\n```" };
+      if (solving && problemReply === null) throw new Error("no grader");
+      yield { type: "text_delta", delta: "```json\n" + JSON.stringify(solving ? problemReply : quiz ? quizReply : reply) + "\n```" };
       yield { type: "done", reason: "stop" };
     })(),
 };
@@ -161,6 +167,108 @@ describe("check questions in math and the sciences are mostly problems to solve"
     const { lesson: other } = await make("programming");
     expect(seen).not.toContain("This is a math concept");
     expect(other.checkQuestions).toMatchObject([{ kind: "explain", question: "Why use functions?" }]);
+  });
+});
+
+describe("lesson answers are proved as strictly as practice (LQ2)", () => {
+  const example = (problem: string, answer: string, check: string, variables: string[] = []) => ({ problem, steps: "Work it out.", answer, check, variables });
+  const problem = (question: string, answer: string, check: string, variables: string[] = []) => ({ kind: "problem", question, rubric: ["the steps", answer], answer, check, variables });
+  const explain = { kind: "explain", question: "Why use functions?", rubric: ["reuse"] };
+
+  it("refuses a worked example or check problem whose check just restates the answer, in math and science", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [
+        example("Differentiate $x^3$.", "3*x**2", "3*x**2", ["x"]),
+        example("Differentiate $x^2$.", "2*x", "diff(x**2, x)", ["x"]),
+      ],
+      checkQuestions: [problem("Integrate $2x$ from 0 to 3.", "9", "9", ["x"]), explain],
+    };
+    const { lesson: math } = await make("math");
+    expect(math.workedExamples.map((e) => [e.answer, e.verified])).toEqual([["2*x", true]]);
+    expect(math.checkQuestions.map((q) => q.question)).toEqual(["Why use functions?"]);
+
+    reply = {
+      ...lesson,
+      workedExamples: [
+        example("Molar mass of water.", "18.02 g/mol", "18.02*gram/mole"),
+        example("How long does a stone take to fall 20 m?", "2.02 s", "sqrt(2*20*meter/(9.8*meter/second**2))"),
+      ],
+      checkQuestions: [
+        problem("What is the molar mass of water?", "18.02 g/mol", "18.02*gram/mole"),
+        problem("How long does a stone take to fall 20 m?", "2.02 s", "sqrt(2*20*meter/(9.8*meter/second**2))"),
+        explain,
+      ],
+    };
+    problemReply = { answers: ["2.02 s"] };
+    const { lesson: science } = await make("science");
+    expect(science.workedExamples.map((e) => [e.answer, e.verified])).toEqual([["2.02 s", true]]);
+    expect(science.checkQuestions.map((q) => [q.question, q.verified])).toEqual([
+      ["How long does a stone take to fall 20 m?", true],
+      ["Why use functions?", false],
+    ]);
+    problemReply = { answers: [] };
+    reply = lesson;
+  });
+
+  it("computes science worked examples too: a wrong answer is dropped, an unmarked one whose check didn't run is shown", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [
+        example("How long does a stone take to fall 20 m?", "2.02 s", "sqrt(2*20*meter/(9.8*meter/second**2))"),
+        example("How long does a stone take to fall 20 m, again?", "3 s", "sqrt(2*20*meter/(9.8*meter/second**2))"),
+        example("A quantity whose check doesn't run.", "5 s", "nonsense("),
+      ],
+      checkQuestions: [explain],
+    };
+    const { lesson: out } = await make("science");
+    expect(seen).toContain("Every worked example that involves a calculation");
+    expect(out.workedExamples.map((e) => [e.answer, e.verified])).toEqual([["2.02 s", true], ["5 s", false]]);
+    reply = lesson;
+  });
+
+  it("has the grader work each check problem out again from the question alone, and drops a different answer", { timeout: 180_000 }, async () => {
+    reply = {
+      ...lesson,
+      workedExamples: [],
+      checkQuestions: [
+        problem("Differentiate $x^3$.", "3*x**2", "diff(x**3, x)", ["x"]),
+        problem("Integrate $2x$ from 0 to 3.", "9", "integrate(2*x, (x, 0, 3))", ["x"]),
+        explain,
+      ],
+    };
+    problemReply = { answers: ["3*x**2", "10"] };
+    const { lesson: math } = await make("math");
+    // Only the questions are sent, never their answers or checks.
+    expect(problemsAsked.at(-1)).toContain("Differentiate $x^3$.");
+    expect(problemsAsked.at(-1)).toContain("Integrate $2x$ from 0 to 3.");
+    expect(problemsAsked.at(-1)).not.toContain("3*x**2");
+    expect(problemsAsked.at(-1)).not.toContain("integrate(");
+    expect(math.checkQuestions.map((q) => [q.question, q.verified])).toEqual([
+      ["Differentiate $x^3$.", true],
+      ["Why use functions?", false],
+    ]);
+
+    // If the grader can't be asked, the code proof stands.
+    problemReply = null;
+    const { lesson: offline } = await make("math");
+    expect(offline.checkQuestions.map((q) => [q.question, q.verified])).toEqual([
+      ["Differentiate $x^3$.", true],
+      ["Integrate $2x$ from 0 to 3.", true],
+      ["Why use functions?", false],
+    ]);
+
+    // Science: its quantity comparison, with units.
+    reply = {
+      ...lesson,
+      workedExamples: [],
+      checkQuestions: [problem("How long does a stone take to fall 20 m?", "2.02 s", "sqrt(2*20*meter/(9.8*meter/second**2))"), explain],
+    };
+    problemReply = { answers: ["25 m/s"] };
+    const { lesson: science } = await make("science");
+    expect(science.checkQuestions.map((q) => q.question)).toEqual(["Why use functions?"]);
+    problemReply = { answers: [] };
+    reply = lesson;
   });
 });
 
@@ -288,7 +396,10 @@ describe("more check questions while checking (CK2)", () => {
 
 describe("a multiple-choice check question (MC2, D102)", () => {
   // Options keep the order they were written in: the shuffle is tested in packs/choice.test.ts.
-  beforeEach(() => void vi.spyOn(Math, "random").mockReturnValue(0.999));
+  beforeEach(() => {
+  void vi.spyOn(Math, "random").mockReturnValue(0.999);
+  problemReply = { answers: [] };
+});
   const choice = { kind: "choice", question: "Simplify $6/8$.", options: ["$3/4$", "$4/3$", "$1/4$", "$3/8$"], correct: 0, mistakes: [null, "Upside down.", "Subtracted.", "Halved the top only."], rubric: ["divide both by 2"] };
   const proved = { ...choice, values: ["3/4", "4/3", "1/4", "3/8"], check: "Rational(6, 8)" };
   const explain = { question: "Why use functions?", rubric: ["reuse"] };

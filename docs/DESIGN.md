@@ -249,6 +249,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D200 | 2026-12-27 | A scan, and a link to a PDF, are taken by a research space as by a lesson (PD2; changes D199 for scans) | Asked for: a space's PDFs "should work like lesson with PDFs". A lesson keeps a scan and shows its pages (GU3a), with the page on screen seen by the tutor as a picture (GU3b), and a course downloads its PDFs' links. A space refused both. A scan's copy has no text, so nothing can be selected, changed or planned from it. A link to a PDF is downloaded by the gateway and read by the page as a chosen file is, to be named before it is added. Every page of a scan isn't sent, only the one on screen: a picture is about 1,600 tokens. |
 | D201 | 2026-12-27 | The research tutor reads a long document in parts unless the learner chooses the whole (RT9; changes D138’s "whole while it fits") | Asked for, after the prompt audit: a week of the tutor’s questions averaged about 75,000 tokens of prompt, over half of all tokens, for replies of a few sentences, and the cache lapses after a pause. Over about 12,000 tokens a question now carries the map, the section on screen, the sections named and the passages its words pick; with none of those last two, how the document begins too. **Read the whole document**, above the question box, sends it whole as before, for that document, until turned off. The tutor says when a question needs it. A short document goes whole, but not the space's others when they would make it long: the tutor is told which, and **Read the others too** sends those that fit, until **Read only this document**. A change to the copy asked in parts reads the copy in a call of its own, as for one too long, and is made only in the way its cost was shown for. **Sources** on an answer looks in the passages closest to its words where the copy isn't sent whole |
 | D202 | 2026-12-27 | On a Mac a plugin's process is held to its own folder by the system's sandbox (PG8; adds to D174) | Asked for, from the security audit (finding 5): the process ran as the learner, so a bad plugin that got past review and signing could have read their files, the saved API keys among them, and sent them anywhere. **How.** The gateway starts it with `sandbox-exec` and a profile that refuses all but what it names (`plugins/confine.ts`): reading the plugin's folder and the system's own files, and starting the app's runtime and the programs in that folder. What it starts, such as a chess engine, is held to the same. No other file, no writing, no network, no other program. Apple's own list of what every program needs (`system.sb`) is wider, and what mattered is taken back from it: the system's services (the one for certificates fetches an address of the plugin's choosing, which a review found), and other processes' arguments and environments, where keys and the app's token can be. Without `sandbox-exec` no plugin runs. **Why this way.** It needs no change to a plugin and adds no noticeable time; Apple calls the command deprecated, and offers no other for a program that isn't an app. **Not in it:** Windows and Linux, where the process still runs as the learner; and a plugin can still use the processor, read what the system shows everyone (its files, the names of its users, which programs are running, its connections, the Mac's serial number), make empty shared memory it can't use, and leave an engine running after it was stopped, held to the same. A plugin for anyone (PG6) still needs more than this |
+| D203 | 2026-12-27 | Lesson answers are proved as strictly as practice (LQ2; changes D84's proofs and D85's more checks) | A lesson's worked examples and check problems were only proved by code, and science worked examples weren't proved at all. Now a check that merely restates the answer is refused in math and science (as practice refuses it), for both; science examples are computed with units and 1% tolerance as its check problems are (wrong dropped, uncheckable shown unmarked). After code proof, one grader call under the new `proofs` purpose works every surviving problem's answer out again from the question alone, without its answer, rubric or check, as a multiple-choice key is. A readable independent answer that disagrees drops the question; an unreadable one or a failed call leaves the code proof standing. One call a lesson with problems, and one for more check questions while checking; counted in the session and More problems estimates, labelled in Usage and How made. |
 
 ## 4. Architecture
 
@@ -510,7 +511,7 @@ and what it **actually** cost afterwards. Cost applies to hosted models; tokens 
 model, local ones included.
 
 1. **Ledger.** Every model call is recorded: purpose (planner, lesson, practice generation, grading,
-   tutor, diagnosis, answer-key check), role, provider/model, input/output/cache tokens (hosted APIs and
+   tutor, diagnosis, answer-key check, lesson answer proof), role, provider/model, input/output/cache tokens (hosted APIs and
    Ollama both report usage), duration, attempt/fallback, goal and session. Retries and fallbacks count.
 2. **Prices.** Built-in, dated price table (Anthropic, OpenAI, Google); OpenRouter prices read live from
    its models API; every price editable in Settings. Local models: $0, tokens still shown. Cost is
@@ -1612,7 +1613,7 @@ takes part through two points, and no page or feature is written with a plugin i
 | | `figure_retry` | guidance, facts, checks |
 | | `figure_look` | facts, checks |
 | | `tutor_sources` | guidance, facts |
-| Grading | `grade`, `answer_check` | facts, tools, checks |
+| Grading | `grade`, `answer_check`, `proofs` | facts, tools, checks |
 | | `diagnose` | guidance, facts, tools, checks |
 | | `integrity` | facts |
 | Reading and research | `handwriting`, `assignment_page` | guidance |
@@ -1926,7 +1927,7 @@ worksheet) and a checkpoint not yet started gets **Make a different one**, both 
 
 - An edit changes what is asked, not what is accepted. Everything that checks a model's work today still runs on
   what comes back: the form the app reads (a lesson's JSON, a roadmap's draft and its path checks), proofs of worked
-  examples and answers, answer-key checks, reading level, the source check. The supporting steps (key checks, repairs,
+  examples and answers, answer-key and answer checks, reading level, the source check. The supporting steps (key checks, repairs,
   more checks for an uncovered objective) are built as usual; only the main step's prompt is chosen.
 - If what comes back can't be read, the build fails and says why ("your edit may have changed the part that asks for
   its form"), with **Edit again** and **Build it fresh**; the version the learner had stays.

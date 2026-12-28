@@ -1,17 +1,21 @@
+import { z } from "zod";
 import type { ConceptView, Goal } from "../state/store.ts";
 import { VerifierError, type Verifier } from "../verify/verifier.ts";
-import type { LlmDeps } from "./llm.ts";
+import { jsonCall, type LlmDeps } from "./llm.ts";
 import { keyCheckChoices, shuffleChoice, verifyChoice } from "../packs/choice.ts";
 import { verifyMathChoice } from "../packs/math/pack.ts";
+import { isTrivialCheck } from "../packs/math/items.ts";
+import { isTrivialQuantityCheck } from "../packs/science/items.ts";
 import type { PackContext } from "../packs/types.ts";
 import { bandOf } from "../learner/band.ts";
+import { recordCodeStep } from "../models/build-record.ts";
 import type { CheckQuestion, Lesson, WorkedExample } from "./lesson-schema.ts";
 
 type WrittenExample = Lesson["workedExamples"][number];
 type WrittenCheck = Lesson["checkQuestions"][number];
 
 /**
- * Prove worked examples: math answers with SymPy, programming examples by running their tests.
+ * Prove worked examples: math and science answers with SymPy, programming examples by running their tests.
  * An example that fails is dropped; one that couldn't be checked is shown unmarked.
  */
 export async function proveWorkedExamples(verifier: Verifier | undefined, concept: ConceptView, examples: WrittenExample[]): Promise<WorkedExample[]> {
@@ -27,15 +31,26 @@ export async function proveWorkedExamples(verifier: Verifier | undefined, concep
 export function examplesFound(written: number, kept: readonly { verified: boolean }[]): string {
   const proved = kept.filter((e) => e.verified).length;
   const dropped = written - kept.length;
-  const droppedText = dropped ? `; ${dropped} dropped, their answer wrong` : "";
+  const droppedText = dropped ? `; ${dropped} dropped, their answer not proved right` : "";
   return `${proved} of ${written} proved right by code${droppedText}.`;
 }
 
 /** One worked example, marked as verified when it was, or null when it is dropped. */
 async function provedExample(verifier: Verifier | undefined, concept: ConceptView, ex: WrittenExample): Promise<WorkedExample | null> {
   if (concept.pack === "programming" && (ex.code || ex.tests)) return ranProgram(verifier, ex);
-  if (concept.pack === "math" && ex.answer && ex.check && verifier) return computedExample(verifier, ex, ex.answer, ex.check);
+  if ((concept.pack === "math" || concept.pack === "science") && ex.answer && ex.check && verifier) {
+    // A check that merely restates the answer proves nothing (as in practice): refused, not shown as checked.
+    if (isTrivialLessonCheck(concept, ex.check, ex.answer, ex.variables ?? [])) return null;
+    return computedExample(verifier, concept, ex, ex.answer, ex.check);
+  }
   return { ...ex, verified: false };
+}
+
+/** A check that just writes the answer down (math or science), refused as practice refuses it. */
+function isTrivialLessonCheck(concept: ConceptView, check: string, answer: string, variables: readonly string[]): boolean {
+  if (concept.pack === "science") return isTrivialQuantityCheck(check);
+  if (concept.pack === "math") return isTrivialCheck({ type: variables.length ? "expression" : "numeric", check, answer });
+  return false;
 }
 
 /** Programming examples are run; one that can't show it works (no tests, failing, too slow) isn't shown. */
@@ -54,10 +69,14 @@ async function ranProgram(verifier: Verifier | undefined, ex: WrittenExample): P
   }
 }
 
-/** A math example whose answer is computed independently: dropped when the computation disagrees, unmarked when it couldn't run. */
-async function computedExample(verifier: Verifier, ex: WrittenExample, answer: string, check: string): Promise<WorkedExample | null> {
+/** A worked example whose answer is computed independently: dropped when the computation disagrees, unmarked when it couldn't run. */
+async function computedExample(verifier: Verifier, concept: ConceptView, ex: WrittenExample, answer: string, check: string): Promise<WorkedExample | null> {
   try {
-    const r = await verifier.call<{ ok: boolean; reason?: string | null }>("om_check", ["expression", check, answer, ex.variables, 1e-9, 1e-9]);
+    // Science: a quantity with its unit, within 1% (as the science pack checks its problems).
+    const r =
+      concept.pack === "science"
+        ? await verifier.call<{ ok: boolean; reason?: string | null }>("om_check_quantity", [check, answer, 0.01])
+        : await verifier.call<{ ok: boolean; reason?: string | null }>("om_check", ["expression", check, answer, ex.variables, 1e-9, 1e-9]);
     if (r.ok) return { ...ex, verified: true };
     // Only the check itself failing leaves the answer untested: shown, unmarked. A wrong answer, or one the
     // checker can't read or compare, is dropped.
@@ -90,15 +109,18 @@ export async function proveChecks(
   /** To have an independent model answer the multiple-choice questions; without it none is asked. */
   llm?: LlmDeps & { goal: Goal },
 ): Promise<CheckQuestion[]> {
-  const checks: CheckQuestion[] = [];
+  const proved: CheckQuestion[] = [];
   for (const q of questions) {
-    const proved = await provedCheck(verifier, concept, q, !!llm);
-    if (proved) checks.push(proved);
+    const check = await provedCheck(verifier, concept, q, !!llm);
+    if (check) proved.push(check);
   }
+  // Math and science problems: the grader works each answer out again from the question alone, as a multiple-choice
+  // key is checked. A question the independent answer disagrees with is ambiguous or miskeyed, so it isn't asked.
+  const checked = llm && verifier ? await answeredAgain(verifier, concept, proved, llm) : proved;
   // Multiple choice: an independent model must choose the keyed answer, as for practice (packs/choice.ts).
   // If that can't be asked, the questions go: a key nobody checked isn't used to grade.
-  const choices = checks.filter((q) => q.kind === "choice");
-  if (!choices.length || !llm) return checks;
+  const choices = checked.filter((q) => q.kind === "choice");
+  if (!choices.length || !llm) return checked;
   let reasons: (string | null)[];
   try {
     reasons = await keyCheckChoices(choices.map((q) => ({ type: "choice" as const, prompt: q.question, options: q.options!, correct: q.correct! })), llm as unknown as PackContext);
@@ -106,7 +128,7 @@ export async function proveChecks(
     reasons = choices.map(() => "the answer-key check couldn't run");
   }
   // Written answers first, then the pick: a lesson's questions keep that order wherever they show.
-  return [...checks.filter((q) => q.kind !== "choice"), ...choices.filter((_, i) => !reasons[i])];
+  return [...checked.filter((q) => q.kind !== "choice"), ...choices.filter((_, i) => !reasons[i])];
 }
 
 /** One check question as it may be asked, or null when it isn't. A multiple-choice one is asked only when its key can be checked. */
@@ -118,6 +140,8 @@ async function provedCheck(verifier: Verifier | undefined, concept: ConceptView,
   // Not proved: neither the grader nor the learner is given an answer that may be wrong.
   const unproved: CheckQuestion = { ...q, answer: null, verified: false };
   if (q.kind !== "problem" || !q.answer || !q.check || !verifier || (concept.pack !== "math" && concept.pack !== "science")) return unproved;
+  // A check that merely writes down the answer proves nothing (as in practice): refused.
+  if (isTrivialLessonCheck(concept, q.check, q.answer, q.variables ?? [])) return null;
   try {
     const r = await computeAnswer(verifier, concept, q, q.answer, q.check);
     if (r.ok) return { ...q, verified: true };
@@ -136,6 +160,55 @@ function computeAnswer(verifier: Verifier, concept: ConceptView, q: WrittenCheck
     return verifier.call<{ ok: boolean; reason?: string | null }>("om_check_quantity", [check, answer, 0.01]);
   }
   return verifier.call<{ ok: boolean; reason?: string | null }>("om_check", ["expression", check, answer, q.variables ?? [], 1e-3, 1e-9]);
+}
+
+const AnswersSchema = z.object({ answers: z.array(z.union([z.string(), z.number()])).max(20) });
+
+/** The grader works out a lesson's check problem answers from the questions alone (LQ2). */
+export const CHECK_ANSWERS_SYSTEM = `You are a careful subject expert solving problems from a lesson's check. Work out each problem's final answer yourself from the question alone: you aren't shown any answer key or working. Reply ONLY with JSON in a \`\`\`json code block: { "answers": ["...", ...] } in order, each the final answer only: for math a bare value, a list [a, b] or an expression (no "x =", no "+ C"); for a physical quantity its value with its unit (9.8 m/s^2).`;
+
+/**
+ * Work each proved problem's answer out again from the question alone, in one call to the grader. A readable answer
+ * that disagrees with the proved one drops the question; if the check can't run, the code proof stands.
+ */
+async function answeredAgain(verifier: Verifier, concept: ConceptView, checks: CheckQuestion[], llm: LlmDeps & { goal: Goal }): Promise<CheckQuestion[]> {
+  const problems = checks
+    .map((q, i) => ({ q, i }))
+    .filter(({ q }) => q.kind === "problem" && q.verified && q.answer && (concept.pack === "math" || concept.pack === "science"));
+  if (!problems.length) return checks;
+  const user = ["Work out each problem's answer from the question alone. Give only the final answer for each, in order.", ...problems.map(({ q }, n) => `${n + 1}. ${q.question}`)].join("\n\n");
+  let answers: (string | number)[];
+  try {
+    const { value } = await jsonCall(llm, "grader", "proofs", CHECK_ANSWERS_SYSTEM, user, AnswersSchema, { maxTokens: 2500 });
+    answers = value.answers;
+  } catch {
+    recordCodeStep("Work out the check answers", "An independent model couldn't be asked: the answers proved by code stand.");
+    return checks;
+  }
+  const dropped = new Set<number>();
+  for (let n = 0; n < problems.length; n++) {
+    const { q, i } = problems[n]!;
+    const answer = answers[n];
+    const independent = answer === undefined || answer === null ? "" : String(answer).trim();
+    // Nothing readable to compare: the answer proved by code stands.
+    if (!independent) continue;
+    if (!(await answerAgrees(verifier, concept, q, independent))) dropped.add(i);
+  }
+  recordCodeStep("Work out the check answers", `${problems.length - dropped.size} of ${problems.length} agreed with an independent answer${dropped.size ? `; ${dropped.size} dropped, a different answer` : ""}.`);
+  return checks.filter((_, i) => !dropped.has(i));
+}
+
+/** Whether an independent answer is the proved one; unreadable or a checker failure keeps the code proof. */
+async function answerAgrees(verifier: Verifier, concept: ConceptView, q: CheckQuestion, independent: string): Promise<boolean> {
+  try {
+    const r =
+      concept.pack === "science"
+        ? await verifier.call<{ correct: boolean; unreadable?: boolean }>("om_grade_quantity", [independent, q.answer!, 0.01])
+        : await verifier.call<{ correct: boolean; unreadable?: boolean }>("om_grade", ["expression", independent, q.answer!, q.variables ?? [], 1e-3, 1e-9, q.check ?? null]);
+    return r.correct || !!r.unreadable;
+  } catch {
+    return true;
+  }
 }
 
 /**

@@ -153,8 +153,9 @@ export async function estimateActions(ctx: EstimateContext, secondOpinion?: Esti
     ["gradePhoto", [{ purpose: "grade" as const, calls: [1, 1] as [number, number], extraInput: 1600 }]],
     // A lesson's practice problems, made when the learner gets to them (PD1): the set (asked for again, up to twice, while too few hold up) and a short review of an earlier concept.
     ["practice", [one("practice", [1, 4])]],
-    // More check questions while checking: one call, once more if its reply can't be used.
-    ["moreChecks", [one("checks", [1, 2])]],
+    // More check questions while checking: one call (once more if its reply can't be used), and their answers worked out
+    // again independently (LQ2).
+    ["moreChecks", [one("checks", [1, 2]), one("proofs", [0, 1])]],
     // A problem reported in the lesson: the tutor reads the whole lesson and judges it; once more if its correction couldn't be placed.
     ["report", [{ purpose: "tutor" as const, calls: [1, 2] as [number, number], among: "lesson" as const, extraInput: 3000 }]],
 

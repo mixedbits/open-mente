@@ -169,7 +169,7 @@ export function PromptArea({ title, pieces, onChange }: { title: string; pieces:
 
 /** What comes back is checked as before, whatever the prompt asks. */
 const CHECKED: Record<PromptKind, string> = {
-  lesson: "What comes back is still checked by code: the form the app reads, proofs of worked examples and answers, answer-key checks, reading level and the source check. An edit can change what is asked, not what is accepted.",
+  lesson: "What comes back is still checked by code: the form the app reads, proofs of worked examples and answers, independent answer checks, answer-key checks, reading level and the source check. An edit can change what is asked, not what is accepted.",
   plan: "What comes back is still checked by code: the form the app reads, the roadmap's checks and its time fit. An edit can change what is asked, not what is accepted.",
   extension: "What comes back is still checked by code: the form the app reads, the additions' checks and their time fit. An edit can change what is asked, not what is accepted.",
   practice: "What comes back is still checked by code: the form the app reads, and every answer before you see it. An edit can change what is asked, not what is accepted.",

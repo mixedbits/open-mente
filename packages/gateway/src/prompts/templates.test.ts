@@ -24,23 +24,23 @@ function hashOf(text: string): string {
 
 /** The lesson writer's instructions as the app made them before they were a template (PX5), by their hash. */
 const LESSON_BEFORE: Record<string, string> = {
-  "adding, grade 1": "fbc48fd936ae9b8c4bc709c67e1287ae6c65653eb55cb5c399b2c8feb93218a1",
-  "eigenvalues, adult": "a039178263b5f6d714ae7a37c07c800ca0b0c01661ba1822010a1ea912a02c36",
-  "limits, college": "6cb39e725ef2b41b29d6d6888cd5a15e0bf439d5065364a821f22dc5d1ea5077",
-  "triangle area, grade 7": "be234200b787ce38a6caef747dd9ddf6b7a36ff8afdf28bf968e9f0ae357df68",
-  "triangle area with figures": "6fab9963442a9879b14506f2ea8083eabd6dbbe1d09d51ae681e3c22779df4ec",
-  "shapes, kindergarten": "1775de0e737f871a58d05a72948bafd1af385e9b5189c2c3fa62e8a6c860a869",
+  "adding, grade 1": "c06f3ada72bf059d1b7a19c3cbce74a78ccee45c6c89888bccfc400110a14a91",
+  "eigenvalues, adult": "4d653474576d0e78325d22ab2fc3abefb096bf8c60f6fef821ebc45fa2585a26",
+  "limits, college": "b98e0713fd6b12ae09a881b2c1ba08deb2c50a2be3e869304fef7f05ea9a0fdb",
+  "triangle area, grade 7": "280615c60e1584cb8798f190301278e38e256a7ab992cf2ed06d76d994a94d9f",
+  "triangle area with figures": "3ad071d6ff099ec9cf1350668b98ce291bb16e11b3428fb7effe93492ec0e33c",
+  "shapes, kindergarten": "4e1de9c3b242a9487970bf6379bbd73c24a6f72593c638d724c4b51bcdb97293",
   // The two science lessons draw figures since FE4: their instructions carry the FigureScript rule and lesson line format, with the help for their subject's kinds.
-  "newton, grade 10": "5bfd6b9bf3178cd224ebc2e2f144eda70c959088239a28cf0ba90d184493e9a3",
-  "cells, adult": "bcb222f2cb5b63889d0ad855df9189bec3f56c160d0625c35164de40c5d58112",
+  "newton, grade 10": "cc44bc306ee8d4c855f14ff0c6c8d38678c0ed48ab6000674865302105c6c180",
+  "cells, adult": "19bff1331b10108d90d36d6cac94e57a2661606305057f31c8b58ef81fe67148",
   "loops": "cfc07226ee0018cde8c3c81f3f3291809420858bb4267dbe899ea364806c8574",
   "estates-general": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
   "gothic cathedrals": "7dda004e1c1a4e54c1681f1fd191dc8386b75435411f7aeab594a95964db6bdc",
   "vermeer": "9be54fe21a2edc45b8d26358dac91ec9d26e0eb1f7f9ca08e99044ef3d33bf2e",
   "essays, grade 5": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
   "poetry, grade 3": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
-  "statistics, general": "55064579662d3469fb8251712deef2c7c56fdbdec40329bb88e37caf6c8de565",
-  "spanish, general": "640aa86a5af6ce8f64f1b9615053567de39c94a48c470db2b212afc53ee16865",
+  "statistics, general": "dfe61fc02365c61f07f3e3fc2666277ba43766b3ed3ebaa1d8a3c28858086e00",
+  "spanish, general": "2576e6a3816e931da1ba711ec5dc62b6cbc977b42b543d34c12ffc6f60f4c737",
   "public speaking": "020f84e060d2eff5ac036217481b8aef96639ad67c8e8a30f239e4e6420671d8",
 };
 

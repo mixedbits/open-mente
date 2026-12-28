@@ -235,7 +235,9 @@ export async function moreChecks(
 ): Promise<{ checks: CheckQuestion[]; model: string }> {
   const user = moreChecksRequest(goal, concept, lesson, count, programming, aim);
   const { value, model } = await jsonCall(deps, "tutor", "checks", MORE_SYSTEM, user, MoreSchema, { maxTokens: 6000 });
-  const proved = withoutEssays(goal, await proveChecks(deps.verifier, concept, value.checkQuestions.slice(0, count)));
+  // A multiple-choice question isn't written here (D102): only problems and explanations are proved and kept.
+  const written = value.checkQuestions.slice(0, count).filter((q) => q.kind !== "choice");
+  const proved = withoutEssays(goal, await proveChecks(deps.verifier, concept, written, { ...deps, goal }));
   // Not asked twice, nor twice in this reply.
   const asked = new Set(lesson.checkQuestions.map((q) => q.question.trim().toLowerCase()));
   const checks = proved.filter((q) => {

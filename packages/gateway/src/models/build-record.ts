@@ -62,6 +62,7 @@ const LABELS: Record<string, string> = {
   lesson: "Write the lesson",
   checks: "Write more check questions",
   answer_check: "Check the answer keys",
+  proofs: "Work out the check answers",
   plan: "Write the roadmap",
   practice: "Write the problems",
   grade: "Check the answers",
