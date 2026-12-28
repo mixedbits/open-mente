@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useGoalFolders } from "./app/FolderList.tsx";
+import { useEffect, useRef, useState } from "react";
 import { goalFormActions } from "./goalForm/actions.ts";
 import { deleteSection, documentProblem, rebuildNotice, saveActions } from "./goalForm/ending.tsx";
 import { gradeSection, levelSection, targetSection } from "./goalForm/level.tsx";
@@ -8,7 +9,10 @@ import { useGoalForm, type GoalFormProps, type GoalFormState } from "./goalForm/
 /** Onboarding step 3, "New goal", and "Edit goal": what you want to learn, why, and how far. */
 export function GoalForm(props: GoalFormProps) {
   const form = useGoalForm(props);
-  const actions = goalFormActions(form);
+  const folders = useGoalFolders();
+  const [destination, setDestination] = useState("");
+  const folderId = folders.some(f => f.id === destination) ? destination : "";
+  const actions = goalFormActions(form, folderId);
   const { editing, docProblem, rescoped, error } = form;
 
   if (docProblem) return documentProblem(form);
@@ -29,6 +33,15 @@ export function GoalForm(props: GoalFormProps) {
         </>
       ) : (
         <>
+          {folders.length > 0 && (
+            <label className="field">
+              <span>Folder</span>
+              <select value={folderId} onChange={e => setDestination(e.target.value)}>
+                <option value="">No folder (Unfiled)</option>
+                {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select>
+            </label>
+          )}
           {startSection(form)}
           <MoreOptions form={form} />
         </>

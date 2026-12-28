@@ -2048,3 +2048,5 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .nav button.move-goal { flex: none; width: 28px; padding: 7px; color: var(--muted); }
 .folder-form { display: grid; gap: 18px; overflow-wrap: anywhere; }
 .folder-form select { width: 100%; }
+.home-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.home-filter select { width: min(100%, 260px); }

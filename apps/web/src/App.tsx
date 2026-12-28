@@ -7,6 +7,7 @@ import type { StandingExamStart } from "./StandingExam.tsx";
 import type { AssessmentStart } from "./Assessment.tsx";
 import { appActions } from "./app/actions.ts";
 import { alerts } from "./app/alerts.tsx";
+import { FolderProvider } from "./app/FolderList.tsx";
 import { AppShell } from "./app/AppShell.tsx";
 import { NewVersion } from "./app/NewVersion.tsx";
 import { keepSessionGoal, sessionGoal } from "./app/asked.ts";
@@ -65,6 +66,7 @@ export function App() {
     return (
       <QueueContext.Provider value={{ queue: lessonQueue.queue, queueChanged: lessonQueue.queueChanged }}>
       <HowMadeContext.Provider value={setHowMade}>
+      <FolderProvider key={learners.find(l => l.current)?.id ?? ""}>
       <AppShell
         onMoved={(id, folderId) => app.setGoals(list => list.map(g => {
           if (g.id !== id) return g;
@@ -102,6 +104,7 @@ export function App() {
           {content}
         </div>
       </AppShell>
+      </FolderProvider>
       {howMade && <HowMadeDialog key={`${howMade.kind}-${howMade.id}`} target={howMade} onClose={() => setHowMade(null)} />}
       </HowMadeContext.Provider>
       </QueueContext.Provider>

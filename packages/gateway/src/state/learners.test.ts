@@ -336,13 +336,20 @@ describe("goal folders (GF1)", () => {
       const add = async (name: string) => (await (await send("POST", "/goal-folders", { name })).json()).folder;
       const a = await add("Math");
       const b = await add("Science");
+      const draft = { ...goal("Trigonometry"), language: "en-US", folderId: a.id };
+      const created = await send("POST", "/goals", draft);
+      expect(created.status, await created.clone().text()).toBe(201);
+      expect((await created.json()).goal.folderId).toBe(a.id);
+      const count = store.listGoals().length;
+      expect((await send("POST", "/goals", { ...draft, folderId: "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
+      expect(store.listGoals()).toHaveLength(count);
       expect((await send("PATCH", "/goal-folders/" + b.id, { name: "math" })).status).toBe(409);
       expect((await send("PATCH", "/goal-folders/" + b.id, { name: "Art" })).status).toBe(200);
       expect(await (await send("GET", "/goal-folders")).json()).toEqual({ folders: [{ id: b.id, name: "Art" }, a] });
       const path = "/goals/" + fractions.id + "/folder";
       for (const folderId of [a.id, b.id, null]) {
         expect((await send("PUT", path, { folderId })).status).toBe(200);
-        expect((await (await send("GET", "/goals")).json()).goals[0].folderId ?? null).toBe(folderId);
+        expect((await (await send("GET", "/goals")).json()).goals.find((g: GoalInput & { id: string }) => g.id === fractions.id).folderId ?? null).toBe(folderId);
       }
       expect((await send("DELETE", "/goal-folders/" + a.id)).status).toBe(200);
       expect((await send("PUT", path, { folderId: a.id })).status).toBe(404);

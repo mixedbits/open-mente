@@ -28,7 +28,11 @@ export async function handleGoalRoutes(ctx: RouteContext, path: string, method: 
       return true;
     }
     if (method === "POST") {
-      await createGoal(ctx, store);
+      try {
+        await createGoal(ctx, store);
+      } catch (err) {
+        stateToHttp(err);
+      }
       return true;
     }
   }
@@ -80,8 +84,12 @@ async function createGoal({ req, res, home }: RouteContext, store: Store): Promi
   const body = GoalSchema.parse(await readJsonBody(req));
   const profile = store.getProfile();
   if (!profile) throw new HttpError(409, "profile_required", "Set up your profile first.");
-  const { sourceText, ...goalInput } = body;
-  const goal = store.createGoal({ ...goalInput, language: body.language ?? profile.language });
+  const { sourceText, folderId, ...goalInput } = body;
+  const goal = store.db.tx(() => {
+    const created = store.createGoal({ ...goalInput, language: body.language ?? profile.language });
+    if (folderId) store.moveGoal(created.id, folderId);
+    return created;
+  });
   if (sourceText && sourceText.length >= 20) {
     const source = documentSourceFor(goal);
     store.setSource(goal.id, source.kind, source.title, sourceText);
