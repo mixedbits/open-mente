@@ -142,6 +142,9 @@ export function rivalsOf({ seat, hand, thrown, state }: View, likely: Likely, se
   const rest = deck.filter((card) => !known.has(card));
   const drawsOf = (who: Seat) => moves.filter((m) => m.seat === who && m.move[0] === "d");
   const theirDraws = drawsOf(rival);
+  // A lesson's hand may begin after some draws, which aren't among its moves.
+  const drawn = (who: Seat) => street - (state.isDraw && !drawsOf(who).some((m) => m.street === street) ? 1 : 0);
+  const unseen = drawn(rival) - theirDraws.length;
   // One deal at a time, off the top of a deck shuffled as far as it is needed.
   const dealer = (from: string[]) => {
     let top = 0;
@@ -166,7 +169,9 @@ export function rivalsOf({ seat, hand, thrown, state }: View, likely: Likely, se
     } else if (game === "27") {
       let now = take(5);
       hands = [now];
-      theirDraws.forEach(({ move }, i) => {
+      for (let i = 0; i < unseen; i++) hands.push((now = redrawn(now, toThrow(now, 3 - i), draw)));
+      theirDraws.forEach(({ move }, at) => {
+        const i = unseen + at;
         const count = move.length - 1;
         // Few throw away more or fewer than is usual.
         weight *= 0.15 ** Math.abs(count - toThrow(now, 3 - i).length);
@@ -198,6 +203,6 @@ export function rivalsOf({ seat, hand, thrown, state }: View, likely: Likely, se
     }));
     for (const { move, size, raises } of own) places.forEach((place, i) => (weights[i]! *= likely(move[0]!, place, size, raises > 0)));
   }
-  const drawsLeft: [number, number] = [3 - drawsOf(seat).length, 3 - theirDraws.length];
+  const drawsLeft: [number, number] = [3 - drawn(seat), 3 - drawn(rival)];
   return { dealt, rivals, weights, rest, dealer, drawsLeft };
 }

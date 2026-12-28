@@ -41,7 +41,7 @@ in the order shown, from the button on in the button games (in Stud, the opponen
 opponent's hidden cards and those still to come are dealt anew, so a hand in a lesson can be tried many times. **Return to lesson**
 goes back to the same step. It isn't offered in a question.
 
-### Choose a Hold’em opponent
+### Choose an opponent
 
 Open **Opponent** below the table. Changes take effect on the next opponent decision and keep the cards, pot and score.
 The setting stays with a saved table. **Stakes → New session** keeps the setting and clears the opponent’s observations.

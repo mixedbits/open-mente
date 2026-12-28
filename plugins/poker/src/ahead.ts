@@ -62,7 +62,7 @@ function endsOf(hand: readonly string[], draws: number, places: readonly number[
 }
 /** What the other comes to, by the draws left and how many they threw away last: 4 for four or five, 5 before any draw. */
 let fields: Float64Array[][] | undefined;
-function fieldOf(left: number, drew = 5): Float64Array {
+function fieldOf(left: number, drew?: number): Float64Array {
   if (!fields) {
     const { next } = randomStream(27);
     const found: number[][][] = Array.from({ length: 4 }, () => Array.from({ length: 6 }, () => []));
@@ -81,7 +81,7 @@ function fieldOf(left: number, drew = 5): Float64Array {
     }
     fields = found.map((row) => row.map((all) => Float64Array.from(all).sort()));
   }
-  const field = fields[left]![Math.min(drew, 5)]!;
+  const field = fields[left]![drew === undefined ? 5 : Math.min(drew, 4)]!;
   return field.length > 20 ? field : fields[left]![5]!;
 }
 /** The part of a sorted sample that is below, ties counted half. */
@@ -114,10 +114,10 @@ function placeIn27(hand: readonly string[], left: number, drew?: number): number
   return below(usual27[left]!, shareIn(endsOf(hand, left), fieldOf(left, drew)));
 }
 
-/** The cards to throw away in 2–7 that leave the best hand against one who drew so many. */
+/** The cards to throw away in 2–7 that leave the best hand against what the other comes to. */
 export function bestThrow({ seat, hand, state }: View): number[] {
   const draws = 4 - state.street;
-  const drew = state.moves.findLast(({ seat: who, move }) => who !== seat && move[0] === "d")?.move.length;
+  const drew = state.moves.findLast(({ seat: who, move, street }) => who !== seat && move[0] === "d" && street === state.street)?.move.length;
   const field = fieldOf(draws - 1, drew === undefined ? undefined : drew - 1);
   let best = toThrow(hand, draws);
   let worth = shareIn(endsOf(hand, draws, best), field) + 0.02;

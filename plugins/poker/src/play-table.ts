@@ -191,9 +191,12 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     said.style.minHeight = `${said.offsetHeight}px`;
   }
 
+  /** A setting the game being played, or one with so many players, doesn't have. */
+  const isOut = ({ value }: HTMLInputElement, { deal, players }: Reply["game"]) =>
+    !isOffered(value as Level, deal.game) || (value === "gto" && Math.max(deal.players ?? 2, players ?? 2) > 2);
   function renderHistory() {
     const level = inputs.find((input) => input.checked)?.value;
-    const summary = level === "gto" && collected ? solveSummary(collected) : null;
+    const summary = level === "gto" && shown?.game.deal.game === "holdem" && collected ? solveSummary(collected) : null;
     historyLine.hidden = !summary;
     if (!summary) return;
     historyLine.textContent = summary.text;
@@ -254,7 +257,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       method.textContent = "";
       if (shown) {
         for (const input of inputs) {
-          input.disabled = false;
+          input.disabled = isOut(input, shown.game);
           input.checked = input.value === shown.level;
         }
       }
@@ -544,11 +547,11 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       ? samples ? `${samples} ${samples === 1 ? "move" : "moves"} observed` : "Learning"
       : game.method ? methods[game.method] : three ? `${COUNT[count] ?? count} players` : "";
     for (const input of inputs) {
-      const isOut = (input.value === "gto" && threePlayers) || !isOffered(input.value as Level, game.deal.game);
-      input.disabled = isOut;
+      const cannot = isOut(input, game);
+      input.disabled = cannot;
       input.checked = input.value === level;
-      input.title = !isOut ? "" : isHoldem ? "GTO study isn't available with more than two players." : input.value === "gto" ? "GTO study is for Hold’em only." : "Adaptive doesn’t play Omaha Hi/Lo.";
-      const about = isOut
+      input.title = !cannot ? "" : isHoldem ? "GTO study isn't available with more than two players." : input.value === "gto" ? "GTO study is for Hold’em only." : "Adaptive doesn’t play Omaha Hi/Lo.";
+      const about = cannot
         ? isHoldem ? "Not available with more than two players. Opponents use the quick estimate." : input.value === "gto" ? "For Hold’em only. The opponent plays as in Standard." : "Not for Omaha Hi/Lo. The opponent plays as in Standard."
         : input.value === "standard" && !isHoldem
           ? game.deal.game === "omaha8" ? "Goes by its share of the pot and the price, and bluffs now and then." : "Plays each hand out ahead, counting later bets, folds and bluffs."

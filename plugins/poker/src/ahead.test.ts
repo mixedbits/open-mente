@@ -6,6 +6,7 @@ import { deck } from "./equity.ts";
 import { GAMES, type Game } from "./games.ts";
 import { beginner, decide } from "./opponent.ts";
 import { estimate } from "./playout.ts";
+import { practice } from "./practice.ts";
 import { cardsIn, handOf, legal, played, thrown, type Deal } from "./rules.ts";
 
 const others = (["omaha", "omaha8", "stud", "stud8", "27"] as const satisfies readonly Game[]);
@@ -85,3 +86,25 @@ test.each(others)("whole hands of %s are played with moves that can be made, at 
     }
   }
 }, 20_000);
+
+test("a lesson's Stud hand with short, unequal stacks is played on, all in for what the shorter stack has", async () => {
+  for (const [a, b] of [[60, 100], [30, 45], [500, 60]]) {
+    const block = `kind: poker.table\ngame stud\nseat A ${a} AsKdQh\nseat B ${b} ????6c\nstreet third "A:a2 B:a2 B:p4"`;
+    let game = (await practice({ action: "from", block, step: 4 }))!.game;
+    for (let i = 0; i < 12 && !played(game.deal)!.end; i++) {
+      const can = legal(played(game.deal)!)!;
+      expect(can.raise?.max ?? 0).toBeLessThanOrEqual(Math.min(a!, b!));
+      game = (await practice({ action: can.raise ? (can.call ? "r" : "b") + can.raise.max : can.call ? "c" : "k", state: game }))!.game;
+    }
+    const state = played(game.deal)!;
+    expect(state.end).toBeDefined();
+    expect(Math.min(...state.stacks)).toBeGreaterThanOrEqual(0);
+  }
+}, 20_000);
+
+test("a 2–7 hand that begins after the draws takes the other to have drawn", () => {
+  const v = view("27", "3c 4d 6h 8s Jc", "r20 c d d k k d d k k d d b20", { isButton: false });
+  const begun = { ...v, state: { ...v.state, moves: v.state.moves.filter((m) => m.street === 3 && m.move[0] !== "d") } };
+  // J-8-6-4-3 beats most hands as dealt, and fewer than half after three draws.
+  expect(estimate(begun, fits).any).toBeLessThan(0.45);
+});

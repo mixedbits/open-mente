@@ -34,7 +34,7 @@ import { isLong, readSpot, type Spot } from "./spot.ts";
 /** What is kept of a table. The cards nobody has seen yet are in it, and never in the words for the tutor. */
 export interface Session {
   deal: Deal;
-  /** Hold’em only. Older saves use Standard. */
+  /** Older saves use Standard. */
   level?: Level;
   reads?: Reads;
   method?: Method;
