@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * What a plugin's process may reach on a Mac (D202): it reads its own folder and what every program needs of the system,
@@ -33,8 +34,20 @@ const LIBRARIES = `
 (allow file-read* ${["/opt/homebrew", "/usr/local"].flatMap((at) => ["Cellar", "opt", "etc/openssl@3"].map((folder) => `(subpath "${at}/${folder}")`)).join(" ")})`;
 
 /**
+ * The program that confines a worker on Linux and Windows: the checker binary the app already ships beside the gateway
+ * (`openmente-checker jail ...`). Its path comes from the desktop shell, or in development from this repository.
+ */
+function jailProgram(): string {
+  const shipped = process.env.OPENMENTE_CHECKER;
+  if (shipped) return shipped;
+  const exe = process.platform === "win32" ? ".exe" : "";
+  return fileURLToPath(new URL(`../../../checker/dist/openmente-checker${exe}`, import.meta.url));
+}
+
+/**
  * How to start a plugin's worker: the program, its arguments and the folder it runs in. On a Mac inside the system's
- * sandbox, and not at all without it; Windows and Linux have no such limit yet, and there it runs as the learner.
+ * sandbox, on Linux with Landlock and seccomp, on Windows in an AppContainer; and not at all where none of these is
+ * there. Without confinement no plugin runs (D202, D206).
  */
 export function workerCommand(worker: string): { program: string; args: string[]; folder: string } {
   const isBun = "Bun" in globalThis;
@@ -43,8 +56,13 @@ export function workerCommand(worker: string): { program: string; args: string[]
   const program = realpathSync(process.execPath);
   const file = join(folder, basename(worker));
   const args = isBun ? ["run", "--no-env-file", file] : [file];
-  if (process.platform !== "darwin") return { program, args, folder };
-  return { program: "/usr/bin/sandbox-exec", args: sandboxed(program, args, folder, isBun ? PROFILE : PROFILE + LIBRARIES), folder };
+  if (process.platform === "darwin") {
+    return { program: "/usr/bin/sandbox-exec", args: sandboxed(program, args, folder, isBun ? PROFILE : PROFILE + LIBRARIES), folder };
+  }
+  if (process.platform === "linux" || process.platform === "win32") {
+    return { program: jailProgram(), args: ["jail", folder, program, ...args], folder };
+  }
+  throw new Error("This system has no sandbox for a plugin's process.");
 }
 
 /** What `sandbox-exec` is given to run a program held to a folder. */

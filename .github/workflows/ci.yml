@@ -34,6 +34,30 @@ jobs:
       - run: pnpm --filter @openmente/gateway --filter @openmente/web --filter @openmente/sketch --filter @openmente/simulation-sdk --filter "./plugins/*" test
       - run: pnpm --filter @openmente/web build
 
+  confine-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/checker
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pnpm install --frozen-lockfile
+      - run: node packages/checker/build.mjs
+      - run: pnpm --filter @openmente/gateway exec vitest run src/plugins/confine.test.ts
+
   poker-windows:
     runs-on: windows-latest
     defaults:

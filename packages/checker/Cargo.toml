@@ -19,3 +19,9 @@ wasmtime-wasi = { version = "51.0.2", default-features = false, features = ["p2"
 [features]
 # The `compile` mode, with wasmtime's compiler (Cranelift): used at build time only, never shipped.
 compiler = ["wasmtime/cranelift", "wasmtime/parallel-compilation"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Threading", "Win32_System_Console"] }

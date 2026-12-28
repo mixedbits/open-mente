@@ -18,7 +18,7 @@ const windows = process.platform === "win32";
 const exe = windows ? ".exe" : "";
 
 /** The files the build is made from; a change in any of them means building again. */
-const SOURCES = ["build.mjs", "Cargo.toml", "Cargo.lock", "src/main.rs", "checker.wit", "requirements-build.txt", "requirements-lib.txt", "tools/stdlib_dump.py"];
+const SOURCES = ["build.mjs", "Cargo.toml", "Cargo.lock", "src/main.rs", "src/jail.rs", "checker.wit", "requirements-build.txt", "requirements-lib.txt", "tools/stdlib_dump.py"];
 
 function sourcesHash() {
   const hash = createHash("sha256");
