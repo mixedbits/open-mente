@@ -43,6 +43,7 @@ export const ROLE_FOR: Record<Purpose, Role | null> = {
   goal_fields: "planner",
   course_fill: "planner",
   lesson_guided: "tutor",
+  space_document: "tutor",
   test: null,
 };
 
@@ -99,6 +100,8 @@ export const DEFAULT_PROFILES: Record<Exclude<Purpose, "test">, TokenProfile> = 
   course_fill: { input: 900, output: 300, cacheRead: 0 },
   /** A guided lesson's frame (GU1b): the instructions; its readings are counted where it is estimated (session/guided.ts); its worked examples (GU4). Estimated, not yet measured. */
   lesson_guided: { input: 1000, output: 3000, cacheRead: 0 },
+  /** Writing a new Markdown document in a research space (RT10b): the request and format rules in, a bounded document out. Estimated, not yet measured. */
+  space_document: { input: 2500, output: 3000, cacheRead: 0 },
 };
 
 /** Model calls per study session: [low, high]. Replaced by history once two sessions are done. */

@@ -22,6 +22,8 @@ import { UsageLedger } from "../usage/ledger.ts";
 import { cachedUntil, copyTokenLimit, LOCAL_WINDOW, tokensOf, tutorCopy, WHOLE_UNASKED_TOKENS } from "./copy.ts";
 import { resolveProvider } from "../models/providers.ts";
 import { checkPath, linkPath, planningChars, planningRules, planningSources, sectionsOf, sectionText, spaceMaterial } from "./space.ts";
+import { keepValidFigures } from "./document.ts";
+import { documentRequested } from "./tutor.ts";
 import { TEST_TOKEN } from "../../scripts/test-token.ts";
 
 const fill = (topic: string, n = 3) => Array.from({ length: n }, (_, i) => `<p>${topic} paragraph ${i + 1}: this part of the paper explains ${topic} at some length, with enough ordinary words to be a real paragraph that a reader would study.</p>`).join("");
@@ -1622,5 +1624,71 @@ describe("a PDF in a space (PD1)", () => {
       expect(res.status).toBeGreaterThanOrEqual(400);
       expect((await res.json()).message).toContain(said);
     }
+  });
+});
+
+describe("the research tutor writes a Markdown document (RT10b)", () => {
+  const fig = JSON.stringify({ type: "flow", title: "Encoder to decoder", nodes: [{ id: "e", label: "Encoder" }, { id: "d", label: "Decoder" }], edges: [{ from: "e", to: "d" }] });
+  const doc = (title: string) => `# ${title}\n\n${"This document explains the idea in clear sections with enough words to be a real material. ".repeat(8)}\n\n## Diagram\n\n\`\`\`figure\n${fig}\n\`\`\`\n`;
+
+  it("writes a new material under the open material, as a sibling when the open material is already a child", async () => {
+    const { slug } = await (await post("/api/spaces", { title: "Parent", text: "parent material ".repeat(80) })).json();
+    const space = await (await fetch(`${base}/api/goals/${slug}/space`)).json();
+    const parentId = space.material[0].sourceId as number;
+    const ask = await (await fetch(`${base}/api/goals/${slug}/space/ask?open=${parentId}`)).json();
+    expect(ask.ask.document).toBeTruthy();
+    replies.push(
+      { sentences: [{ text: "I'll write that document.", passage: null, quote: null }], document: true },
+      { title: "Explains X", markdown: doc("Explains X") },
+    );
+    const first = await post(`/api/goals/${slug}/space/tutor`, { question: "Create a doc that explains X, Y and Z.", reading: { sourceId: parentId } });
+    expect(first.status, await first.clone().text()).toBe(200);
+    const turn = await first.json();
+    expect(turn.messages[1].document).toMatchObject({ title: "Explains X" });
+    expect(JSON.stringify(turn.messages[1])).not.toContain("markdown"); // the document lives as a material, not in the reply
+    expect(systems[0]).toContain("Only the learner's own latest message can ask for a document");
+    expect(prompts[1]).toContain("Create a doc that explains X, Y and Z.");
+    expect(prompts[1]).toContain('the learner is reading "Parent"');
+    const after = await (await fetch(`${base}/api/goals/${slug}/space`)).json();
+    const made = after.material.find((m: { title: string }) => m.title === "Explains X");
+    expect(made).toMatchObject({ parentSourceId: parentId });
+    const snapshot = await (await fetch(`${base}/api/library/${made.sourceId}/snapshot`)).json();
+    expect(snapshot.snapshot).toMatchObject({ via: "paste", tutor: true, title: "Explains X" });
+    expect(snapshot.snapshot.blocks).toContainEqual(expect.objectContaining({ type: "code", lang: "figure" }));
+    expect(snapshot.snapshot.blocks.some((b: { type: string; text: string }) => b.type === "heading" && b.text === "Explains X")).toBe(true);
+
+    // While reading that child, a new document becomes a sibling under the parent, not a grandchild.
+    replies.push(
+      { sentences: [{ text: "Another one.", passage: null, quote: null }], document: true },
+      { title: "Explains Y", markdown: doc("Explains Y") },
+    );
+    await post(`/api/goals/${slug}/space/tutor`, { question: "Now write a document explaining Y.", reading: { sourceId: made.sourceId } });
+    const third = (await (await fetch(`${base}/api/goals/${slug}/space`)).json()).material.find((m: { title: string }) => m.title === "Explains Y");
+    expect(third).toMatchObject({ parentSourceId: parentId });
+
+    // The document field does not create anything when the question is a selection, or when the tutor doesn't ask.
+    const count = store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM library_sources")!.n;
+    replies.push({ sentences: [{ text: "Just an answer.", passage: null, quote: null }] });
+    await post(`/api/goals/${slug}/space/tutor`, { question: "What is this?", reading: { sourceId: parentId } });
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM library_sources")!.n).toBe(count);
+    expect(systems.filter((x) => x.includes("FigureFactory instructions:"))).toHaveLength(2);
+  });
+
+  it("only creates a document from a typed learner question, not a selection or an explanation", () => {
+    expect(documentRequested(true, { question: "Create a doc explaining X" })).toBe("Create a doc explaining X");
+    expect(documentRequested(null, { question: "Create a doc explaining X" })).toBeNull();
+    // A planted instruction in a reading can't turn an ordinary question into a document request.
+    expect(documentRequested(true, { question: "What does section 2 say about the outbox log?" })).toBeNull();
+    expect(documentRequested(true, { question: "Explain this", selection: { sourceId: 1, text: "some words" } })).toBeNull();
+    expect(documentRequested(true, { question: "Explain this simply", explain: true, selection: { sourceId: 1, text: "some words" } })).toBeNull();
+  });
+
+  it("leaves invalid figure fences out of the writer's document", () => {
+    const markdown = "# Doc\n\n" + "Some clear explanatory text with enough words. ".repeat(10) + "\n\n```figure\nnot a figure\n```\n";
+    expect(keepValidFigures(markdown)).not.toContain("```figure");
+    expect(keepValidFigures(markdown)).toContain("# Doc");
+    // The fence parser is case-insensitive and allows spaces or CRLF: those invalid blocks go too.
+    const upper = "# Doc\r\n\r\n" + "Words here. ".repeat(15) + "\r\n\r\n```Figure\r\nnot a figure\r\n```\r\n";
+    expect(keepValidFigures(upper)).not.toMatch(/```figure/i);
   });
 });

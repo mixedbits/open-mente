@@ -64,6 +64,8 @@ export interface Snapshot {
   retrievedAt: string;
   /** "link": downloaded from its address. "paste": text the learner pasted. */
   via: "link" | "paste";
+  /** Written by the research tutor, not downloaded or pasted by the learner. */
+  tutor?: boolean;
   blocks: Block[];
   words: number;
   /** Whether the page itself is saved too, as it looked (OV2). */
@@ -607,7 +609,7 @@ export async function readLink(url: string, fetchImpl: Fetch): Promise<ReadPage>
   return readPage(page.html, page.url, fetchImpl);
 }
 
-type Row = { source_id: number; url: string | null; title: string; byline: string | null; site: string | null; published: string | null; retrieved_at: string; via: "link" | "paste"; blocks: string; words: number; original: number; left_out: string | null };
+type Row = { source_id: number; url: string | null; title: string; byline: string | null; site: string | null; published: string | null; retrieved_at: string; via: "link" | "paste"; tutor: number; blocks: string; words: number; original: number; left_out: string | null };
 
 /** Passages left out, as many and as long as are kept. */
 const capped = (passages: string[]) => passages.slice(0, MAX_PASSAGES).map((p) => p.slice(0, MAX_PASSAGE));
@@ -644,6 +646,7 @@ const toSnapshot = (r: Row): Snapshot => ({
   published: r.published,
   retrievedAt: r.retrieved_at,
   via: r.via,
+  ...(r.tutor ? { tutor: true } : {}),
   blocks: JSON.parse(r.blocks) as Block[],
   words: r.words,
   original: r.original === 1,
@@ -668,7 +671,7 @@ export function snapshotInfos(store: Store, goalId: string): Map<number, Snapsho
 }
 
 /** Save (or replace) a source's snapshot. Its text also becomes what facts are checked against (N1b), unless the learner pasted their own passage. */
-export function saveSnapshot(store: Store, sourceId: number, article: Article, via: "link" | "paste", url: string | null, now = new Date(), images: SavedImage[] = [], original: string | null = null): Snapshot {
+export function saveSnapshot(store: Store, sourceId: number, article: Article, via: "link" | "paste", url: string | null, now = new Date(), images: SavedImage[] = [], original: string | null = null, tutor = false): Snapshot {
   const source = getSource(store, sourceId);
   let size = 0;
   // Stored blocks never name a remote image: only the number of one saved here.
@@ -680,9 +683,9 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
   store.db.tx(() => {
     const before = getSnapshot(store, sourceId);
     store.db.run(
-      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, blocks, words, left_out, markdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `INSERT INTO snapshots (source_id, url, title, byline, site, published, retrieved_at, via, tutor, blocks, words, left_out, markdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
        ON CONFLICT (source_id) DO UPDATE SET url = excluded.url, title = excluded.title, byline = excluded.byline, site = excluded.site, published = excluded.published,
-         retrieved_at = excluded.retrieved_at, via = excluded.via, blocks = excluded.blocks, words = excluded.words, left_out = excluded.left_out, markdown = 1`,
+         retrieved_at = excluded.retrieved_at, via = excluded.via, tutor = excluded.tutor, blocks = excluded.blocks, words = excluded.words, left_out = excluded.left_out, markdown = 1`,
       sourceId,
       url,
       article.title,
@@ -691,6 +694,7 @@ export function saveSnapshot(store: Store, sourceId: number, article: Article, v
       article.published,
       now.toISOString(),
       via,
+      tutor ? 1 : 0,
       JSON.stringify(blocks),
       words(blocks),
       savedLeftOut(article),

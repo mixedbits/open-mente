@@ -575,9 +575,14 @@ async function sendAskEstimate({ deps, store, home, req, res }: SpaceContext, go
   const open = Number(new URL(req.url ?? "/", "http://gateway").searchParams.get("open")) || null;
   const { part, copy, copyTokens, until } = await questionPart(config, store, goal, open, deps.openrouterPrices);
   const ctx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
-  const [estimate, drawing, sources] = await Promise.all([quickEstimate(() => estimateCalls(ctx, [part])), quickEstimate(() => estimateCalls(ctx, withDrawing(part))), quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)]))]);
+  const [estimate, drawing, document, sources] = await Promise.all([
+    quickEstimate(() => estimateCalls(ctx, [part])),
+    quickEstimate(() => estimateCalls(ctx, withDrawing(part))),
+    quickEstimate(() => estimateCalls(ctx, [{ purpose: "space_document", calls: [1, 1] }])),
+    quickEstimate(() => estimateCalls(ctx, [sourcesPart(part)])),
+  ]);
   const cached = until === null ? null : { tokens: copyTokens, until: new Date(until).toISOString() };
-  sendJson(res, 200, { ask: { estimate, drawing, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, choice: copy.choice, leftOut: copy.leftOut.length, cached } });
+  sendJson(res, 200, { ask: { estimate, drawing, document, sources, model: tutors[0], local: allLocal(tutors), reads: copy.reads, choice: copy.choice, leftOut: copy.leftOut.length, cached } });
 }
 
 /** POST /space/reads { sourceId, whole } — whether the tutor is sent a long document whole with each question, or its parts (RT9). No model is called. */
@@ -653,7 +658,7 @@ async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, c
   const info = { goalId: goal.id, kind: "reply" as const, asked: askedQuestion(turnInput), quote: selection?.text ?? null, sourceId: selection?.sourceId ?? null, messageId: null, key };
   const running = turns.start(spaceConversation(goal.id), info, async (run) => {
     // `figure`: the reply's figure is being drawn, or checked (D166): the page shows a card in its place.
-    const llm = { streamer: deps.streamer, config, signal: run.signal, openrouter: deps.openrouterPrices, onFigure: (stage: string) => run.emit("figure", { stage }) };
+    const llm = { streamer: deps.streamer, config, signal: run.signal, openrouter: deps.openrouterPrices, onFigure: (stage: string) => run.emit("figure", { stage }), onDocument: (stage: "writing" | "saved") => run.emit("document", { stage }) };
     const turn = await withUsage({ goalId: goal.id }, () => askTutor(llm, store, goal, turnInput, (sentence) => run.emit("sentence", { sentence }), () => run.changing()));
     run.emit("done", { messages: [turn.asked, turn.reply] });
   }, tutorErrorMessage);

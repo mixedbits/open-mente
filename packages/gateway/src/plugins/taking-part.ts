@@ -52,7 +52,7 @@ export function withFigureOpen<T>(block: string | undefined, task: () => T): T {
 }
 
 /** What the learner reads as it comes: with a graded question open anywhere, no plugin may help to answer it. */
-const READ_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["tutor", "figure_retry", "figure_look", "tutor_sources", "copy_changes"]);
+const READ_BY_LEARNER: ReadonlySet<Purpose> = new Set<Purpose>(["tutor", "figure_retry", "figure_look", "tutor_sources", "copy_changes", "space_document"]);
 /**
  * A lesson the learner asked for can hold what they said they want in it, so an open question could be put to a plugin
  * that way: it gets no facts and no answers then, and its moves are still checked. One prepared by itself gets all.

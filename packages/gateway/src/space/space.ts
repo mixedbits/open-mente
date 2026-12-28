@@ -1,4 +1,6 @@
 import { documentPagesTo, isScanSource } from "../course/documents.ts";
+import { addSource, SourceInputSchema } from "../library/library.ts";
+import { pastedBlocks, saveSnapshot } from "../library/reader.ts";
 import type { Block } from "../library/reader.ts";
 import { wordCount } from "../library/tables.ts";
 import type { Draft } from "../planner/draft.ts";
@@ -443,4 +445,21 @@ export function spaceWithLink(store: Store, same: (url: string) => string, url: 
     )
     .find((r) => same(r.url) === want);
   return row ? store.getGoal(row.goal_id) : null;
+}
+
+/** The longest Markdown document the research tutor may write (RT10b). */
+export const MAX_DOCUMENT_CHARS = 30_000;
+
+/** Save a Markdown document written by the research tutor as a new material in a space (RT10b). */
+export function createSpaceDocument(store: Store, goalId: string, title: string, markdown: string, parentSourceId: number | null): { sourceId: number; title: string } {
+  const name = title.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (name.length < 2) throw new StateError("invalid", "A document needs a title of at least two characters.");
+  const text = markdown.trim();
+  if (text.length < 80 || text.length > MAX_DOCUMENT_CHARS) throw new StateError("invalid", `A document must be between 80 and ${MAX_DOCUMENT_CHARS.toLocaleString("en-US")} characters.`);
+  return store.db.tx(() => {
+    const source = addSource(store, goalId, SourceInputSchema.parse({ kind: "text", title: name, concepts: [] }));
+    saveSnapshot(store, source.id, { title: name, byline: null, site: null, published: null, blocks: pastedBlocks(text) }, "paste", null, new Date(), [], null, true);
+    if (parentSourceId !== null) setMaterialParent(store, goalId, source.id, parentSourceId);
+    return { sourceId: source.id, title: name };
+  });
 }

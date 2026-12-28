@@ -4,7 +4,7 @@ import * as api from "./api.ts";
 import type { Goal, TutorTurnView } from "./api.ts";
 import { atWorkText } from "./app/AppShell.tsx";
 import { lessonRejoin } from "./session/lessonRejoin.ts";
-import { readingStatus } from "./SpaceTutor.tsx";
+import { asksForDocument, readingStatus } from "./SpaceTutor.tsx";
 import { TurnFailed, WAITING_TEXT } from "./TurnFailed.tsx";
 
 // JB1: a tutor's turn is the gateway's. Leaving the page stops nothing; Stop tells the gateway. A page that comes back
@@ -89,6 +89,10 @@ describe("Stop tells the gateway; leaving the page doesn't", () => {
     expect(queued).toHaveBeenCalledTimes(1);
     expect(readingStatus(false, false, true)).toBe(WAITING_TEXT);
     expect(readingStatus(false, true, false)).toBe("Changing your copy");
+    expect(readingStatus(true, false, false, "writing")).toBe("Writing the document");
+    expect(readingStatus(true, false, false, "saved")).toBe("Saving the document");
+    expect(asksForDocument("Create a doc that explains write-ahead logs")).toBe(true);
+    expect(asksForDocument("What does the document say about logs?")).toBe(false);
   });
 });
 

@@ -340,6 +340,10 @@ export function SpaceRoom({
                 setCopyEdits((n) => n + 1);
                 refreshAsk();
               }}
+              onDocumentCreated={() => {
+                void load();
+                refreshAsk();
+              }}
               copyEdits={copyEdits}
               onVersions={() => setVersionsAsked((n) => n + 1)}
             />
