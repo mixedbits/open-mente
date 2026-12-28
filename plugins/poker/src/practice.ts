@@ -223,7 +223,7 @@ function advance(game: Session, from: number) {
 function begin(deal: Deal, before?: Partial<Session>): Session {
   const { won = 0, hands = 0, past = [], from, stakes, session = newSession(), dealt = 0 } = before ?? {};
   let reads = before?.reads;
-  const level = deal.players === 3 ? undefined : before?.level;
+  const level = before?.level === "gto" && deal.players === 3 ? undefined : before?.level;
   const prior = before?.deal;
   if (prior?.game === "holdem" && !before?.isTaken) {
     if (isMultiDeal(prior)) {

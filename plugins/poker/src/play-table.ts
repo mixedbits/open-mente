@@ -446,6 +446,7 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
     opponent.hidden = game.deal.game !== "holdem";
     if (opponent.hidden) opponent.open = false;
     const three = (game.deal.players ?? 2) === 3;
+    const threePlayers = three || game.players === 3;
     const level = game.level ?? "standard";
     shown = { level, game };
     current.textContent = "Opponent · " + levels[three && level === "gto" ? "standard" : level];
@@ -455,12 +456,12 @@ export function playTable(root: HTMLElement, dark: boolean, first: { action: str
       : game.method ? methods[game.method] : three ? "Three players" : "";
     for (const input of inputs) {
       const isGto = input.value === "gto";
-      input.disabled = three && isGto;
+      input.disabled = threePlayers && isGto;
       input.checked = input.value === level;
-      input.title = three && isGto ? "GTO study isn't available with three players." : "";
-      input.setAttribute("aria-description", three && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level]);
+      input.title = threePlayers && isGto ? "GTO study isn't available with three players." : "";
+      input.setAttribute("aria-description", threePlayers && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level]);
       const note = notes.get(input);
-      if (note) note.textContent = three && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level];
+      if (note) note.textContent = threePlayers && isGto ? "Not available with three players. Opponents use the quick estimate." : descriptions[input.value as Level];
       input.onchange = () => void send("level", game, { value: input.value });
     }
     renderHistory();
