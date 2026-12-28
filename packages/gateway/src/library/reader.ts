@@ -97,7 +97,7 @@ const clean = (t: string | null | undefined) => withoutInvisible(t ?? "").replac
 const words = (blocks: Block[]) => blocks.reduce((n, b) => n + wordCount(b.text), 0);
 export const snapshotText = (blocks: Block[]) => blocks.filter((b) => b.text).map((b) => b.text).join("\n\n");
 
-export type DomNode = { nodeType: number; nodeValue?: string | null; tagName?: string; textContent: string | null; childNodes: ArrayLike<DomNode>; getAttribute?: (name: string) => string | null; querySelector?: (selector: string) => unknown };
+export type DomNode = { nodeType: number; nodeValue?: string | null; tagName?: string; textContent: string | null; innerHTML?: string; childNodes: ArrayLike<DomNode>; getAttribute?: (name: string) => string | null; querySelector?: (selector: string) => unknown };
 
 /** Tags that start a new block of text. */
 const BLOCK = new Set("p div section article main aside header footer ul ol li table thead tbody tfoot tr dl dt dd details summary figure figcaption blockquote address hr center caption".split(" "));
@@ -320,6 +320,66 @@ function objectsAsPictures(document: Document): void {
   }
 }
 
+/**
+ * A page whose content is a standalone diagram in SVG: its visible labels become paragraphs in place, when
+ * Readability finds no article. Non-rendered SVG parts (defs, symbols, patterns, etc.) and script contents are ignored.
+ */
+function diagramArticle(document: Document, url: string, host: string | null, leftOut: string[]): Article | null {
+  if (!document.body) return null;
+  const source = parseHTML(`<!doctype html><html><body>${document.body.innerHTML ?? ""}</body></html>`).document;
+  const hidden = ["script", "style", "desc", "title", "metadata"];
+  const nonRendered = new Set([...hidden, "defs", "symbol", "pattern", "marker", "clippath", "mask", "filter", "lineargradient", "radialgradient"]);
+  const visibleText = (node: Node): string => {
+    if (node.nodeType === 3) return node.nodeValue ?? "";
+    if (node.nodeType !== 1) return "";
+    const tag = (node as Element).tagName.toLowerCase();
+    if (hidden.includes(tag)) return "";
+    return Array.from(node.childNodes).map(visibleText).join("");
+  };
+  let labels = 0;
+  try {
+    for (const svg of Array.from(source.querySelectorAll("svg"))) {
+      const texts: string[] = [];
+      for (const node of Array.from(svg.querySelectorAll("text"))) {
+        let skipped = false;
+        for (let at: Element | null = node.parentElement; at && at !== svg.parentElement; at = at.parentElement) {
+          if (nonRendered.has(at.tagName.toLowerCase())) {
+            skipped = true;
+            break;
+          }
+        }
+        if (skipped) continue;
+        const text = clean(visibleText(node));
+        if (text) texts.push(text);
+      }
+      const alt = clean(svg.getAttribute("aria-label"));
+      if (!texts.length && alt) texts.push(alt);
+      const paragraph = source.createElement("div");
+      for (const text of texts) {
+        const p = source.createElement("p");
+        p.textContent = text;
+        paragraph.appendChild(p);
+      }
+      labels += texts.length;
+      svg.replaceWith(paragraph);
+    }
+  } catch {
+    return null;
+  }
+  if (!labels) return null;
+  const blocks = toBlocks(source.body?.innerHTML ?? "", url);
+  if (words(blocks) < 15) return null;
+  const meta = (name: string) => clean((document.querySelector(`meta[property="${name}"]`)?.getAttribute("content") ?? "") as string);
+  return {
+    title: clean(document.querySelector("title")?.textContent) || meta("og:title") || host || "Untitled article",
+    byline: meta("author") || null,
+    site: meta("og:site_name") || host,
+    published: meta("article:published_time") || null,
+    blocks,
+    leftOut,
+  };
+}
+
 /** The readable article in a page's HTML (Readability), or an error the learner can act on. */
 export function extractArticle(html: string, url: string): Article {
   if (isTooTangled(html)) throw new ReaderError(TOO_TANGLED);
@@ -332,16 +392,22 @@ export function extractArticle(html: string, url: string): Article {
   }
   let parsed: ReturnType<Readability["parse"]> = null;
   let leftOut: string[] = [];
+  let diagram: Article | null = null;
   try {
     leftOut = removeHidden(document as unknown as Page);
     keepTablesWithHeaders(document as unknown as Document);
     objectsAsPictures(document as unknown as Document);
+    // Before Readability, which may clear what it doesn't take for an article (a standalone SVG, say).
+    diagram = diagramArticle(document as unknown as Document, url, host, leftOut);
     parsed = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
   } catch {
     parsed = null; // not a page it can read (an empty reply, say): the message below says what to do
   }
   const blocks = parsed?.content ? toBlocks(parsed.content, url) : [];
-  if (!parsed || words(blocks) < 40) throw new ReaderError(NO_ARTICLE);
+  if (!parsed || words(blocks) < 40) {
+    if (diagram) return diagram;
+    throw new ReaderError(NO_ARTICLE);
+  }
   return {
     title: clean(parsed.title) || host || "Untitled article",
     byline: clean(parsed.byline) || null,

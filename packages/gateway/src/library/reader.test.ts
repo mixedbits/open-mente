@@ -166,6 +166,25 @@ describe("the reader (RD1)", () => {
     await expect(fetchPage("https://x.test/a", serves("")).then((h) => extractArticle(h, "https://x.test/a"))).rejects.toThrow(/paste its text/);
   });
 
+  it("reads a standalone SVG diagram as its visible labels, in page order, when there is no article", () => {
+    const labels = ["One commit, one log, four views", "synchronous write ends at the record", "orders DB: system of record, sync durable write, outbox row inside the same transaction", "outbox / CDC log: one arrow in per commit, ordered stream out, relay retries to delivery, idempotent consumers", "status cache: invalidate key, fresh in seconds", "search index: consume event, tens of seconds", "monthly report: batch, next period", "recommender: retrain, next cycle", "dashed replay path rebuilds any dropped view from the log"];
+    const svg = `<svg role="img" aria-label="Record derived views"><defs><text>Not shown definition</text></defs><symbol><text>Not shown symbol</text></symbol>${labels.map((t, i) => `<text x="10" y="${i * 10}">${t}${i === 0 ? "<script>alert(1)</script>" : ""}</text>`).join("")}<script>alert(1)</script></svg>`;
+    const html = `<html><head><title>Record derived views — Study Lab</title><meta property="og:site_name" content="Study Lab"></head><body><p>Before the diagram.</p><div class="stage">${svg}</div><p>After the diagram.</p></body></html>`;
+    const a = extractArticle(html, "https://study.test/diagram.html");
+    expect(a.title).toBe("Record derived views — Study Lab");
+    expect(a.site).toBe("Study Lab");
+    expect(a.blocks.map((b) => b.text)).toEqual(["Before the diagram.", ...labels, "After the diagram."]);
+    expect(a.blocks.every((b) => b.type === "paragraph")).toBe(true);
+    expect(a.blocks.map((b) => b.text).join(" ")).not.toMatch(/Not shown|alert/);
+  });
+
+  it("uses an SVG aria-label when the diagram has no text nodes, and still refuses empty pages", () => {
+    const label = "A diagram showing a record written once and four derived views: cache, search, report and recommendations follow the log.";
+    const html = `<html><body><svg role="img" aria-label="${label}"></svg></body></html>`;
+    expect(extractArticle(html, "https://study.test/a.svg").blocks).toEqual([{ type: "paragraph", text: label }]);
+    expect(() => extractArticle("<html><body><svg><script>alert(1)</script></svg></body></html>", "https://study.test/")).toThrow(/paste its text/);
+  });
+
   it("says what to do when there is no article, a sign-in wall, a PDF, or something that isn't a link", async () => {
     expect(() => extractArticle("<html><body><div id=app></div></body></html>", "https://x.test/")).toThrow(/paste its text/);
     await expect(fetchPage("ftp://x.test/a", serves(""))).rejects.toThrow(/http/);
