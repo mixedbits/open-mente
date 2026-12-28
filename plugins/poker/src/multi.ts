@@ -15,8 +15,6 @@ export type MultiDeal = Deal & {
   game: "holdem";
   players: MultiCount;
   button: MultiSeat;
-  /** Starting chips by logical seat; the usual stack for each when left out. */
-  stacks?: number[];
 };
 export const multiNames = (players: number): string[] => ["You", ...Array.from({ length: players - 1 }, (_, i) => `Opp${i + 1}`)];
 export const multiCards = (players: number) => players * 2 + 5;
@@ -36,7 +34,7 @@ function draftOf(deal: MultiDeal): Draft {
     const seat = ((deal.button + offset) % deal.players) as MultiSeat;
     return {
       name: names[seat]!,
-      stack: deal.stacks?.[seat] ?? stack,
+      stack,
       cards: deal.cards.slice(seat * 2, seat * 2 + 2).join(""),
     };
   });
@@ -75,8 +73,7 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
   const count = deal.players;
   if (deal.button !== undefined && !seatsOf(count).includes(deal.button)) return undefined;
   if (deal.cards.length !== multiCards(count)) return undefined;
-  if (deal.stacks !== undefined && (deal.stacks.length !== count || deal.stacks.some((chips) => !Number.isInteger(chips) || chips <= 0)))
-    return undefined;
+  if ("stacks" in deal) return undefined;
   const draft = draftOf(deal);
   const actions: MultiAction[] = [];
   let boardUsed = 0;
@@ -119,7 +116,6 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
   for (const seat of res.folded) folded.add(logicalSeat(deal, seat));
   const liveOpponents = seatsOf(count).filter((seat) => seat !== 0 && !folded.has(seat)).length;
   const { stack } = sizesOf("holdem", deal.stakes);
-  const start = deal.stacks?.[0] ?? stack;
   const can: Legal | undefined =
     next.does === "move" && toAct === 0
       ? { call: next.call, ...(next.raise ? { raise: { min: next.raise.min, max: next.raise.max } } : {}) }
@@ -139,7 +135,7 @@ export function multiState(deal: MultiDeal): MultiState | undefined {
     pot: next.does === "move" ? next.pot : 0,
     top: res.paid?.length ? Math.max(...res.paid) : 0,
     all: next.does === "move" && next.raise ? next.raise.all : 0,
-    net: done ? res.stacks[you]! - start : 0,
+    net: done ? res.stacks[you]! - stack : 0,
     folded,
     liveOpponents,
   };

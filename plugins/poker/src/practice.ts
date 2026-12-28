@@ -307,7 +307,7 @@ export function restore(kept: unknown): Session {
       game !== "holdem" ||
       s.from !== undefined ||
       s.method !== undefined ||
-      (s.deal as MultiDeal).stacks !== undefined ||
+      (s.deal as Deal & { stacks?: unknown }).stacks !== undefined ||
       !Number.isInteger(button) || button! < 0 || button! >= players ||
       isButton !== (button === 0) ||
       cards.length !== multiCards(players) ||
