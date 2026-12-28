@@ -128,6 +128,8 @@ export interface SpaceMessage {
   check: { explanation: string; score: number; feedback: string; /** This try is what the notebook now holds. */ kept: boolean; /** The note an explanation of this reply is kept as, from this try or an earlier one. */ noteId: number | null; model: string | null } | null;
   /** For a reply: the change to your copy you asked for, made at once, or offered with its cost (RT6). */
   change?: ConversationChange | null;
+  /** For a reply: a new Markdown document the tutor wrote into this space (RT10b). */
+  document?: { sourceId: number; title: string } | null;
   createdAt: string;
 }
 // Goals a tutor suggested (D67), for any goal or space: the ones started from it, and starting one. No model is called.
@@ -215,6 +217,8 @@ export async function askSpaceTutor(
   onQueued: () => void = () => {},
   /** The reply's figure is being drawn, or checked (D166). */
   onFigure: (stage: FigureStage) => void = () => {},
+  /** A new research document is being written or was saved (RT10b). */
+  onDocument: (stage: "writing" | "saved") => void = () => {},
 ): Promise<SpaceMessage[]> {
   // The turn is the gateway's (JB1): leaving the page doesn't stop it; Stop tells the gateway.
   // Stop names this turn by its key, so a question asked just after it isn't stopped too.
@@ -228,7 +232,7 @@ export async function askSpaceTutor(
       if (name === "done") messages = (data as { messages: SpaceMessage[] }).messages;
       else if (name === "error") failed = (data as { message: string }).message;
       else if (name === "stopped") failed = STOPPED_ELSEWHERE;
-      else spaceTurnEvent(name, data, { onSentence, onChanging, onQueued, onFigure });
+      else spaceTurnEvent(name, data, { onSentence, onChanging, onQueued, onFigure, onDocument });
     });
     if (failed || !messages) throw new ApiError(failed ?? "The tutor's reply was cut off. Ask again.");
     return messages;
@@ -243,12 +247,14 @@ interface SpaceTurnHandlers {
   onChanging: () => void;
   onQueued: () => void;
   onFigure?: (stage: FigureStage) => void;
+  onDocument?: (stage: "writing" | "saved") => void;
 }
 
 /** What a research tutor's turn says as it goes: a sentence written, its figure drawn or checked (D166), its change being made, or that it waits (JB1). */
 function spaceTurnEvent(name: string, data: unknown, on: SpaceTurnHandlers): void {
   if (name === "sentence") on.onSentence((data as { sentence: TutorSentence }).sentence);
   else if (name === "figure") on.onFigure?.((data as { stage: FigureStage }).stage);
+  else if (name === "document") on.onDocument?.((data as { stage: "writing" | "saved" }).stage);
   else if (name === "changing") on.onChanging();
   else if (name === "queued") on.onQueued();
 }

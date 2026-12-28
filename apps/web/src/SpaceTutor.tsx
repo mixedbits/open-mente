@@ -144,6 +144,7 @@ function ArchivedMessage({ message: m, onRead }: { message: SpaceMessage; onRead
       <ReplyFigure figure={m.figure} />
       <TutorArtworks works={m.artworks ?? []} onRequest />
       {m.goals.length > 0 && <ul>{m.goals.map((g, i) => <li key={i}><InlineText text={g.why ? `${g.title}: ${g.why}` : g.title} /></li>)}</ul>}
+      {m.document && <p className="hint">Wrote “{m.document.title}” into this space.</p>}
       {m.change?.made && <p className="hint">{m.change.undone ? "Undone: " : ""}{m.change.made.summary}</p>}
     </>
   );
@@ -169,6 +170,7 @@ export function SpaceTutor({
   onGoalStarted,
   onOpenGoal,
   onCopyChanged,
+  onDocumentCreated,
   copyEdits,
   onVersions,
   shown = true,
@@ -193,6 +195,8 @@ export function SpaceTutor({
   onOpenGoal: (slug: string) => void;
   /** A change asked for here was made to the document open (RT3). */
   onCopyChanged: () => void;
+  /** A new document was written into this space (RT10b). */
+  onDocumentCreated?: (sourceId: number) => void;
   /** Counts changes made to the copy, here or in the reader (made, or undone): what a change costs is read again. */
   copyEdits: number;
   /** Open the copy's versions (RT6), from a change made here. */
@@ -239,6 +243,8 @@ export function SpaceTutor({
   const [changingCopy, setChangingCopy] = useState(false);
   /** The reply's figure, while it is drawn or checked (D166): a card stands where it will be. */
   const [figureStage, setFigureStage] = useState<FigureStage | null>(null);
+  /** A new research document is being written or was saved (RT10b). */
+  const [documentStage, setDocumentStage] = useState<"writing" | "saved" | null>(null);
   /** The turn waits for the tutor's last request to finish (JB1). */
   const [queued, setQueued] = useState(false);
   /** The last turn failed: what it was, why, and what it spent (JB1). */
@@ -298,7 +304,7 @@ export function SpaceTutor({
   }, [asked, current?.sourceId, copyEdits, models, readsChosen]);
   // Opened on the latest message; a new turn is followed while the learner is at the latest, with an arrow back when they scrolled up.
   const turnsSent = (messages ?? []).filter((m) => m.role === "user").length + (waiting ? 1 : 0);
-  const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}`, turnsSent, shown && !showsEarlier);
+  const latest = useLatestMessage(logRef, `${messages?.length ?? -1}|${!!waiting}|${arriving.length}|${changingCopy}|${figureStage ?? ""}|${documentStage ?? ""}`, turnsSent, shown && !showsEarlier);
   // Out of view: back on the conversation next time (a sketch's link opens at its reply there).
   useEffect(() => {
     if (!shown) setShowsEarlier(false);
@@ -330,11 +336,12 @@ export function SpaceTutor({
     }
     try {
       // The document open, so the tutor reads it first, and where in it the learner is, when the page knows.
-      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow(turn.question ?? "") }, onSentence, signal, onChanging, () => setQueued(true), setFigureStage);
+      const added = await api.askSpaceTutor(slug, { ...turn, ...readingNow(turn.question ?? "") }, onSentence, signal, onChanging, () => setQueued(true), setFigureStage, setDocumentStage);
       onAnswered();
       setMessages((m) => [...(m ?? []), ...added]);
       setArrived(added[added.length - 1]?.id ?? null);
       if (added.some((m) => m.change?.made?.version)) onCopyChanged();
+      for (const m of added) if (m.document) onDocumentCreated?.(m.document.sourceId);
     } catch (e) {
       if (signal.aborted) {
         showStopped(asking, savedBefore);
@@ -352,6 +359,7 @@ export function SpaceTutor({
       setArriving([]);
       setChangingCopy(false);
       setFigureStage(null);
+      setDocumentStage(null);
       setQueued(false);
     }
   }
@@ -382,7 +390,7 @@ export function SpaceTutor({
     if (turn.changing || turn.kind === "change") setChangingCopy(true);
     const signal = replyStop.begin();
     try {
-      const end = await api.followSpaceTurn(slug, turn.id, { onSentence, onChanging, onQueued: () => setQueued(true), onFigure: setFigureStage }, signal);
+      const end = await api.followSpaceTurn(slug, turn.id, { onSentence, onChanging, onQueued: () => setQueued(true), onFigure: setFigureStage, onDocument: setDocumentStage }, signal);
       if (end.ended === "error") showFailure(end.message);
     } catch (e) {
       if (signal.aborted && turn.kind === "reply") setStopped(asking);
@@ -393,11 +401,15 @@ export function SpaceTutor({
       setArriving([]);
       setChangingCopy(false);
       setFigureStage(null);
+      setDocumentStage(null);
       setQueued(false);
     }
     // As kept: the reply, with what its change did (Undo, Versions); it may have ended before the page listened.
     const saved = await api.getSpaceTutor(slug).catch(() => null);
-    if (saved) setMessages(saved);
+    if (saved) {
+      setMessages(saved);
+      for (const m of saved) if (m.document) onDocumentCreated?.(m.document.sourceId);
+    }
     onAnswered();
     if (turn.changing || turn.kind === "change") onCopyChanged();
     // One that waited behind it (another window's) is followed next.
@@ -678,6 +690,9 @@ export function SpaceTutor({
                 <ReplySketch sketch={m.sketch ?? null} lost={m.sketchLost === true} />
                 {/* A figure the tutor drew (FE4). */}
                 <ReplyFigure figure={m.figure} />
+                {m.document && (
+                  <p className="hint">Wrote “{m.document.title}” into this space. <button type="button" className="link" onClick={() => onRead(m.document!.sourceId)}>Open document</button></p>
+                )}
                 {m.change && (
                   <ChangeResult
                     change={m.change}
@@ -748,7 +763,7 @@ export function SpaceTutor({
               {figureStage && <FigureStatus stage={figureStage} />}
               <div className="tutor-reading" role="status">
                 <span className="dots" aria-hidden="true"><i /><i /><i /></span>
-                {readingStatus(arriving.length > 0, changingCopy, queued)}
+                {readingStatus(arriving.length > 0, changingCopy, queued, documentStage)}
               </div>
             </div>
           </>
@@ -962,8 +977,10 @@ function RefusedGroup({ group }: { group: RefusalGroup }) {
 }
 
 /** What the tutor is doing while a turn is answered. */
-export function readingStatus(writing: boolean, changing: boolean, queued: boolean): string {
+export function readingStatus(writing: boolean, changing: boolean, queued: boolean, document: "writing" | "saved" | null = null): string {
   if (queued) return WAITING_TEXT;
+  if (document === "writing") return "Writing the document";
+  if (document === "saved") return "Saving the document";
   if (changing) return "Changing your copy";
   if (writing) return "Writing";
   return "Reading the document";

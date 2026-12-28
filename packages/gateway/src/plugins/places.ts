@@ -58,6 +58,7 @@ export const MODEL_PLACES: Readonly<Record<Purpose, ModelPlace>> = {
   assignment_page: { place: "read", may: ["guidance"], why: "The page is read as it stands." },
   sources: { place: "research", may: ["guidance", "checks"] },
   copy_changes: { place: "research", may: ["guidance", "facts", "tools", "checks"] },
+  space_document: { place: "research", may: ["guidance", "facts", "kinds", "checks"] },
   transcript: { place: "standing", may: ["guidance", "facts"], why: "It is the learner's record in words: a plugin says what a result means in its subject, and doesn't change what is said of them." },
   // The settings page asks a model for one word, to see that it answers.
   test: { place: "plan", may: [], why: "It asks whether a model answers at all." },

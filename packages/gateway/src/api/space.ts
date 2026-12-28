@@ -653,7 +653,7 @@ async function streamTutorTurn({ deps, store, res }: SpaceContext, goal: Goal, c
   const info = { goalId: goal.id, kind: "reply" as const, asked: askedQuestion(turnInput), quote: selection?.text ?? null, sourceId: selection?.sourceId ?? null, messageId: null, key };
   const running = turns.start(spaceConversation(goal.id), info, async (run) => {
     // `figure`: the reply's figure is being drawn, or checked (D166): the page shows a card in its place.
-    const llm = { streamer: deps.streamer, config, signal: run.signal, openrouter: deps.openrouterPrices, onFigure: (stage: string) => run.emit("figure", { stage }) };
+    const llm = { streamer: deps.streamer, config, signal: run.signal, openrouter: deps.openrouterPrices, onFigure: (stage: string) => run.emit("figure", { stage }), onDocument: (stage: "writing" | "saved") => run.emit("document", { stage }) };
     const turn = await withUsage({ goalId: goal.id }, () => askTutor(llm, store, goal, turnInput, (sentence) => run.emit("sentence", { sentence }), () => run.changing()));
     run.emit("done", { messages: [turn.asked, turn.reply] });
   }, tutorErrorMessage);

@@ -89,6 +89,8 @@ describe("Stop tells the gateway; leaving the page doesn't", () => {
     expect(queued).toHaveBeenCalledTimes(1);
     expect(readingStatus(false, false, true)).toBe(WAITING_TEXT);
     expect(readingStatus(false, true, false)).toBe("Changing your copy");
+    expect(readingStatus(true, false, false, "writing")).toBe("Writing the document");
+    expect(readingStatus(true, false, false, "saved")).toBe("Saving the document");
   });
 });
 

@@ -114,6 +114,8 @@ export interface Snapshot {
   retrievedAt: string;
   /** Downloaded from its link, or text you pasted. */
   via: "link" | "paste";
+  /** Written by the research tutor. */
+  tutor?: boolean;
   blocks: SnapshotBlock[];
   words: number;
   /** The page itself was saved with it, to be read as it looks (D135). */

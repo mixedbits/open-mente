@@ -1689,4 +1689,8 @@ export const MIGRATIONS: readonly string[] = [
     )
     BEGIN SELECT RAISE(ABORT, 'a material may have a parent in the same space, one level deep'); END;
   `,
+  // A research material the tutor wrote, so the reader can say where it came from.
+  `
+  ALTER TABLE snapshots ADD COLUMN tutor INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

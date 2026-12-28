@@ -25,6 +25,8 @@ export interface ReplyEnd {
   drawing: unknown;
   /** A change to the copy the learner asked for, in their words (RT6). */
   change: unknown;
+  /** The tutor decided the learner asked for a new research document (RT10b). */
+  document: unknown;
   /** The "sketch" field's lines, or null. */
   fieldSketch: string | null;
   /** The lines of the first sketch block outside the JSON, or null. */
@@ -40,7 +42,7 @@ export interface ReplyEnd {
   readByField: boolean;
 }
 
-const FIELDS = ["goals", "artworks", "drawing", "change", "sketch", "figure"] as const;
+const FIELDS = ["goals", "artworks", "drawing", "change", "document", "sketch", "figure"] as const;
 
 /** A sketch fence that opens on a line of its own. */
 const SKETCH_FENCE = /```sketch[ \t]*\n/gi;
@@ -230,7 +232,7 @@ export function readReplyEnd(text: string): ReplyEnd {
   let sketchProblem = field.problem ?? block.problem;
   if (!sketchProblem && readByField && topLevelKeys(json).has("sketch")) sketchProblem = '"sketch" is in JSON that doesn\'t parse';
   const figure = figureOfField(fields.figure) ?? figureOfBlocks(outsideJson(text));
-  return { goals: fields.goals, artworks: fields.artworks, drawing: fields.drawing, change: fields.change, fieldSketch: field.sketch, blockSketch: block.sketch, sketchProblem, figure, readByField };
+  return { goals: fields.goals, artworks: fields.artworks, drawing: fields.drawing, change: fields.change, document: fields.document, fieldSketch: field.sketch, blockSketch: block.sketch, sketchProblem, figure, readByField };
 }
 
 /** The sketch block written after (or before) a reply's JSON, its lines, or null: for a tutor whose JSON has no sketch field. */
