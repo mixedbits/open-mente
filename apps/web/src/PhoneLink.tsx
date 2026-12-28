@@ -263,6 +263,27 @@ function Qr({ modules }: { modules: boolean[][] }) {
 }
 
 /**
+ * Shown before a phone link is made (D78, D210; finding 4 of the security audit): the phone page and its script travel over
+ * plain HTTP on the local network, whatever the learner sends.
+ */
+export const PHONE_WARNING = {
+  title: "Only make a phone link on a network you trust.",
+  why: "Your answers are encrypted, but the phone page and its script come over plain HTTP on the local network. Someone who can change traffic on that network could change the script and read the link's key, then see or change your answers. Use a network you trust, like your home Wi-Fi, not public or shared Wi-Fi.",
+};
+
+/** The warning shown before a phone link is made, with its reason. */
+export function PhoneWarning() {
+  return (
+    <>
+      <p>
+        <strong>{PHONE_WARNING.title}</strong>
+      </p>
+      <p className="hint">{PHONE_WARNING.why}</p>
+    </>
+  );
+}
+
+/**
  * Answer on my phone (PH1, D78): a button in a lesson that opens a link for this lesson's
  * questions and shows its QR code. While the link is open, what the phone sends is read every
  * couple of seconds and offered beside each answer box (through `PhoneDraft`).
@@ -306,6 +327,8 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
   targetRef.current = target;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A new link waiting for the learner to confirm the warning, and the question it was asked for (PH12), if any. */
+  const [pending, setPending] = useState<{ ask?: string } | null>(null);
 
   // A link opened earlier for this lesson (the page was reloaded) is picked up again; its code can't be shown again, but its drafts are.
   useEffect(() => {
@@ -314,6 +337,7 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
     setStatus(null);
     setShown(false);
     setError(null);
+    setPending(null);
     if (!target) return;
     api
       .phoneStatus(target)
@@ -376,13 +400,20 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
     };
   }, [open, target]);
 
-  /** Open a link, at a question when one was asked for (PH12). */
+  /** Open the panel on the warning, which alone makes a new link. */
+  function warn(ask?: string) {
+    setError(null);
+    setPending({ ...(ask === undefined ? {} : { ask }) });
+    setShown(true);
+  }
+  /** Open a link, at a question when one was asked for (PH12), once the warning was accepted. */
   async function start(ask?: string) {
     if (busy || !target) return;
     setBusy(true);
     setError(null);
     try {
       setLink(await api.openPhoneLink(target, ask));
+      setPending(null);
       gradedRef.current = 0;
       tutorRef.current = 0;
       turnsRef.current = 0;
@@ -396,11 +427,18 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
       setBusy(false);
     }
   }
+  /** Close the warning without making a link. */
+  function cancelWarning() {
+    setPending(null);
+    setError(null);
+    setShown(false);
+  }
   async function stop() {
     setError(null);
     if (target) await api.closePhoneLink(target).catch(() => {});
     setLink(null);
     setStatus(null);
+    setPending(null);
     setShown(false);
   }
 
@@ -421,11 +459,11 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
     const forTarget = target;
     void api.discardPhonePhoto(forTarget, key, at).then((now) => took(forTarget, now), () => {});
   };
-  /** On my phone (PH12): the phone, once connected, scrolls to this question; with no link yet, one is opened at it. */
+  /** On my phone (PH12): the phone, once connected, scrolls to this question; with no link yet, a new one is asked for (after the warning). */
   const ask = (key: string) => {
     if (!target) return;
-    // No link, or one picked up after a reload with no phone and no code to show: a new one is opened at this question.
-    if (!open || (!link && !status!.connected)) return void start(key);
+    // No link, or one picked up after a reload with no phone and no code to show: a new one is asked for at this question.
+    if (!open || (!link && !status!.connected)) return warn(key);
     // No phone yet: the code is shown again.
     if (!status!.connected) setShown(true);
     setError(null);
@@ -442,11 +480,12 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
     );
   };
   const button = !target ? null : (
-    <button type="button" className={`btn ${open ? "secondary" : "ghost"} small phone-button`} disabled={busy} onClick={() => (open || error ? setShown((s) => !s) : void start())}>
+    <button type="button" className={`btn ${open ? "secondary" : "ghost"} small phone-button`} disabled={busy} onClick={() => (open || error || pending ? setShown((s) => !s) : warn())}>
       <LuSmartphone aria-hidden="true" />
       {open ? (status!.connected ? "Phone connected" : "Waiting for your phone") : label}
     </button>
   );
+  const asking = pending !== null;
   return (
     <Drafts.Provider value={{ target, drafts, photos, took, sees, used, submitted, asked: status?.asked ?? null, ask }}>
       {children(button)}
@@ -466,12 +505,23 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
                 {what ? `${what} Both must be on the same Wi-Fi. What you send is encrypted.` : "It opens these questions in the phone's browser; both must be on the same Wi-Fi. What you send is encrypted. An answer you submit there is graded there and shows here too; a photo of your work can be read there or here, or shown to your tutor there, and, in a lesson, kept in your notebook."} The link works on the first phone that opens it, for this page, for 3 hours.
               </p>
             </>
+          ) : asking ? (
+            <PhoneWarning />
           ) : (
             <p className="hint">A phone link is open for this page{status?.connected ? ", and your phone is connected" : ""}. To show a new code, stop it and open another.</p>
           )}
           <div className="highlight-note-foot">
-            {open ? <button type="button" className="btn ghost small" onClick={() => void stop()}>Stop the link</button> : <button type="button" className="btn small" disabled={busy} onClick={() => void start()}>Try again</button>}
-            <button type="button" className="btn small" onClick={() => setShown(false)}>{open ? "Hide" : "Close"}</button>
+            {asking && !error ? (
+              <>
+                <button type="button" className="btn ghost small" disabled={busy} autoFocus onClick={cancelWarning}>Cancel</button>
+                <button type="button" className="btn small" disabled={busy} onClick={() => void start(pending.ask)}>Make the link</button>
+              </>
+            ) : (
+              <>
+                {open ? <button type="button" className="btn ghost small" onClick={() => void stop()}>Stop the link</button> : <button type="button" className="btn small" disabled={busy} onClick={() => void start(pending?.ask)}>Try again</button>}
+                <button type="button" className="btn small" onClick={() => setShown(false)}>{open ? "Hide" : "Close"}</button>
+              </>
+            )}
           </div>
         </div>
       )}

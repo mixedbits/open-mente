@@ -2130,9 +2130,14 @@ try {
     // Answer on my phone (PH1, PH4): a link for this lesson's questions, shown as a QR code. A second browser plays the
     // phone: it opens the link, sees the questions, and submits an answer, which is graded at once: how it went
     // shows on the phone, with the feedback, and here.
+    // A phone link warns about the network before it is made (T47, D210): nothing is asked for until Make the link.
+    await page.getByRole("button", { name: "Answer on my phone" }).click();
+    const warning = page.locator(".phone-link");
+    await warning.getByText("Only make a phone link on a network you trust.").waitFor({ timeout: 10_000 });
+    if (!/plain HTTP/.test(await warning.innerText())) throw new Error("the phone link warning doesn't say why");
     const [made] = await Promise.all([
       page.waitForResponse((r) => /\/api\/sessions\/[^/]+\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST"),
-      page.getByRole("button", { name: "Answer on my phone" }).click(),
+      warning.getByRole("button", { name: "Make the link" }).click(),
     ]);
     const phoneUrl = ((await made.json()) as { url: string }).url;
     await page.locator(".phone-link .phone-qr").waitFor({ timeout: 10_000 });
@@ -3429,9 +3434,11 @@ try {
       }
       // Answer on my phone, on a worksheet too (PH7): a link for the worksheet's own problems, with its code to scan.
       {
+        await sheet.getByRole("button", { name: "Answer on my phone" }).click();
+        await page.locator(".phone-link").getByText("Only make a phone link on a network you trust.").waitFor({ timeout: 10_000 });
         const [linked] = await Promise.all([
           page.waitForResponse((r) => /\/api\/worksheets\/[^/]+\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 15_000 }),
-          sheet.getByRole("button", { name: "Answer on my phone" }).click(),
+          page.locator(".phone-link").getByRole("button", { name: "Make the link" }).click(),
         ]);
         if (!linked.ok()) throw new Error(`the worksheet's phone link wasn't opened: ${linked.status()} ${await linked.text()}`);
         await page.locator(".phone-link .phone-qr").waitFor({ timeout: 10_000 });
@@ -3696,9 +3703,11 @@ try {
         await shot(page, "geometry-practice-figure");
         log(`geometry practice: ${await page.locator("article.item img.drawing.geometry").count()} problem figure(s), none to move ("${((await problemFigure.getAttribute("alt")) ?? "").slice(0, 80)}")`);
         // GM2: the phone gets the figure drawn by the computer, and shows it as a picture.
+        await page.getByRole("button", { name: "Answer on my phone" }).click();
+        await page.locator(".phone-link").getByText("Only make a phone link on a network you trust.").waitFor({ timeout: 10_000 });
         const [made] = await Promise.all([
           page.waitForResponse((r) => /\/phone$/.test(new URL(r.url()).pathname) && r.request().method() === "POST", { timeout: 15_000 }),
-          page.getByRole("button", { name: "Answer on my phone" }).click(),
+          page.locator(".phone-link").getByRole("button", { name: "Make the link" }).click(),
         ]);
         if (!made.ok()) throw new Error(`the practice page's phone link wasn't opened: ${made.status()} ${await made.text()}`);
         const phoneUrl = ((await made.json()) as { url: string }).url;
