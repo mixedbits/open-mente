@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import type { SavedGraph } from "./api/graphs.ts";
 import { readGraphs } from "./graph.ts";
 import type { GraphBlock } from "./graphBlock.ts";
@@ -26,5 +27,6 @@ export function savedSpec(g: SavedGraph): GraphBlock | null {
 }
 
 export default function SavedGraphFigure({ graph }: { graph: SavedGraph }) {
-  return <GraphFigure block={savedBody(graph)} read={() => savedSpec(graph)} />;
+  const read = useCallback(() => savedSpec(graph), [graph]);
+  return <GraphFigure block={savedBody(graph)} read={read} />;
 }

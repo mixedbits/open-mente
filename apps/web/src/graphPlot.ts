@@ -138,6 +138,10 @@ export function figure(
         if (!g.swap) {
           low = Math.min(low, s.low);
           high = Math.max(high, s.high);
+          if (g.area) {
+            low = Math.min(low, 0);
+            high = Math.max(high, 0);
+          }
           names = [g.x, g.y];
         }
       } else if (g.kind === "implicit2") {

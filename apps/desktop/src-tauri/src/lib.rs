@@ -122,6 +122,13 @@ pub fn stays_in_app(url: &Url, app_page: Option<&Url>) -> bool {
     is_splash(url) || the_apps_page || matches!(url.scheme(), "about" | "blob" | "data")
 }
 
+/// Downloads the app's own page makes (a saved graph's PNG, a PDF) are kept in the system Downloads folder
+/// (Wry's default destination, with a numbered name when one is already there). Without a download handler
+/// Wry cancels them on macOS, even though the plot says "download succeeded".
+pub fn is_download_allowed(url: &Url) -> bool {
+    matches!(url.scheme(), "blob" | "data")
+}
+
 /// The main window, made here (not from the config alone) so that a link meant for a new window
 /// ("Open the original", a resource's page, where to get an API key) opens in the learner's
 /// browser. The web view opens no windows of its own, so without this such a link does nothing.
@@ -153,6 +160,11 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
                 eprintln!("[desktop] the window may not go to {}: refused", url.host_str().unwrap_or(url.scheme()));
             }
             allowed
+        })
+        .on_download(|_, event| match event {
+            tauri::webview::DownloadEvent::Requested { url, .. } => is_download_allowed(&url),
+            tauri::webview::DownloadEvent::Finished { .. } => true,
+            _ => true,
         })
         .on_new_window(move |url, _features| {
             // The app's page asks for a window to save a page from (OV5).
@@ -469,4 +481,15 @@ mod tests {
         assert_eq!(parse_ready_line("OPENMENTE_READY not-json"), None);
         assert_eq!(parse_ready_line("OPENMENTE_READY {\"port\":99999}"), None);
     }
+    #[test]
+    fn only_generated_blobs_and_data_download_to_the_downloads_folder() {
+        use super::is_download_allowed;
+        assert!(is_download_allowed(&Url::parse("blob:http://127.0.0.1:1234/abc").unwrap()));
+        assert!(is_download_allowed(&Url::parse("data:image/png;base64,AAAA").unwrap()));
+        assert!(!is_download_allowed(&Url::parse("file:///Users/me/secret").unwrap()));
+        assert!(!is_download_allowed(&Url::parse("javascript:alert(1)").unwrap()));
+        assert!(!is_download_allowed(&Url::parse("https://evil.example/tracker").unwrap()));
+    }
+
+
 }

@@ -152,19 +152,20 @@ function areaGraph(integral: Integral, scope: Record<string, number>): Parsed {
   if (from === null || to === null || from === undefined || to === undefined) throw new Error("The ends of an area are numbers: integral x^2 from 0 to 2.");
   if (!(from < to)) throw new Error("An area goes from the smaller end to the larger: integral x^2 from 0 to 2.");
   const body = asMath(integral.body);
-  const inner = equationGraph(readEquation([piecewise(body)], integral.body, scope));
-  const g = inner.graph;
-  // A curve in the area's variable (or a constant, drawn as a level line).
-  const inItsVariable = g.kind === "curve" && (g.x === integral.variable || variablesOf(body, scope).length === 0);
-  if (g.kind !== "curve" || g.swap || !inItsVariable) {
+  if (variablesOf(body, scope).some((v) => v !== integral.variable))
     throw new Error(`The area is under a curve in one variable, ${integral.variable}: integral x^2 from 0 to 2.`);
-  }
-  const value = areaUnder(g.f, from, to);
-  const shown = inner.tex ? `$${inner.tex}$` : integral.body;
+  const eq = readEquation([piecewise(body)], integral.body, scope);
+  // Check the integrand where it is integrated, not only on the default -10 to 10 view (sqrt(x - 20) from 20 to 25).
+  const f = fn(eq.rhs, [integral.variable], scope);
+  drawable(f, span(41, from, to).map((t) => [t]));
+  const g: Extract<Graph, { kind: "curve" }> = { kind: "curve", x: integral.variable, y: "y", f, swap: false };
+  const tex = eq.tex;
+  const value = areaUnder(f, from, to);
+  const shown = tex ? `$${tex}$` : integral.body;
   let says = `The area under ${shown} from ${said(from)} to ${said(to)} can't be worked out: the function has no value somewhere between, or runs off to an infinity.`;
   if (value !== null) says = `The area under ${shown} from ${said(from)} to ${said(to)} is ${said(value)} (above the axis counts, below it takes away).`;
-  const tex = inner.tex ? `\\int_{${said(from).replace("−", "-")}}^{${said(to).replace("−", "-")}} \\left(${inner.tex}\\right) \\, d${integral.variable}` : "";
-  return { graph: { ...g, area: { from, to, value } }, says, tex, scope };
+  const areaTex = tex ? `\\int_{${said(from).replace("−", "-")}}^{${said(to).replace("−", "-")}} \\left(${tex}\\right) \\, d${integral.variable}` : "";
+  return { graph: { ...g, area: { from, to, value } }, says, tex: areaTex, scope };
 }
 
 /** The letters of a formula that are variables, given the values. */

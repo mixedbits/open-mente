@@ -124,6 +124,60 @@ describe("a block a tutor would plausibly write is drawn as meant, or said to be
   });
 });
 
+describe("integrals and areas under curves in a graph block", () => {
+  it("shades the area and says its value, with a view around the ends", () => {
+    const g = readGraphBlock("title: Area under a parabola\nintegral x^2 from 0 to 2")!;
+    expect(g.kind).toBe("plane");
+    expect(g.items).toHaveLength(1);
+    expect(g.left).toEqual([]);
+    expect(g.range.min).toBeLessThan(0);
+    expect(g.range.max).toBeGreaterThan(2);
+    const curve = g.items[0]!.parsed.graph;
+    if (curve.kind !== "curve") throw new Error("expected a curve");
+    expect(curve.area).toBeTruthy();
+    expect(curve.area!.from).toBe(0);
+    expect(curve.area!.to).toBe(2);
+    expect(curve.area!.value).toBeCloseTo(8 / 3, 4);
+    expect(g.items[0]!.parsed.says).toContain("The area under");
+  });
+  it("takes area under with values for letters, and typeset integrals", () => {
+    const a = readGraphBlock("k = 2\narea under k*sin(x) from 0 to pi\nfrom -2 to 4")!;
+    const c = a.items[0]!.parsed.graph;
+    if (c.kind === "curve") expect(c.area!.value).toBeCloseTo(4, 4);
+    expect(a.range).toEqual({ min: -2, max: 4 });
+    const tex = readGraphBlock("\\int_{0}^{1} x^2 \\, dx");
+    expect(tex?.items).toHaveLength(1);
+  });
+  it("takes other integration variables and \\mathrm{d}x typesetting", () => {
+    for (const [line, kind] of [["integral t^2 dt from 0 to 1", "t"], ["integral y^2 dy from 0 to 1", "y"], ["integral r^2 dr from 0 to 1", "r"]] as const) {
+      const c = readGraphBlock(line)!.items[0]!.parsed.graph;
+      if (c.kind !== "curve") throw new Error("expected a curve");
+      expect(c.x).toBe(kind);
+      expect(c.area!.value).toBeCloseTo(1 / 3, 4);
+    }
+    const tex = readGraphBlock("\\int_{0}^{1} x^2 \\mathrm{d}x")!.items[0]!.parsed.graph;
+    if (tex.kind !== "curve") throw new Error("expected a curve");
+    expect(tex.area!.value).toBeCloseTo(1 / 3, 4);
+  });
+  it("widens the default view for a mixed block, frames a lone area, and integrates away from the default view", () => {
+    const mixed = readGraphBlock("integral x^2 from 0.1 to 0.2\ny = x^2")!;
+    expect(mixed.range.min).toBeLessThan(-10);
+    expect(mixed.range.max).toBeGreaterThan(10);
+    const far = readGraphBlock("integral sqrt(x - 20) from 20 to 25")!;
+    const c = far.items[0]!.parsed.graph;
+    if (c.kind !== "curve") throw new Error("expected a curve");
+    expect(c.area!.value).toBeGreaterThan(0);
+    expect(far.range.min).toBeLessThan(20);
+    expect(far.range.max).toBeGreaterThan(25);
+  });
+  it("refuses an area with no value for a letter, non-numeric ends, or a long power", () => {
+    expect(readGraphBlock("integral k*x from 0 to 1")).toBeNull();
+    expect(readGraphBlock("integral x^2 from zero to one")).toBeNull();
+    expect(readGraphBlock("integral x^99999 from 0 to 1")).toBeNull();
+    expect(readGraphBlock("integral factorial(x) from 0 to 1")).toBeNull();
+  });
+});
+
 describe("what a block's line may be (a model wrote it, and it is worked out here)", () => {
   it("lets plain arithmetic through", () => {
     for (const ok of ["y = x^2", "y = 2x - 1", "(x + 1)/(x - 2)", "y = sin(x) + cos(2x)", "r = 1 + cos(theta)", "z = exp(-(x^2 + y^2))", "y = |x - 1|", "y = sqrt(abs(x))", "y = ln(x)", "y = a*x + b", "x^2 + y^2 = 9", "y = 3.5e", "y = pi*x"]) expect(plainEquation(ok)).toBe(true);
