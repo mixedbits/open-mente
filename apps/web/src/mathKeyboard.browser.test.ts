@@ -36,12 +36,24 @@ describe.runIf(existsSync(CHROME))("the math keyboard's close button", () => {
 
   it("adds an X next to Copy, keeps it through toolbar redraws, and closes the keyboard", async () => {
     await page.evaluate(() => {
-      (window as unknown as { hidden: { animate: boolean } }).hidden = { animate: false };
-      (window as unknown as { mathVirtualKeyboard: unknown }).mathVirtualKeyboard = { hide: (options: { animate?: boolean }) => ((window as unknown as { hidden: { animate: boolean } }).hidden.animate = options?.animate === true) };
-      const keyboard = document.createElement("div");
-      keyboard.className = "ML__keyboard";
-      keyboard.innerHTML = `<div class="MLK__toolbar"><div class="ML__edit-toolbar right"><div class="action" data-command='"copyToClipboard"' id="copy">Copy</div><div class="action" id="paste">Paste</div></div></div>`;
-      document.body.append(keyboard);
+      const w = window as unknown as { hidden: { animate: boolean }; listeners: Record<string, (() => void)[]>; __display: (copy: boolean) => HTMLDivElement };
+      w.hidden = { animate: false };
+      w.listeners = {};
+      w.__display = (copy: boolean) => {
+        const keyboard = document.createElement("div");
+        keyboard.className = "ML__keyboard";
+        keyboard.innerHTML = `<div class="MLK__toolbar"><div class="ML__edit-toolbar right">${copy ? `<div class="action" data-command='"copyToClipboard"' id="copy">Copy</div>` : ""}<div class="action" id="paste">Paste</div></div></div>`;
+        document.body.append(keyboard);
+        return keyboard;
+      };
+      (window as unknown as { mathVirtualKeyboard: unknown }).mathVirtualKeyboard = {
+        hide: (options: { animate?: boolean }) => {
+          w.hidden.animate = options?.animate === true;
+          document.querySelector(".ML__keyboard")?.remove();
+        },
+        addEventListener: (type: string, listener: () => void) => ((w.listeners[type] ??= []).push(listener)),
+      };
+      w.__display(true);
       (window as unknown as { __watchMathKeyboardClose: () => void }).__watchMathKeyboardClose();
     });
     expect(await page.evaluate(() => document.querySelector("#copy")!.nextElementSibling?.classList.contains("om-keyboard-close"))).toBe(true);
@@ -51,5 +63,15 @@ describe.runIf(existsSync(CHROME))("the math keyboard's close button", () => {
     await page.waitForFunction(() => document.querySelector("#copy")!.nextElementSibling?.classList.contains("om-keyboard-close"));
     await page.evaluate(() => (document.querySelector("#copy")!.nextElementSibling as HTMLElement).click());
     expect(await page.evaluate(() => (window as unknown as { hidden: { animate: boolean } }).hidden.animate)).toBe(true);
+    // Hide removes the keyboard element; showing builds a new one, whose toolbar redraws still keep the X.
+    expect(await page.evaluate(() => document.querySelector(".ML__keyboard"))).toBeNull();
+    await page.evaluate(() => {
+      const w = window as unknown as { listeners: Record<string, (() => void)[]>; __display: (copy: boolean) => HTMLDivElement };
+      w.__display(true);
+      for (const listener of w.listeners["virtual-keyboard-toggle"] ?? []) listener();
+    });
+    expect(await page.evaluate(() => document.querySelector("#copy")!.nextElementSibling?.classList.contains("om-keyboard-close"))).toBe(true);
+    await page.evaluate(() => { document.querySelector(".ML__edit-toolbar")!.innerHTML = `<div class="action" data-command='"copyToClipboard"' id="copy">Copy</div><div class="action" id="paste">Paste</div>`; });
+    await page.waitForFunction(() => document.querySelector("#copy")!.nextElementSibling?.classList.contains("om-keyboard-close"));
   }, 15_000);
 });

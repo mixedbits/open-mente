@@ -46,24 +46,35 @@ export function addMathKeyboardClose(): void {
 }
 
 let watching = false;
+let observed: HTMLElement | null = null;
+let observer: MutationObserver | null = null;
 
-/** Runs once mathLive is loaded: watches the keyboard element so the X survives toolbar redraws. */
+/** Keeps the X on the current keyboard element (MathLive builds a new one after hide/show). */
+function syncMathKeyboard(): void {
+  if (typeof document === "undefined") return;
+  const el = document.querySelector<HTMLElement>(".ML__keyboard");
+  if (!el) return;
+  if (el !== observed) {
+    observer?.disconnect();
+    observed = el;
+    observer = new MutationObserver(() => addMathKeyboardClose());
+    observer.observe(el, { childList: true, subtree: true });
+  }
+  addMathKeyboardClose();
+}
+
+/** Runs once mathLive is loaded: watches the keyboard element so the X survives toolbar redraws and reopenings. */
 export function watchMathKeyboardClose(): void {
   if (watching || typeof document === "undefined") return;
   watching = true;
-  const find = (): boolean => {
-    const el = document.querySelector(".ML__keyboard");
-    if (!el) return false;
-    addMathKeyboardClose();
-    new MutationObserver(() => addMathKeyboardClose()).observe(el, { childList: true, subtree: true });
-    return true;
-  };
-  if (!find()) {
-    const observer = new MutationObserver(() => {
-      if (!find()) return;
-      observer.disconnect();
+  if (document.querySelector(".ML__keyboard")) syncMathKeyboard();
+  else {
+    const finder = new MutationObserver(() => {
+      if (!document.querySelector(".ML__keyboard")) return;
+      finder.disconnect();
+      syncMathKeyboard();
     });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    finder.observe(document.documentElement, { childList: true, subtree: true });
   }
-  keyboard()?.addEventListener?.("virtual-keyboard-toggle", addMathKeyboardClose);
+  keyboard()?.addEventListener?.("virtual-keyboard-toggle", syncMathKeyboard);
 }
