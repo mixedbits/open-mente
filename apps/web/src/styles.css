@@ -816,6 +816,7 @@ dialog.modal:has(.queue-output) { width: min(820px, calc(100vw - 32px)); max-wid
 
 /* --- usage & cost --- */
 .segmented { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; align-self: flex-start; flex-wrap: wrap; }
+.settings-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .segmented button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 7px; cursor: pointer; }
 .segmented button.active { background: var(--surface); color: var(--fg); box-shadow: var(--shadow); font-weight: 560; }
 .usage-table { width: 100%; border-collapse: collapse; font-size: 14px; }

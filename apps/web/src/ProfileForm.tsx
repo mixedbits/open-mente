@@ -296,7 +296,7 @@ function UpdateSwitch() {
         <input type="checkbox" checked={updates.check} disabled={saving} onChange={(e) => turn(e.target.checked)} />
         <span>Look once a day for a new version of OpenMente and its plugins <em>— you are told, and nothing is installed by itself</em></span>
       </label>
-      <p className="hint">You have version {updates.current}. The list is on GitHub, which learns that this computer asked, and nothing about you or your learning.</p>
+      <p className="hint">The list is on GitHub, which learns that this computer asked, and nothing about you or your learning.</p>
       {error && <p className="error-text" role="alert">{error}</p>}
     </div>
   );

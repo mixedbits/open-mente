@@ -108,6 +108,8 @@ export interface Updates {
   /** Newer versions of the plugins that are here, `has` being the one that is. */
   plugins?: PluginUpdate[];
 }
+/** The version of the app that is running. */
+export const appVersion = () => call<{ version: string }>("/api/health").then(({ version }) => version);
 export const getUpdates = () => call<Updates>("/api/updates");
 /** Offered, and not wanted: `version 0.2.0`, `plugin chess <goal>` or `update chess 0.3.0`. It isn't offered again. */
 export const sayNotNow = (offer: string) => call<{ ok: true }>("/api/updates/not-now", { offer });
