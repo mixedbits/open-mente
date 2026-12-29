@@ -32,11 +32,16 @@ describe("migration: course homework events link to their assignments (CAL1)", (
     const a3 = addAssignment(store, g.id, { title: "Homework", due: "2026-02-15", conceptId: c3, material: "3. Three." });
     // Homework with no due date has no event: it must not take the lesson's due event.
     addAssignment(store, g.id, { title: "Homework", due: null, conceptId: c3, material: "4. Four." });
+    // Homework whose due date was cleared before upgrading still has its old event, which must stay linked (and hidden).
+    const c4 = store.addConcept(g.id, { title: "Bonds", pack: "general", masteryCriteria: "Explain bonds", estHours: 1 });
+    const a5 = addAssignment(store, g.id, { title: "Problem set 1", due: "2026-02-20", conceptId: c4, material: "5. Five." });
+    store.db.run("UPDATE assignments SET due = NULL, updated_at = '2026-02-05T00:00:00.000Z', created_at = '2026-02-01T00:00:00.000Z' WHERE id = ?", a5.id);
     store.db.run("UPDATE assignments SET from_course = 1");
     // The learner edited a2's due date before upgrading: the old event keeps the old date and still links by title and lesson.
     store.db.run("UPDATE assignments SET due = '2026-02-10' WHERE id = ?", a2.id);
     // A course row due before the homework events, sharing their title and date, is not homework.
     store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-02', ?)", g.id, JSON.stringify([c1]));
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Problem set 1', '2026-02-20', ?)", g.id, JSON.stringify([c4]));
     store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-02', ?)", g.id, JSON.stringify([c1]));
     store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-08', ?)", g.id, JSON.stringify([c2]));
     store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-15', ?)", g.id, JSON.stringify([c3]));
@@ -52,7 +57,7 @@ describe("migration: course homework events link to their assignments (CAL1)", (
     const events = store.db.all<{ id: number; title: string; at: string; assignment_id: number | null }>(
       "SELECT id, title, at, assignment_id FROM external_events ORDER BY id",
     );
-    expect(events.map((e) => e.assignment_id)).toEqual([null, a1.id, a2.id, a3.id]);
+    expect(events.map((e) => e.assignment_id)).toEqual([null, a5.id, a1.id, a2.id, a3.id]);
     store.close();
   });
 });

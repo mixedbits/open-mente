@@ -1703,7 +1703,7 @@ export const MIGRATIONS: readonly string[] = [
   ), ass AS (
     SELECT id, goal_id, title, concept_id,
            ROW_NUMBER() OVER (PARTITION BY goal_id, title, concept_id ORDER BY id DESC) AS rn
-      FROM assignments WHERE from_course = 1 AND due IS NOT NULL
+      FROM assignments WHERE from_course = 1 AND (due IS NOT NULL OR updated_at > created_at)
   )
   UPDATE external_events SET assignment_id = (
     SELECT ass.id FROM ev JOIN ass ON ass.goal_id = ev.goal_id AND ass.title = ev.title AND ass.concept_id IS ev.concept_id AND ass.rn = ev.rn
