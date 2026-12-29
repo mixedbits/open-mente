@@ -2849,6 +2849,8 @@ built (SC3, CAL1) it is a due date: the class is planned as any other, and flagg
 - **The course's day** works as a chosen day does (CAL3): the class is laid out there first, the others are planned
   around it, and on that day it is the lesson prepared and offered. A day the learner chooses wins, and **Plan it for me**
   then goes back to the course's day. The two are kept apart, so moving a class never loses the course's date.
+- **A day with no study time** can't be asked for a time, as a move is: the class is shown on its day with no time of day, for
+  the length of a usual study time, is offered that day, and gets no reminder until it is given a time.
 - **The course's order is trusted, but not a strict goal's locks:** a class whose day comes before what it builds on is
   done stays there and is flagged, as a chosen day is.
 - **A day gone by** with the class not studied, as when a course is started late, is let go: the class is planned from
