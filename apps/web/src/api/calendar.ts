@@ -50,6 +50,8 @@ export interface CalendarClass {
   neededFor?: CalendarNeededFor[];
   locked?: boolean;
   chosen?: ChosenDay;
+  /** The day the course file gives this class (CAL6), when today or later. */
+  courseDay?: string;
   sessionId?: string;
 }
 

@@ -50,7 +50,7 @@ describe("migration: course homework events link to their assignments (CAL1)", (
     // Put the database back to the schema just before this migration, as an upgraded app would find it.
     const raw = new DatabaseSync(path);
     raw.exec("DROP INDEX external_events_by_assignment; ALTER TABLE external_events DROP COLUMN assignment_id; DROP TABLE chosen_class_days; DROP TABLE calendar_class_undos;");
-    raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 3}`);
+    raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 4}`);
     raw.close();
 
     store = new Store(path);
@@ -58,6 +58,35 @@ describe("migration: course homework events link to their assignments (CAL1)", (
       "SELECT id, title, at, assignment_id FROM external_events ORDER BY id",
     );
     expect(events.map((e) => e.assignment_id)).toEqual([null, a5.id, a1.id, a2.id, a3.id]);
+    store.close();
+  });
+});
+
+describe("migration: a course lesson's date is its class day, not a due date (CAL6)", () => {
+  it("removes the old lesson due events and keeps homework's", async () => {
+    let store = new Store(path);
+    store.saveProfile({ name: "Ada", language: "en", timezone: "UTC", slots: [] });
+    const g = store.createGoal({ kind: "course", statement: "Biology", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const c = store.addConcept(g.id, { title: "Cells", pack: "general", masteryCriteria: "Explain cells", estHours: 1 });
+    store.db.run(
+      "INSERT INTO plans (goal_id, status, body, created_at, approved_at) VALUES (?, 'approved', ?, ?, ?)",
+      g.id,
+      JSON.stringify({ madeFrom: "csv", course: { due: { k1: "2026-02-01" } }, draft: { concepts: [{ key: "k1", title: "Cells" }] } }),
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-01T00:00:00.000Z",
+    );
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Cells', '2026-02-01', ?)", g.id, JSON.stringify([c]));
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Problem set 1', '2026-02-08', ?)", g.id, JSON.stringify([c]));
+    store.close();
+
+    const raw = new DatabaseSync(path);
+    raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+    raw.close();
+
+    store = new Store(path);
+    expect(store.db.all<{ title: string }>("SELECT title FROM external_events WHERE goal_id = ? ORDER BY title", g.id)).toEqual([{ title: "Problem set 1" }]);
+    // The date is still in the plan for the calendar to read.
+    expect(store.db.get<{ body: string }>("SELECT body FROM plans WHERE goal_id = ?", g.id)!.body).toContain("2026-02-01");
     store.close();
   });
 });

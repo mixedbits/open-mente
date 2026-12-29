@@ -160,11 +160,15 @@ lesson,Induction,,`;
     expect(matchCourseFiles(read.outline, []).missing).toEqual(["ps1.pdf"]);
   });
 
-  it("takes an assignment column beside the topics, and a column of lecture dates, for neither", () => {
+  it("takes an assignment column beside the topics for no kind of row, and a bare Date or When as the class days", () => {
     const beside = readCsvTable("week,topic,assignment\n1,Limits,HW 1\n1,Derivatives,\n2,Integrals,HW 2\n2,Series,")!;
     expect(guessRoles(beside)).not.toContain("kind");
     expect(readCourse(beside, guessRoles(beside)).lessons).toBe(4);
-    expect(guessRoles(readCsvTable("date,topic\n2027-01-05,Sets\n2027-01-07,Logic\n2027-01-12,Proofs")!)).toEqual<CsvRole[]>(["unused", "lesson"]);
+    // A column headed only Date is the day each class meets (CAL6), also with no column of row kinds.
+    const dated = readCsvTable("date,topic\n2027-01-05,Sets\n2027-01-07,Logic\n2027-01-12,Proofs")!;
+    expect(guessRoles(dated)).toEqual<CsvRole[]>(["due", "lesson"]);
+    expect(readCourse(dated, guessRoles(dated)).outline.groups.flatMap((g) => g.lessons).map((l) => l.due)).toEqual(["2027-01-05", "2027-01-07", "2027-01-12"]);
+    expect(guessRoles(readCsvTable("when,topic\n2027-01-05,Sets\n2027-01-07,Logic\n2027-01-12,Proofs")!)).toEqual<CsvRole[]>(["due", "lesson"]);
     expect(guessRoles(readCsvTable("topic,due_date\nSets,2027-01-05\nLogic,2027-01-07\nProofs,2027-01-12")!)).toEqual<CsvRole[]>(["lesson", "due"]);
     const session = readCsvTable("unit,session\n1,Lecture 1: tooling\n1,Test-driven development\n2,Lecture 4: review\n2,Refactoring")!;
     expect(guessRoles(session)).not.toContain("kind");

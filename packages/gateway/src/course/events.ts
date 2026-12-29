@@ -3,9 +3,10 @@ import type { StoredPlan } from "../planner/planner.ts";
 import type { Store } from "../state/store.ts";
 
 /**
- * The rows of a course's CSV that aren't lessons, and its dates (SC3), once the roadmap made from it is approved: a
- * homework row becomes an assignment on the lesson before it, an exam row's checkpoint covers every lesson since the
- * last one, and each date is kept for the schedule to plan back from.
+ * The rows of a course's CSV that aren't lessons, and its dated rows (SC3, CAL6), once the roadmap made from it is
+ * approved: a homework row becomes an assignment on the lesson before it, an exam row's checkpoint covers every
+ * lesson since the last one, and homework and exam dates are kept for the schedule to plan back from. A lesson row's
+ * date is the day its class meets, kept in `plan.course.due` for the calendar, not a due date (CAL6).
  */
 export function applyCourseRows(store: Store, goalId: string, plan: StoredPlan): void {
   const course = plan.madeFrom === "csv" ? plan.course : undefined;
@@ -36,7 +37,6 @@ export function applyCourseRows(store: Store, goalId: string, plan: StoredPlan):
         JSON.stringify(scope),
         assignmentId,
       );
-    for (const [key, at] of Object.entries(course.due)) event("due", title.get(key) ?? "Due", at, ids([key]));
     for (const h of course.homework) {
       const conceptId = id(h.lesson);
       const match = before.findIndex((a) => a.title === h.title);

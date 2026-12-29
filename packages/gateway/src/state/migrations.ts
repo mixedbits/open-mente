@@ -1734,4 +1734,21 @@ export const MIGRATIONS: readonly string[] = [
     created_at               TEXT NOT NULL
   );
   `,
+  // A lesson row's date in a course file is the day its class meets, not a due date (CAL6, D213): old course lesson
+  // due events go, while the date stays in the approved plan's course.due. Homework keeps its own due event.
+  `
+  DELETE FROM external_events
+   WHERE kind = 'due' AND assignment_id IS NULL
+     AND EXISTS (
+       SELECT 1
+         FROM plans p,
+              json_each(json_extract(p.body, '$.course.due')) jd,
+              json_each(json_extract(p.body, '$.draft.concepts')) jc
+        WHERE p.goal_id = external_events.goal_id
+          AND p.status = 'approved'
+          AND json_extract(p.body, '$.madeFrom') = 'csv'
+          AND json_extract(jc.value, '$.key') = jd.key
+          AND json_extract(jc.value, '$.title') = external_events.title
+     );
+  `,
 ];

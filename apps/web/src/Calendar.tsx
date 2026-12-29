@@ -127,7 +127,7 @@ function EntryButton({
     entry.goalStatement,
     formatDateLong(entry.date),
     time ? `at ${time}` : null,
-    cls?.chosen?.date === entry.date ? "chosen day" : null,
+    cls?.chosen?.date === entry.date ? "chosen day" : cls?.courseDay === entry.date ? "course day" : null,
     entry.locked ? "still locked" : null,
     late ? `late ${late}` : null,
   ]
@@ -167,6 +167,7 @@ function EntryButton({
           </span>
         )}
         {cls?.chosen?.date === entry.date && <span className="calendar-chosen">Chosen day</span>}
+        {cls?.chosen?.date !== entry.date && cls?.courseDay === entry.date && <span className="calendar-chosen">Course day</span>}
         {entry.late.length > 0 && (
           <span className="calendar-late">
             <LuTriangleAlert aria-hidden="true" />

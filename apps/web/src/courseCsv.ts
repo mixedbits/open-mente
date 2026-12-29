@@ -15,7 +15,7 @@ export const ROLE_LABELS: Record<CsvRole, string> = {
   pages: "Pages",
   description: "Description",
   kind: "Kind of row",
-  due: "Due date",
+  due: "Date",
   unused: "Not used",
 };
 
@@ -33,7 +33,7 @@ export interface OutlineLesson {
   resources: string[];
   /** The pages of its PDF it reads, "12–30" or "7" (SC2b). */
   pages: string | null;
-  /** When it is due, YYYY-MM-DD (SC3). */
+  /** The day its class meets, YYYY-MM-DD (CAL6); a homework or exam row's date is when it is due. */
   due: string | null;
 }
 
@@ -150,7 +150,7 @@ const EXAM_VALUE = /^(?:exam|examination|mid[ -]?term|final(?: exam)?|test|quiz)
 const LESSON_VALUE = /^(?:lesson|lecture|class|session|reading|recitation|topic)\b/i;
 export const rowKind = (cell: string): "homework" | "exam" | "lesson" => (HOMEWORK_VALUE.test(cell.trim()) ? "homework" : EXAM_VALUE.test(cell.trim()) ? "exam" : "lesson");
 const KIND_HEADER = /^\s*(?:type|kind|category|row[ _-]?type)\s*$/i;
-/** A header of due dates; a bare "date" may be the lectures' own, so it counts only beside a column of row kinds. */
+/** A header of dates: due dates on homework or exams, the day of the class on a lesson (CAL6). */
 const DUE_HEADER = /\b(?:due|deadlines?|exam date)\b/i;
 const DATE_HEADER = /^(?:date|when)$/i;
 /** `due_date` and `exam-date` read as their words. */
@@ -235,7 +235,7 @@ export function guessRoles({ header, rows }: CsvTable): CsvRole[] {
         (values[c]!.length === rows.length && values[c]!.every((v) => v.length <= 20 && (rowKind(v) !== "lesson" || LESSON_VALUE.test(v))) && share(values[c]!, LESSON_VALUE) > 0.5)),
   );
   if (kind >= 0) roles[kind] = "kind";
-  const due = header.findIndex((h, c) => free(c) && (DUE_HEADER.test(words(h)) || (kind >= 0 && DATE_HEADER.test(words(h)) && share(rows.filter((r) => r[c]).map((r) => (rowKind(r[kind] ?? "") === "lesson" ? "lesson" : "other")), /^other$/) > 0.5)) && values[c]!.filter((v) => dueIn(v)).length >= values[c]!.length * 0.5);
+  const due = header.findIndex((h, c) => free(c) && (DUE_HEADER.test(words(h)) || DATE_HEADER.test(words(h))) && values[c]!.filter((v) => dueIn(v)).length >= values[c]!.length * 0.5);
   if (due >= 0) roles[due] = "due";
 
   header.forEach((h, c) => {
