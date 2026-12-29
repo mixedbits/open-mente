@@ -26,20 +26,32 @@ export function applyCourseRows(store: Store, goalId: string, plan: StoredPlan):
     if (!course) return;
     // Those kept from before, each matched to one row at most (rows may share a name).
     const before = store.db.all<{ id: number; title: string }>("SELECT id, title FROM assignments WHERE goal_id = ? AND from_course = 1 ORDER BY id", goalId);
-    const event = (kind: "exam" | "due", name: string, at: string, scope: string[]) =>
-      store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, ?, ?, ?, ?)", goalId, kind, name, at, JSON.stringify(scope));
+    const event = (kind: "exam" | "due", name: string, at: string, scope: string[], assignmentId: number | null = null) =>
+      store.db.run(
+        "INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids, assignment_id) VALUES (?, ?, ?, ?, ?, ?)",
+        goalId,
+        kind,
+        name,
+        at,
+        JSON.stringify(scope),
+        assignmentId,
+      );
     for (const [key, at] of Object.entries(course.due)) event("due", title.get(key) ?? "Due", at, ids([key]));
     for (const h of course.homework) {
       const conceptId = id(h.lesson);
-      if (h.due) event("due", h.title, h.due, conceptId ? [conceptId] : []);
       const match = before.findIndex((a) => a.title === h.title);
       const kept = match < 0 ? undefined : before.splice(match, 1)[0];
       // (One kept from before the rebuild goes to its lesson as it is now.)
       if (kept) store.db.run("UPDATE assignments SET concept_id = ?, due = ? WHERE id = ?", conceptId, h.due, kept.id);
-      else {
-        const made = addAssignment(store, goalId, { title: h.title, due: h.due, conceptId, material: h.material });
-        store.db.run("UPDATE assignments SET from_course = 1 WHERE id = ?", made.id);
-      }
+      const assignmentId = kept
+        ? kept.id
+        : (() => {
+            const made = addAssignment(store, goalId, { title: h.title, due: h.due, conceptId, material: h.material });
+            store.db.run("UPDATE assignments SET from_course = 1 WHERE id = ?", made.id);
+            return made.id;
+          })();
+      // Linked to its assignment, so the calendar shows it once with the due date the learner can edit.
+      if (h.due) event("due", h.title, h.due, conceptId ? [conceptId] : [], assignmentId);
     }
     // Each exam closes a milestone: the one that holds its last lesson. Its checkpoint covers all since the exam before.
     const milestones = store.milestones(goalId);
