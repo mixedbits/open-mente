@@ -2869,7 +2869,7 @@ built (SC3, CAL1) it is a due date: the class is planned as any other, and flagg
 **Not in this:** importing or syncing an outside calendar (Google, Apple, `.ics`), dates read from a
 syllabus in PDF, new reminders, the phone.
 
-## 13p. Lessons built ahead (BA1, BA2, planned; D212)
+## 13p. Lessons built ahead (BA1, BA2; D212)
 
 **Why.** A goal of its own, beside the calendar: the lessons of the days to come are ready before they are due.
 Writing one takes a minute or two, so the gain is in finding a failed build early, reading a lesson offline, and seeing what is coming.

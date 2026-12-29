@@ -81,8 +81,10 @@ export const ConfigSchema = z.strictObject({
         .prefault({}),
       /** Monthly spending limit in USD. At the limit, sessions stop being prepared ahead (D21). */
       monthlyBudgetUsd: z.number().min(0).max(100_000).optional(),
-      /** Prepare the next session before a study time (spends tokens without the learner asking). */
-      prepareAhead: z.boolean().prefault(true),
+      /** Old switch, kept so an existing config still reads: false is off, true is next class. */
+      prepareAhead: z.boolean().optional(),
+      /** How far ahead lessons are built in the background (BA1): off, the next class, 3 days or a week. */
+      prepareWindow: z.enum(["off", "next", "3d", "week"]).optional(),
     })
     .prefault({}),
   /** How the app looks on this computer: light, dark, or following the system (auto). The desktop app's window is set to it. */
@@ -115,6 +117,15 @@ export const ConfigSchema = z.strictObject({
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+export type PrepareWindow = "off" | "next" | "3d" | "week";
+export const PREPARE_WINDOWS = ["off", "next", "3d", "week"] as const;
+
+/** The learner's effective prepare-ahead window; old configs with only `prepareAhead` still mean off or next class. */
+export function prepareWindowOf(config: Config): PrepareWindow {
+  if (config.usage.prepareWindow) return config.usage.prepareWindow;
+  return config.usage.prepareAhead === false ? "off" : "next";
+}
 
 export class ConfigError extends Error {
   readonly path: string;

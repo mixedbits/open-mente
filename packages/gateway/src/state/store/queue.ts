@@ -43,11 +43,22 @@ function positionAtTheEnd(ctx: StoreContext): number {
   return last + 1;
 }
 
-export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null, atFront: boolean, rebuild: boolean): QueueRow {
+export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null, atFront: boolean, rebuild: boolean, opts: { auto?: boolean; aheadRebuilt?: boolean; explicit?: boolean } = {}): QueueRow {
   const id = randomUUID();
-  const position = atFront ? positionAheadOfWaiting(ctx) : positionAtTheEnd(ctx);
+  // A learner's lesson goes after other learner lessons, ahead of planner items (BA1); a planner item goes at the end.
+  let position: number;
+  if (atFront) position = positionAheadOfWaiting(ctx);
+  else if (opts.auto) position = positionAtTheEnd(ctx);
+  else {
+    const firstAuto = ctx.db.get<{ p: number | null }>("SELECT MIN(position) AS p FROM lesson_queue WHERE state = 'waiting' AND auto = 1")!.p;
+    if (firstAuto === null) position = positionAtTheEnd(ctx);
+    else {
+      ctx.db.run("UPDATE lesson_queue SET position = position + 1 WHERE position >= ?", firstAuto);
+      position = firstAuto;
+    }
+  }
   ctx.db.run(
-    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at, rebuild) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)",
+    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at, rebuild, auto, ahead_rebuilt, explicit) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?)",
     id,
     goalId,
     conceptId,
@@ -55,7 +66,11 @@ export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: stri
     position,
     ctx.iso(),
     rebuild ? 1 : 0,
+    opts.auto ? 1 : 0,
+    opts.aheadRebuilt ? 1 : 0,
+    opts.explicit ? 1 : 0,
   );
+  orderWaitingManualFirst(ctx);
   return ctx.store.queueItem(id);
 }
 
@@ -151,6 +166,28 @@ export function setQueueItemFocus(ctx: StoreContext, id: string, context: string
 
 export function setQueueItemPrompt(ctx: StoreContext, id: string, prompt: ChosenPrompt | null): void {
   ctx.db.run("UPDATE lesson_queue SET prompt = ? WHERE id = ?", prompt ? JSON.stringify(prompt) : null, id);
+}
+
+export function setQueueItemAuto(ctx: StoreContext, id: string, auto: boolean): void {
+  ctx.db.run("UPDATE lesson_queue SET auto = ? WHERE id = ?", auto ? 1 : 0, id);
+  orderWaitingManualFirst(ctx);
+}
+
+export function setQueueItemExplicit(ctx: StoreContext, id: string, explicit: boolean): void {
+  ctx.db.run("UPDATE lesson_queue SET explicit = ? WHERE id = ?", explicit ? 1 : 0, id);
+}
+
+/** Keep every waiting lesson the learner asked for ahead of the planner's waiting lessons, each group in its order. */
+export function orderWaitingManualFirst(ctx: StoreContext): void {
+  const waiting = ctx.db.all<{ id: string; auto: number }>(
+    "SELECT id, auto FROM lesson_queue WHERE state = 'waiting' ORDER BY position, created_at, rowid",
+  );
+  const ordered = [...waiting.filter((w) => w.auto === 0), ...waiting.filter((w) => w.auto === 1)];
+  ordered.forEach((row, i) => ctx.db.run("UPDATE lesson_queue SET position = ? WHERE id = ?", i + 1, row.id));
+}
+
+export function bumpQueueAttempts(ctx: StoreContext, id: string): void {
+  ctx.db.run("UPDATE lesson_queue SET attempts = attempts + 1 WHERE id = ?", id);
 }
 
 export function setQueueItemAgainOf(ctx: StoreContext, id: string, againOf: string): void {

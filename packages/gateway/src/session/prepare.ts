@@ -20,6 +20,7 @@ import { StateError, type ConceptView, type Goal, type SessionRow, type Store } 
 import type { Verifier } from "../verify/verifier.ts";
 import type { ArtLibrary } from "../art/library.ts";
 import { buildBlueprint, inputsHash, type Blueprint } from "./blueprint.ts";
+import { aheadFresh, aheadSnapshot } from "./ahead.ts";
 import { generateLesson, lessonPrompt, type CheckQuestion, type VerifiedLesson } from "./lesson.ts";
 import { lengthFor, lessonMinutes } from "./lesson-length.ts";
 import { asksForGuided, guidedReadings, hadPictures, lessonModeFor, writeGuidedLesson, type GuidedScans, type LessonMode } from "./guided.ts";
@@ -200,6 +201,8 @@ export class SessionPreparer {
   isFresh(session: SessionRow): boolean {
     // A session on a concept the learner picked stays about that concept.
     const prepared = session.blueprint as Blueprint;
+    // A lesson built ahead by the planner (BA1) has its own test: its goals, length and what it builds on.
+    if (prepared.ahead) return aheadFresh(this.#deps.store, session);
     // A lesson the learner queued (QU1) was asked for ahead: what they did meanwhile doesn't make it out of date.
     if (prepared.queued) return true;
     // So is one built again (QL1) that was opened: it keeps its place in the queue, as built, until it is started.
@@ -399,8 +402,8 @@ export class SessionPreparer {
    * current lesson, until it is started. Not shared with "Study" in progress for the same goal, and it doesn't
    * discard anything: the queue builds lessons ahead, one after another.
    */
-  build(goalId: string, conceptId: string, context: string | null, onProgress: (p: PrepareProgress) => void, signal: AbortSignal, prompt: ChosenPrompt | null = null): Promise<SessionRow> {
-    return this.#run(goalId, onProgress, signal, conceptId, context, true, prompt);
+  build(goalId: string, conceptId: string, context: string | null, onProgress: (p: PrepareProgress) => void, signal: AbortSignal, prompt: ChosenPrompt | null = null, ahead: { rebuilt: boolean } | null = null): Promise<SessionRow> {
+    return this.#run(goalId, onProgress, signal, conceptId, context, true, prompt, ahead);
   }
 
   /**
@@ -494,6 +497,13 @@ export class SessionPreparer {
     if (!running) return false;
     running.abort.abort();
     return true;
+  }
+
+  /** The concept a preparation under way for this goal is on, if any (BA2: the class says it is being made). */
+  preparingFor(goalId: string): string | null {
+    const running = this.#inflight.get(goalId);
+    if (!running || running.abort.signal.aborted) return null;
+    return buildBlueprint(this.#deps.store, goalId, this.#now(), running.chosenId, running.context).focus?.conceptId ?? null;
   }
 
   /** The goals a lesson is being prepared for now (not the lesson queue's). */
@@ -649,15 +659,16 @@ export class SessionPreparer {
     return promise;
   }
 
-  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null, shelved = false, prompt: ChosenPrompt | null = null): Promise<SessionRow> {
+  async #run(goalId: string, emit: (p: PrepareProgress) => void, signal: AbortSignal, chosenId: string | null, context: string | null, shelved = false, prompt: ChosenPrompt | null = null, ahead: { rebuilt: boolean } | null = null): Promise<SessionRow> {
     const { store, home } = this.#deps;
     emit({ stage: "planning" });
     const config = await loadConfig(home);
     if (!config.models.primary) throw new Error("Connect a model first.");
     const blueprint: Blueprint = buildBlueprint(store, goalId, this.#now(), chosenId, context);
     const hash = inputsHash(store, blueprint);
-    if (shelved) blueprint.queued = true;
-    else store.discardUnstartedSessions(goalId);
+    if (ahead) blueprint.ahead = aheadSnapshot(store, blueprint, ahead.rebuilt ? 1 : 0);
+    else if (shelved) blueprint.queued = true;
+    if (!shelved) store.discardUnstartedSessions(goalId);
     const id = store.createSession(goalId, hash, blueprint, shelved);
     const llm = { streamer: this.#deps.streamer, config, signal, ...(this.#deps.resolve ? { resolve: this.#deps.resolve } : {}) };
 

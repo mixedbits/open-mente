@@ -286,6 +286,14 @@ export interface QueueRow {
   promptHow: "same" | "edited" | null;
   /** The worksheet or check a **Make it again** or **Make a different one** item makes again (PX4); null for anything else. */
   againOf: string | null;
+  /** Added by the build-ahead planner (BA1): not the learner's, built after their lessons and not held to their five. */
+  auto: boolean;
+  /** How many builds of this item have started (BA1 retry limit for planner items). */
+  attempts: number;
+  /** A planner lesson built again once after what it builds on changed (BA1). */
+  aheadRebuilt: boolean;
+  /** A planner lesson the learner explicitly asked for with Prepare my week (BA2): built whatever the window/budget. */
+  explicit: boolean;
 }
 
 export interface SessionRow {

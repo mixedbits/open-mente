@@ -243,7 +243,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await page.getByRole("button", { name: "Show all" }).click();
     expect(await page.getByRole("button", { name: /Homework due.*Problem set 1/ }).count()).toBeGreaterThan(0);
 
-    await page.getByRole("button", { name: "Week" }).click();
+    await page.getByRole("button", { name: "Week", exact: true }).click();
     await page.locator(".calendar-week").waitFor();
     await page.getByRole("button", { name: "List" }).click();
     await page.locator(".calendar-list").waitFor();
