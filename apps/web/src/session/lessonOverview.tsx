@@ -23,7 +23,7 @@ function lessonContents({ session, dueCards, items, reviewItems }: { session: Se
 }
 
 /** A lesson that is ready and not started: what it holds, and Start. */
-export function lessonOverview({ session, dueCards, items, reviewItems, busy, onStart, modeChoice, startHeld = false }: {
+export function lessonOverview({ session, dueCards, items, reviewItems, busy, onStart, modeChoice, startHeld = false, onDifferent }: {
   session: SessionView;
   dueCards: DueCard[];
   items: PracticeItem[];
@@ -34,6 +34,8 @@ export function lessonOverview({ session, dueCards, items, reviewItems, busy, on
   modeChoice?: ReactNode;
   /** Start waits while the lesson is being set up the other way. */
   startHeld?: boolean;
+  /** Have a different lesson built in its place (RM1); absent where that isn't offered. */
+  onDifferent?: (() => void) | undefined;
 }) {
   const bp = session.blueprint;
   return (
@@ -54,6 +56,7 @@ export function lessonOverview({ session, dueCards, items, reviewItems, busy, on
         <button type="button" className="btn" disabled={busy || startHeld} onClick={onStart}>
           {busy ? "Starting…" : "Start"}
         </button>
+        {onDifferent && <button type="button" className="link" disabled={busy} onClick={onDifferent}>Make a different lesson…</button>}
       </div>
     </div>
   );

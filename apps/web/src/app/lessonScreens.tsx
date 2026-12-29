@@ -24,6 +24,7 @@ export function sessionScreen(app: AppState, actions: AppActions) {
       onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
       onOpenGoal={(slug) => void actions.load(slug)}
       onQueueChanged={() => void readQueue()}
+      onStartQueued={actions.startQueued}
       onWorksheet={(id) => {
         setWorksheetId(id);
         setView("worksheet");

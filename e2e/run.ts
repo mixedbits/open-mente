@@ -1344,8 +1344,9 @@ try {
   log("lesson is a guide to the assigned reading");
   await shot(page, "05-lesson");
   await pxHowMadeLesson(page);
-  // QL1: a lesson is built again from its concept's row on the goal's page, not from the lesson's tools.
-  if (await page.locator(".lesson-rail").getByRole("button", { name: /New lesson/ }).count()) throw new Error("the lesson's tools still offer New lesson");
+  // RM1: another lesson in place of this one can be asked for from its tools, and kept from.
+  await page.locator(".lesson-rail").getByRole("button", { name: /New lesson/ }).click();
+  await page.getByRole("dialog", { name: "New lesson" }).getByRole("button", { name: "Keep this lesson" }).click();
   // LD1: the lesson is written from the lesson-design brief: it opens with what the learner will be able to do.
   const objectives = await page.locator(".lesson .objectives li").allInnerTexts();
   // (The writer may leave them out: a lesson stands without them.)
@@ -2645,7 +2646,7 @@ try {
     log("read the finished lesson again from its row, with its check answers");
   }
 
-  // Relaxed mode: skip around. "Build and start now", in the menu of a concept that isn't up next, has a lesson
+  // Relaxed mode: skip around. "Build with options…", in the menu of a concept that isn't up next, has a lesson
   // about it built first, ahead of the queue (T4: the row's own button puts it at the end of the queue).
   const notYet = page.locator("li", { has: page.locator(".concept-label", { hasText: /^Not yet$/ }) }).first();
   /** The concept studied out of order: its lesson is ready, so it isn't one to queue (QU1). */
@@ -2656,7 +2657,8 @@ try {
     if (!(await notYet.getByRole("button", { name: "Build lesson" }).count())) throw new Error("a concept with no lesson doesn't offer Build lesson");
     if (await notYet.getByRole("button", { name: /^(Study|Queue)$/ }).count()) throw new Error("a concept row still offers Study or Queue");
     await notYet.getByRole("button", { name: /^More for / }).click();
-    await notYet.getByRole("menuitem", { name: /^Build and start now/ }).click();
+    await notYet.getByRole("menuitem", { name: /^Build with options/ }).click();
+    await notYet.locator(".break-down").getByRole("button", { name: "Build this lesson" }).click();
     // Built through the queue, ahead of anything waiting (QS1): its toast offers Start when it is ready.
     await page.locator(".queue-toast").getByText("Your lesson is ready").waitFor({ timeout: 300_000 });
     await page.locator(".queue-toast").getByRole("button", { name: "Open", exact: true }).click();
@@ -2971,7 +2973,8 @@ try {
     // (Found again by its title: once it is linked it no longer answers to "not in another goal".)
     const twinRow = page.locator("ol.concepts > li", { hasText: twinTitle }).first();
     await twinRow.getByRole("button", { name: /^More for / }).click();
-    await twinRow.getByRole("menuitem", { name: /Same as a concept in another goal/ }).click();
+    await twinRow.getByRole("menuitem", { name: /^Break down or link/ }).click();
+    await twinRow.locator(".break-down").getByRole("button", { name: /Same as a concept in another goal/ }).click();
     const pick = twinRow.locator(".break-down select");
     await pick.waitFor({ timeout: 10_000 });
     // Offered: the first goal's own concepts (not this goal's, nor those of its topics' roadmaps).
@@ -3627,7 +3630,8 @@ try {
     if (await startHere.count()) await startHere.click();
     else {
       await geometryRow.getByRole("button", { name: /^More for / }).click();
-      await geometryRow.getByRole("menuitem", { name: /^Build and start now/ }).click();
+      await geometryRow.getByRole("menuitem", { name: /^Build with options/ }).click();
+      await geometryRow.locator(".break-down").getByRole("button", { name: "Build this lesson" }).click();
     }
     const built = page.locator(".queue-toast", { hasText: /Your lesson is ready|Your lesson couldn't be built/ });
     await built.waitFor({ timeout: 600_000 });
