@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { CalendarPlan, GoalSummary, SessionState } from "./api.ts";
+import type { CalendarPlan, ConceptView, GoalSummary, SessionState } from "./api.ts";
 import { TodayBanner } from "./TodayBanner.tsx";
-import { classAction, clockText, lengthText, nextClassAfter, nextWhenText, orderCardsByToday, todayGoalOrder, todaysClasses, todaysEvents } from "./homeToday.ts";
+import { classAction, cardLessonFor, clockText, lengthText, nextClassAfter, nextWhenText, orderCardsByToday, todayGoalOrder, todaysClasses, todaysEvents } from "./homeToday.ts";
 
 const TODAY = "2026-01-05";
 const plan = {
@@ -12,7 +12,7 @@ const plan = {
   classes: [
     { kind: "class", id: "class:a", conceptId: "ca", title: "Eigenvalues", masteryCriteria: "Find eigenpairs", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", status: "planned", minutes: 60, days: [{ date: TODAY, start: "17:00", minutes: 60 }], late: [] },
     { kind: "class", id: "class:b", conceptId: "cb", title: "Cell division", masteryCriteria: "Explain mitosis", goalId: "gb", goalSlug: "biology", goalStatement: "Biology", status: "planned", minutes: 45, days: [{ date: TODAY, start: "19:00", minutes: 45 }], late: [] },
-    { kind: "class", id: "studied:1", conceptId: "cb", title: "Cell division", masteryCriteria: "Explain mitosis", goalId: "gb", goalSlug: "biology", goalStatement: "Biology", status: "studied", minutes: 40, days: [{ date: TODAY, start: "18:00", minutes: 40 }], late: [] },
+    { kind: "class", id: "studied:1", sessionId: "s1", conceptId: "cb", title: "Cell division", masteryCriteria: "Explain mitosis", goalId: "gb", goalSlug: "biology", goalStatement: "Biology", status: "studied", minutes: 40, days: [{ date: TODAY, start: "18:00", minutes: 40 }], late: [] },
     { kind: "class", id: "class:later", conceptId: "cc", title: "Limits", masteryCriteria: "Find limits", goalId: "gc", goalSlug: "calc", goalStatement: "Calculus", status: "planned", minutes: 90, days: [{ date: "2026-01-10", start: "10:00", minutes: 90 }], late: [] },
   ],
   events: [
@@ -34,6 +34,15 @@ describe("Today on Home helpers (CAL5)", () => {
     expect(todaysEvents(plan, TODAY).map((e) => [e.kind, e.title])).toEqual([["exam", "Midterm"], ["homework", "Problem set 1"]]);
     const cards = [{ goal: { slug: "calc" } }, { goal: { slug: "biology" } }, { goal: { slug: "algebra" } }];
     expect(orderCardsByToday(cards, classes).map((c) => c.goal.slug)).toEqual(["algebra", "biology", "calc"]);
+
+    // A studied session that is only active under way is not done; with no planned row it still shows (to continue).
+    const activeSessions = new Map<string, SessionState | null>([
+      ["biology", { session: { id: "s1", status: "active", fresh: true, blueprint: { focus: { conceptId: "cb" } } } } as unknown as SessionState],
+    ]);
+    expect(todaysClasses(plan, TODAY, new Set(["algebra", "biology"]), activeSessions).find((c) => c.title === "Cell division")!.done).toBe(false);
+    const onlyStudied = { ...plan, classes: [plan.classes[2]!] };
+    expect(todaysClasses(onlyStudied, TODAY, new Set(["biology"])).map((c) => [c.title, c.done])).toEqual([["Cell division", true]]);
+    expect(todaysClasses(onlyStudied, TODAY, new Set(["biology"]), activeSessions).map((c) => [c.title, c.done])).toEqual([["Cell division", false]]);
   });
 
   it("names the next class after today and formats its day and time", () => {
@@ -48,12 +57,37 @@ describe("Today on Home helpers (CAL5)", () => {
   it("says Start or Continue, Done, or why a class can't be started", () => {
     const entry = todaysClasses(plan, TODAY, new Set(["algebra", "biology"]))[0]!;
     expect(classAction({ ...entry, done: true }, {})).toEqual({ kind: "done" });
-    expect(classAction({ ...entry, locked: true }, { gatedBy: "Checkpoint 1" })).toEqual({ kind: "cannot", reason: "Pass the “Checkpoint 1” checkpoint first." });
-    expect(classAction({ ...entry, locked: true }, {})).toEqual({ kind: "cannot", reason: "Master what it builds on first." });
+    // Strict goals keep locks; a relaxed goal can study a locked class.
+    expect(classAction({ ...entry, locked: true }, { mode: "strict", gatedBy: "Checkpoint 1" })).toEqual({ kind: "cannot", reason: "Pass the “Checkpoint 1” checkpoint first." });
+    expect(classAction({ ...entry, locked: true }, { mode: "strict" })).toEqual({ kind: "cannot", reason: "Master what it builds on first." });
+    expect(classAction({ ...entry, locked: true }, { mode: "relaxed" })).toEqual({ kind: "start", label: "Start" });
     expect(classAction(entry, { earlierPending: true })).toEqual({ kind: "cannot", reason: "Finish or set aside the earlier class today first." });
     expect(classAction(entry, { conceptStatus: "in_progress" })).toEqual({ kind: "start", label: "Continue" });
     expect(classAction(entry, { currentSessionStatus: "active", currentSessionConceptId: entry.conceptId })).toEqual({ kind: "start", label: "Continue" });
     expect(classAction(entry, { currentSessionStatus: "active", currentSessionConceptId: "other" })).toEqual({ kind: "start", label: "Start" });
+  });
+
+  it("picks a card's lesson from an active or fresh ready session, else today's first class, else the roadmap's next", () => {
+    const summaryWith = (mode: "relaxed" | "strict", concepts: { id: string; title: string; status: string }[]) =>
+      ({ goal: { slug: "algebra", statement: "Algebra", id: "ga", mode }, concepts: concepts.map((c) => ({ ...c, masteryCriteria: "Do it", prereqs: [] })) }) as unknown as GoalSummary;
+    const fallback = { id: "next", title: "Next", masteryCriteria: "x", status: "ready", prereqs: [] } as unknown as ConceptView;
+    const state = (status: "active" | "ready", fresh: boolean, conceptId: string) =>
+      ({ session: { id: "s1", status, fresh, blueprint: { focus: { conceptId } } } }) as unknown as SessionState;
+    const summary = summaryWith("strict", [
+      { id: "a", title: "A", status: "ready" },
+      { id: "b", title: "B", status: "locked" },
+    ]);
+    const classes = [
+      { key: "b", goalSlug: "algebra", goalStatement: "Algebra", conceptId: "b", title: "B", start: "18:00", minutes: 60, done: false, locked: true },
+    ];
+    // Fresh ready/active session wins; a stale ready session does not.
+    expect(cardLessonFor(summary, state("active", false, "a"), classes, fallback)?.id).toBe("a");
+    expect(cardLessonFor(summary, state("ready", true, "a"), classes, fallback)?.id).toBe("a");
+    expect(cardLessonFor(summary, state("ready", false, "a"), classes, fallback)?.id).toBe("next");
+    // A locked strict class today isn't offered on the card: the roadmap's next lesson is.
+    expect(cardLessonFor(summary, null, classes, fallback)?.id).toBe("next");
+    // In a relaxed goal today's locked class is offered.
+    expect(cardLessonFor(summaryWith("relaxed", [{ id: "b", title: "B", status: "locked" }]), null, classes, fallback)?.id).toBe("b");
   });
 });
 

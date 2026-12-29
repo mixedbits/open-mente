@@ -1,4 +1,4 @@
-import type { CalendarClass, CalendarEvent, CalendarPlan } from "./api.ts";
+import type { CalendarClass, CalendarEvent, CalendarPlan, ConceptView, GoalSummary, SessionState } from "./api.ts";
 
 export interface TodayClass {
   key: string;
@@ -22,12 +22,34 @@ export interface TodayEvent {
 }
 
 /** A class still ahead on today's date, and a studied class on it (CAL5): planned classes first, studied ones marked done. */
-export function todaysClasses(plan: CalendarPlan | null, today: string, activeSlugs: ReadonlySet<string>): TodayClass[] {
+export function todaysClasses(
+  plan: CalendarPlan | null,
+  today: string,
+  activeSlugs: ReadonlySet<string>,
+  sessions: ReadonlyMap<string, SessionState | null> = new Map(),
+): TodayClass[] {
   if (!plan) return [];
   const studied = plan.classes.filter(
     (c) => c.status === "studied" && activeSlugs.has(c.goalSlug) && c.days.some((d) => d.date === today),
   );
-  const studiedConcepts = new Set(studied.map((c) => c.conceptId).filter((id): id is string => !!id));
+  const isActive = (c: CalendarClass): boolean => {
+    const s = sessions.get(c.goalSlug)?.session;
+    return !!s && s.status === "active" && s.id === c.sessionId;
+  };
+  const doneConcepts = new Set(
+    studied
+      .filter((c) => !isActive(c))
+      .map((c) => c.conceptId)
+      .filter((id): id is string => !!id),
+  );
+  // A lesson under way isn't done: its planned class (or its started one) offers Continue.
+  const activeConcepts = new Set<string>();
+  for (const [slug, state] of sessions) {
+    const s = state?.session;
+    if (!slug || s?.status !== "active") continue;
+    const id = s.blueprint.focus?.conceptId;
+    if (id) activeConcepts.add(`${slug}:${id}`);
+  }
   const out: TodayClass[] = [];
   for (const c of plan.classes) {
     if (c.status !== "planned" || !activeSlugs.has(c.goalSlug)) continue;
@@ -41,23 +63,24 @@ export function todaysClasses(plan: CalendarPlan | null, today: string, activeSl
       title: c.title,
       start: todayDays.find((d) => d.start)?.start ?? null,
       minutes: todayDays.reduce((sum, d) => sum + d.minutes, 0),
-      done: !!c.conceptId && studiedConcepts.has(c.conceptId),
+      done: !!c.conceptId && doneConcepts.has(c.conceptId) && !activeConcepts.has(`${c.goalSlug}:${c.conceptId}`),
       locked: c.locked === true,
     });
   }
   for (const c of studied) {
     if (c.conceptId && out.some((o) => o.conceptId === c.conceptId && o.goalSlug === c.goalSlug)) continue;
     const todayDays = c.days.filter((d) => d.date === today);
+    const active = isActive(c);
     out.push({
-      key: `studied:${c.id}`,
+      key: active ? `active:${c.sessionId}` : `studied:${c.id}`,
       goalSlug: c.goalSlug,
       goalStatement: c.goalStatement,
       conceptId: c.conceptId,
       title: c.title,
       start: todayDays.find((d) => d.start)?.start ?? null,
       minutes: todayDays.reduce((sum, d) => sum + d.minutes, 0),
-      done: true,
-      locked: false,
+      done: !active,
+      locked: c.locked === true,
     });
   }
   return out.sort((a, b) => (a.start ?? "24:00").localeCompare(b.start ?? "24:00") || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
@@ -150,6 +173,7 @@ export type ClassAction =
 export function classAction(
   entry: TodayClass,
   info: {
+    mode?: "relaxed" | "strict" | null;
     conceptStatus?: string | null;
     gatedBy?: string | null;
     currentSessionStatus?: string | null;
@@ -159,11 +183,34 @@ export function classAction(
 ): ClassAction {
   if (entry.done) return { kind: "done" };
   if (!entry.conceptId) return { kind: "cannot", reason: "This topic has no lesson to start yet." };
-  if (entry.locked || info.conceptStatus === "locked") {
+  // Strict goals keep their locks; a relaxed goal may study a locked concept (CAL3).
+  if (info.mode === "strict" && (entry.locked || info.conceptStatus === "locked")) {
     return { kind: "cannot", reason: info.gatedBy ? `Pass the “${info.gatedBy}” checkpoint first.` : "Master what it builds on first." };
   }
   const currentHere = info.currentSessionConceptId === entry.conceptId && (info.currentSessionStatus === "active" || info.currentSessionStatus === "ready");
   if (info.earlierPending && !currentHere) return { kind: "cannot", reason: "Finish or set aside the earlier class today first." };
   const continuing = currentHere ? info.currentSessionStatus === "active" : info.conceptStatus === "in_progress";
   return { kind: "start", label: continuing ? "Continue" : "Start" };
+}
+
+/**
+ * A course card's lesson (CAL5): its current lesson (an active or fresh ready session), else its first class today not
+ * yet done, else the roadmap's next. A strict goal's locked concept isn't offered: its next usable lesson is.
+ */
+export function cardLessonFor(
+  summary: GoalSummary,
+  sessionState: SessionState | null | undefined,
+  classes: readonly TodayClass[],
+  fallback: ConceptView | null,
+): ConceptView | null {
+  const mode = summary.goal.mode;
+  const live = sessionState?.session;
+  const liveSession = live && (live.status === "active" || (live.status === "ready" && live.fresh)) ? live : null;
+  const currentId = liveSession?.blueprint.focus?.conceptId;
+  const current = currentId ? summary.concepts.find((c) => c.id === currentId) : undefined;
+  const usableCurrent = current && !(mode === "strict" && current.status === "locked") ? current : null;
+  const firstToday = classes.find((c) => c.goalSlug === summary.goal.slug && !c.done);
+  const todayConcept = firstToday?.conceptId ? summary.concepts.find((c) => c.id === firstToday.conceptId) : undefined;
+  const usableToday = todayConcept && !(mode === "strict" && (todayConcept.status === "locked" || firstToday!.locked)) ? todayConcept : null;
+  return usableCurrent ?? usableToday ?? fallback;
 }

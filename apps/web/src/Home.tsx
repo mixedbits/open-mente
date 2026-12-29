@@ -6,7 +6,7 @@ import type { ConceptView, Goal } from "./api.ts";
 import { addDays, todayInTimezone } from "./calendarPage.ts";
 import { upNext } from "./conceptRow.ts";
 import { CostHint, useGoalEstimate } from "./CostEstimate.tsx";
-import { nextClassAfter, orderCardsByToday, todaysClasses, todaysEvents } from "./homeToday.ts";
+import { cardLessonFor, nextClassAfter, orderCardsByToday, todaysClasses, todaysEvents } from "./homeToday.ts";
 import { InlineText } from "./MathText.tsx";
 import { TodayBanner } from "./TodayBanner.tsx";
 
@@ -82,6 +82,8 @@ export function Home({
     summaries: Map<string, api.GoalSummary>;
     sessions: Map<string, api.SessionState | null>;
     calendar: api.CalendarPlan | null;
+    calendarFailed: boolean;
+    sessionsFailed: boolean;
     failed: number;
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -92,24 +94,27 @@ export function Home({
       const all = await Promise.all(
         active.map((g) => Promise.all([api.getGoal(g.slug).catch(() => null), api.getSession(g.slug).catch(() => null)])),
       );
-      const calendar = active.length ? await api.getCalendar(today, addDays(today, 90)).then((r) => r.calendar).catch(() => null) : null;
+      const cal = active.length
+        ? await api.getCalendar(today, addDays(today, 90)).then(
+            (r) => ({ calendar: r.calendar, failed: false }),
+            () => ({ calendar: null, failed: true }),
+          )
+        : { calendar: null, failed: false };
       if (!live) return;
       const activeSlugs = new Set(active.map((g) => g.slug));
-      const classes = todaysClasses(calendar, today, activeSlugs);
       const summaries = new Map<string, api.GoalSummary>();
       const sessions = new Map<string, api.SessionState | null>();
+      all.forEach(([summary, session], i) => {
+        const goal = active[i]!;
+        if (summary) summaries.set(goal.slug, summary);
+        sessions.set(goal.slug, session);
+      });
+      const classes = todaysClasses(cal.calendar, today, activeSlugs, sessions);
       const cards = all.flatMap(([summary, session], i) => {
         const goal = active[i]!;
         if (!summary) return [];
-        summaries.set(goal.slug, summary);
-        sessions.set(goal.slug, session);
-        const liveSession = session?.session && (session.session.status === "active" || session.session.status === "ready") ? session.session : null;
-        const currentId = liveSession?.blueprint.focus?.conceptId;
-        const current = currentId ? summary.concepts.find((c) => c.id === currentId) : undefined;
-        const firstToday = classes.find((c) => c.goalSlug === goal.slug && !c.done);
-        const todayConcept = firstToday?.conceptId ? summary.concepts.find((c) => c.id === firstToday.conceptId) : undefined;
         // A course's card names its current lesson, else its first class today not yet done (CAL5).
-        const lesson = current ?? todayConcept ?? lessonOf(summary);
+        const lesson = cardLessonFor(summary, session, classes, lessonOf(summary));
         return lesson ? [{ goal, summary, lesson, session }] : [];
       });
       setRead({
@@ -117,7 +122,9 @@ export function Home({
         cards,
         summaries,
         sessions,
-        calendar,
+        calendar: cal.calendar,
+        calendarFailed: cal.failed,
+        sessionsFailed: active.length > 0 && all.some(([, s]) => !s),
         failed: all.filter(([s]) => !s).length,
       });
     };
@@ -133,7 +140,7 @@ export function Home({
   const filter = folders.length && (choice === "unfiled" || folders.some(f => f.id === choice)) ? choice : "";
   const matches = folderMatch(goals, filter);
   const activeSlugs = new Set(active.map((g) => g.slug));
-  const todayList = todaysClasses(read?.calendar ?? null, today, activeSlugs);
+  const todayList = todaysClasses(read?.calendar ?? null, today, activeSlugs, read?.sessions ?? new Map());
   const cards = read ? orderCardsByToday(read.cards.filter(c => matches(c.goal.slug)), todayList) : null;
   // What is shown was read for another set of courses: the new one is being read.
   const reading = read?.for !== `${slugs}#${attempt}#${today}`;
@@ -147,7 +154,19 @@ export function Home({
         </div>
         <button type="button" className="btn secondary" onClick={onNewGoal}>New goal</button>
       </div>
-      {active.length > 0 && read && !reading && (
+      {read && !reading && read.calendarFailed && active.length > 0 && (
+        <p className="error-text" role="alert">
+          Today’s classes couldn’t be read just now.{" "}
+          <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </p>
+      )}
+      {read && !reading && read.sessionsFailed && active.length > 0 && (
+        <p className="error-text" role="alert">
+          Lessons under way couldn’t be read just now.{" "}
+          <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </p>
+      )}
+      {active.length > 0 && read && !reading && !read.calendarFailed && !read.sessionsFailed && (
         <TodayBanner
           classes={todayList}
           events={todaysEvents(read.calendar, today)}

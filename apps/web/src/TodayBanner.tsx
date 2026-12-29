@@ -60,6 +60,7 @@ export function TodayBanner({
             const session = sessions.get(entry.goalSlug)?.session ?? null;
             const earlierPending = classes.slice(0, i).some((c) => c.goalSlug === entry.goalSlug && !c.done);
             const action = classAction(entry, {
+              mode: summary?.goal.mode ?? null,
               conceptStatus: concept?.status ?? null,
               gatedBy: concept?.gatedBy ?? null,
               currentSessionStatus: session?.status ?? null,
