@@ -259,6 +259,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D210 | 2026-12-28 | A phone link is made only after a warning about the network (T47; finding 4 of the security audit; adds to D78) | Finding 4 of [the audit](audits/2026-12-27-security-audit-deepseek-v4-1-flash-1214-tee.md), which D78 already accepted: the phone page travels over plain HTTP on the local network, so someone who can change traffic there could change the page's script and read the link's key. Decided with Joel: a warning only, not HTTPS (PH3 stays the stricter setting). Before any phone link is opened, the phone-link panel (`apps/web/src/PhoneLink.tsx`, `PhoneWarning`) says to make one only on a network the learner trusts, and why: the answers are encrypted, but the page and its script arrive over plain HTTP, so someone who can change traffic there could change the script, read the link's key, and see or change the answers; use a network you trust, like home Wi-Fi, not public or shared Wi-Fi. **Make the link** makes it; **Cancel** (focused first) makes none; no link request is sent until **Make the link** is pressed. Every way in uses this panel: **Answer on my phone**, **On my phone**, a worksheet, practice, homework and a lesson. The QR panel is as before. |
 | D211 | 2026-12-28 | A calendar of every class, with a date for each (CAL1–CAL5; planned; adds to §8.2 step 5 and D168; changes D115) | Asked for: a calendar that takes in all the classes, each with a date, so people can see what their schedule looks like; then, moving classes and adjusting a lesson's goals from the calendar, as one of the main reasons for it, and today's classes on Home. Dates exist today only for a goal's deadline, homework, exams and course rows that were given one; a lesson otherwise has hours and a place in the roadmap, and the study times say when the learner studies but not what. **How.** A scheduling engine, in code, plans the classes still ahead into the study times, for all of a learner's active goals together, and works the dates out each time they are asked for; only a day the learner chose is stored (CAL3). A lesson's goals are changed through the roadmap changes there are (its mastery criteria and hours), with its length, shown first and with an undo CAL4 adds. **Turned down:** storing every planned date (out of date after one missed day), asking a model for the dates (code keeps the schedule, §2), and a calendar for each course (it couldn't show two courses wanting the same evening). Details in §13o |
 | D212 | 2026-12-28 | Lessons are built ahead for the days to come, by the schedule (BA1, BA2; planned; changes §8.4 and D21's switch; adds to D106) | Asked for: a scheduling engine, and building lessons ahead of time, "a separate goal, but related". Today only the next lesson of a course is prepared, in the day before a study time or as soon as a lesson ends, and the learner can queue five. The schedule (D211) says which lessons come when, so a build planner makes those of the next days in time. **Why.** Not speed, since a lesson takes a minute or two to write, but finding a failed build while there is time to try again, having lessons ready to read offline, and being able to look at the days to come. **Automatic within the budget**, with the window the learner's choice. **Turned down:** building whole courses ahead (a lesson is written for where the learner stands, so an early one goes stale, and it is paid for twice), asking for approval each week (the switch and the monthly budget are there already), and a model that decides the schedule (code keeps it, §2). Details in §13p |
+| D213 | 2026-12-28 | A lesson's date in a course file is the day its class meets (CAL6; planned; changes SC3 in D168, and D211) | Decided by the owner, asked whether such a date is when the class meets or when it is due. SC3 kept it as a graded due date, and CAL1 was built on that. **How.** The date becomes the course's day for the class: the engine lays the class out there as it does a day the learner chose, whose own day wins. Homework and exam rows keep their dates. **Turned down:** asking which is meant each time a file is read (one meaning is simpler, and the column can still be set to **Not used**). Details in §13o |
 
 
 
@@ -2842,9 +2843,24 @@ teaches, and what the check, the practice and the grade hold the learner to.
   set them. With no courses, no banner.
 - It uses CAL1's dates, so it makes no model call. It turns over at midnight in the learner's time zone, also while the app is open.
 
-**To settle at CAL1:** a date on a lesson's row in a CSV is a due date today (SC3): its class is planned as any other, and
-flagged if it comes later. A course that meets on set days means "this class is on that day" instead; a choice when the
-CSV is read would tell them apart, and such a date is then the class's chosen day (CAL3).
+**A course's class days (CAL6, planned; D213).** A date on a lesson's row in a course file is the day its class meets. As
+built (SC3, CAL1) it is a due date: the class is planned as any other, and flagged if it comes later.
+
+- **The course's day** works as a chosen day does (CAL3): the class is laid out there first, the others are planned
+  around it, and on that day it is the lesson prepared and offered. A day the learner chooses wins, and **Plan it for me**
+  then goes back to the course's day. The two are kept apart, so moving a class never loses the course's date.
+- **The course's order is trusted, but not a strict goal's locks:** a class whose day comes before what it builds on is
+  done stays there and is flagged, as a chosen day is.
+- **A day gone by** with the class not studied, as when a course is started late, is let go: the class is planned from
+  today, and isn't called missed when the day was before the course was added.
+- **It is not due:** the class is no longer listed, flagged or given a fit as a due date, here or on the goal's page.
+  Homework rows keep their due date, and exam rows the day of the exam.
+- **Reading the file:** the role **Due date** becomes **Date**. A column headed only "Date" or "When" is guessed as it; today it is
+  only beside a column of row kinds. With no year, a date is the next such day, as now.
+- **Courses already made:** the lessons' dates are in the approved plan (`course.due`), apart from the homework's and exams', so they can
+  be changed over without the file. A "Date" column that wasn't read then was not kept: that course needs its file again.
+
+**A lesson's goals** (CAL4) are what that lesson teaches and tests, not the goal of the course (confirmed 2026-12-28).
 
 **Not in this:** importing or syncing an outside calendar (Google, Apple, `.ics`), dates read from a
 syllabus in PDF, new reminders, the phone.
