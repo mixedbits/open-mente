@@ -2380,7 +2380,7 @@ makes · SC3 due dates from the CSV.
 - **Other rows (SC3):** a `homework` row becomes an assignment (HW1) on the lesson before it, with its
   resources; an `exam` row closes the milestone it falls in (the unit is split there), and that
   milestone's checkpoint covers the rows since the last exam row. A `due` date is a graded due date
-  or exam: SC3 builds §7's `ExternalEvent` (designed, not built; a goal has one optional date today,
+  or exam (on a lesson's row, the day its class meets: CAL6, D213): SC3 builds §7's `ExternalEvent` (designed, not built; a goal has one optional date today,
   D50) and has the schedule plan backward from several dates (§8.1, Course).
 
 **As built (SC3).** Two more roles: **Kind of row** (homework: "homework", "HW", "assignment",
@@ -2728,7 +2728,7 @@ requested passage takes priority.
 
 **Not in this:** automatically saving the last place, several bookmarks, the phone.
 
-## 13o. The calendar (CAL1–CAL5, planned; D211)
+## 13o. The calendar (CAL1–CAL6; D211, D213)
 
 **Why.** Asked for: a calendar with all the classes on it, each with a date, so a learner can see what
 their schedule looks like, and change it: move a class, and adjust what a lesson is to teach to the time it has.
@@ -2851,14 +2851,15 @@ built (SC3, CAL1) it is a due date: the class is planned as any other, and flagg
   then goes back to the course's day. The two are kept apart, so moving a class never loses the course's date.
 - **A day with no study time** can't be asked for a time, as a move is: the class is shown on its day with no time of day, for
   the length of a usual study time, is offered that day, and gets no reminder until it is given a time.
-- **The course's order is trusted, but not a strict goal's locks:** a class whose day comes before what it builds on is
-  done stays there and is flagged, as a chosen day is.
+- **Before what it builds on:** the class stays on the course's day and is flagged. In a strict goal it is flagged as
+  locked and opens only when the lock does; a learner's own move there is refused instead (CAL3), but the course's day is a fact.
 - **A day gone by** with the class not studied, as when a course is started late, is let go: the class is planned from
   today, and isn't called missed when the day was before the course was added.
 - **It is not due:** the class is no longer listed, flagged or given a fit as a due date, here or on the goal's page.
   Homework rows keep their due date, and exam rows the day of the exam.
 - **Reading the file:** the role **Due date** becomes **Date**. A column headed only "Date" or "When" is guessed as it; today it is
-  only beside a column of row kinds. With no year, a date is the next such day, as now.
+  only beside a column of row kinds, and when most dated rows are homework or exams. With no year, a date is the next such
+  day, or this year's when that is at most 60 days past, as now.
 - **Courses already made:** the lessons' dates are in the approved plan (`course.due`), apart from the homework's and exams', so they can
   be changed over without the file. A "Date" column that wasn't read then was not kept: that course needs its file again.
 
