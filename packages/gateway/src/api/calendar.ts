@@ -1,12 +1,26 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { applyClassFit, classUndo, conceptHasWork, conceptStarted, discardLessonsForConcept, givenGoalFlag, oldLessonsCount, proposeClassFit, undoClassFit } from "../calendar/class-fit.ts";
 import { calendarInRange, planCalendar, previewCalendar, type CalendarChanges, type CalendarOptions, type ChosenDay } from "../calendar/engine.ts";
+import { loadConfig, openmenteHome } from "../config.ts";
+import type { Fields } from "../standing/fields.ts";
+import { chainFor, type Streamer } from "../models/runtime.ts";
+import { LESSON_LENGTHS } from "../session/lesson-length.ts";
 import { atLeastProficient } from "../state/mastery.ts";
-import { StateError, type Learner, type Store } from "../state/store.ts";
+import { StateError, type Goal, type Learner, type Store } from "../state/store.ts";
+import { estimateCalls, type Estimate } from "../usage/estimate.ts";
+import { quickEstimate } from "../usage/features.ts";
+import type { OpenRouterPrices } from "../usage/prices.ts";
+import { withUsage } from "../usage/scope.ts";
+import { writeGoalWorkspace } from "../workspace/write.ts";
 import { HttpError, readJsonBody, sendJson } from "./http.ts";
 
 export interface CalendarDeps {
   store?: Store;
+  streamer?: Streamer;
+  home?: string;
+  openrouterPrices?: OpenRouterPrices;
+  fields?: Fields;
 }
 
 const Day = z
@@ -46,6 +60,21 @@ const PreviewBody = z.strictObject({
 const SetChosenBody = z.strictObject({
   conceptId: z.string().min(1).max(64),
   ...ChosenSchema.shape,
+});
+
+const FitBody = z.strictObject({ hours: z.number().positive().max(80).optional() });
+
+const ApplyBody = z.strictObject({
+  masteryCriteria: z.string().trim().min(5).max(500),
+  estHours: z.number().positive().max(80),
+  lessonLength: z.enum(LESSON_LENGTHS).nullable(),
+  secondClass: z
+    .strictObject({
+      title: z.string().trim().min(2).max(120),
+      masteryCriteria: z.string().trim().min(5).max(500),
+      estHours: z.number().positive().max(80),
+    })
+    .nullish(),
 });
 
 const parseDate = (date: string): number => {
@@ -113,10 +142,15 @@ function storedChosen(store: Store, learner: Learner): Record<string, ChosenDay>
  */
 export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const clearChosen = /^\/api\/calendar\/chosen\/([A-Za-z0-9-]+)$/.exec(path);
-  if (path !== "/api/calendar" && path !== "/api/calendar/preview" && path !== "/api/calendar/chosen" && !clearChosen) return false;
+  const classRoute = /^\/api\/calendar\/class\/([A-Za-z0-9-]+)(?:\/(fit|apply|undo))?$/.exec(path);
+  if (path !== "/api/calendar" && path !== "/api/calendar/preview" && path !== "/api/calendar/chosen" && !clearChosen && !classRoute) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "The calendar isn't available.");
   const method = req.method ?? "GET";
+  if (classRoute) {
+    await handleClassRoute(deps, store, req, res, method, classRoute[1]!, classRoute[2]);
+    return true;
+  }
   if (path === "/api/calendar") {
     if (method !== "GET") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -193,4 +227,137 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
   store.clearChosenDay(conceptId);
   sendJson(res, 200, { ok: true });
   return true;
+}
+
+/** StateError to the HTTP status its kind means. */
+function classToHttp(err: unknown): never {
+  if (err instanceof StateError) throw new HttpError(err.code === "not_found" ? 404 : err.code === "conflict" ? 409 : 400, err.code, err.message);
+  throw err;
+}
+
+/** The current learner's concept and goal, for a class route. */
+function classTarget(store: Store, conceptId: string): { goal: Goal; concept: ReturnType<Store["conceptWithGoal"]>["concept"]; learner: Learner } {
+  const learner = store.currentLearner();
+  if (!learner) throw new HttpError(409, "profile_required", "Set up your profile first.");
+  let found;
+  try {
+    found = store.conceptWithGoal(conceptId);
+  } catch (err) {
+    classToHttp(err);
+  }
+  if (found.goal.learnerId !== learner.id) throw new HttpError(404, "not_found", "Concept not found.");
+  return { ...found, learner };
+}
+
+/** The time a planned class has: its study time on its days, stopping at the earliest date it is needed for (CAL4). */
+function classTiming(store: Store, learner: Learner, goal: Goal, conceptId: string) {
+  const plan = planCalendar(store, { chosen: storedChosen(store, learner) });
+  const pc = plan.classes.find((c) => c.status === "planned" && c.conceptId === conceptId);
+  if (!pc) return null;
+  const neededFor = pc.neededFor ?? [];
+  const earliest = neededFor.length ? neededFor.map((n) => n.date).sort()[0]! : null;
+  const days = pc.days;
+  const availableMinutes = days.filter((d) => earliest === null || d.date <= earliest).reduce((sum, d) => sum + d.minutes, 0);
+  return { minutes: pc.minutes, availableMinutes, days, neededFor, late: pc.late, goalId: goal.id };
+}
+
+/**
+ * `/api/calendar/class/:conceptId` (CAL4): what the class teaches, its hours, the time it has, whether its goals were
+ * given, old lessons to be made again, what fitting it to its time costs, and whether a change can be undone.
+ * `POST …/fit` has the tutor propose goals for the hours (a model call, cost estimated first);
+ * `POST …/apply` keeps new goals, hours, length and an optional second class; `POST …/undo` puts the old ones back.
+ */
+async function handleClassRoute(deps: CalendarDeps, store: Store, req: IncomingMessage, res: ServerResponse, method: string, conceptId: string, action: string | undefined): Promise<void> {
+  const home = deps.home ?? openmenteHome();
+  try {
+    const { goal, concept, learner } = classTarget(store, conceptId);
+    if (!action) {
+      if (method !== "GET") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+      const timing = classTiming(store, learner, goal, concept.id);
+      const oldLessons = oldLessonsCount(store, goal.id, concept.id);
+      const config = await loadConfig(home);
+      const model = chainFor(config, "tutor")[0] ?? null;
+      const ectx = { db: store.db, config, goalId: goal.id, openrouter: deps.openrouterPrices };
+      const fitEstimate: Estimate | null = model
+        ? await quickEstimate(() => estimateCalls(ectx, [{ purpose: "tutor", calls: [1, 1], among: "plain", extraInput: 700 }]))
+        : null;
+      const remakeEstimate: Estimate | null =
+        oldLessons > 0 && model
+          ? await quickEstimate(() =>
+              estimateCalls(ectx, [
+                { purpose: "lesson", calls: [1, 1] },
+                { purpose: "practice", calls: [1, 1] },
+                { purpose: "checks", calls: [1, 1] },
+              ]),
+            )
+          : null;
+      const undo = classUndo(store, concept.id);
+      sendJson(res, 200, {
+        class: {
+          conceptId: concept.id,
+          title: concept.title,
+          masteryCriteria: concept.masteryCriteria,
+          estHours: concept.estHours,
+          lessonLength: concept.lessonLength,
+          autoLength: concept.autoLength,
+          goalId: goal.id,
+          goalSlug: goal.slug,
+          goalStatement: goal.statement,
+          goalKind: goal.kind,
+          mode: goal.mode,
+          language: goal.language,
+          status: concept.status,
+          started: conceptStarted(store, goal.id, concept.id),
+          hasWork: conceptHasWork(store, concept.id),
+          given: givenGoalFlag(store, goal.id, concept.id),
+        },
+        time: timing,
+        prepared: { oldLessons, remakeEstimate },
+        fit: model ? { estimate: fitEstimate, model } : null,
+        undo: undo
+          ? {
+              previousMasteryCriteria: undo.previousMasteryCriteria,
+              previousEstHours: undo.previousEstHours,
+              previousLessonLength: undo.previousLessonLength,
+              addedConceptId: undo.addedConceptId,
+            }
+          : null,
+      });
+      return;
+    }
+    if (action === "fit") {
+      if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+      if (!deps.streamer) throw new HttpError(503, "state_unavailable", "The tutor isn't available.");
+      const body = FitBody.parse(await readJsonBody(req));
+      const config = await loadConfig(home);
+      if (!config.models.primary || !chainFor(config, "tutor").length) throw new HttpError(409, "no_model", "Connect a model first.");
+      const timing = classTiming(store, learner, goal, concept.id);
+      const targetHours = body.hours ?? Math.max(0.1, (timing?.availableMinutes ?? (concept.estHours ?? 1) * 60) / 60);
+      const reply = await withUsage({ goalId: goal.id }, () => proposeClassFit({ streamer: deps.streamer!, config }, store, concept.id, targetHours));
+      sendJson(res, 200, { proposal: reply.proposal, model: reply.model, targetHours: Math.round(targetHours * 10) / 10 });
+      return;
+    }
+    if (action === "apply") {
+      if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+      const body = ApplyBody.parse(await readJsonBody(req));
+      const result = applyClassFit(store, new Date().toISOString(), concept.id, { ...body, secondClass: body.secondClass ?? null });
+      await writeGoalWorkspace(store, home, goal.id);
+      void deps.fields?.prepare();
+      sendJson(res, 200, { ok: true, ...result, goalSlug: goal.slug, undo: classUndo(store, concept.id) });
+      return;
+    }
+    if (action === "undo") {
+      if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+      await readJsonBody(req);
+      const result = undoClassFit(store, new Date().toISOString(), concept.id);
+      await writeGoalWorkspace(store, home, goal.id);
+      void deps.fields?.prepare();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+    throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    classToHttp(err);
+  }
 }

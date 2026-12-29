@@ -1,4 +1,5 @@
 import { call, send, sendAs } from "./http.ts";
+import type { Estimate } from "./usage.ts";
 
 /** One day a class is on the calendar (CAL1/CAL2). */
 export interface CalendarDay {
@@ -24,12 +25,21 @@ export interface ChosenDay {
   minutes?: number | null;
 }
 
+export interface CalendarNeededFor {
+  kind: "exam" | "due" | "deadline";
+  id: number | null;
+  assignmentId?: number;
+  title: string;
+  date: string;
+}
+
 export interface CalendarClass {
   kind: "class";
   id: string;
   conceptId: string | null;
   title: string;
   masteryCriteria: string | null;
+  hours?: number | null;
   goalId: string;
   goalSlug: string;
   goalStatement: string;
@@ -37,6 +47,7 @@ export interface CalendarClass {
   minutes: number | null;
   days: CalendarDay[];
   late: ClassMiss[];
+  neededFor?: CalendarNeededFor[];
   locked?: boolean;
   chosen?: ChosenDay;
   sessionId?: string;
@@ -137,3 +148,69 @@ export const setChosenDay = (conceptId: string, day: ChosenDay) =>
 /** Let a class's chosen day go: it is planned again by the study times. */
 export const clearChosenDay = (conceptId: string) =>
   sendAs<{ ok: true }>("DELETE", `/api/calendar/chosen/${encodeURIComponent(conceptId)}`, {});
+
+export interface CalendarClassDetails {
+  class: {
+    conceptId: string;
+    title: string;
+    masteryCriteria: string;
+    estHours: number | null;
+    lessonLength: "short" | "standard" | "long" | null;
+    autoLength: "short" | "standard" | "long";
+    goalId: string;
+    goalSlug: string;
+    goalStatement: string;
+    goalKind: string;
+    mode: "relaxed" | "strict";
+    language: string;
+    status: string;
+    started: boolean;
+    hasWork: boolean;
+    given: string | null;
+  };
+  time: {
+    minutes: number | null;
+    availableMinutes: number;
+    days: CalendarDay[];
+    neededFor: CalendarNeededFor[];
+    late: ClassMiss[];
+  } | null;
+  prepared: { oldLessons: number; remakeEstimate: Estimate | null };
+  fit: { estimate: Estimate | null; model: string } | null;
+  undo: {
+    previousMasteryCriteria: string;
+    previousEstHours: number | null;
+    previousLessonLength: "short" | "standard" | "long" | null;
+    addedConceptId: string | null;
+  } | null;
+}
+
+export interface ClassFitProposal {
+  masteryCriteria: string;
+  estHours: number;
+  leftOut: string;
+  secondClass: { title: string; masteryCriteria: string; estHours: number } | null;
+}
+
+export interface ClassFitApply {
+  masteryCriteria: string;
+  estHours: number;
+  lessonLength: "short" | "standard" | "long" | null;
+  secondClass?: { title: string; masteryCriteria: string; estHours: number } | null;
+}
+
+/** What a class on the calendar is to teach, its hours, the time it has, given goals, old lessons, fit cost and undo (CAL4). */
+export const getCalendarClass = (conceptId: string) =>
+  call<CalendarClassDetails>(`/api/calendar/class/${encodeURIComponent(conceptId)}`);
+
+/** Ask the tutor for goals that fit the class's time (one model call; shown first, nothing kept). */
+export const fitCalendarClass = (conceptId: string, hours?: number) =>
+  send<{ proposal: ClassFitProposal; model: string; targetHours: number }>("POST", `/api/calendar/class/${encodeURIComponent(conceptId)}/fit`, hours !== undefined ? { hours } : {});
+
+/** Keep a class's new goals, hours, length and optionally a second class after it. */
+export const applyCalendarClass = (conceptId: string, input: ClassFitApply) =>
+  send<{ ok: true; lines: string[]; addedConceptId: string | null; discarded: number; goalSlug: string }>("POST", `/api/calendar/class/${encodeURIComponent(conceptId)}/apply`, input);
+
+/** Put the class's old goals, hours and length back, and remove an added class while it has no work. */
+export const undoCalendarClass = (conceptId: string) =>
+  send<{ ok: true; lines: string[]; removedAdded: boolean; keptAdded: boolean }>("POST", `/api/calendar/class/${encodeURIComponent(conceptId)}/undo`, {});

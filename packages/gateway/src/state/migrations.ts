@@ -1722,4 +1722,16 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX chosen_class_days_date ON chosen_class_days (date);
   `,
+  // Undoing a lesson's fit to its time or goals (CAL4): the old goals, hours and length, and a class added with them.
+  `
+  CREATE TABLE calendar_class_undos (
+    concept_id               TEXT PRIMARY KEY REFERENCES concepts(id) ON DELETE CASCADE,
+    goal_id                  TEXT NOT NULL,
+    previous_mastery_criteria TEXT NOT NULL,
+    previous_est_hours       REAL,
+    previous_lesson_length   TEXT,
+    added_concept_id         TEXT REFERENCES concepts(id) ON DELETE SET NULL,
+    created_at               TEXT NOT NULL
+  );
+  `,
 ];

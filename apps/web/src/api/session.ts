@@ -88,6 +88,8 @@ export interface SessionView {
   band?: Band | null;
   status: "preparing" | "ready" | "active" | "done" | "discarded" | "failed";
   fresh: boolean;
+  /** The lesson's goals were changed since it was made (CAL4); its text stays as it was. */
+  goalsChanged?: boolean;
   error: string | null;
   /** Where the learner stands on this lesson's concept: lessons finished on it before this one, and their work on it so far (0–1). */
   prior?: { lessons: number; estimate: number | null } | null;

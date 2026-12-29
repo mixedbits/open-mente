@@ -2155,3 +2155,22 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .calendar-move-list, .calendar-move-breaks { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .calendar-move-list .hint { display: block; }
 .calendar-move-break, .calendar-move-breaks li.refused { color: var(--err); font-weight: 600; }
+
+/* Fitting a lesson's goals to its time (CAL4). */
+.calendar-class { display: flex; flex-direction: column; gap: 14px; min-width: min(680px, 82vw); max-width: 740px; }
+.calendar-class-facts { display: flex; flex-direction: column; gap: 10px; }
+.calendar-class-facts p { margin: 2px 0 0; line-height: 1.45; }
+.calendar-class-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 20px; }
+.calendar-class-warning { margin: 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); font-size: 13.5px; }
+.calendar-class-notice { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-size: 13.5px; }
+.calendar-class-lines { margin: 0; padding-left: 18px; font-size: 13.5px; display: flex; flex-direction: column; gap: 2px; }
+.calendar-class-form { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.calendar-class-form textarea { resize: vertical; }
+.calendar-class-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.calendar-class-proposal { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 12px; background: var(--surface-2); }
+.calendar-class-proposal h3 { margin: 0; font-size: 14px; }
+.calendar-class-before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.calendar-class-before-after p { margin: 2px 0 0; line-height: 1.4; }
+.calendar-class-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; }
+.calendar-class-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+@media (max-width: 560px) { .calendar-class-before-after { grid-template-columns: 1fr; } }

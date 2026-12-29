@@ -36,12 +36,23 @@ export interface ClassMiss {
   daysLate: number;
 }
 
+/** What a class is needed for by a given date (CAL4): an exam, a due date or its goal's deadline. */
+export interface CalendarNeededFor {
+  kind: "exam" | "due" | "deadline";
+  id: number | null;
+  assignmentId?: number;
+  title: string;
+  date: string;
+}
+
 export interface CalendarClass {
   kind: "class";
   id: string;
   conceptId: string | null;
   title: string;
   masteryCriteria: string | null;
+  /** The hours the lesson needs (before the practice overhead and time already studied). */
+  hours?: number | null;
   goalId: string;
   goalSlug: string;
   goalStatement: string;
@@ -51,6 +62,8 @@ export interface CalendarClass {
   days: CalendarDay[];
   /** What a planned class misses; empty for studied classes and one to be planned. */
   late: ClassMiss[];
+  /** The given dates this class is needed for (CAL4). */
+  neededFor?: CalendarNeededFor[];
   /** A chosen day placed before what the class builds on (a relaxed goal): the lesson may still be locked. */
   locked?: boolean;
   /** The day the learner chose for this class (CAL3), when it is today or later. */
@@ -1230,8 +1243,12 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         goalStatement: owner.statement,
         status: "planned",
         minutes: c.minutes,
+        hours: allConcepts.get(c.conceptId) ? (hoursOverride[c.conceptId] ?? allConcepts.get(c.conceptId)!.estHours ?? null) : null,
         days: c.days.map((d) => ({ date: d.date, start: d.start, minutes: d.minutes })),
         late,
+        neededFor: c.matches
+          .map((k) => ({ kind: k.kind, id: k.id, ...(k.assignmentId !== undefined ? { assignmentId: k.assignmentId } : {}), title: k.title, date: k.date }))
+          .sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title)),
         ...(locked ? { locked: true } : {}),
         ...(c.chosen ? { chosen: c.chosen } : {}),
       });

@@ -718,6 +718,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
         <h1>{lessonHeading(bp, summary)}</h1>
         {bp?.refresh && !summary && <span className="badge soft">Refresher</span>}
         {bp?.focus && <p className="lede"><InlineText text={bp.focus.masteryCriteria} /></p>}
+        {session?.goalsChanged && <p className="hint">These goals have changed since this lesson was made; its text stays as it was.</p>}
         {!summary && step && <SessionSteps steps={steps} step={step} reached={reached} active={active && !switching} session={session} items={items} reviewItems={reviewItems} practiceCost={costs?.practice} onGo={(s) => void go(s)} />}
         {!summary && session?.lesson && <MadeLine target={{ kind: "lesson", id: session.id, what: "lesson" }} extra={versions.control} />}
       </div>

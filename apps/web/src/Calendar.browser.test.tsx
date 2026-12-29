@@ -6,6 +6,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDays, todayInTimezone } from "./calendarPage.ts";
+import type { CalendarClassDetails } from "./api.ts";
 
 // CAL2: clicking a class, homework or study time opens it; filters and modes work; a narrow window uses the list; the range is asked for.
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -35,6 +36,8 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
   const requested: string[] = [];
   const moves: unknown[] = [];
   const previews: unknown[] = [];
+  const applied: unknown[] = [];
+  let undos = 0;
 
   beforeAll(async () => {
     server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
@@ -43,6 +46,58 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     browser = await chromium.launch({ executablePath: CHROME });
     page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     const plan = planForToday();
+    const today = todayInTimezone("UTC");
+    let classDetails: CalendarClassDetails = {
+      class: {
+        conceptId: "ca",
+        title: "Eigenvalues",
+        masteryCriteria: "Find eigenpairs",
+        estHours: 3,
+        lessonLength: null,
+        autoLength: "standard",
+        goalId: "ga",
+        goalSlug: "algebra",
+        goalStatement: "Algebra",
+        goalKind: "competence",
+        mode: "relaxed",
+        language: "en",
+        status: "ready",
+        started: false,
+        hasWork: false,
+        given: "An exam covers this lesson (“Midterm”): it may still ask for what is left out.",
+      },
+      time: { minutes: 60, availableMinutes: 60, days: [{ date: today, start: "18:00", minutes: 60 }], neededFor: [], late: [] },
+      prepared: { oldLessons: 1, remakeEstimate: null },
+      fit: { estimate: null, model: "ollama/test" },
+      undo: null,
+    };
+    await page.route("**/api/calendar/class/**", async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const action = url.pathname.split("/").pop();
+      if (action === "fit") {
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            proposal: { masteryCriteria: "Find eigenvalues of 2×2 matrices", estHours: 1, leftOut: "3×3 matrices and applications", secondClass: { title: "Eigenvectors in depth", masteryCriteria: "Use eigenvectors", estHours: 2 } },
+            model: "ollama/test",
+            targetHours: 1,
+          }),
+        });
+      }
+      if (action === "apply") {
+        const body = req.postDataJSON() as { masteryCriteria: string; estHours: number; lessonLength: "short" | "standard" | "long" | null; secondClass?: unknown };
+        applied.push(body);
+        classDetails = { ...classDetails, class: { ...classDetails.class, masteryCriteria: body.masteryCriteria, estHours: body.estHours, lessonLength: body.lessonLength }, undo: { previousMasteryCriteria: "Find eigenpairs", previousEstHours: 3, previousLessonLength: null, addedConceptId: null } };
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, lines: ["Roadmap changed"], addedConceptId: null, discarded: 1, goalSlug: "algebra" }) });
+      }
+      if (action === "undo") {
+        undos++;
+        classDetails = { ...classDetails, class: { ...classDetails.class, masteryCriteria: "Find eigenpairs", estHours: 3, lessonLength: null }, undo: null };
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, lines: ["Back"], removedAdded: false, keptAdded: false }) });
+      }
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(classDetails) });
+    });
     await page.route("**/api/calendar/preview", async (route) => {
       const body = route.request().postDataJSON() as { from: string; to: string };
       previews.push(body as unknown);
@@ -93,11 +148,47 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
 
   it("opens a class at its concept, homework at its assignment and a study time at settings", async () => {
     await page.getByRole("button", { name: /Planned class.*Eigenvalues/ }).click();
-    expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toEqual({ slug: "algebra", target: { conceptId: "ca" } });
+    const dialog = page.getByRole("dialog", { name: /Class: Eigenvalues/ });
+    await dialog.waitFor();
+    expect(await dialog.innerText()).toContain("Find eigenpairs");
+    expect(await dialog.innerText()).toContain("An exam covers this lesson");
+    expect(await dialog.innerText()).toContain("will be made again");
+    await dialog.getByRole("button", { name: "Open goal" }).click();
+    expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toMatchObject({ slug: "algebra" });
     await page.getByRole("button", { name: /Homework due.*Problem set 1/ }).click();
     expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toEqual({ slug: "biology", target: { assignmentId: 1, conceptId: "cb" } });
     await page.getByRole("button", { name: /Study time/ }).first().click();
     expect(await page.evaluate(() => (window as unknown as { __calendarStudy?: boolean }).__calendarStudy)).toBe(true);
+  });
+
+  it("shows a class's goals and forms, applies a fit or a manual change, and undoes it", async () => {
+    await page.getByRole("button", { name: /Planned class.*Eigenvalues/ }).click();
+    const dialog = page.getByRole("dialog", { name: /Class: Eigenvalues/ });
+    await dialog.waitFor();
+    await dialog.getByRole("button", { name: "Fit to this time" }).click();
+    await dialog.getByText("Before").waitFor();
+    expect(await dialog.innerText()).toContain("Find eigenvalues of 2×2 matrices");
+    expect(await dialog.innerText()).toContain("3×3 matrices and applications");
+    expect(await dialog.innerText()).toContain("Eigenvectors in depth");
+    await dialog.getByRole("button", { name: "Keep these goals" }).click();
+    await expect.poll(() => applied.length).toBe(1);
+    expect(applied[0]).toMatchObject({ masteryCriteria: "Find eigenvalues of 2×2 matrices", estHours: 1, secondClass: { title: "Eigenvectors in depth", estHours: 2 } });
+    await dialog.getByRole("button", { name: "Undo last change" }).waitFor();
+    await dialog.getByRole("button", { name: "Undo last change" }).click();
+    await expect.poll(() => undos).toBe(1);
+    await dialog.getByRole("button", { name: "Close" }).click();
+
+    // By hand: change the goals, hours and length; no model is called.
+    await page.getByRole("button", { name: /Planned class.*Eigenvalues/ }).click();
+    const dialog2 = page.getByRole("dialog", { name: /Class: Eigenvalues/ });
+    await dialog2.waitFor();
+    await dialog2.getByLabel("What mastering it means").fill("Find eigenvalues of small matrices");
+    await dialog2.getByLabel("Hours it needs").fill("2");
+    await dialog2.getByLabel("Lesson length").selectOption("short");
+    await dialog2.getByRole("button", { name: "Save changes" }).click();
+    await expect.poll(() => applied.length).toBe(2);
+    expect(applied[1]).toEqual({ masteryCriteria: "Find eigenvalues of small matrices", estHours: 2, lessonLength: "short" });
+    await dialog2.getByRole("button", { name: "Close" }).click();
   });
 
   it("filters goals and switches between month, week and list", async () => {
