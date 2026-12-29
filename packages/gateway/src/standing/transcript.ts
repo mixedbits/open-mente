@@ -240,7 +240,7 @@ export class Transcript {
     const user = [
       `Learner's language: ${goal.language}`,
       ...audienceLines(goal),
-      `Field: ${field.field} → ${field.name}. Concept studied: ${focus.title}.`,
+      `Field: ${field.field} → ${field.name}.\nConcept studied:\n${fenced("concept", focus.title)}.`,
       summary.practice ? `Practice: ${summary.practice.correct} of ${summary.practice.answered} right first try.` : null,
       (summary.newMisconceptions ?? []).length ? `Misconceptions found this lesson:\n${fenced("misconceptions", summary.newMisconceptions!.join("; "))}` : null,
       checks.length

@@ -94,7 +94,7 @@ export async function studentQuestions(deps: LlmDeps, goal: Goal, concept: { tit
     `Learner's language: ${goal.language}`,
     ...audienceLines(goal),
     `You are: ${audience.label}. You know: ${audience.knows}.`,
-    `The concept being explained to you: ${concept.title}`,
+    `The concept being explained to you:\n${fenced("concept", concept.title)}`,
     `The explanation:\n${fenced("explanation", explanation.slice(0, 6000))}`,
     "Reply with the JSON only.",
   ].join("\n\n");

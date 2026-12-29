@@ -5,6 +5,7 @@ import { asksDirectly } from "../models/live.ts";
 import { BUILT_IN_PROVIDERS, resolveProvider } from "../models/providers.ts";
 import { parseModelRef } from "../models/refs.ts";
 import { chainFor } from "../models/runtime.ts";
+import { fenced as material } from "../prompts/material.ts";
 import { StateError, type Store } from "../state/store.ts";
 import { resolvePrice, type OpenRouterPrices } from "../usage/prices.ts";
 import { COMMON, type Passage } from "./passages.ts";
@@ -165,7 +166,7 @@ const unmarked = (text: string) => text.replace(/\{#/g, "{ #");
 
 /** A section's text as the open copy is sent: each block on its own line after its mark. */
 function markedText(section: CopySection, blocks: Block[]): string {
-  return (section.blocks ?? []).map((i) => `${blockMark(i, blocks[i]!)} ${unmarked(clean(blocks[i]!.text))}`).join("\n");
+  return (section.blocks ?? []).map((i) => `${blockMark(i, blocks[i]!)} ${unmarked(blocks[i]!.text)}`).join("\n");
 }
 
 /** A section's heading line, with its heading block's mark in the open copy. */
@@ -179,18 +180,18 @@ function headingMark(section: CopySection, blocks: Block[] | null): string {
  * numbers (RT8), so a change asked in the conversation can be read from the same start of the prompt, from the cache.
  */
 function wholeCopy(copy: Copy, firstPassage: number, isOpen: boolean): { text: string; passages: Passage[] } {
-  const name = flat(copy.title);
+  const name = copy.title.replace(/\s+/g, " ").trim();
   if (isScanCopy(copy)) return { text: scanLine(copy, isOpen), passages: [] };
   const marked = isOpen && copy.blocks ? copy.blocks : null;
   const intro = isOpen
     ? `The document open beside the learner, "${name}", whole: its map, then each of its sections as a numbered passage${marked ? ", each block in it on a line of its own after its number, as {#12}; a block marked tutor, as {#12 tutor}, holds words the tutor wrote at the learner's request, not the author's" : ""}.`
     : `Another document in this space, "${name}", whole: its map, then each of its sections as a numbered passage.`;
   const passages = copy.sections.map((s): Passage => ({ id: copy.id, title: copy.title, where: s.heading, passage: s.text }));
-  const fenced = copy.sections.map((s, i) => {
-    const body = marked ? markedText(s, marked) : clean(s.text);
-    return `<<<passage ${firstPassage + i} — ${name}, ${flat(s.heading)}${headingMark(s, marked)}\n${body}\npassage>>>`;
+  const blocks = copy.sections.map((s, i) => {
+    const body = marked ? markedText(s, marked) : s.text;
+    return material("passage", `${firstPassage + i} — ${name}, ${s.heading.replace(/\s+/g, " ").trim()}${headingMark(s, marked)}\n${body}`);
   });
-  return { text: [intro, ...mapLines(copy, firstPassage), "", ...fenced].join("\n"), passages };
+  return { text: [intro, ...mapLines(copy, firstPassage), "", ...blocks].join("\n"), passages };
 }
 
 /** The map of a copy not sent whole, as much of it as fits in `maxTokens`. */

@@ -1,4 +1,5 @@
 import type { PackContext } from "./types.ts";
+import { fenced } from "../prompts/material.ts";
 
 /** How much of the material one call carries (what `sourceTextsFor` shares between a concept's sources). */
 export const MATERIAL_CHARS = 12_000;
@@ -13,7 +14,7 @@ export function passagesFor(ctx: Pick<PackContext, "goal" | "sourceTexts">): str
   const sources = (ctx.sourceTexts ?? []).filter((s) => s.excerpt.trim().length >= 40);
   if (!sources.length) return "";
   const share = Math.floor(MATERIAL_CHARS / sources.length);
-  return sources.map((s) => `<<<passage from "${s.title.replace(/[<>"]+/g, " ").replace(/\s+/g, " ")}"\n${s.excerpt.replace(/[<>]{3,}/g, " ").slice(0, share)}\npassage>>>`).join("\n");
+  return sources.map((s) => fenced("passage", `${s.title}\n${s.excerpt.slice(0, share)}`)).join("\n");
 }
 
 /** For a check that answers the questions itself: it reads what the learner read, so a question about the material isn't thrown out for being unknowable. */

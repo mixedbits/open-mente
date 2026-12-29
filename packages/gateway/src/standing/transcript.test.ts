@@ -125,6 +125,7 @@ describe("transcript facts", () => {
     expect(await transcript.afterSession(sid)).toBe(2);
     const blocks = (name: string) => [...m.prompts[0]!.matchAll(new RegExp(`<<<(${name}_[0-9a-f]{16})\\n([\\s\\S]*?)\\n\\1>>>`, "g"))].map((x) => x[2]!);
     expect(blocks("answer")).toEqual(["A closed set is compact."]);
+    expect(blocks("concept")).toEqual(["Topo #1"]);
     expect(blocks("question")).toEqual(["Can you draw it first?"]);
     expect(blocks("reflection")).toEqual(["Pictures helped."]);
     expect(facts(store, "Mathematics")[0]).toMatchObject({ kind: "mistake", text: "Confuses compactness with closedness.", sessionId: sid, goalSlug: t.topo.slug });
