@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { PracticeItem } from "./api.ts";
-import { PhoneAnswers } from "./PhoneLink.tsx";
+import { PHONE_WARNING, PhoneAnswers, PhoneWarning } from "./PhoneLink.tsx";
 import { ItemCard } from "./practice/ItemCard.tsx";
 import { CheckQuestion } from "./session/CheckQuestion.tsx";
 
@@ -12,6 +12,20 @@ const onPage = (target: string | null, child: React.ReactNode) => renderToStatic
 const ASK = "On my phone";
 
 describe("On my phone on each question (PH12)", () => {
+  it("warns before a link is made that it should be on a network you trust, and why (T47, D210)", () => {
+    const html = renderToStaticMarkup(<PhoneWarning />);
+    expect(html).toContain(PHONE_WARNING.title);
+    expect(PHONE_WARNING.title).toMatch(/network you trust/);
+    expect(html).toContain("plain HTTP");
+    expect(PHONE_WARNING.why).toContain("change the script and read the link's key");
+    expect(html).toContain("home Wi-Fi");
+    expect(html).toContain("public or shared Wi-Fi");
+    // The warning is a step of its own: opening the panel is not yet making a link.
+    const closed = onPage("/api/sessions/s1", <CheckQuestion sessionId="s1" index={0} question="Why?" initial={undefined} onAsk={() => {}} />);
+    expect(closed).not.toContain(PHONE_WARNING.title);
+    expect(closed).not.toContain("Make the link");
+  });
+
   it("is on a check-in's question, a practice problem and a checkpoint's question", () => {
     expect(onPage("/api/sessions/s1", <CheckQuestion sessionId="s1" index={0} question="Why?" initial={undefined} onAsk={() => {}} />)).toContain(ASK);
     expect(onPage("/api/concepts/c1/practice", <ItemCard item={item({})} n={1} onUpdate={() => {}} />)).toContain(ASK);
