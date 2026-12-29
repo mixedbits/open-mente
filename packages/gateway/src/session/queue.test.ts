@@ -1459,3 +1459,47 @@ describe("Study on another concept while a lesson is under way (QL1)", () => {
     expect(written).toEqual(["Photosynthesis", "Respiration"]);
   });
 });
+
+describe("lessons the planner builds ahead (BA1)", () => {
+  it("stay out of the learner's queue and five places, and come after what they asked for", async () => {
+    const other = new LessonQueue(store, preparer, queueOpts());
+    others.push(other);
+    other.stop();
+    for (const title of ["Photosynthesis", "Respiration", "Osmosis", "Diffusion", "Mitosis"]) {
+      store.enqueueLesson(goalId, concept[title]!, null, false, false, { auto: true });
+    }
+    // A sixth planner lesson isn't held to the learner's five.
+    expect(other.addAhead(goalId, concept.Meiosis!)).not.toBeNull();
+    expect(store.lessonQueue().filter((q) => q.auto)).toHaveLength(6);
+    // Not in the learner's queue view.
+    expect(other.view().items).toEqual([]);
+    // A lesson the learner queues goes ahead of the planner's waiting items.
+    const extra = store.addConcept(goalId, { title: "Ecosystems", pack: "general", masteryCriteria: "Explain ecosystems" });
+    other.add(goalId, extra, null);
+    const order = store.lessonQueue();
+    expect(order[0]!.conceptId).toBe(extra);
+    expect(other.view().items.map((i) => i.conceptId)).toEqual([extra]);
+  });
+
+  it("goes ahead only when allowed, and counts its attempts", async () => {
+    let allowed = false;
+    let clock = Date.UTC(2026, 11, 14, 12, 0, 0);
+    const other = new LessonQueue(store, preparer, { ...queueOpts(), allowedAhead: () => allowed, now: () => clock });
+    others.push(other);
+    mode = "fail";
+    const row = other.addAhead(goalId, concept.Photosynthesis!);
+    expect(row).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 60));
+    // Budget reached (not allowed): it stays waiting, with no attempt counted.
+    expect(store.queueItem(row!.id)).toMatchObject({ state: "waiting", attempts: 0 });
+    allowed = true;
+    clock += 61_000;
+    other.hold(true);
+    other.hold(false);
+    await until(() => store.queueItem(row!.id).state === "failed");
+    expect(store.queueItem(row!.id).attempts).toBe(1);
+    other.retry(row!.id);
+    await until(() => store.queueItem(row!.id).state === "failed" && store.queueItem(row!.id).attempts === 2);
+    expect(store.queueItem(row!.id).attempts).toBe(2);
+  });
+});

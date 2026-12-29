@@ -10,6 +10,17 @@ import { chosenConceptForGoalOnDay, localDateOf } from "./chosen-day.ts";
  * What the next study session covers — decided by code from the learner's state (DESIGN §8.4),
  * before any model writes material for it.
  */
+export interface AheadSnapshot {
+  /** The lesson's goals (its mastery criteria), its length and what it builds on, as they were when it was made. */
+  title: string;
+  criteria: string;
+  length: string;
+  estHours: string;
+  prereqEvidence: string;
+  /** How many times it was remade after its inputs changed near its day (BA1: at most once). */
+  rebuilt: number;
+}
+
 export interface Blueprint {
   goalId: string;
   focus: { conceptId: string; title: string; pack: string; status: ConceptView["status"]; masteryCriteria: string } | null;
@@ -26,6 +37,8 @@ export interface Blueprint {
   context?: string;
   /** Built ahead by the lesson queue (QU1): the learner asked for it, so it stays as built until it is started. */
   queued?: boolean;
+  /** Built ahead by the schedule's planner (BA1): what it was made from, so it can be judged still right on its day. */
+  ahead?: AheadSnapshot;
   /**
    * Built again (QL1) and taken off the shelf: starting it throws away the lesson it was asked for in place of,
    * which is set aside until then.

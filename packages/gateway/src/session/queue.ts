@@ -105,6 +105,10 @@ export class LessonQueue {
   #heldUntil = 0;
   #wake: ReturnType<typeof setTimeout> | null = null;
   readonly #gapMs: number;
+  /** Whether the planner may build ahead right now (BA1: monthly budget not reached). */
+  readonly #allowedAhead: () => boolean | Promise<boolean>;
+  /** When the queue may ask again to build ahead after it couldn't (budget reached). */
+  #aheadPausedUntil = 0;
   /** No lesson starts before this time: the rest after the last one. */
   #restUntil = 0;
   #rest: ReturnType<typeof setTimeout> | null = null;
@@ -115,7 +119,7 @@ export class LessonQueue {
   /** What each item's last build wrote, while the item is in the queue (QO1). In memory only. */
   readonly #outputs = new Map<string, OutputRecord>();
 
-  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; buildCheckpoint?: CheckpointBuilder; buildWorksheet?: WorksheetBuilder; now?: () => number; gapMs?: number }) {
+  constructor(store: Store, preparer: SessionPreparer, opts: { studyable: Studyable; buildPlan: PlanBuilder; buildCheckpoint?: CheckpointBuilder; buildWorksheet?: WorksheetBuilder; allowedAhead?: () => boolean | Promise<boolean>; now?: () => number; gapMs?: number }) {
     this.#store = store;
     this.#preparer = preparer;
     this.#studyable = opts.studyable;
@@ -132,6 +136,7 @@ export class LessonQueue {
       });
     this.#now = opts.now ?? Date.now;
     this.#gapMs = opts.gapMs ?? GAP_MS;
+    this.#allowedAhead = opts.allowedAhead ?? (() => true);
   }
 
   /** Pick up where the queue was when the app last stopped. */
@@ -156,9 +161,10 @@ export class LessonQueue {
 
   view(): LessonQueueView {
     this.#store.tidyLessonQueue();
-    const items = this.#store.lessonQueue();
-    this.#dropOutputsGone(items);
-    return { items, held: this.held() };
+    const all = this.#store.lessonQueue();
+    this.#dropOutputsGone(all);
+    // The planner's lessons (BA1) aren't the learner's queue: they show on the calendar, not here.
+    return { items: all.filter((q) => !q.auto), held: this.held() };
   }
 
   /**
@@ -215,8 +221,9 @@ export class LessonQueue {
     this.#store.tidyLessonQueue();
     // The same lesson asked for twice is one lesson (one that failed is tried again). It stays where it is, unless
     // it is wanted now and still has to wait: then it goes to the front.
-    const lessons = this.#store.lessonQueue().filter((q) => q.kind === "lesson");
-    const onConcept = lessons.filter((q) => q.goalId === goalId && q.conceptId === conceptId);
+    const allLessons = this.#store.lessonQueue().filter((q) => q.kind === "lesson");
+    const lessons = allLessons.filter((q) => !q.auto);
+    const onConcept = allLessons.filter((q) => q.goalId === goalId && q.conceptId === conceptId);
     let same = onConcept.find((q) => (q.context ?? null) === context);
     if (rebuild) {
       // One asked for before, that waits, is being built or failed: it is the one built again.
@@ -237,6 +244,8 @@ export class LessonQueue {
       }
     }
     if (same && same.state !== "failed") {
+      // A lesson the planner built ahead is the learner's now: it shows in their queue and is kept as theirs.
+      if (same.auto) this.#store.setQueueItemAuto(same.id, false);
       if (atFront && same.state === "waiting") this.#store.queueItemToFront(same.id);
       return this.#store.queueItem(same.id);
     }
@@ -244,12 +253,32 @@ export class LessonQueue {
     const already = rebuild ? null : this.#alreadyThere(goalId, conceptId, context);
     if (already) throw new StateError("conflict", already);
     if (same) {
+      if (same.auto) this.#store.setQueueItemAuto(same.id, false);
       if (atFront) this.#store.queueItemToFront(same.id);
       return this.retry(same.id);
     }
     if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: open or remove one first.`);
     const row = this.#store.enqueueLesson(goalId, conceptId, context, atFront, rebuild);
     if (rebuild && prompt) this.#store.setQueueItemPrompt(row.id, prompt);
+    this.#kick();
+    return this.#store.queueItem(row.id);
+  }
+
+  /**
+   * Have the planner build a lesson ahead for a class (BA1): after anything the learner asked for, and not held to
+   * the five. The goal keeps its current lesson; the built lesson waits on the shelf. Null when a lesson for the
+   * concept is there already, or the learner already asked for it.
+   */
+  addAhead(goalId: string, conceptId: string, aheadRebuilt = false): QueueRow | null {
+    this.#store.tidyLessonQueue();
+    const any = this.#store.lessonQueue().find((q) => q.kind === "lesson" && q.goalId === goalId && q.conceptId === conceptId);
+    if (any) return any;
+    const current = this.#store.currentSession(goalId);
+    const bp = current?.blueprint as Blueprint | undefined;
+    if (current && (current.status === "active" || current.status === "ready") && bp?.focus?.conceptId === conceptId && this.#preparer.isFresh(current)) return null;
+    const shelf = this.#store.shelvedSession(goalId, conceptId, null);
+    if (shelf && (shelf.status === "active" || shelf.status === "ready")) return null;
+    const row = this.#store.enqueueLesson(goalId, conceptId, null, false, false, { auto: true, aheadRebuilt });
     this.#kick();
     return this.#store.queueItem(row.id);
   }
@@ -517,6 +546,19 @@ export class LessonQueue {
     this.#store.tidyLessonQueue();
     const next = this.#store.lessonQueue().find((q) => q.state === "waiting");
     if (!next) return;
+    if (next.auto) {
+      const wait = this.#aheadPausedUntil - this.#now();
+      if (wait > 0) {
+        if (!this.#rest) {
+          this.#rest = setTimeout(() => {
+            this.#rest = null;
+            this.#kick();
+          }, wait);
+          this.#rest.unref?.();
+        }
+        return;
+      }
+    }
     const abort = new AbortController();
     this.#running = { id: next.id, abort, why: null };
     // What this build's model calls write is kept from scratch (QO1): an earlier build's goes.
@@ -726,6 +768,19 @@ export class LessonQueue {
     const conceptId = item.conceptId!;
     const store = this.#store;
     const gone = () => this.#gone(item.id);
+    // The planner's lesson starts only while building ahead is allowed (BA1: monthly budget not reached).
+    if (item.auto) {
+      let allowed = false;
+      try {
+        allowed = await this.#allowedAhead();
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) {
+        this.#aheadPausedUntil = this.#now() + 60_000;
+        return void this.#setState(item.id, "waiting", { stage: null });
+      }
+    }
     // A lesson is being prepared for the goal outside the queue (the one made ahead of a study time, or after a lesson):
     // it finishes first, so two aren't written at once, and one on this very concept is found below, not written again.
     await this.#preparedElsewhere(item.goalId, abort.signal);
@@ -740,10 +795,12 @@ export class LessonQueue {
     const already = rebuild ? null : this.#alreadyThere(item.goalId, conceptId, context);
     const why = this.#studyable(item.goalId, conceptId) ?? already;
     if (why) return void this.#setState(item.id, "failed", { stage: null, message: why });
+    if (item.auto) store.bumpQueueAttempts(item.id);
     this.#setState(item.id, "building", { stage: "planning", message: null });
     const prompt = store.queueItemPrompt(item.id);
+    const ahead = item.auto ? { rebuilt: store.queueItem(item.id).aheadRebuilt } : null;
     try {
-      const session = await this.#preparer.build(item.goalId, conceptId, context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal, prompt);
+      const session = await this.#preparer.build(item.goalId, conceptId, context, (p: PrepareProgress) => !gone() && store.updateQueueItem(item.id, { stage: p.stage }), abort.signal, prompt, ahead);
       if (gone()) {
         // Taken out of the queue just as it was finished: the lesson goes with it.
         store.updateSession(session.id, { status: "discarded" });

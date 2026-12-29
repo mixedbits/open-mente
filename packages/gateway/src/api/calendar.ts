@@ -6,9 +6,13 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import type { Fields } from "../standing/fields.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
 import { LESSON_LENGTHS } from "../session/lesson-length.ts";
+import { BuildPlanner, dueClasses, lessonStatus, prepareWeekPreview } from "../session/build-ahead.ts";
+import type { SessionPreparer } from "../session/prepare.ts";
+import type { LessonQueue } from "../session/queue.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 import { StateError, type Goal, type Learner, type Store } from "../state/store.ts";
-import { estimateCalls, type Estimate } from "../usage/estimate.ts";
+import { estimateCalls, estimateSession, type Estimate } from "../usage/estimate.ts";
+import { budgetStatus } from "../usage/budget.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
 import { withUsage } from "../usage/scope.ts";
@@ -21,6 +25,9 @@ export interface CalendarDeps {
   home?: string;
   openrouterPrices?: OpenRouterPrices;
   fields?: Fields;
+  preparer?: SessionPreparer;
+  lessonQueue?: LessonQueue;
+  now?: () => Date;
 }
 
 const Day = z
@@ -143,10 +150,53 @@ function storedChosen(store: Store, learner: Learner): Record<string, ChosenDay>
 export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const clearChosen = /^\/api\/calendar\/chosen\/([A-Za-z0-9-]+)$/.exec(path);
   const classRoute = /^\/api\/calendar\/class\/([A-Za-z0-9-]+)(?:\/(fit|apply|undo))?$/.exec(path);
-  if (path !== "/api/calendar" && path !== "/api/calendar/preview" && path !== "/api/calendar/chosen" && !clearChosen && !classRoute) return false;
+  const aheadRoutes = path === "/api/calendar/prepare-week" || path === "/api/calendar/ahead";
+  if (path !== "/api/calendar" && path !== "/api/calendar/preview" && path !== "/api/calendar/chosen" && !aheadRoutes && !clearChosen && !classRoute) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "The calendar isn't available.");
   const method = req.method ?? "GET";
+  const home = deps.home ?? openmenteHome();
+  const now = deps.now?.() ?? new Date();
+  const planner = (): BuildPlanner | null =>
+    deps.lessonQueue
+      ? new BuildPlanner({
+          store,
+          queue: deps.lessonQueue,
+          ...(deps.preparer ? { preparer: deps.preparer } : {}),
+          now: () => now,
+          config: () => loadConfig(home),
+        })
+      : null;
+  if (path === "/api/calendar/prepare-week") {
+    if (method !== "GET" && method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+    const learner = store.currentLearner();
+    if (!learner) throw new HttpError(409, "profile_required", "Set up your profile first.");
+    const config = await loadConfig(home);
+    if (method === "GET") {
+      const preview = prepareWeekPreview(store, learner.id, now, config, deps.preparer);
+      const estimate =
+        preview.toBuild > 0
+          ? await quickEstimate(() => estimateSession({ db: store.db, config, ...(deps.openrouterPrices ? { openrouter: deps.openrouterPrices } : {}) }, [preview.toBuild, preview.toBuild]))
+          : null;
+      sendJson(res, 200, { preview, estimate });
+      return true;
+    }
+    await readJsonBody(req).catch(() => ({}));
+    const build = planner();
+    if (!build) throw new HttpError(503, "state_unavailable", "Building ahead isn't available.");
+    const queued = await build.prepareWeek(learner.id);
+    sendJson(res, 200, { ok: true, queued: queued.length });
+    return true;
+  }
+  if (path === "/api/calendar/ahead") {
+    if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+    await readJsonBody(req).catch(() => ({}));
+    const build = planner();
+    if (!build) throw new HttpError(503, "state_unavailable", "Building ahead isn't available.");
+    const queued = await build.tick();
+    sendJson(res, 200, { ok: true, queued: queued.length });
+    return true;
+  }
   if (classRoute) {
     await handleClassRoute(deps, store, req, res, method, classRoute[1]!, classRoute[2]);
     return true;
@@ -160,9 +210,21 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
     if (rawTo !== null && !Day.safeParse(rawTo).success) throw new HttpError(400, "invalid", "That isn't a date.");
     const { from, to } = rangeDefault(store, rawFrom, rawTo);
     const learner = store.currentLearner()!;
-    const options: CalendarOptions = { chosen: storedChosen(store, learner) };
+    const options: CalendarOptions = { chosen: storedChosen(store, learner), now };
     const plan = planCalendar(store, options);
-    sendJson(res, 200, { from, to, calendar: calendarInRange(plan, from, to) });
+    const config = await loadConfig(home);
+    const due = dueClasses(store, learner.id, now, config, plan);
+    const budgetReached = budgetStatus(store.db, config, store.budgetTimezone(), now).state === "reached";
+    const calendar = calendarInRange(plan, from, to);
+    calendar.classes = calendar.classes.map((c) => {
+      const status = lessonStatus(
+        store,
+        { goalId: c.goalId, goalSlug: c.goalSlug, conceptId: c.conceptId, status: c.status },
+        { ...(deps.preparer ? { preparer: deps.preparer } : {}), config, due: due.has(`${c.goalId}:${c.conceptId}`), now, budgetReached },
+      );
+      return status ? { ...c, lesson: status } : c;
+    });
+    sendJson(res, 200, { from, to, calendar });
     return true;
   }
   if (path === "/api/calendar/preview") {
@@ -171,7 +233,7 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
     const { from, to } = rangeDefault(store, body.from ?? null, body.to ?? null);
     const learner = store.currentLearner()!;
     const changes = cleanChanges(body.changes);
-    const preview = previewCalendar(store, { chosen: storedChosen(store, learner) }, changes);
+    const preview = previewCalendar(store, { chosen: storedChosen(store, learner), now }, changes);
     sendJson(res, 200, {
       from,
       to,
@@ -204,7 +266,7 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
     }
     if ((body.start == null) !== (body.minutes == null)) throw new HttpError(400, "invalid", "Choose both a time and a length.");
     const day: ChosenDay = { date: body.date, start: body.start ?? null, minutes: body.minutes ?? null };
-    const preview = previewCalendar(store, { chosen: storedChosen(store, learner) }, { chosen: { [body.conceptId]: day } });
+    const preview = previewCalendar(store, { chosen: storedChosen(store, learner), now }, { chosen: { [body.conceptId]: day } });
     if (preview.plan.issues.some((i) => i.kind === "chosen_refused" && i.conceptId === body.conceptId)) {
       throw new HttpError(409, "conflict", "This goal is strict: that day is before what this lesson builds on ends.");
     }
@@ -293,6 +355,15 @@ async function handleClassRoute(deps: CalendarDeps, store: Store, req: IncomingM
             )
           : null;
       const undo = classUndo(store, concept.id);
+      const configNow = config;
+      const now = deps.now?.() ?? new Date();
+      const due = dueClasses(store, learner.id, now, configNow, planCalendar(store, { chosen: storedChosen(store, learner) }));
+      const budgetReached = budgetStatus(store.db, configNow, store.budgetTimezone(), now).state === "reached";
+      const status = lessonStatus(
+        store,
+        { goalId: goal.id, goalSlug: goal.slug, conceptId: concept.id, status: "planned" },
+        { ...(deps.preparer ? { preparer: deps.preparer } : {}), config: configNow, due: due.has(`${goal.id}:${concept.id}`), now, budgetReached },
+      );
       sendJson(res, 200, {
         class: {
           conceptId: concept.id,
@@ -311,6 +382,7 @@ async function handleClassRoute(deps: CalendarDeps, store: Store, req: IncomingM
           started: conceptStarted(store, goal.id, concept.id),
           hasWork: conceptHasWork(store, concept.id),
           given: givenGoalFlag(store, goal.id, concept.id),
+          ...(status ? { lesson: status } : {}),
         },
         time: timing,
         prepared: { oldLessons, remakeEstimate },

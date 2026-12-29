@@ -1751,4 +1751,11 @@ export const MIGRATIONS: readonly string[] = [
           AND json_extract(jc.value, '$.title') = external_events.title
      );
   `,
+  // Lessons built ahead by the planner (BA1): queue items it adds don't count toward the learner's five and are
+  // built after what the learner asked for; attempts and whether a stale lesson was already remade once.
+  `
+  ALTER TABLE lesson_queue ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE lesson_queue ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE lesson_queue ADD COLUMN ahead_rebuilt INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

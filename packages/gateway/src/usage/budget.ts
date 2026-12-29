@@ -1,4 +1,4 @@
-import type { Config } from "../config.ts";
+import { prepareWindowOf, type Config, type PrepareWindow } from "../config.ts";
 import type { Db } from "../state/db.ts";
 import { usageTotals } from "./ledger.ts";
 import { rangeBounds } from "./ranges.ts";
@@ -17,8 +17,10 @@ export interface BudgetStatus {
   state: "none" | "ok" | "warning" | "reached";
   /** Start of the budget month (local midnight on the 1st, as UTC). */
   monthStart: string;
-  /** Sessions are prepared ahead of study times (setting). */
+  /** Old boolean form, true unless the window is off. */
   prepareAhead: boolean;
+  /** How far ahead lessons are built in the background (BA1). */
+  prepareWindow: PrepareWindow;
   /** Whether the gateway may spend on its own right now: prepare-ahead is on and the budget isn't reached. */
   backgroundAllowed: boolean;
 }
@@ -29,7 +31,8 @@ export function budgetStatus(db: Db, config: Config, timeZone: string, now = new
   const budget = config.usage.monthlyBudgetUsd ?? null;
   const fraction = budget === null ? null : budget === 0 ? (totals.costUsd > 0 ? Infinity : 1) : totals.costUsd / budget;
   const state = fraction === null ? "none" : fraction >= 1 ? "reached" : fraction >= BUDGET_WARN_AT ? "warning" : "ok";
-  const prepareAhead = config.usage.prepareAhead;
+  const prepareWindow = prepareWindowOf(config);
+  const prepareAhead = prepareWindow !== "off";
   return {
     budgetUsd: budget,
     spentUsd: totals.costUsd,
@@ -38,6 +41,7 @@ export function budgetStatus(db: Db, config: Config, timeZone: string, now = new
     state,
     monthStart: from,
     prepareAhead,
+    prepareWindow,
     backgroundAllowed: prepareAhead && state !== "reached",
   };
 }

@@ -20,16 +20,19 @@ export class SessionScheduler {
   #cron: Cron | null = null;
 
   readonly #allowed: () => boolean | Promise<boolean>;
+  /** The build-ahead planner (BA1), asked to catch up along with the next-class preparation. */
+  readonly #ahead: { tick(): Promise<unknown> } | undefined;
 
   /**
    * `allowed` is asked before each background preparation: false when the learner turned
    * prepare-ahead off or the monthly budget is reached (DESIGN §13, D21).
    */
-  constructor(store: Store, preparer: SessionPreparer, now: () => Date = () => new Date(), allowed: () => boolean | Promise<boolean> = () => true) {
+  constructor(store: Store, preparer: SessionPreparer, now: () => Date = () => new Date(), allowed: () => boolean | Promise<boolean> = () => true, ahead?: { tick(): Promise<unknown> }) {
     this.#store = store;
     this.#preparer = preparer;
     this.#now = now;
     this.#allowed = allowed;
+    this.#ahead = ahead;
   }
 
   start(): void {
@@ -44,7 +47,8 @@ export class SessionScheduler {
 
   /** Is a lesson of this goal waiting in the lesson queue, or being built there? The queue is making its lesson (QS1). */
   #queueIsBuildingFor(goalId: string): boolean {
-    return this.#store.lessonQueue().some((q) => q.kind === "lesson" && q.goalId === goalId && (q.state === "waiting" || q.state === "building"));
+    const next = this.#preparer.nextConcept?.(goalId)?.id;
+    return this.#store.lessonQueue().some((q) => q.kind === "lesson" && q.goalId === goalId && (q.state === "waiting" || q.state === "building") && (!q.auto || q.conceptId === next));
   }
 
   /** Goals that need a session prepared now. Exposed for tests. */
@@ -85,12 +89,18 @@ export class SessionScheduler {
     for (const goalId of this.due()) {
       try {
         // Checked per goal: an earlier preparation in this tick may have used up the budget.
-        if (!(await this.#allowed())) return;
+        if (!(await this.#allowed())) break;
         // Background preparation: the ledger marks these calls as not started by the learner.
         await withUsage({ background: true }, () => this.#preparer.prepare(goalId));
       } catch (err) {
         if (!(err instanceof CancelledError)) console.error(`[scheduler] couldn't prepare a session for ${goalId}: ${(err as Error).message}`);
       }
+    }
+    // Lessons built ahead (BA1) catch up after the one before the next study time is made.
+    try {
+      await this.#ahead?.tick();
+    } catch (err) {
+      if (!(err instanceof CancelledError)) console.error(`[scheduler] couldn't plan lessons ahead: ${(err as Error).message}`);
     }
   }
 

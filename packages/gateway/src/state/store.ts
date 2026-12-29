@@ -707,8 +707,18 @@ export class Store {
    * Add a lesson to the end of the queue; `atFront` (asked for to study now, QS1): ahead of everything that is
    * waiting instead. `rebuild` (QL1): it is built in place of a lesson there is on the concept.
    */
-  enqueueLesson(goalId: string, conceptId: string, context: string | null, atFront = false, rebuild = false): QueueRow {
-    return queue.enqueueLesson(this.#ctx, goalId, conceptId, context, atFront, rebuild);
+  enqueueLesson(goalId: string, conceptId: string, context: string | null, atFront = false, rebuild = false, opts: { auto?: boolean; aheadRebuilt?: boolean } = {}): QueueRow {
+    return queue.enqueueLesson(this.#ctx, goalId, conceptId, context, atFront, rebuild, opts);
+  }
+
+  /** Make a queue item the learner's own, or the build planner's (BA1). */
+  setQueueItemAuto(id: string, auto: boolean): void {
+    queue.setQueueItemAuto(this.#ctx, id, auto);
+  }
+
+  /** Count one more build attempt of a queue item (BA1: planner items try three times). */
+  bumpQueueAttempts(id: string): void {
+    queue.bumpQueueAttempts(this.#ctx, id);
   }
 
   /** A lesson in the queue is to be built again (QL1): in place of the lesson there is on its concept. */

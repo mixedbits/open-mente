@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import type { BudgetStatus, ModelPrice, UsageGroup, UsageRange, UsageReport } from "./api.ts";
 import { formatTokens, formatUsd } from "./api.ts";
+import { costText, useActionEstimates } from "./CostEstimate.tsx";
 import { FEATURE_LABEL } from "./FeatureUsage.tsx";
 
 const RANGES: { range: UsageRange; label: string }[] = [
@@ -174,6 +175,28 @@ function PriceRow({ m, onSaved }: { m: ModelPrice; onSaved: () => void }) {
   );
 }
 
+/** The prepare-ahead window (BA1): off, the next class (as before), 3 days or a week, with about what it costs. */
+function PrepareWindowChoice({ status, busy, onSave }: { status: BudgetStatus; busy: boolean; onSave: (w: BudgetStatus["prepareWindow"]) => void }) {
+  const actions = useActionEstimates();
+  const one = actions?.session ?? null;
+  return (
+    <div className="prepare-window">
+      <label className="field">
+        <span>Prepare lessons ahead of time</span>
+        <select value={status.prepareWindow} disabled={busy} onChange={(e) => onSave(e.target.value as BudgetStatus["prepareWindow"])}>
+          <option value="off">Off — lessons are made when you start them</option>
+          <option value="next">The next class — within a day of a study time, as before</option>
+          <option value="3d">3 days — suggested</option>
+          <option value="week">A week</option>
+        </select>
+      </label>
+      <p className="hint">
+        Longer windows add to today’s preparing, within your monthly budget, and run by themselves while the app is open.{one ? ` A lesson built ahead costs about ${costText(one)}.` : ""}
+      </p>
+    </div>
+  );
+}
+
 /** Monthly budget and the prepare-ahead setting (DESIGN §13.4, D21). */
 function BudgetPanel({ onChanged }: { onChanged?: (b: BudgetStatus) => void }) {
   const [status, setStatus] = useState<BudgetStatus | null>(null);
@@ -231,13 +254,7 @@ function BudgetPanel({ onChanged }: { onChanged?: (b: BudgetStatus) => void }) {
           </span>
         </div>
       )}
-      <label className="check">
-        <input type="checkbox" checked={status.prepareAhead} disabled={busy} onChange={(e) => void save({ prepareAhead: e.target.checked })} />
-        <span>
-          Prepare lessons ahead of time
-          <span className="hint"> — within a day of a study time, so lessons start instantly. Off: lessons are made when you start them.</span>
-        </span>
-      </label>
+      <PrepareWindowChoice status={status} busy={busy} onSave={(prepareWindow) => void save({ prepareWindow })} />
       {error && <p className="error-text">{error}</p>}
     </div>
   );

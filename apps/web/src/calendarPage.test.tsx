@@ -173,4 +173,26 @@ describe("the Calendar page (CAL2)", () => {
     expect(html).toContain("--goal-color");
     expect(html).toContain('<span class="calendar-today-label">Today</span>');
   });
+
+  it("shows each class's lesson status, with Try again and Download readings (BA2)", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    plan.classes[0]!.lesson = { state: "failed", message: "No model", itemId: "q1" };
+    plan.classes[1]!.lesson = { state: "waiting", message: "Readings not downloaded", readings: { count: 1, sites: ["course.test"] } };
+    const html = renderToStaticMarkup(
+      <Calendar
+        goals={sampleGoals()}
+        slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
+        timezone="UTC"
+        initialPlan={plan}
+        onOpenGoal={() => {}}
+        onEditStudyTimes={() => {}}
+      />,
+    );
+    expect(html).toContain("Prepare my week");
+    expect(html).toContain("Lesson failed");
+    expect(html).toContain("Try again");
+    expect(html).toContain("Readings not downloaded");
+    expect(html).toContain("Download readings");
+  });
 });

@@ -10,6 +10,7 @@ import { chainFor } from "../models/runtime.ts";
 import { ConfigSchema, loadConfig, openmenteHome, ROLES, updateConfig, type Config } from "../config.ts";
 import { parseModelRef } from "../models/refs.ts";
 import type { Goal, Store } from "../state/store.ts";
+import { PREPARE_WINDOWS } from "../config.ts";
 import { budgetStatus } from "../usage/budget.ts";
 import { estimatePlan, estimateSession, estimateTestMessage, sessionsFor, type Estimate } from "../usage/estimate.ts";
 import { usageTotals, type UsageLedger } from "../usage/ledger.ts";
@@ -47,6 +48,7 @@ const SettingsBody = z.strictObject({
   /** null removes the budget. */
   monthlyBudgetUsd: z.number().min(0).max(100_000).nullable().optional(),
   prepareAhead: z.boolean().optional(),
+  prepareWindow: z.enum(PREPARE_WINDOWS).optional(),
 });
 
 const ModelRef = z.string().refine((r) => parseModelRef(r) !== null, 'expected "provider/model"');
@@ -261,7 +263,13 @@ async function saveSettings({ deps, store, home, req, res }: UsageContext): Prom
     const usage = { ...config.usage };
     if (body.monthlyBudgetUsd === null) delete usage.monthlyBudgetUsd;
     else if (body.monthlyBudgetUsd !== undefined) usage.monthlyBudgetUsd = body.monthlyBudgetUsd;
-    if (body.prepareAhead !== undefined) usage.prepareAhead = body.prepareAhead;
+    if (body.prepareWindow !== undefined) {
+      usage.prepareWindow = body.prepareWindow;
+      delete usage.prepareAhead;
+    } else if (body.prepareAhead !== undefined) {
+      usage.prepareAhead = body.prepareAhead;
+      delete usage.prepareWindow;
+    }
     return { ...config, usage };
   }, home);
   sendJson(res, 200, budgetStatus(store.db, saved, store.budgetTimezone(), now(deps)));

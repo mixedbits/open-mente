@@ -144,7 +144,8 @@ describe("budget", () => {
     expect(budgetStatus(store.db, cfg({ ...config, usage: { monthlyBudgetUsd: 10 } }), "UTC", NOW)).toMatchObject({ state: "ok", fraction: 0.4 });
     expect(budgetStatus(store.db, cfg({ ...config, usage: { monthlyBudgetUsd: 5 } }), "UTC", NOW)).toMatchObject({ state: "warning", backgroundAllowed: true });
     expect(budgetStatus(store.db, cfg({ ...config, usage: { monthlyBudgetUsd: 4 } }), "UTC", NOW)).toMatchObject({ state: "reached", backgroundAllowed: false });
-    expect(budgetStatus(store.db, cfg({ ...config, usage: { prepareAhead: false } }), "UTC", NOW)).toMatchObject({ backgroundAllowed: false });
+    expect(budgetStatus(store.db, cfg({ ...config, usage: { prepareAhead: false } }), "UTC", NOW)).toMatchObject({ backgroundAllowed: false, prepareWindow: "off" });
+    expect(budgetStatus(store.db, cfg({ ...config, usage: { prepareWindow: "week" } }), "UTC", NOW)).toMatchObject({ backgroundAllowed: true, prepareWindow: "week" });
   });
 
   it("the scheduler prepares nothing in the background when it isn't allowed", async () => {
@@ -209,6 +210,9 @@ describe("estimate & budget API", () => {
     const r = await (await send("PUT", "/api/usage/settings", { monthlyBudgetUsd: 20, prepareAhead: false })).json();
     expect(r).toMatchObject({ budgetUsd: 20, state: "ok", prepareAhead: false, backgroundAllowed: false });
     expect((await loadConfig(home)).usage).toMatchObject({ monthlyBudgetUsd: 20, prepareAhead: false });
+    const w = await (await send("PUT", "/api/usage/settings", { prepareWindow: "3d" })).json();
+    expect(w).toMatchObject({ prepareWindow: "3d", backgroundAllowed: true });
+    expect((await loadConfig(home)).usage).toMatchObject({ prepareWindow: "3d" });
     await send("PUT", "/api/usage/settings", { monthlyBudgetUsd: null });
     expect((await (await send("GET", "/api/usage/budget")).json()).state).toBe("none");
   });

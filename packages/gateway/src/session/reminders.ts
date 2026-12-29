@@ -2,6 +2,8 @@ import { Cron } from "croner";
 import type { Config } from "../config.ts";
 import type { Learner, Store } from "../state/store.ts";
 import { buildBlueprint, nextSlot } from "./blueprint.ts";
+import { classesAhead } from "./build-ahead.ts";
+import { addLocalDays, localDateOf } from "./chosen-day.ts";
 
 /** How long before a study time its reminder goes out. */
 export const SESSION_LEAD_MIN = 15;
@@ -76,6 +78,22 @@ export class Reminders {
           key: `${profile.id}:session:${slot.start}`,
           title: `${whose}Lesson at ${time}`,
           body: next.length === 1 ? `Up next: ${next[0]}.` : next.length > 1 ? `${next.length} goals have something up next.` : "Time for reviews and practice.",
+        });
+      }
+    }
+
+    if (config.reminders.sessions) {
+      // A failed planner build (BA1) is told once, when the class is a day away or less and its lesson is missing.
+      const today = localDateOf(profile, now);
+      const tomorrow = addLocalDays(today, 1);
+      for (const c of classesAhead(this.#store, profile.id, now, 2)) {
+        if (c.date > tomorrow) continue;
+        const failed = this.#store.lessonQueue().find((q) => q.kind === "lesson" && q.auto && q.goalId === c.goalId && q.conceptId === c.conceptId && q.state === "failed");
+        if (!failed) continue;
+        out.push({
+          key: `${profile.id}:missing:${c.goalId}:${c.conceptId}:${c.date}`,
+          title: `${whose}Lesson not ready`,
+          body: `${c.title} (${c.goalStatement}) is ${c.date === today ? "today" : "tomorrow"} and its lesson couldn't be made.`,
         });
       }
     }

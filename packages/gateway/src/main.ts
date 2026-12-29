@@ -25,6 +25,7 @@ import { recoverInterruptedTurns } from "./api/tutor-turns.ts";
 import { planBuilder } from "./planner/run-build.ts";
 import { whyNotStudyable } from "./api/session.ts";
 import { SessionScheduler } from "./session/scheduler.ts";
+import { BuildPlanner } from "./session/build-ahead.ts";
 import { createGateway, listen, VERSION } from "./server.ts";
 import { worksheetBuilder } from "./api/worksheet-make.ts";
 import { UsageLedger } from "./usage/ledger.ts";
@@ -117,8 +118,10 @@ const lessonQueue = new LessonQueue(store, preparer, {
   // A worksheet (WQ1), written and proved like practice problems.
   buildWorksheet: worksheetBuilder({ store, streamer, verifier, art, home }),
   buildCheckpoint: async (goalId, milestoneId, signal, onProgress, prompt) => assessments.create(store.getGoal(goalId), milestoneId ? "checkpoint" : "diagnostic", milestoneId, await loadConfig(home), onProgress, signal, true, prompt ?? null),
+  allowedAhead: async () => budgetStatus(store.db, await loadConfig(home), store.budgetTimezone()).backgroundAllowed,
   ...queueGap(),
 });
+const buildPlanner = new BuildPlanner({ store, queue: lessonQueue, preparer, config: () => loadConfig(home) });
 /** The queue's rest between builds, when one is set (OPENMENTE_QUEUE_GAP_MS); otherwise its own. */
 function queueGap(): { gapMs?: number } {
   const gap = Number(process.env.OPENMENTE_QUEUE_GAP_MS);
@@ -134,8 +137,12 @@ const onModelsChanged = () => {
   void dailyLook.look();
 };
 // Background preparation stops when prepare-ahead is off or this month's budget is reached.
-const scheduler = new SessionScheduler(store, preparer, undefined, async () =>
-  budgetStatus(store.db, await loadConfig(home), store.budgetTimezone()).backgroundAllowed,
+const scheduler = new SessionScheduler(
+  store,
+  preparer,
+  undefined,
+  async () => budgetStatus(store.db, await loadConfig(home), store.budgetTimezone()).backgroundAllowed,
+  buildPlanner,
 );
 const fields = createFields(store, streamer, home);
 const exams = new StandingExams({ store, streamer, verifier, art });
@@ -168,6 +175,8 @@ setGatewayHost(`127.0.0.1:${bound}`);
 
 scheduler.start();
 lessonQueue.start();
+// Catch up on lessons to build ahead soon after the app opens (BA1; the models must be set up).
+if (store.currentLearner()) void buildPlanner.tick().catch(() => {});
 // CK9: programming problems on pure-math concepts, put on worksheets before the rule was per concept, come off the
 // ones not started and never saved as a PDF (a printed sheet keeps its numbering).
 store.pruneWorksheets(shownInPractice, ({ goalId, code }) => {

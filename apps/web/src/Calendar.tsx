@@ -18,8 +18,11 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { CalendarClass, CalendarPlan, Goal, Slot } from "./api.ts";
+import type { CalendarClass, CalendarPlan, Goal, LessonStatus, Slot, WeekPlan } from "./api.ts";
 import { CalendarClassDialog } from "./CalendarClassDialog.tsx";
+import { CostHint } from "./CostEstimate.tsx";
+import { keepReadings } from "./courseDownload.ts";
+import { Modal } from "./Modal.tsx";
 import { MoveDialog } from "./CalendarMove.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import {
@@ -82,6 +85,18 @@ function lateText(entry: CalendarEntry): string {
     .join(", ");
 }
 
+/** A class's lesson status in words (BA2). */
+function lessonText(lesson: LessonStatus): string {
+  if (lesson.state === "ready") return "Lesson ready";
+  if (lesson.state === "making") return "Being made";
+  if (lesson.state === "failed") return "Lesson failed";
+  return lesson.message ?? "Waiting";
+}
+
+function lessonClass(lesson: LessonStatus): string {
+  return `calendar-lesson state-${lesson.state}`;
+}
+
 function EntryButton({
   entry,
   color,
@@ -92,6 +107,8 @@ function EntryButton({
   onDragEndClass,
   onMoveClass,
   onClearChosen,
+  onRetryLesson,
+  onDownloadReadings,
 }: {
   entry: CalendarEntry;
   color: string | undefined;
@@ -102,6 +119,8 @@ function EntryButton({
   onDragEndClass: () => void;
   onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
   onClearChosen: (conceptId: string) => void;
+  onRetryLesson: (itemId: string) => void;
+  onDownloadReadings: (cls: CalendarClass) => void;
 }) {
   const label = KIND_LABEL[entry.kind];
   const time = entryTime(entry);
@@ -130,6 +149,7 @@ function EntryButton({
     cls?.chosen?.date === entry.date ? "chosen day" : cls?.courseDay === entry.date ? "course day" : null,
     entry.locked ? "still locked" : null,
     late ? `late ${late}` : null,
+    cls?.lesson ? lessonText(cls.lesson) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -180,7 +200,24 @@ function EntryButton({
             Locked: builds on what is not done yet
           </span>
         )}
+        {cls?.lesson && (
+          <span className={lessonClass(cls.lesson)}>
+            {cls.lesson.state === "failed" && <LuTriangleAlert aria-hidden="true" />}
+            {cls.lesson.state === "waiting" && <LuClock aria-hidden="true" />}
+            {lessonText(cls.lesson)}
+          </span>
+        )}
       </button>
+      {cls?.lesson?.state === "failed" && cls.lesson.itemId && (
+        <button type="button" className="btn ghost small calendar-lesson-action" onClick={() => onRetryLesson(cls.lesson!.itemId!)}>
+          Try again
+        </button>
+      )}
+      {cls?.lesson?.state === "waiting" && cls.lesson.readings && cls.conceptId && (
+        <button type="button" className="btn ghost small calendar-lesson-action" onClick={() => onDownloadReadings(cls)}>
+          Download readings
+        </button>
+      )}
       {canMove && cls && (
         <span className="calendar-entry-menu">
           <RowMenu
@@ -212,6 +249,8 @@ function DayEntries({
   onDragEndClass,
   onMoveClass,
   onClearChosen,
+  onRetryLesson,
+  onDownloadReadings,
 }: {
   entries: readonly CalendarEntry[];
   colors: Map<string, string>;
@@ -222,6 +261,8 @@ function DayEntries({
   onDragEndClass: () => void;
   onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
   onClearChosen: (conceptId: string) => void;
+  onRetryLesson: (itemId: string) => void;
+  onDownloadReadings: (cls: CalendarClass) => void;
 }) {
   return (
     <>
@@ -237,6 +278,8 @@ function DayEntries({
           onDragEndClass={onDragEndClass}
           onMoveClass={onMoveClass}
           onClearChosen={onClearChosen}
+          onRetryLesson={onRetryLesson}
+          onDownloadReadings={onDownloadReadings}
         />
       ))}
     </>
@@ -274,6 +317,13 @@ export function Calendar({
   const [dragging, setDragging] = useState<CalendarClass | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [weekOpen, setWeekOpen] = useState(false);
+  const [week, setWeek] = useState<WeekPlan | null>(null);
+  const [weekEstimate, setWeekEstimate] = useState<import("./api.ts").Estimate | null>(null);
+  const [weekBusy, setWeekBusy] = useState(false);
+  const [weekError, setWeekError] = useState<string | null>(null);
+  const [weekProgress, setWeekProgress] = useState<string | null>(null);
+  const [weekDone, setWeekDone] = useState<number | null>(null);
 
   const range = useMemo(() => calendarRange(effectiveMode, anchor), [effectiveMode, anchor]);
   useEffect(() => {
@@ -297,6 +347,18 @@ export function Calendar({
       live = false;
     };
   }, [range.from, range.to, attempt]);
+
+  const hasBuilding = !!plan?.classes.some((c) => c.lesson?.state === "making" || c.lesson?.state === "waiting");
+  useEffect(() => {
+    if (!hasBuilding) return;
+    const timer = setInterval(() => {
+      api
+        .getCalendar(range.from, range.to)
+        .then((r) => setPlan(r.calendar))
+        .catch(() => {});
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [hasBuilding, range.from, range.to]);
 
   const goalOptions = useMemo(() => calendarGoals(goals, plan), [goals, plan]);
   const colors = useMemo(() => goalColors(goals, plan), [goals, plan]);
@@ -331,6 +393,66 @@ export function Calendar({
       setActionError((e as Error).message);
     }
   };
+  const retryLesson = async (itemId: string) => {
+    setActionError(null);
+    try {
+      await api.retryQueuedLesson(itemId);
+      setAttempt((n) => n + 1);
+    } catch (e) {
+      setActionError((e as Error).message);
+    }
+  };
+  const downloadReadings = async (cls: CalendarClass) => {
+    if (!cls.conceptId) return;
+    setActionError(null);
+    try {
+      await keepReadings(cls.goalSlug, cls.conceptId);
+      await api.tickAhead().catch(() => {});
+      setAttempt((n) => n + 1);
+    } catch (e) {
+      setActionError((e as Error).message);
+    }
+  };
+  const openWeek = async () => {
+    setWeekOpen(true);
+    setWeek(null);
+    setWeekEstimate(null);
+    setWeekError(null);
+    setWeekProgress(null);
+    setWeekDone(null);
+    try {
+      const r = await api.getPrepareWeek();
+      setWeek(r.preview);
+      setWeekEstimate(r.estimate);
+    } catch (e) {
+      setWeekError((e as Error).message);
+    }
+  };
+  const prepareWeek = async () => {
+    if (!week) return;
+    setWeekBusy(true);
+    setWeekError(null);
+    setWeekProgress(null);
+    try {
+      for (const c of week.classes.filter((x) => x.toBuild && x.readings.waiting && x.readings.count > 0)) {
+        setWeekProgress(`Downloading readings for ${c.title}…`);
+        await keepReadings(c.goalSlug, c.conceptId).catch((e: Error) => {
+          setWeekError(`${c.title}: ${e.message}`);
+        });
+      }
+      setWeekProgress("Scheduling the lessons…");
+      const r = await api.prepareMyWeek();
+      setWeekDone(r.queued);
+      setWeekProgress(null);
+      setAttempt((n) => n + 1);
+      void api.getPrepareWeek().then((x) => { setWeek(x.preview); setWeekEstimate(x.estimate); }).catch(() => {});
+    } catch (e) {
+      setWeekError((e as Error).message);
+      setWeekProgress(null);
+    } finally {
+      setWeekBusy(false);
+    }
+  };
   const dropOn = (date: string) => ({
     onDragOver: (e: DragEvent) => {
       if (!dragging) return;
@@ -356,6 +478,8 @@ export function Calendar({
     onDragEndClass: () => setDragging(null),
     onMoveClass: beginMove,
     onClearChosen: (conceptId: string) => void clearChosen(conceptId),
+    onRetryLesson: (itemId: string) => void retryLesson(itemId),
+    onDownloadReadings: (cls: CalendarClass) => void downloadReadings(cls),
   };
   const chosenIssues = plan?.issues.filter((i) => (i.kind === "chosen_missed" || i.kind === "chosen_refused") && i.conceptId) ?? [];
 
@@ -389,11 +513,65 @@ export function Calendar({
             <LuChevronRight aria-hidden="true" />
           </button>
         </div>
+        <button type="button" className="btn secondary small calendar-prepare-week" onClick={() => void openWeek()}>
+          Prepare my week
+        </button>
         <h2 className="calendar-range-title">
           <LuCalendarDays aria-hidden="true" />
           {range.monthLabel}
         </h2>
       </div>
+      {weekOpen && (
+        <Modal title="Prepare my week" onClose={() => setWeekOpen(false)} busy={weekBusy}>
+          <div className="prepare-week">
+            {!week && !weekError && <p className="muted thinking" role="status">Looking at your next seven days…</p>}
+            {weekError && <p className="error-text" role="alert">{weekError}</p>}
+            {week && (
+              <>
+                <p className="muted">
+                  Next seven days: {week.classes.length} class{week.classes.length === 1 ? "" : "es"}, {week.toBuild} lesson{week.toBuild === 1 ? "" : "s"} to build.
+                  {weekEstimate && week.toBuild > 0 && <> <CostHint estimate={weekEstimate} per="the week" /></>}
+                </p>
+                {week.readings > 0 && (
+                  <p className="hint">
+                    {week.readings} reading{week.readings === 1 ? "" : "s"} will download from {week.sites.length ? week.sites.join(", ") : "their sites"} when you press Prepare.
+                  </p>
+                )}
+                {weekDone !== null && (
+                  <p className="hint" role="status">
+                    {weekDone === 0 ? "Nothing new to prepare." : `Preparing ${weekDone} lesson${weekDone === 1 ? "" : "s"} now.`}
+                  </p>
+                )}
+                {weekProgress && <p className="hint thinking" role="status">{weekProgress}</p>}
+                <ul className="prepare-week-list" role="list">
+                  {week.classes.map((c) => (
+                    <li key={`${c.goalId}:${c.conceptId}`} className={c.cannot ? "cannot" : c.toBuild ? "to-build" : "ready"}>
+                      <strong>{formatDateShort(c.date)}{c.start ? ` ${c.start}` : ""}</strong>{" "}
+                      <span>{c.title}</span> <span className="muted">({c.goalStatement})</span>
+                      <span className="hint">
+                        {c.cannot ? ` — can’t be made: ${c.cannot}` : c.status ? ` — ${lessonText(c.status)}` : c.toBuild ? " — will be built" : ""}
+                        {c.toBuild && c.readings.count > 0 ? ` · readings from ${c.readings.sites.length ? c.readings.sites.join(", ") : "its course"}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {week.classes.length === 0 && <p className="hint">No classes in the next seven days.</p>}
+                <div className="actions">
+                  <button type="button" className="btn" disabled={weekBusy || week.toBuild === 0} onClick={() => void prepareWeek()}>
+                    {weekBusy ? "Preparing…" : week.toBuild === 1 ? "Prepare 1 lesson" : `Prepare ${week.toBuild} lessons`}
+                  </button>
+                  <button type="button" className="btn secondary" disabled={weekBusy} onClick={() => setWeekOpen(false)}>Close</button>
+                </div>
+              </>
+            )}
+            {!week && weekError && (
+              <div className="actions">
+                <button type="button" className="btn secondary" onClick={() => setWeekOpen(false)}>Close</button>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
 
       {goalOptions.length > 0 && (
         <fieldset className="calendar-goal-filter">

@@ -33,6 +33,14 @@ export interface CalendarNeededFor {
   date: string;
 }
 
+/** How a class's lesson stands (BA2): ready, being made, failed, or waiting on something. */
+export interface LessonStatus {
+  state: "ready" | "making" | "failed" | "waiting";
+  message?: string;
+  itemId?: string;
+  readings?: { count: number; sites: string[] };
+}
+
 export interface CalendarClass {
   kind: "class";
   id: string;
@@ -52,6 +60,8 @@ export interface CalendarClass {
   chosen?: ChosenDay;
   /** The day the course file gives this class (CAL6), when today or later. */
   courseDay?: string;
+  /** Whether its lesson is ready, being made, failed, waiting or not yet due (BA2). */
+  lesson?: LessonStatus;
   sessionId?: string;
 }
 
@@ -169,6 +179,7 @@ export interface CalendarClassDetails {
     started: boolean;
     hasWork: boolean;
     given: string | null;
+    lesson?: LessonStatus;
   };
   time: {
     minutes: number | null;
@@ -217,3 +228,37 @@ export const applyCalendarClass = (conceptId: string, input: ClassFitApply) =>
 /** Put the class's old goals, hours and length back, and remove an added class while it has no work. */
 export const undoCalendarClass = (conceptId: string) =>
   send<{ ok: true; lines: string[]; removedAdded: boolean; keptAdded: boolean }>("POST", `/api/calendar/class/${encodeURIComponent(conceptId)}/undo`, {});
+
+/** **Prepare my week** (BA2): the next seven days' classes, what can't be made and why, reading sites and cost. */
+export interface WeekClass {
+  conceptId: string;
+  goalId: string;
+  goalSlug: string;
+  goalStatement: string;
+  title: string;
+  date: string;
+  start: string | null;
+  status?: LessonStatus;
+  toBuild: boolean;
+  cannot?: string;
+  readings: { waiting: boolean; sites: string[]; count: number };
+}
+
+export interface WeekPlan {
+  from: string;
+  to: string;
+  classes: WeekClass[];
+  toBuild: number;
+  readings: number;
+  sites: string[];
+}
+
+export const getPrepareWeek = () =>
+  call<{ preview: WeekPlan; estimate: Estimate | null }>("/api/calendar/prepare-week");
+
+/** Build the next seven days' lessons (BA2), after the page has downloaded their readings. */
+export const prepareMyWeek = () =>
+  send<{ ok: true; queued: number }>("POST", "/api/calendar/prepare-week", {});
+
+/** Have the build planner catch up now (BA1), after readings were downloaded or a class changed. */
+export const tickAhead = () => send<{ ok: true; queued: number }>("POST", "/api/calendar/ahead", {});
