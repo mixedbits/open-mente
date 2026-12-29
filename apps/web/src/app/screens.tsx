@@ -74,12 +74,13 @@ function connectScreen(app: AppState, actions: AppActions) {
 
 function profileScreen(app: AppState, actions: AppActions) {
   const { profile, setProfile, goal, setView, profileBack, setProfileBack, setGoals, setLearners } = app;
+  const backTo = profileBack === "calendar" || profileBack === "home" ? profileBack : null;
   return (
     <ProfileForm
       initial={profile}
       onSaved={(p) => {
         setProfile(p);
-        if (profileBack === "calendar") {
+        if (backTo) {
           setProfileBack(null);
           void Promise.all([api.listGoals(), api.listLearners()])
             .then(([gs, ws]) => {
@@ -87,16 +88,16 @@ function profileScreen(app: AppState, actions: AppActions) {
               setLearners(ws);
             })
             .catch(() => {});
-          setView("calendar");
+          setView(backTo);
           return;
         }
         void actions.load(goal?.goal.slug);
       }}
-      {...(profileBack === "calendar"
+      {...(backTo
         ? {
             onCancel: () => {
               setProfileBack(null);
-              setView("calendar");
+              setView(backTo);
             },
           }
         : onboarded(app)
@@ -135,8 +136,23 @@ function standingScreen(app: AppState, actions: AppActions) {
 }
 
 function homeScreen(app: AppState, actions: AppActions) {
-  const { learners, goals, setView, setGoals } = app;
-  return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void actions.openGoal(slug)} onStart={(g) => void actions.startSession(g.slug, null, null)} onNewGoal={() => setView("goal-new")} onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})} />;
+  const { learners, goals, profile, setView, setGoals, setProfileBack } = app;
+  return (
+    <Home
+      key={learners.find((l) => l.current)?.id ?? ""}
+      goals={goals}
+      timezone={profile?.timezone ?? "UTC"}
+      hasStudyTimes={(profile?.slots.length ?? 0) > 0}
+      onOpenGoal={(slug) => void actions.openGoal(slug)}
+      onStartLesson={(slug, concept) => void actions.startSession(slug, concept, null)}
+      onEditStudyTimes={() => {
+        setProfileBack("home");
+        setView("profile");
+      }}
+      onNewGoal={() => setView("goal-new")}
+      onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
+    />
+  );
 }
 
 function calendarScreen(app: AppState, actions: AppActions) {
