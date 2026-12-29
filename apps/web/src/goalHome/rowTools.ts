@@ -1,19 +1,14 @@
-import type { LessonLength, ConceptView, GoalEstimate, GoalSummary, QueueItem } from "../api.ts";
+import type { ConceptView, GoalEstimate, GoalSummary, QueueItem } from "../api.ts";
 import type { useBreakDown, useSameAs } from "./conceptChanges.ts";
 import type { useLessonRows } from "./useLessonRows.ts";
 
-/** "Build it again" (QF1): the concept whose lesson is to be built again, and the focus typed for the new one. */
+/** The panel a lesson is asked for in (QF1, RM1): the concept, and what kind of build it is. */
 export interface BuildAgain {
   id: string;
-  focus: string;
-  /** The length picked for it (LL1), kept once it is asked for; undefined: as it is. */
-  length?: LessonLength | null;
+  /** The concept's first (or next) lesson, one in place of the lesson there is (QL1), or a refresher. */
+  kind: "new" | "again" | "refresher";
   /** The lesson there is was built by the queue and never started: the new one takes its place at once. */
   replacedAtOnce: boolean;
-  /** Sent, waiting for the queue's answer. */
-  busy?: boolean;
-  /** Why the queue refused it; the panel stays open with what was typed. */
-  error?: string | null;
 }
 
 /** What a concept's row reads and can do: the page's state for the rows, and the ways out of the page. */

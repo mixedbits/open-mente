@@ -1,4 +1,5 @@
 import * as api from "../api.ts";
+import { isLesson } from "../queueItems.ts";
 import { load, openGoal } from "./load.ts";
 import { openSession, startSession } from "./study.ts";
 import type { AppState } from "./state.ts";
@@ -72,6 +73,9 @@ function startQueued(app: AppState, actions: AppActions, item: api.QueueItem): v
     return;
   }
   if (item.conceptId === null || item.conceptTitle === null) return void actions.openGoal(item.goalSlug).catch(() => actions.load());
+  // Started from the lesson it is to replace (RM1): that page is opened anew, for this one. (Not another goal's page,
+  // which is there until this goal is read.)
+  if (isLesson(item) && item.rebuild && app.goalRef.current?.goal.slug === item.goalSlug) app.setReopened((n) => n + 1);
   void actions.openSession(item.goalSlug, { id: item.conceptId, title: item.conceptTitle }, item.context).finally(() => void app.readQueue());
 }
 

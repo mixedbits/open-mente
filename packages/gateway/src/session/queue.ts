@@ -219,14 +219,14 @@ export class LessonQueue {
     const onConcept = lessons.filter((q) => q.goalId === goalId && q.conceptId === conceptId);
     let same = onConcept.find((q) => (q.context ?? null) === context);
     if (rebuild) {
-      // Built and never started, with any focus: replaced at once.
-      for (const built of onConcept.filter((q) => q.state === "ready")) this.remove(built.id);
       // One asked for before, that waits, is being built or failed: it is the one built again.
       same = onConcept.find((q) => q.state !== "ready");
       // Being built with another focus: that can't be changed now, so say so rather than drop the one asked for (QF1).
       if (same?.state === "building" && (same.context ?? null) !== context) throw new StateError("conflict", focusTooLate(same.context ?? null));
       // Or with another prompt (PX3): the same.
       if (same?.state === "building") this.#refuseOtherPrompt(same.id, prompt);
+      // Built and never started, with any focus: replaced at once (not before a refusal, which leaves it as it was).
+      for (const built of onConcept.filter((q) => q.state === "ready")) this.remove(built.id);
       if (same) {
         this.#store.markRebuild(same.id);
         // It takes the focus and the prompt asked for now (none clears them).

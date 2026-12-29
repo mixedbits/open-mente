@@ -1,10 +1,6 @@
-import * as api from "../api.ts";
-import { LengthChoice } from "../LengthChoice.tsx";
-import type { ConceptView, PromptChoice } from "../api.ts";
-import { ActionCost } from "../CostEstimate.tsx";
-import { PromptChoiceControl, PromptEditorDialog, startFor, usePromptChoice } from "../PromptChoice.tsx";
+import type { ConceptView } from "../api.ts";
+import { BuildLessonForm } from "../BuildLessonForm.tsx";
 import type { BuildAgain, RowTools } from "./rowTools.ts";
-import { FOCUS_PLACEHOLDER } from "./UpNext.tsx";
 
 type SameAs = RowTools["sameAs"];
 type BreakDown = RowTools["breakDown"];
@@ -54,11 +50,12 @@ interface BreakDownProps {
   c: ConceptView;
   breaking: NonNullable<BreakDown["breaking"]>;
   breakDown: BreakDown;
+  openLinking: SameAs["openLinking"];
   asOneConcept: RowTools["asOneConcept"];
 }
 
-/** Under a concept's row: giving it its own roadmap, with what the learner says it should cover. */
-export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDown }, asOneConcept }: BreakDownProps) {
+/** Under a concept's row: giving it its own roadmap, with what the learner says it should cover; or on to linking it (RM1). */
+export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDown }, openLinking, asOneConcept }: BreakDownProps) {
   return (
     <div className="break-down">
       <p className="muted">
@@ -84,6 +81,11 @@ export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDow
         </button>
         <button type="button" className="btn ghost small" disabled={breaking.busy} onClick={() => setBreaking(null)}>Cancel</button>
         <span className="hint">Free to create; planning it shows its estimate on the next page.</span>
+        {!c.big && (
+          <button type="button" className="link" disabled={breaking.busy} onClick={() => (setBreaking(null), void openLinking(c.id))}>
+            Same as a concept in another goal…
+          </button>
+        )}
         {c.big && (
           <button type="button" className="link" disabled={breaking.busy} onClick={() => void asOneConcept(c.id).then((ok) => ok && setBreaking(null))}>
             Study it as one concept instead
@@ -94,34 +96,18 @@ export function BreakDownPanel({ c, breaking, breakDown: { setBreaking, breakDow
   );
 }
 
-/**
- * Under a concept's row: "Build it again" (QL1), with what the new lesson should focus on (QF1), and the writer's
- * prompt (PX3): fresh (as before), the same as last time, or edited. Left empty, the lesson is built with no focus.
- */
-export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: BuildAgain; rows: RowTools }) {
-  const { setAgain } = rows.buildAgain;
-  const prompts = usePromptChoice({ kind: "lesson", goal: rows.goal.slug, conceptId: c.id });
-  const close = () => setAgain(null);
-  // Closed once the queue has it; refused, it stays open with what was typed and why.
-  const build = async () => {
-    setAgain({ ...again, busy: true, error: null });
-    // (The length picked is kept only now: canceled, nothing of the concept changed.)
-    const pickedLength = prompts.how === "fresh" ? again.length : undefined;
-    const refused = pickedLength === undefined ? null : await api.setLessonLength(c.id, pickedLength).then(() => null, (e: Error) => e.message);
-    const error = refused ?? (await rows.lessons.rebuild(c, again.focus.trim() || null, prompts.choice));
-    if (pickedLength !== undefined && !refused) rows.onChanged();
-    if (error) setAgain({ ...again, busy: false, error });
-    else close();
-  };
-  // An edited prompt: the focus box doesn't apply (the edit says what it is to be).
-  const buildEdited = async (choice: PromptChoice) => {
-    const error = await rows.lessons.rebuild(c, null, choice);
-    if (!error) close();
-    return error;
-  };
+/** What the panel says will happen, after the concept's name. */
+function buildWords(again: BuildAgain): string {
+  if (again.kind === "new") return "gets its lesson, built first, ahead of anything waiting. Start it when it's ready.";
+  if (again.kind === "refresher") return "gets a new lesson that goes back over it, built first, ahead of anything waiting.";
+  if (again.replacedAtOnce) return "gets a new lesson in place of this one, built first.";
+  return "gets a new lesson in place of this one, built first: this one stays until you start the new one, then it is thrown away (what you answered stays counted).";
+}
 
-  let whatHappens = "gets a new lesson in place of this one, built first: this one stays until you start the new one, then it is thrown away (what you answered stays counted).";
-  if (again.replacedAtOnce) whatHappens = "gets a new lesson in place of this one, built first.";
+/** Under a concept's row: a lesson asked for with options (RM1). */
+export function BuildPanel({ c, again, rows }: { c: ConceptView; again: BuildAgain; rows: RowTools }) {
+  const close = () => rows.buildAgain.setAgain(null);
+  const rebuild = again.kind === "again";
   return (
     <div
       className="break-down"
@@ -130,39 +116,17 @@ export function BuildAgainPanel({ c, again, rows }: { c: ConceptView; again: Bui
       }}
     >
       <p className="muted">
-        <strong>{c.title}</strong> {whatHappens}
+        <strong>{c.title}</strong> {buildWords(again)}
       </p>
-      <label className="field">
-        <span>What should it focus on? <em>optional</em></span>
-        <textarea
-          rows={2}
-          value={again.focus}
-          maxLength={1000}
-          placeholder={FOCUS_PLACEHOLDER}
-          // Opened from the row's menu: the keyboard goes where the next thing to do is.
-          autoFocus
-          onChange={(e) => setAgain({ ...again, focus: e.target.value })}
-        />
-      </label>
-      {/* (The same prompt as last time asks for the length it asked for then.) */}
-      {c.autoLength && prompts.how === "fresh" && <LengthChoice conceptId={c.id} chosen={c.lessonLength ?? null} auto={c.autoLength} disabled={again.busy ?? false} onPick={(length) => setAgain({ ...again, length })} />}
-      <PromptChoiceControl how={prompts.how} onPick={prompts.pick} same={prompts.same} what="lesson" learnerName={prompts.learnerName} />
-      {prompts.editing && (
-        <PromptEditorDialog
-          target={{ kind: "lesson", goal: rows.goal.slug, conceptId: c.id }}
-          about={`a new lesson for "${c.title}"`}
-          start={startFor(prompts.same)}
-          same={prompts.same}
-          onBuild={buildEdited}
-          onClose={() => prompts.setEditing(false)}
-        />
-      )}
-      {again.error && <p className="error-text" role="alert">{again.error}</p>}
-      <div className="actions">
-        <button type="button" className="btn secondary small" disabled={again.busy} onClick={() => void build()}>Build it again</button>
-        <ActionCost estimate={rows.estimate?.session} per="a lesson" />
-        <button type="button" className="btn ghost small" disabled={again.busy} onClick={close}>Cancel</button>
-      </div>
+      <BuildLessonForm
+        goal={rows.goal.slug}
+        concept={c}
+        rebuild={rebuild}
+        estimate={rows.estimate?.session}
+        onBuild={(focus, prompt) => (rebuild ? rows.lessons.rebuild(c, focus, prompt) : rows.lessons.queueFirst(c, focus))}
+        onLengthKept={rows.onChanged}
+        onClose={close}
+      />
     </div>
   );
 }
