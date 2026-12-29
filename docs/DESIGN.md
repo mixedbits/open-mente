@@ -257,7 +257,8 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D208 | 2026-12-28 | A research material can sit under one parent material, one level deep (RF5; adds to RS1) | Asked for: a parent material and a child material in a research space. `library_sources.parent_source_id` points to another active material in the same space, at most one level deep: triggers refuse a parent from another space, a material that is itself a child, a self-parent, or making a material with children into a child. `PUT /api/goals/:id/space/material/:sourceId/parent` takes `{ parentId }` (`null` unfiles), and `spaceMaterial` returns `parentSourceId` with parents followed by their children in the learner's order. The materials switcher indents children and gives each material a parent selector ("Top level" or an eligible top-level material); a material with children keeps its selector disabled. Deleting a parent leaves its children as top-level materials. Editing content, tutor sections and planning stay flat: the relationship only groups the materials for the learner. |
 | D209 | 2026-12-28 | The research tutor can write a Markdown document into a research space (RT10a–RT10c; adds to RS1 and D208) | Asked for: the learner can ask the research tutor to create a document explaining something, with headings and diagrams through FigureFactory, and it is added to the space, under the open material when it can be (a child of a top-level material, or a sibling when the open material is already a child). **How.** A separate writer call, requested only from the learner's own message (`document` in the tutor's reply, never triggered by document text, quotes or readings), writes bounded Markdown with the Markdown and FigureFactory rules; the gateway edits nothing existing and saves it as a new `library_sources` material (kind `text`, snapshot marked `tutor: true` (via paste)) so it is editable, quotable, searchable and usable by the tutor and planner like a pasted material. With a material open, a top-level open material is its parent; an open child gets it as a sibling under the same parent (the tree stays one level deep, D208); with none open it is top level. Markdown `figure` fences render through FigureFactory in the reader, and the writer's figures are checked as other tutor figures are. The turn shows "Writing the document…", gives a link to open it, and records its own usage purpose and estimate room; one document per turn, bounded by title/length/figure limits. **Why a separate call.** The tutor's reply is short JSON and streams; a full document needs its own output budget and prompt. **Not in it:** rewriting or replacing an existing material, web images, or nesting deeper than one level. |
 | D210 | 2026-12-28 | A phone link is made only after a warning about the network (T47; finding 4 of the security audit; adds to D78) | Finding 4 of [the audit](audits/2026-12-27-security-audit-deepseek-v4-1-flash-1214-tee.md), which D78 already accepted: the phone page travels over plain HTTP on the local network, so someone who can change traffic there could change the page's script and read the link's key. Decided with Joel: a warning only, not HTTPS (PH3 stays the stricter setting). Before any phone link is opened, the phone-link panel (`apps/web/src/PhoneLink.tsx`, `PhoneWarning`) says to make one only on a network the learner trusts, and why: the answers are encrypted, but the page and its script arrive over plain HTTP, so someone who can change traffic there could change the script, read the link's key, and see or change the answers; use a network you trust, like home Wi-Fi, not public or shared Wi-Fi. **Make the link** makes it; **Cancel** (focused first) makes none; no link request is sent until **Make the link** is pressed. Every way in uses this panel: **Answer on my phone**, **On my phone**, a worksheet, practice, homework and a lesson. The QR panel is as before. |
-| D211 | 2026-12-28 | A calendar of every class, with a date for each (CAL1–CAL5; planned; adds to §8.2 step 5 and D168; changes D115) | Asked for: a calendar that takes in all the classes, each with a date, so people can see what their schedule looks like; then, moving classes and adjusting a lesson's goals from the calendar, as one of the main reasons for it, and today's classes on Home. Dates exist today only for a goal's deadline, homework, exams and course rows that were given one; a lesson otherwise has hours and a place in the roadmap, and the study times say when the learner studies but not what. **How.** Code plans the classes still ahead into the study times, for all of a learner's active goals together, and works the dates out each time they are asked for; only a day the learner chose is stored (CAL3). A lesson's goals are changed through the roadmap changes there are (its mastery criteria and hours), with its length, shown first and with an undo CAL4 adds. **Turned down:** storing every planned date (out of date after one missed day), asking a model for the dates (code keeps the schedule, §2), and a calendar for each course (it couldn't show two courses wanting the same evening). Details in §13o |
+| D211 | 2026-12-28 | A calendar of every class, with a date for each (CAL1–CAL5; planned; adds to §8.2 step 5 and D168; changes D115) | Asked for: a calendar that takes in all the classes, each with a date, so people can see what their schedule looks like; then, moving classes and adjusting a lesson's goals from the calendar, as one of the main reasons for it, and today's classes on Home. Dates exist today only for a goal's deadline, homework, exams and course rows that were given one; a lesson otherwise has hours and a place in the roadmap, and the study times say when the learner studies but not what. **How.** A scheduling engine, in code, plans the classes still ahead into the study times, for all of a learner's active goals together, and works the dates out each time they are asked for; only a day the learner chose is stored (CAL3). A lesson's goals are changed through the roadmap changes there are (its mastery criteria and hours), with its length, shown first and with an undo CAL4 adds. **Turned down:** storing every planned date (out of date after one missed day), asking a model for the dates (code keeps the schedule, §2), and a calendar for each course (it couldn't show two courses wanting the same evening). Details in §13o |
+| D212 | 2026-12-28 | Lessons are built ahead for the days to come, by the schedule (BA1, BA2; planned; changes §8.4 and D21's switch; adds to D106) | Asked for: a scheduling engine, and building lessons ahead of time, "a separate goal, but related". Today only the next lesson of a course is prepared, in the day before a study time or as soon as a lesson ends, and the learner can queue five. The schedule (D211) says which lessons come when, so a build planner makes those of the next days in time. **Why.** Not speed, since a lesson takes a minute or two to write, but finding a failed build while there is time to try again, having lessons ready to read offline, and being able to look at the days to come. **Automatic within the budget**, with the window the learner's choice. **Turned down:** building whole courses ahead (a lesson is written for where the learner stands, so an early one goes stale, and it is paid for twice), asking for approval each week (the switch and the monthly budget are there already), and a model that decides the schedule (code keeps it, §2). Details in §13p |
 
 
 
@@ -2745,7 +2746,20 @@ Those two are main reasons for building it, not extras. A **class** here is one 
 A course's homework is both an assignment and an event (SC3), with nothing linking the two: it is shown once, by the
 assignment's date (the one the learner can edit), so CAL1 adds the link. Homework with no due date isn't on the calendar. Paused and finished goals show only what was studied. Research spaces have no classes.
 
-**How a class gets its date (CAL1).** Code only, no model and no cost:
+**The scheduling engine (CAL1).** One function that everything about time reads: the calendar, Today on Home, the
+reminders, preparing lessons, and building ahead (§13p). Code only: no model, no cost, and the same answer for the same input.
+
+- **In:** the study times, each goal's classes, hours, order and weekly hours, the dates given, the days the learner chose,
+  the time studied, how each lesson stands (in progress, proficient, locked), and the date, time and time zone.
+- **Out:** the dated classes, and what doesn't fit: which class misses which date, and by how much.
+- **Never broken:** the engine doesn't move a class off a day the learner chose, and plans no other class of a strict goal while it
+  would be locked. When a missed day pushes what a chosen class builds on past it, the class stays and is flagged as locked. **Aimed for, in this order:** the dates given, then
+  each goal's weekly hours.
+- **Ways to fix it** come with what doesn't fit, each worked out by running the engine again: more study time, less in a
+  lesson (CAL4), or moving a class (CAL3). The learner chooses; the engine applies none by itself.
+- **What if:** given a change (a class moved, a study time added), it says what else would move, and nothing is kept.
+
+How a class gets its date:
 
 1. The study times (`slots`) are laid out from today, in the learner's time zone, daylight saving included.
 2. A class is **still ahead** until its lesson is proficient. Each goal's are taken in the roadmap's order, each with
@@ -2753,13 +2767,15 @@ assignment's date (the one the learner can edit), so CAL1 adds the link. Homewor
    studied, and at least one study time. Left out: optional lessons, and those studied in another goal (they are on
    that goal's). A lesson broken down into a goal of its own (H2) is planned as that goal's classes, in the lesson's
    place and out of the parent's weekly hours, not as a second goal beside it.
-3. Each study time goes to the goal furthest behind its weekly hours; a tie goes to the goal with the nearest date.
-   A goal that has its hours for the week gets no more, so its pace is the one its fit uses, and a study time can
-   stay free. A class longer than one study time goes on into that goal's next ones and shows on each. No class is
+3. Dates come first: a goal whose classes would miss an exam, a due date or its deadline at its weekly hours gets study times
+   before the others, the nearest date first, and more than its weekly hours if they are free. Every other
+   study time goes to the goal furthest behind its weekly hours; a tie goes to the goal with the nearest date.
+   A goal with no date at risk gets no more than its hours for the week, so its pace is the one its fit uses, and a
+   study time can stay free. A class longer than one study time goes on into that goal's next ones and shows on each. No class is
    planned before its prerequisites are planned to end, in another goal too, except on a day the learner chose in a
    relaxed goal (CAL3). A lesson started or in progress comes first in its goal, as it does when studying.
-4. Planning runs forward from today; it does not reorder classes to meet a date. A class planned after an exam or due
-   date that covers it, or after its goal's deadline, is flagged. When the goals ask for more hours than the study
+4. Planning runs forward from today, and never changes a roadmap's order to meet a date. A class still planned after an
+   exam or due date that covers it, or after its goal's deadline, is flagged. When the goals ask for more hours than the study
    times hold, the dates run later and the calendar says so. Nothing is dropped or squeezed in.
 5. A big topic with no roadmap yet is shown after its prerequisites as "to be planned", with no study times. Maintenance
    goals and finished roadmaps refresh what was practiced longest ago: their refreshers have no dates and take no study
@@ -2786,7 +2802,7 @@ with the class.
   ahead, so it goes by the date of the study time it prepares for, not today's. The scheduler and the reminders know only the weekly
   study times today: they read chosen days too. Without all this, moving a class would change only a picture. A
   lesson already started stays the current one.
-- **What a move breaks is said before it is kept:** a class placed before one it builds on, or after an exam, due
+- **What a move does is shown before it is kept:** the other classes that would move, and what it breaks, a class placed before one it builds on, or after an exam, due
   date or deadline that needs it. The learner can go ahead. In a strict goal, a day before the planned end of what the
   class builds on is refused, since the lesson would still be locked. On the day it can still be locked, by a
   prerequisite not yet proficient or a checkpoint not passed: the calendar says so, and the roadmap's next lesson is offered.
@@ -2832,6 +2848,47 @@ CSV is read would tell them apart, and such a date is then the class's chosen da
 
 **Not in this:** importing or syncing an outside calendar (Google, Apple, `.ics`), dates read from a
 syllabus in PDF, new reminders, the phone.
+
+## 13p. Lessons built ahead (BA1, BA2, planned; D212)
+
+**Why.** A goal of its own, beside the calendar: the lessons of the days to come are ready before they are due.
+Writing one takes a minute or two, so the gain is in finding a failed build early, reading a lesson offline, and seeing what is coming.
+(Practice, and grading a written answer, still need the model.)
+
+**What is made when.** A lesson is written for where the learner stands, so the paid parts stay close to the day:
+
+| How far ahead | What | Cost |
+|---|---|---|
+| All of the roadmap | Dates, goals and lengths (§13o) | None |
+| The window the learner chose | The lessons, written and checked | A lesson each |
+| When it is reached | The practice, as now (D116) | As now |
+
+**The build planner (BA1).**
+
+- It takes the engine's classes inside the window, in every active goal of each learner, the soonest first, and has the
+  missing lessons built one at a time by the lesson queue, after anything the learner asked for.
+- **The window** is Usage's setting: off, the next class (today's preparing as it is, after a lesson ends and refreshers included, and
+  still the default), 3 days or a week. The two longer ones add to today's preparing and don't replace it, with about what a week costs. 3 days is the one suggested.
+- **The budget:** nothing is built ahead once the monthly budget is reached, and it is asked before each build (D21).
+- **More than one lesson a course** has to be kept ready. Built lessons wait on the shelf, as queued ones do (D106),
+  but the planner's don't take the learner's five places. A goal still has one current lesson.
+- **Still right on the day.** A queued lesson is never out of date, because the learner asked for it as it was. One built ahead
+  can be, and today's test (`isFresh`) can't tell: it compares with the roadmap's next concept, and counts neither
+  the lesson's goals nor results on the lessons before it. BA1 needs its own: the lesson's concept, goals and length,
+  and results on what it builds on since it was made. It is made again at most once, near its day. A class
+  moved keeps its lesson, also when it leaves the window.
+- **What can't be built ahead** waits, and says why: a big topic with no roadmap, a concept locked in a strict goal, and
+  readings not downloaded yet. The app fetches a course's links only when the learner asks (D151), and its PDFs are read in the open page,
+  so readings aren't fetched in the background: the class says "Readings not downloaded", with the button to do it.
+- **A failed build** is tried again after an hour, up to three times. The learner is told once, when the class is a day away or less and its lesson is missing.
+- **The computer has to be on.** Nothing is built while it sleeps; the planner catches up when the app runs again, the soonest
+  class first. A class whose lesson isn't ready is built on **Start**, as now.
+
+**On the calendar (BA2).** Each class says how its lesson stands: Ready, Being made, Failed (with **Try again**), Waiting (and on what), or
+nothing when it isn't due to be made yet. **Prepare my week** builds the next seven days' lessons at once, whatever the window is.
+It first lists them, with those that can't be made and why, the sites readings come from, and the cost; that click is the request that downloads the readings, with the app open.
+
+**Not in this:** practice made ahead, providers' cheaper batch prices, waking the computer.
 
 ## 14. Open questions
 
