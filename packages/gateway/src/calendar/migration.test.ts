@@ -49,8 +49,8 @@ describe("migration: course homework events link to their assignments (CAL1)", (
 
     // Put the database back to the schema just before this migration, as an upgraded app would find it.
     const raw = new DatabaseSync(path);
-    raw.exec("DROP INDEX external_events_by_assignment; ALTER TABLE external_events DROP COLUMN assignment_id;");
-    raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+    raw.exec("DROP INDEX external_events_by_assignment; ALTER TABLE external_events DROP COLUMN assignment_id; DROP TABLE chosen_class_days;");
+    raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 2}`);
     raw.close();
 
     store = new Store(path);
