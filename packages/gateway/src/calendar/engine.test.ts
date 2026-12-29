@@ -390,6 +390,37 @@ describe("the scheduling engine (CAL1)", () => {
     expect(plan.issues).toContainEqual(expect.objectContaining({ kind: "chosen_missed", conceptId: a, date: "2026-01-05" }));
   });
 
+  it("sends a chosen class that doesn't fit today into the goal's next study times, without calling it missed", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Two today", { weeklyHours: 2 });
+    const a = concept(g.id, "A", 0.4);
+    const b = concept(g.id, "B", 0.4);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [a]: { date: "2026-01-05" }, [b]: { date: "2026-01-05" } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days[0]!.date).toBe("2026-01-05");
+    expect(byId.get(b)!.days[0]!.date).toBe("2026-01-07"); // next study time, not missed
+    expect(byId.get(b)!.chosen).toEqual({ date: "2026-01-05" });
+    expect(plan.issues.some((i) => i.kind === "chosen_missed")).toBe(false);
+  });
+
+  it("treats a strict class's chosen day today after its study time passed as missed, not refused", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Strict today", { weeklyHours: 1, mode: "strict" });
+    const a = concept(g.id, "A", 1);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T19:00:00Z"),
+      chosen: { [a]: { date: "2026-01-05" } },
+    });
+    const cls = plan.classes.find((c) => c.conceptId === a)!;
+    expect(cls.days[0]!.date).toBe("2026-01-07");
+    expect(cls.chosen).toBeUndefined();
+    expect(plan.issues).toContainEqual(expect.objectContaining({ kind: "chosen_missed", conceptId: a, date: "2026-01-05" }));
+    expect(plan.issues.some((i) => i.kind === "chosen_refused")).toBe(false);
+  });
+
   it("shows a chosen class's kept day on its class, and says what a move breaks before it is kept", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
     const g = goal("Geometry", { weeklyHours: 2 });

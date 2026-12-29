@@ -114,7 +114,7 @@ describe("/api/calendar (CAL1)", () => {
     const b = store.addConcept(g.id, { title: "B", pack: "math", masteryCriteria: "b", estHours: 1 });
     store.addPrereq(a, b);
     const today = new Date().toISOString().slice(0, 10);
-    const firstSlot = nextDay(today, [1, 3, 5]);
+    const firstSlot = nextDay(addDays(today, 1), [1, 3, 5]);
     const res = await send("PUT", "/api/calendar/chosen", { conceptId: b, date: firstSlot });
     expect(res.status).toBe(409);
     expect(store.chosenDayForConcept(b)).toBeNull();
