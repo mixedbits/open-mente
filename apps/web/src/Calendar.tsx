@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import {
   LuBookOpen,
   LuCalendarClock,
@@ -18,7 +18,9 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import * as api from "./api.ts";
-import type { CalendarPlan, Goal, Slot } from "./api.ts";
+import type { CalendarClass, CalendarPlan, Goal, Slot } from "./api.ts";
+import { MoveDialog } from "./CalendarMove.tsx";
+import { RowMenu } from "./RowMenu.tsx";
 import {
   calendarEntries,
   calendarGoals,
@@ -34,6 +36,7 @@ import {
   shiftAnchor,
   todayInTimezone,
   WEEKDAYS,
+  weekdayOf,
   type CalendarEntry,
   type CalendarMode,
   type EntryKind,
@@ -83,11 +86,19 @@ function EntryButton({
   color,
   onOpenGoal,
   onEditStudyTimes,
+  onDragStartClass,
+  onDragEndClass,
+  onMoveClass,
+  onClearChosen,
 }: {
   entry: CalendarEntry;
   color: string | undefined;
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
   onEditStudyTimes: () => void;
+  onDragStartClass: (cls: CalendarClass) => void;
+  onDragEndClass: () => void;
+  onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
+  onClearChosen: (conceptId: string) => void;
 }) {
   const label = KIND_LABEL[entry.kind];
   const time = entryTime(entry);
@@ -101,52 +112,85 @@ function EntryButton({
     }
     onOpenGoal(goes.slug, goes.target);
   };
+  const canMove = entry.kind === "planned" && entry.class?.conceptId;
+  const cls = entry.class;
   const description = [
     label,
     entry.title,
     entry.goalStatement,
     formatDateLong(entry.date),
     time ? `at ${time}` : null,
+    cls?.chosen?.date === entry.date ? "chosen day" : null,
     entry.locked ? "still locked" : null,
     late ? `late ${late}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
   return (
-    <button
-      type="button"
-      className={`calendar-entry kind-${entry.kind}${entry.late.length ? " is-late" : ""}${entry.locked ? " is-locked" : ""}`}
+    <div
+      className={`calendar-entry-wrap${entry.late.length ? " is-late" : ""}`}
       style={{ "--goal-color": color ?? "var(--muted)" } as CSSProperties}
-      aria-label={description}
-      onClick={open}
     >
-      <span className="calendar-entry-head">
-        <span className="calendar-kind">
-          {KIND_ICON[entry.kind]}
-          {label}
+      <button
+        type="button"
+        className={`calendar-entry kind-${entry.kind}${entry.late.length ? " is-late" : ""}${entry.locked ? " is-locked" : ""}`}
+        aria-label={description}
+        draggable={!!canMove}
+        onDragStart={(e) => {
+          if (!canMove || !cls) return;
+          e.dataTransfer.setData("text/plain", cls.conceptId ?? "");
+          e.dataTransfer.effectAllowed = "move";
+          onDragStartClass(cls);
+        }}
+        onDragEnd={onDragEndClass}
+        onClick={open}
+      >
+        <span className="calendar-entry-head">
+          <span className="calendar-kind">
+            {KIND_ICON[entry.kind]}
+            {label}
+          </span>
+          {time && <span className="calendar-time">{time}</span>}
         </span>
-        {time && <span className="calendar-time">{time}</span>}
-      </span>
-      <span className="calendar-entry-title">{entry.title}</span>
-      {entry.goalStatement && (
-        <span className="calendar-entry-goal">
-          <span className="goal-dot" aria-hidden="true" />
-          {entry.goalStatement}
+        <span className="calendar-entry-title">{entry.title}</span>
+        {entry.goalStatement && (
+          <span className="calendar-entry-goal">
+            <span className="goal-dot" aria-hidden="true" />
+            {entry.goalStatement}
+          </span>
+        )}
+        {cls?.chosen?.date === entry.date && <span className="calendar-chosen">Chosen day</span>}
+        {entry.late.length > 0 && (
+          <span className="calendar-late">
+            <LuTriangleAlert aria-hidden="true" />
+            Late {late}
+          </span>
+        )}
+        {entry.locked && (
+          <span className="calendar-locked">
+            <LuCircleAlert aria-hidden="true" />
+            Locked: builds on what is not done yet
+          </span>
+        )}
+      </button>
+      {canMove && cls && (
+        <span className="calendar-entry-menu">
+          <RowMenu
+            label={`More for ${entry.title}`}
+            items={[
+              {
+                label: "Move to…",
+                hint: "Give this class a day of your own",
+                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? cls.days[0]?.date ?? entry.date, false),
+              },
+              ...(cls.chosen
+                ? [{ label: "Plan it for me", hint: "Let your study times plan this class again", onSelect: () => onClearChosen(cls.conceptId!) }]
+                : []),
+            ]}
+          />
         </span>
       )}
-      {entry.late.length > 0 && (
-        <span className="calendar-late">
-          <LuTriangleAlert aria-hidden="true" />
-          Late {late}
-        </span>
-      )}
-      {entry.locked && (
-        <span className="calendar-locked">
-          <LuCircleAlert aria-hidden="true" />
-          Locked: builds on what is not done yet
-        </span>
-      )}
-    </button>
+    </div>
   );
 }
 
@@ -155,11 +199,19 @@ function DayEntries({
   colors,
   onOpenGoal,
   onEditStudyTimes,
+  onDragStartClass,
+  onDragEndClass,
+  onMoveClass,
+  onClearChosen,
 }: {
   entries: readonly CalendarEntry[];
   colors: Map<string, string>;
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
   onEditStudyTimes: () => void;
+  onDragStartClass: (cls: CalendarClass) => void;
+  onDragEndClass: () => void;
+  onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
+  onClearChosen: (conceptId: string) => void;
 }) {
   return (
     <>
@@ -170,6 +222,10 @@ function DayEntries({
           color={e.goalSlug ? colors.get(e.goalSlug) : undefined}
           onOpenGoal={onOpenGoal}
           onEditStudyTimes={onEditStudyTimes}
+          onDragStartClass={onDragStartClass}
+          onDragEndClass={onDragEndClass}
+          onMoveClass={onMoveClass}
+          onClearChosen={onClearChosen}
         />
       ))}
     </>
@@ -202,6 +258,10 @@ export function Calendar({
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [move, setMove] = useState<{ cls: CalendarClass; date: string; autoPreview: boolean } | null>(null);
+  const [dragging, setDragging] = useState<CalendarClass | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const range = useMemo(() => calendarRange(effectiveMode, anchor), [effectiveMode, anchor]);
   useEffect(() => {
@@ -245,8 +305,46 @@ export function Calendar({
     });
 
   const shift = (direction: -1 | 1) => setAnchor((a) => shiftAnchor(effectiveMode, a, direction));
+  const hasStudyTime = (date: string) => slots.some((s) => s.weekday === weekdayOf(date));
+  const beginMove = (cls: CalendarClass, date: string, autoPreview: boolean) => {
+    setActionError(null);
+    setMove({ cls, date, autoPreview });
+  };
+  const clearChosen = async (conceptId: string) => {
+    setActionError(null);
+    try {
+      await api.clearChosenDay(conceptId);
+      setAttempt((n) => n + 1);
+    } catch (e) {
+      setActionError((e as Error).message);
+    }
+  };
+  const dropOn = (date: string) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!dragging) return;
+      e.preventDefault();
+      if (dragOver !== date) setDragOver(date);
+    },
+    onDragLeave: () => setDragOver((prev) => (prev === date ? null : prev)),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      const cls = dragging;
+      setDragging(null);
+      setDragOver(null);
+      if (cls && cls.conceptId) beginMove(cls, date, hasStudyTime(date));
+    },
+  });
 
-  const entryProps = { colors, onOpenGoal, onEditStudyTimes };
+  const entryProps = {
+    colors,
+    onOpenGoal,
+    onEditStudyTimes,
+    onDragStartClass: setDragging,
+    onDragEndClass: () => setDragging(null),
+    onMoveClass: beginMove,
+    onClearChosen: (conceptId: string) => void clearChosen(conceptId),
+  };
+  const chosenIssues = plan?.issues.filter((i) => (i.kind === "chosen_missed" || i.kind === "chosen_refused") && i.conceptId) ?? [];
 
   return (
     <section className="page calendar-page" aria-busy={loading}>
@@ -326,6 +424,18 @@ export function Calendar({
           <p>Some classes are still ahead beyond the days this calendar plans: add study time or lower a goal’s hours.</p>
         </div>
       )}
+      {chosenIssues.map((i) => (
+        <div key={`${i.kind}:${i.conceptId}`} className="calendar-notice" role="status">
+          <LuTriangleAlert aria-hidden="true" />
+          <p>
+            {i.kind === "chosen_missed"
+              ? `The chosen day for ${i.title} (${i.date}) passed without being studied; it is planned again by your study times.`
+              : `The chosen day for ${i.title} (${i.date}) was refused: it is before what this lesson builds on ends.`}{" "}
+            <button type="button" className="link" onClick={() => void clearChosen(i.conceptId!)}>Plan it for me</button>
+          </p>
+        </div>
+      ))}
+      {actionError && <p className="alert error" role="alert">{actionError}</p>}
       {error && (
         <p className="alert error" role="alert">
           {error}{" "}
@@ -360,9 +470,11 @@ export function Calendar({
                   <div
                     key={date}
                     role="gridcell"
+                    data-date={date}
                     aria-label={formatDateLong(date)}
                     aria-current={isToday ? "date" : undefined}
-                    className={`calendar-day${inMonth ? "" : " outside"}${isToday ? " today" : ""}`}
+                    className={`calendar-day${inMonth ? "" : " outside"}${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`}
+                    {...dropOn(date)}
                   >
                     <div className="calendar-day-head">
                       <span className="calendar-day-number">{dayNumber(date)}</span>
@@ -386,7 +498,7 @@ export function Calendar({
             const dayEntries = byDate.get(date) ?? [];
             const headingId = `calendar-week-${date}`;
             return (
-              <section key={date} className={`calendar-week-day${isToday ? " today" : ""}`} aria-labelledby={headingId} aria-current={isToday ? "date" : undefined}>
+              <section key={date} data-date={date} className={`calendar-week-day${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`} aria-labelledby={headingId} aria-current={isToday ? "date" : undefined} {...dropOn(date)}>
                 <h3 id={headingId} className="calendar-day-title">
                   <span>{formatDateShort(date)}</span>
                   {isToday && <span className="calendar-today-label">Today</span>}
@@ -408,7 +520,7 @@ export function Calendar({
               const isToday = date === today;
               const headingId = `calendar-list-${date}`;
               return (
-                <li key={date} className={`calendar-list-day${isToday ? " today" : ""}`}>
+                <li key={date} data-date={date} className={`calendar-list-day${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`} {...dropOn(date)}>
                   <h3 id={headingId} className="calendar-day-title">
                     <span>{formatDateLong(date)}</span>
                     {isToday && <span className="calendar-today-label">Today</span>}
@@ -424,6 +536,19 @@ export function Calendar({
 
       {plan && !allHidden && entries.length === 0 && (
         <p className="hint" role="status">Nothing on the calendar in these days.</p>
+      )}
+      {move && (
+        <MoveDialog
+          key={`${move.cls.conceptId}:${move.date}:${move.autoPreview}`}
+          cls={move.cls}
+          slots={slots}
+          timezone={timezone}
+          range={{ from: range.from, to: range.to }}
+          initialDate={move.date}
+          autoPreview={move.autoPreview}
+          onClose={() => setMove(null)}
+          onMoved={() => setAttempt((n) => n + 1)}
+        />
       )}
     </section>
   );

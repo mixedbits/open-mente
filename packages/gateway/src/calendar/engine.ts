@@ -53,6 +53,8 @@ export interface CalendarClass {
   late: ClassMiss[];
   /** A chosen day placed before what the class builds on (a relaxed goal): the lesson may still be locked. */
   locked?: boolean;
+  /** The day the learner chose for this class (CAL3), when it is today or later. */
+  chosen?: ChosenDay;
   /** For a studied class, the lesson's id. */
   sessionId?: string;
 }
@@ -82,7 +84,7 @@ export interface FixWay {
 }
 
 export interface CalendarIssue {
-  kind: "late_class" | "no_study_times" | "overcommitted" | "beyond_horizon" | "chosen_refused";
+  kind: "late_class" | "no_study_times" | "overcommitted" | "beyond_horizon" | "chosen_refused" | "chosen_missed";
   conceptId?: string;
   classId?: string;
   title?: string;
@@ -137,6 +139,21 @@ export interface CalendarOptions {
   changes?: CalendarChanges;
 }
 
+/** What a move would break (CAL3): before what the class builds on, after a date it is needed for, or refused in a strict goal. */
+export interface MoveBreak {
+  kind: "before_prerequisite" | "late" | "refused";
+  conceptId: string;
+  title: string;
+  goalId: string;
+  goalSlug: string;
+  goalStatement: string;
+  /** The date of the date given (exam, due date or deadline), for a late break. */
+  date?: string;
+  daysLate?: number;
+  neededFor?: ClassMiss;
+  message: string;
+}
+
 export interface CalendarPreview {
   plan: CalendarPlan;
   /** Classes whose days or length changed from the plan as things are now. */
@@ -151,6 +168,8 @@ export interface CalendarPreview {
     fromMinutes: number | null;
     toMinutes: number | null;
   }[];
+  /** What the move breaks for the class asked for: built on before it ends, needed before it is done, or refused. */
+  breaks: MoveBreak[];
 }
 
 /** A local wall-clock reader for one time zone, with daylight saving included. */
@@ -243,6 +262,8 @@ interface WorkingClass {
   chosen: ChosenDay | null;
   /** The day the learner chose as given, kept even when the choice is let go or refused. */
   originalChosen: ChosenDay | null;
+  /** The chosen day was let go because its day or time had passed, not refused for a strict prerequisite. */
+  chosenExpired?: boolean;
   matches: Constraint[];
   placeholderDate?: string;
 }
@@ -315,8 +336,13 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     if (day === null) chosenMap.delete(conceptId);
     else chosenMap.set(conceptId, day);
   }
-  // A chosen day that has passed with the class not studied is let go: the class is planned again.
-  for (const [conceptId, day] of chosenMap) if (day.date < today) chosenMap.delete(conceptId);
+  // A chosen day that has passed is let go (the class is planned again); it is reported once below if it was missed.
+  const pastChosen: { conceptId: string; day: ChosenDay }[] = [];
+  for (const [conceptId, day] of chosenMap) {
+    if (day.date >= today) continue;
+    pastChosen.push({ conceptId, day });
+    chosenMap.delete(conceptId);
+  }
 
   const hoursOverride = options.changes?.hours ?? {};
   const slots = (options.changes?.slots ?? learner.slots)
@@ -329,10 +355,14 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
   const goalsBySlug = new Map(goals.map((g) => [g.slug, g]));
   const conceptsByGoal = new Map<string, ConceptView[]>();
   const allConcepts = new Map<string, ConceptView>();
+  const goalOfConcept = new Map<string, Goal>();
   for (const g of goals) {
     const cs = store.concepts(g.id);
     conceptsByGoal.set(g.id, cs);
-    for (const c of cs) allConcepts.set(c.id, c);
+    for (const c of cs) {
+      allConcepts.set(c.id, c);
+      goalOfConcept.set(c.id, g);
+    }
   }
   const activeGoals = goals.filter((g) => g.status === "active" && !g.space);
   const activeGoalIds = new Set(activeGoals.map((g) => g.id));
@@ -375,6 +405,21 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     if (!cid) continue;
     studiedByConcept.set(cid, (studiedByConcept.get(cid) ?? 0) + sessionMinutes(r.started_at, r.ended_at, bp));
   }
+  // A chosen day that went by without its class being studied is let go and said to have been missed (CAL3).
+  const missedChosen: { conceptId: string; title: string; goal: Goal; date: string }[] = [];
+  const recordMissedChosen = (conceptId: string, date: string): void => {
+    const concept = allConcepts.get(conceptId);
+    const goal = goalOfConcept.get(conceptId);
+    if (!concept || !goal || goal.status !== "active" || goal.space || atLeastProficient(concept.status)) return;
+    if (missedChosen.some((m) => m.conceptId === conceptId && m.date === date)) return;
+    const studiedThen = studiedRows.some((r) => {
+      const bp = parseBlueprint(r.blueprint);
+      return bp?.focus?.conceptId === conceptId && clock.dateOf(new Date(r.started_at).getTime()) === date;
+    });
+    if (studiedThen) return;
+    missedChosen.push({ conceptId, title: concept.title, goal, date });
+  };
+  for (const past of pastChosen) recordMissedChosen(past.conceptId, past.day.date);
 
   // Assignments and given dates.
   const assignments = store.db.all<{ id: number; goal_id: string; concept_id: string | null; title: string; due: string | null }>(
@@ -745,9 +790,8 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       a.unit.root.id.localeCompare(b.unit.root.id) ||
       a.index - b.index,
   );
-  const allocateChosen = (unit: Unit, c: WorkingClass): void => {
+  const daySlotsFor = (c: WorkingClass, date: string): { start: string; minutes: number }[] => {
     const chosen = c.chosen!;
-    const date = chosen.date;
     const regular = slots.filter((s) => s.weekday === weekdayOf(date)).sort((a, b) => a.start.localeCompare(b.start));
     let daySlots: { start: string; minutes: number }[] = regular.map((s) => ({ start: s.start, minutes: s.minutes }));
     if (chosen.start) {
@@ -760,41 +804,60 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     } else if (!daySlots.length) {
       daySlots = [{ start: "09:00", minutes: chosen.minutes ?? Math.max(c.minutes, minSlotMinutes || 45) }];
     }
+    return daySlots;
+  };
+  const consume = (unit: Unit, c: WorkingClass, day: string, slot: { start: string; minutes: number }): boolean => {
+    if (c.remaining <= 0) return false;
+    const key = `${day}|${slot.start}`;
+    if (reservedSlots.has(key)) return false;
+    const startMs = clock.utcOf(day, slot.start).getTime();
+    if (startMs < nowMs) return false;
+    const take = Math.min(c.remaining, slot.minutes);
+    if (take <= 0) return false;
+    reservedSlots.add(key);
+    const local = clock.dayParts(startMs);
+    c.days.push({ date: local.date, start: local.start, minutes: take });
+    c.remaining -= take;
+    unit.usedByWeek.set(weekKey(local.date), (unit.usedByWeek.get(weekKey(local.date)) ?? 0) + take);
+    if (c.remaining <= 0) finishClass(c, startMs + take * 60_000);
+    return true;
+  };
+  // Phase 1: every chosen class first takes its own day's study times (or its chosen time and length on a day with none).
+  const placedOnChosenDay = new Map<WorkingClass, boolean>();
+  for (const candidate of chosenCandidates) {
+    const { unit, c } = candidate;
+    const date = c.chosen!.date;
     let placed = false;
-    const consume = (day: string, slot: { start: string; minutes: number }): void => {
-      if (c.remaining <= 0) return;
-      const key = `${day}|${slot.start}`;
-      if (reservedSlots.has(key)) return;
-      const startMs = clock.utcOf(day, slot.start).getTime();
-      if (startMs < nowMs) return;
-      const take = Math.min(c.remaining, slot.minutes);
-      if (take <= 0) return;
-      reservedSlots.add(key);
-      const local = clock.dayParts(startMs);
-      c.days.push({ date: local.date, start: local.start, minutes: take });
-      c.remaining -= take;
-      placed = true;
-      unit.usedByWeek.set(weekKey(local.date), (unit.usedByWeek.get(weekKey(local.date)) ?? 0) + take);
-      if (c.remaining <= 0) finishClass(c, startMs + take * 60_000);
-    };
-    for (const slot of daySlots) {
-      consume(date, slot);
+    for (const slot of daySlotsFor(c, date)) {
+      if (consume(unit, c, date, slot)) placed = true;
       if (c.remaining <= 0) break;
     }
-    if (c.remaining > 0) {
-      for (let offset = 1; offset < MAX_PLAN_DAYS && c.remaining > 0; offset++) {
-        const day = addDays(date, offset);
-        const dayRegular = slots.filter((s) => s.weekday === weekdayOf(day)).sort((a, b) => a.start.localeCompare(b.start));
-        for (const slot of dayRegular) {
-          consume(day, slot);
-          if (c.remaining <= 0) break;
-        }
+    placedOnChosenDay.set(c, placed);
+    if (!placed) {
+      // A day already past, or today with no study time left, is let go and said to have been missed.
+      const hasFutureToday = date === today && daySlotsFor(c, date).some((slot) => clock.utcOf(date, slot.start).getTime() >= nowMs);
+      if (date < today || (date === today && !hasFutureToday)) {
+        c.chosen = null;
+        c.chosenExpired = true;
+        recordMissedChosen(c.conceptId, date);
       }
     }
-    // Its chosen day (or chosen time today) has passed already: the choice is let go and the class is planned again.
-    if (!placed && date <= today) c.chosen = null;
-  };
-  for (const candidate of chosenCandidates) allocateChosen(candidate.unit, candidate.c);
+  }
+  // Phase 2: what didn't fit goes on into the goal's next study times, never taking another chosen class's own day slot.
+  for (const candidate of chosenCandidates) {
+    const { unit, c } = candidate;
+    if (!c.chosen || c.remaining <= 0) continue;
+    const date = c.chosen.date;
+    if (date < today) continue;
+    for (let offset = 1; offset < MAX_PLAN_DAYS && c.remaining > 0; offset++) {
+      const day = addDays(date, offset);
+      const dayRegular = slots.filter((s) => s.weekday === weekdayOf(day)).sort((a, b) => a.start.localeCompare(b.start));
+      for (const slot of dayRegular) {
+        consume(unit, c, day, slot);
+        if (c.remaining <= 0) break;
+      }
+    }
+  }
   // The roadmap goes on around a chosen class: a class after it never jumps ahead of its chosen day.
   for (const unit of units) {
     const earlierChosen: string[] = [];
@@ -838,14 +901,20 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
           const c = unit.classes[unit.next]!;
           if (c.kind !== "class") continue;
           let isChosenSlot = false;
-          if (c.chosen && c.chosen.date >= today && c.days.length === 0) {
+          const chosenDay = c.chosen;
+          if (chosenDay && chosenDay.date >= today && c.days.length === 0) {
             if (unit.root.mode === "strict") {
-              if (date < c.chosen.date) continue;
-              if (date === c.chosen.date) {
-                if (c.chosen.start && c.chosen.start !== slot.start) continue;
+              if (date < chosenDay.date) continue;
+              if (date === chosenDay.date) {
+                if (chosenDay.start && chosenDay.start !== slot.start) continue;
                 isChosenSlot = true;
               } else {
-                // The chosen day passed before the road to it was ready: in a strict goal the day is refused.
+                // The chosen day passed: let go if its time had passed, else in a strict goal the day is refused.
+                const hadUsable = daySlotsFor(c, chosenDay.date).some((s) => clock.utcOf(chosenDay.date, s.start).getTime() >= nowMs);
+                if (!hadUsable) {
+                  c.chosenExpired = true;
+                  recordMissedChosen(c.conceptId, chosenDay.date);
+                }
                 c.chosen = null;
               }
             } else {
@@ -1110,7 +1179,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         }
       }
       let locked: boolean | undefined;
-      if (c.originalChosen && c.originalChosen.date >= today) {
+      if (c.originalChosen && c.originalChosen.date >= today && !c.chosenExpired) {
         if (c.days.length) {
           const first = c.days[0]!;
           const firstStart = first.start ? clock.utcOf(first.date, first.start).getTime() : 0;
@@ -1164,8 +1233,22 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         days: c.days.map((d) => ({ date: d.date, start: d.start, minutes: d.minutes })),
         late,
         ...(locked ? { locked: true } : {}),
+        ...(c.chosen ? { chosen: c.chosen } : {}),
       });
     }
+  }
+
+  for (const m of missedChosen) {
+    issues.push({
+      kind: "chosen_missed",
+      conceptId: m.conceptId,
+      title: m.title,
+      goalId: m.goal.id,
+      goalSlug: m.goal.slug,
+      goalStatement: m.goal.statement,
+      date: m.date,
+      ways: [],
+    });
   }
 
   const pendingUnits = units.filter((u) => u.classes.slice(u.next).some((c) => c.kind === "class" && c.remaining > 0));
@@ -1234,7 +1317,43 @@ export function previewCalendar(store: Store, options: CalendarOptions = {}, cha
     }
   }
   moved.sort((a, b) => a.conceptId.localeCompare(b.conceptId));
-  return { plan, moved };
+  const breaks: MoveBreak[] = [];
+  const requested = Object.entries(changes.chosen ?? {})
+    .filter(([, day]) => day !== null)
+    .map(([conceptId]) => conceptId);
+  for (const conceptId of requested) {
+    const cls = plan.classes.find((c) => c.status === "planned" && c.conceptId === conceptId);
+    if (!cls) continue;
+    const base = { conceptId, title: cls.title, goalId: cls.goalId, goalSlug: cls.goalSlug, goalStatement: cls.goalStatement };
+    const refused = plan.issues.find((i) => i.kind === "chosen_refused" && i.conceptId === conceptId);
+    if (refused) {
+      breaks.push({
+        ...base,
+        kind: "refused",
+        ...(refused.date ? { date: refused.date } : {}),
+        message: "In a strict goal, that day is before what this lesson builds on ends, so it is refused.",
+      });
+    }
+    if (cls.locked) {
+      breaks.push({
+        ...base,
+        kind: "before_prerequisite",
+        message: "Placed before what it builds on ends: the lesson may still be locked on that day.",
+      });
+    }
+    for (const miss of cls.late) {
+      breaks.push({
+        ...base,
+        kind: "late",
+        date: miss.date,
+        daysLate: miss.daysLate,
+        neededFor: miss,
+        message: `After ${miss.title} (${miss.date}) by ${miss.daysLate} day${miss.daysLate === 1 ? "" : "s"}.`,
+      });
+    }
+  }
+  breaks.sort((a, b) => a.conceptId.localeCompare(b.conceptId) || a.kind.localeCompare(b.kind) || (a.date ?? "").localeCompare(b.date ?? ""));
+  return { plan, moved, breaks };
 }
 
 /** Whether a class has any day inside a local date range (inclusive). */

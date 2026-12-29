@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { documentInfo } from "../goal/document.ts";
 import { topicCandidates } from "../goal/fit.ts";
 import { packFor } from "../packs/registry.ts";
+import { localDateOf, chosenConceptForGoalOnDay } from "../session/chosen-day.ts";
 import { missedStudyTimes } from "../session/missed.ts";
 import { StateError, type ConceptView, type Goal, type Store } from "../state/store.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
@@ -83,8 +84,11 @@ export function goalSummary(store: Store, goalId: string, workspace: string) {
   const goal = store.getGoal(goalId);
   const concepts = store.concepts(goal.id);
   const slips = store.recentSlips(goal.id);
+  const chosenToday = chosenConceptForGoalOnDay(store, goal.id, localDateOf(store.learnerOf(goal.id), new Date()));
   return {
     goal,
+    /** A class the learner chose for today (CAL3): offered first, in place of the roadmap's next one. */
+    chosenToday: chosenToday ? { conceptId: chosenToday.id, title: chosenToday.title } : null,
     // `practice`: the concept's pack has verified practice (packs/registry.ts), so the UI needn't keep a list.
     // `onPaper`: it can be on a worksheet or homework, which a plugin's exercises can't.
     // `slips`: slips in the steps in its latest lessons (GI4), apart from its mix-ups (`openMisconceptions`).

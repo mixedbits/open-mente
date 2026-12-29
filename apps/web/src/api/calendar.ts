@@ -1,4 +1,4 @@
-import { call } from "./http.ts";
+import { call, send, sendAs } from "./http.ts";
 
 /** One day a class is on the calendar (CAL1/CAL2). */
 export interface CalendarDay {
@@ -18,6 +18,12 @@ export interface ClassMiss {
   daysLate: number;
 }
 
+export interface ChosenDay {
+  date: string;
+  start?: string | null;
+  minutes?: number | null;
+}
+
 export interface CalendarClass {
   kind: "class";
   id: string;
@@ -32,6 +38,7 @@ export interface CalendarClass {
   days: CalendarDay[];
   late: ClassMiss[];
   locked?: boolean;
+  chosen?: ChosenDay;
   sessionId?: string;
 }
 
@@ -57,7 +64,7 @@ export interface FixWay {
 }
 
 export interface CalendarIssue {
-  kind: "late_class" | "no_study_times" | "overcommitted" | "beyond_horizon" | "chosen_refused";
+  kind: "late_class" | "no_study_times" | "overcommitted" | "beyond_horizon" | "chosen_refused" | "chosen_missed";
   conceptId?: string;
   classId?: string;
   title?: string;
@@ -86,6 +93,47 @@ export interface CalendarRange {
   calendar: CalendarPlan;
 }
 
+export interface MoveBreak {
+  kind: "before_prerequisite" | "late" | "refused";
+  conceptId: string;
+  title: string;
+  goalId: string;
+  goalSlug: string;
+  goalStatement: string;
+  date?: string;
+  daysLate?: number;
+  neededFor?: ClassMiss;
+  message: string;
+}
+
+export interface CalendarPreview {
+  plan: CalendarPlan;
+  moved: {
+    conceptId: string;
+    title: string;
+    goalId: string;
+    goalSlug: string;
+    goalStatement: string;
+    from: CalendarDay[];
+    to: CalendarDay[];
+    fromMinutes: number | null;
+    toMinutes: number | null;
+  }[];
+  breaks: MoveBreak[];
+}
+
 /** The calendar between two local days (CAL1/CAL2): classes planned by code, studied classes and given dates. */
 export const getCalendar = (from: string, to: string) =>
   call<CalendarRange>(`/api/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+
+/** What moving a class (or another study-time change) would move and break, before it is kept (CAL3). */
+export const previewCalendar = (from: string, to: string, changes: { chosen?: Record<string, ChosenDay | null>; hours?: Record<string, number>; slots?: { weekday: number; start: string; minutes: number }[] }) =>
+  send<{ from: string; to: string; preview: CalendarPreview }>("POST", "/api/calendar/preview", { from, to, changes });
+
+/** Keep a class on a day of the learner's choosing (CAL3). */
+export const setChosenDay = (conceptId: string, day: ChosenDay) =>
+  send<{ ok: true; chosen: ChosenDay & { conceptId: string } }>("PUT", "/api/calendar/chosen", { conceptId, ...day });
+
+/** Let a class's chosen day go: it is planned again by the study times. */
+export const clearChosenDay = (conceptId: string) =>
+  sendAs<{ ok: true }>("DELETE", `/api/calendar/chosen/${encodeURIComponent(conceptId)}`, {});

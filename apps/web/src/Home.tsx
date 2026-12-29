@@ -32,6 +32,9 @@ export function folderMatch(goals: Listed[], filter: string) {
 /** The lesson a goal has to start or continue now, if any: its roadmap approved, and its next concept one to study here (not a big topic, nor one studied in another goal). */
 export function lessonOf(summary: api.GoalSummary): ConceptView | null {
   if (summary.plan?.status !== "approved") return null;
+  // A class moved to today is offered first on its day (CAL3).
+  const chosenToday = summary.chosenToday ? summary.concepts.find((c) => c.id === summary.chosenToday!.conceptId) : null;
+  if (chosenToday && !chosenToday.optional && !chosenToday.big && !chosenToday.subgoal && !chosenToday.sameAs && chosenToday.status !== "locked") return chosenToday;
   const next = upNext(summary.concepts.filter((c) => !c.optional));
   return next && !next.big && !next.subgoal && !next.sameAs ? next : null;
 }

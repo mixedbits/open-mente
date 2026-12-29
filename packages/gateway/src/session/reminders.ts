@@ -68,7 +68,7 @@ export class Reminders {
           // A session the learner chose to study ("Study") is what's coming, not the roadmap's next concept.
           const current = this.#store.currentSession(g.id);
           const prepared = current && (current.status === "ready" || current.status === "active") ? (current.blueprint as { chosen?: boolean; focus?: { title: string } | null }) : null;
-          const focus = prepared?.chosen ? (prepared.focus ?? null) : buildBlueprint(this.#store, g.id, now).focus;
+          const focus = prepared?.chosen ? (prepared.focus ?? null) : buildBlueprint(this.#store, g.id, new Date(slot.start)).focus;
           return focus ? [`${focus.title} (${g.statement})`] : [];
         });
         out.push({
