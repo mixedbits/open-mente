@@ -66,7 +66,7 @@ const FitBody = z.strictObject({ hours: z.number().positive().max(80).optional()
 
 const ApplyBody = z.strictObject({
   masteryCriteria: z.string().trim().min(5).max(500),
-  estHours: z.number().positive().max(80),
+  estHours: z.number().positive().max(80).nullable(),
   lessonLength: z.enum(LESSON_LENGTHS).nullable(),
   secondClass: z
     .strictObject({
@@ -254,7 +254,8 @@ function classTiming(store: Store, learner: Learner, goal: Goal, conceptId: stri
   const plan = planCalendar(store, { chosen: storedChosen(store, learner) });
   const pc = plan.classes.find((c) => c.status === "planned" && c.conceptId === conceptId);
   if (!pc) return null;
-  const neededFor = pc.neededFor ?? [];
+  const today = localToday(learner.timezone);
+  const neededFor = (pc.neededFor ?? []).filter((n) => n.date >= today);
   const earliest = neededFor.length ? neededFor.map((n) => n.date).sort()[0]! : null;
   const days = pc.days;
   const availableMinutes = days.filter((d) => earliest === null || d.date <= earliest).reduce((sum, d) => sum + d.minutes, 0);
@@ -332,7 +333,8 @@ async function handleClassRoute(deps: CalendarDeps, store: Store, req: IncomingM
       const config = await loadConfig(home);
       if (!config.models.primary || !chainFor(config, "tutor").length) throw new HttpError(409, "no_model", "Connect a model first.");
       const timing = classTiming(store, learner, goal, concept.id);
-      const targetHours = body.hours ?? Math.max(0.1, (timing?.availableMinutes ?? (concept.estHours ?? 1) * 60) / 60);
+      const available = timing?.availableMinutes;
+      const targetHours = body.hours ?? Math.max(0.1, (available && available > 0 ? available / 60 : (concept.estHours ?? 1)));
       const reply = await withUsage({ goalId: goal.id }, () => proposeClassFit({ streamer: deps.streamer!, config }, store, concept.id, targetHours));
       sendJson(res, 200, { proposal: reply.proposal, model: reply.model, targetHours: Math.round(targetHours * 10) / 10 });
       return;

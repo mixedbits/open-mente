@@ -58,7 +58,7 @@ export function CalendarClassDialog({
         if (!live) return;
         setDetails(r);
         setCriteria(r.class.masteryCriteria);
-        setHours(String(r.class.estHours ?? ""));
+        setHours(r.class.estHours === null ? "" : String(r.class.estHours));
         setLength(r.class.lessonLength ?? "");
       })
       .catch((e: Error) => live && setError(e.message));
@@ -78,9 +78,10 @@ export function CalendarClassDialog({
     setError(null);
     setNotice([]);
     try {
+      const hoursValue = hours.trim() === "" ? null : Number(hours);
       const r = await api.applyCalendarClass(conceptId, {
         masteryCriteria: criteria.trim(),
-        estHours: Number(hours),
+        estHours: hoursValue,
         lessonLength: (length || null) as "short" | "standard" | "long" | null,
       });
       setNotice(r.lines);
@@ -146,7 +147,11 @@ export function CalendarClassDialog({
   };
 
   const title = details ? `Class: ${details.class.title}` : "Class";
-  const unchanged = details ? criteria.trim() === details.class.masteryCriteria && Number(hours) === details.class.estHours && (length || null) === details.class.lessonLength : true;
+  const hoursValue = hours.trim() === "" ? null : Number(hours);
+  const hoursValid = hours.trim() === "" || (Number.isFinite(hoursValue!) && hoursValue! > 0 && hoursValue! <= 80);
+  const unchanged = details
+    ? criteria.trim() === details.class.masteryCriteria && (hoursValid ? hoursValue : NaN) === details.class.estHours && (length || null) === details.class.lessonLength
+    : true;
   const time = details?.time ?? null;
   const earliest = time?.neededFor.length ? time.neededFor[0]! : null;
   const timeHours = time && time.availableMinutes > 0 ? Math.round((time.availableMinutes / 60) * 10) / 10 : null;
@@ -210,7 +215,7 @@ export function CalendarClassDialog({
               <div className="calendar-class-row">
                 <label className="field">
                   <span>Hours it needs</span>
-                  <input type="number" min={0.1} max={80} step={0.1} value={hours} onChange={(e) => setHours(e.target.value)} />
+                  <input type="number" min={0.1} max={80} step={0.1} placeholder="Not set" value={hours} onChange={(e) => setHours(e.target.value)} />
                 </label>
                 <label className="field">
                   <span>Lesson length</span>
@@ -222,7 +227,7 @@ export function CalendarClassDialog({
                 </label>
               </div>
               <div className="actions">
-                <button type="button" className="btn" disabled={unchanged || busy !== null} onClick={() => void save()}>
+                <button type="button" className="btn" disabled={!hoursValid || unchanged || busy !== null} onClick={() => void save()}>
                   {busy === "saving" ? "Saving…" : "Save changes"}
                 </button>
                 <button type="button" className="btn secondary" disabled={!details.fit || busy !== null} onClick={() => void fit()} title={details.fit ? undefined : "Connect a model to fit goals automatically"}>

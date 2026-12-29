@@ -85,7 +85,8 @@ export async function proposeClassFit(deps: LlmDeps, store: Store, conceptId: st
 
 export interface ClassFitInput {
   masteryCriteria: string;
-  estHours: number;
+  /** null: its hours aren't set. */
+  estHours: number | null;
   lessonLength: LessonLength | null;
   /** A class left out, as a class of its own after this one. */
   secondClass?: { title: string; masteryCriteria: string; estHours: number } | null;
@@ -275,7 +276,7 @@ export function undoClassFit(store: Store, now: string, conceptId: string): { li
         op: "edit",
         concept: conceptId,
         ...(undo.previousMasteryCriteria !== current.mastery_criteria ? { masteryCriteria: undo.previousMasteryCriteria } : {}),
-        ...(undo.previousEstHours !== current.est_hours ? { estHours: undo.previousEstHours ?? 1 } : {}),
+        ...(undo.previousEstHours !== current.est_hours ? { estHours: undo.previousEstHours } : {}),
       });
     }
     if (removeAdded) changes.push({ op: "remove", concept: added!.id });
@@ -293,6 +294,7 @@ export function undoClassFit(store: Store, now: string, conceptId: string): { li
     }
     if (!changes.length) store.addJournal(goal.id, "plan", `Roadmap changed: ${lines.join("; ")}.`);
     discardLessonsForConcept(store, goal.id, conceptId);
+    if (removeAdded) discardLessonsForConcept(store, goal.id, added!.id);
     store.db.run("DELETE FROM calendar_class_undos WHERE concept_id = ?", conceptId);
   });
   return { lines, removedAdded: removeAdded, keptAdded };

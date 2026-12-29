@@ -68,10 +68,23 @@ describe("/api/calendar/class (CAL4)", () => {
   });
 
   it("shows what the class teaches, its hours and time, and asks the tutor to fit goals without keeping them", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const future = addDays(today, 7);
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'exam', 'Past quiz', ?, ?)", store.getGoal("learn-python").id, addDays(today, -2), JSON.stringify([varsId]));
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'exam', 'Midterm', ?, ?)", store.getGoal("learn-python").id, future, JSON.stringify([varsId]));
     const res = await get(`/api/calendar/class/${varsId}`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { class: { title: string; estHours: number; masteryCriteria: string }; time: { minutes: number; availableMinutes: number } | null; fit: { model: string } | null; undo: unknown };
+    const body = (await res.json()) as {
+      class: { title: string; estHours: number; masteryCriteria: string };
+      time: { minutes: number; availableMinutes: number; days: { date: string; minutes: number }[]; neededFor: { title: string; date: string }[] } | null;
+      fit: { model: string } | null;
+      undo: unknown;
+    };
     expect(body.class).toMatchObject({ title: "Variables", estHours: 3, masteryCriteria: "Use ints, strings and lists" });
+    // Time stops at the future exam; a passed date is left out.
+    expect(body.time?.neededFor.map((n) => n.title)).toEqual(["Midterm"]);
+    expect(body.time?.availableMinutes).toBe(body.time!.days.filter((d) => d.date <= future).reduce((sum, d) => sum + d.minutes, 0));
     expect(body.time?.availableMinutes).toBeGreaterThan(0);
     expect(body.fit?.model).toBeTruthy();
     expect(body.undo).toBeNull();

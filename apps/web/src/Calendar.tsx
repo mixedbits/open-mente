@@ -107,7 +107,7 @@ function EntryButton({
   const time = entryTime(entry);
   const late = lateText(entry);
   const open = () => {
-    if (entry.class?.conceptId) {
+    if (entry.kind === "planned" && entry.class?.conceptId) {
       onOpenClass(entry.class);
       return;
     }

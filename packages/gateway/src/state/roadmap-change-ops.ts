@@ -171,8 +171,9 @@ function editConcept(ctx: ChangeContext, change: ChangeOf<"edit">): void {
     said.push(`${q(title)}: mastering it now means: ${criteria}`);
   }
   if (change.estHours !== undefined && change.estHours !== was.est_hours) {
-    db.run("UPDATE concepts SET est_hours = ? WHERE id = ?", checkHours(ctx, change.estHours), id);
-    said.push(`${q(title)}: about ${hours(change.estHours)}${was.est_hours ? ` (was ${hours(was.est_hours)})` : ""}`);
+    const next = change.estHours === null ? null : checkHours(ctx, change.estHours);
+    db.run("UPDATE concepts SET est_hours = ? WHERE id = ?", next, id);
+    said.push(next === null ? `${q(title)}: its hours are not set` : `${q(title)}: about ${hours(next)}${was.est_hours ? ` (was ${hours(was.est_hours)})` : ""}`);
   }
   if (change.prereqs !== undefined) {
     setPrereqs(ctx, id, change.prereqs);

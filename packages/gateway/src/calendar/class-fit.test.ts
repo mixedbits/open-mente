@@ -8,6 +8,7 @@ import { DraftSchema } from "../planner/draft.ts";
 import { timeFit } from "../planner/timefit.ts";
 import { Store } from "../state/store.ts";
 import { applyClassFit, classUndo, conceptHasWork, discardLessonsForConcept, givenGoalFlag, oldLessonsCount, proposeClassFit, undoClassFit } from "./class-fit.ts";
+import { sessionView } from "../api/session-view.ts";
 
 let dir: string;
 let store: Store;
@@ -79,12 +80,36 @@ describe("fitting a lesson's goals to its time (CAL4)", () => {
     expect(store.lessonQueue().some((q) => q.conceptId === vars.id)).toBe(false);
     expect(classUndo(store, vars.id)?.addedConceptId).toBe(result.addedConceptId);
 
+    // An unstarted lesson made for the added class goes with it on undo.
+    const addedLesson = store.createSession(g.id, "h", { focus: { conceptId: result.addedConceptId!, title: "Lists and dictionaries", masteryCriteria: "Use lists and dictionaries" }, minutes: 45 });
+    store.updateSession(addedLesson, { status: "ready" });
+    store.db.run("INSERT INTO lesson_queue (id, kind, goal_id, concept_id, position, state, created_at) VALUES ('q2', 'lesson', ?, ?, 2, 'waiting', ?)", g.id, result.addedConceptId!, now);
     const undid = undoClassFit(store, now, vars.id);
     expect(undid.removedAdded).toBe(true);
+    expect(store.session(addedLesson).status).toBe("discarded");
+    expect(store.lessonQueue().some((q) => q.id === "q2")).toBe(false);
     const back = store.concepts(g.id);
     expect(back.map((c) => c.title)).toEqual(["Variables", "Functions", "Loops"]);
     expect(back.find((c) => c.id === vars.id)).toMatchObject({ masteryCriteria: "Use ints, strings and lists", estHours: 3, lessonLength: null });
     expect(classUndo(store, vars.id)).toBeNull();
+  });
+
+  it("undoes back to hours not set, and says when an old lesson's goals changed", () => {
+    const { g, vars } = approvedGoal();
+    store.db.run("UPDATE concepts SET est_hours = NULL WHERE id = ?", vars.id);
+    const session = store.createSession(g.id, "h", { focus: { conceptId: vars.id, title: "Variables", masteryCriteria: "Use ints, strings and lists" }, minutes: 45 });
+    store.updateSession(session, { status: "ready" });
+    expect(sessionView(store, store.session(session), true).goalsChanged).toBe(false);
+    applyClassFit(store, now, vars.id, { masteryCriteria: "Use ints, strings and lists", estHours: 1, lessonLength: null });
+    expect(store.concepts(g.id).find((c) => c.id === vars.id)!.estHours).toBe(1);
+    undoClassFit(store, now, vars.id);
+    expect(store.concepts(g.id).find((c) => c.id === vars.id)!.estHours).toBeNull();
+    // A lesson started or studied keeps its text; its goals changed since.
+    applyClassFit(store, now, vars.id, { masteryCriteria: "Use the basic variable types", estHours: 1, lessonLength: null });
+    expect(sessionView(store, store.session(session), true).goalsChanged).toBe(true);
+    undoClassFit(store, now, vars.id);
+    expect(store.concepts(g.id).find((c) => c.id === vars.id)).toMatchObject({ masteryCriteria: "Use ints, strings and lists", estHours: null });
+    expect(sessionView(store, store.session(session), true).goalsChanged).toBe(false);
   });
 
   it("keeps a class added by a fit when work has been done on it", () => {
@@ -135,7 +160,10 @@ describe("fitting a lesson's goals to its time (CAL4)", () => {
     const { g, vars, funcs } = approvedGoal();
     store.db.run("INSERT INTO lesson_queue (id, kind, goal_id, concept_id, position, state, created_at) VALUES ('q1', 'lesson', ?, ?, 1, 'waiting', ?)", g.id, vars.id, now);
     store.db.run("INSERT INTO lesson_queue (id, kind, goal_id, concept_id, position, state, created_at) VALUES ('q2', 'lesson', ?, ?, 2, 'waiting', ?)", g.id, funcs.id, now);
-    expect(discardLessonsForConcept(store, g.id, vars.id)).toBe(0);
+    const parked = store.createSession(g.id, "h", { focus: { conceptId: vars.id, title: "Variables", masteryCriteria: "Use ints, strings and lists" }, minutes: 45 }, true);
+    store.updateSession(parked, { status: "ready" });
+    expect(discardLessonsForConcept(store, g.id, vars.id)).toBe(1);
+    expect(store.session(parked).status).toBe("discarded");
     expect(store.lessonQueue().map((q) => q.conceptId)).toEqual([funcs.id]);
   });
 });

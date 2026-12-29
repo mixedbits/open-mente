@@ -194,7 +194,8 @@ export interface ClassFitProposal {
 
 export interface ClassFitApply {
   masteryCriteria: string;
-  estHours: number;
+  /** null: its hours aren't set. */
+  estHours: number | null;
   lessonLength: "short" | "standard" | "long" | null;
   secondClass?: { title: string; masteryCriteria: string; estHours: number } | null;
 }

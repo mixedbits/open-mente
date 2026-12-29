@@ -47,6 +47,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     const plan = planForToday();
     const today = todayInTimezone("UTC");
+    let addedTitle: string | null = null;
     let classDetails: CalendarClassDetails = {
       class: {
         conceptId: "ca",
@@ -86,13 +87,35 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
         });
       }
       if (action === "apply") {
-        const body = req.postDataJSON() as { masteryCriteria: string; estHours: number; lessonLength: "short" | "standard" | "long" | null; secondClass?: unknown };
+        const body = req.postDataJSON() as { masteryCriteria: string; estHours: number; lessonLength: "short" | "standard" | "long" | null; secondClass?: { title: string; masteryCriteria: string; estHours: number } | null };
         applied.push(body);
+        if (body.secondClass) {
+          addedTitle = body.secondClass.title;
+          plan.classes.push({
+            kind: "class",
+            id: "class:new",
+            conceptId: "cnew",
+            title: body.secondClass.title,
+            masteryCriteria: body.secondClass.masteryCriteria,
+            goalId: "ga",
+            goalSlug: "algebra",
+            goalStatement: "Algebra",
+            status: "planned",
+            minutes: 120,
+            days: [{ date: today, start: "19:00", minutes: 120 }],
+            late: [],
+          });
+        }
         classDetails = { ...classDetails, class: { ...classDetails.class, masteryCriteria: body.masteryCriteria, estHours: body.estHours, lessonLength: body.lessonLength }, undo: { previousMasteryCriteria: "Find eigenpairs", previousEstHours: 3, previousLessonLength: null, addedConceptId: null } };
         return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, lines: ["Roadmap changed"], addedConceptId: null, discarded: 1, goalSlug: "algebra" }) });
       }
       if (action === "undo") {
         undos++;
+        if (addedTitle) {
+          const at = plan.classes.findIndex((c) => c.title === addedTitle);
+          if (at >= 0) plan.classes.splice(at, 1);
+          addedTitle = null;
+        }
         classDetails = { ...classDetails, class: { ...classDetails.class, masteryCriteria: "Find eigenpairs", estHours: 3, lessonLength: null }, undo: null };
         return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, lines: ["Back"], removedAdded: false, keptAdded: false }) });
       }
@@ -157,6 +180,9 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toMatchObject({ slug: "algebra" });
     await page.getByRole("button", { name: /Homework due.*Problem set 1/ }).click();
     expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toEqual({ slug: "biology", target: { assignmentId: 1, conceptId: "cb" } });
+    // A studied class opens its goal at the concept (it has no planned time to fit).
+    await page.getByRole("button", { name: /Studied.*Cells/ }).click();
+    expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toEqual({ slug: "biology", target: { conceptId: "cb" } });
     await page.getByRole("button", { name: /Study time/ }).first().click();
     expect(await page.evaluate(() => (window as unknown as { __calendarStudy?: boolean }).__calendarStudy)).toBe(true);
   });
@@ -170,12 +196,30 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     expect(await dialog.innerText()).toContain("Find eigenvalues of 2×2 matrices");
     expect(await dialog.innerText()).toContain("3×3 matrices and applications");
     expect(await dialog.innerText()).toContain("Eigenvectors in depth");
+    // Cancel leaves everything as it was.
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(applied).toHaveLength(0);
+    await dialog.getByRole("button", { name: "Fit to this time" }).click();
+    await dialog.getByText("Before").waitFor();
     await dialog.getByRole("button", { name: "Keep these goals" }).click();
     await expect.poll(() => applied.length).toBe(1);
     expect(applied[0]).toMatchObject({ masteryCriteria: "Find eigenvalues of 2×2 matrices", estHours: 1, secondClass: { title: "Eigenvectors in depth", estHours: 2 } });
+    // The calendar reads again and shows the added second class.
+    await expect.poll(() => page.getByRole("button", { name: /Planned class.*Eigenvectors in depth/ }).count()).toBeGreaterThan(0);
     await dialog.getByRole("button", { name: "Undo last change" }).waitFor();
     await dialog.getByRole("button", { name: "Undo last change" }).click();
     await expect.poll(() => undos).toBe(1);
+    await expect.poll(() => page.getByRole("button", { name: /Planned class.*Eigenvectors in depth/ }).count()).toBe(0);
+
+    // Fit again, dropping what is left out instead of making a second class.
+    await dialog.getByRole("button", { name: "Fit to this time" }).click();
+    await dialog.getByText("Before").waitFor();
+    await dialog.getByRole("checkbox").uncheck();
+    await dialog.getByRole("button", { name: "Keep these goals" }).click();
+    await expect.poll(() => applied.length).toBe(2);
+    expect((applied[1] as { secondClass?: unknown }).secondClass).toBeNull();
+    await dialog.getByRole("button", { name: "Undo last change" }).click();
+    await expect.poll(() => undos).toBe(2);
     await dialog.getByRole("button", { name: "Close" }).click();
 
     // By hand: change the goals, hours and length; no model is called.
@@ -186,8 +230,8 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await dialog2.getByLabel("Hours it needs").fill("2");
     await dialog2.getByLabel("Lesson length").selectOption("short");
     await dialog2.getByRole("button", { name: "Save changes" }).click();
-    await expect.poll(() => applied.length).toBe(2);
-    expect(applied[1]).toEqual({ masteryCriteria: "Find eigenvalues of small matrices", estHours: 2, lessonLength: "short" });
+    await expect.poll(() => applied.length).toBe(3);
+    expect(applied[2]).toEqual({ masteryCriteria: "Find eigenvalues of small matrices", estHours: 2, lessonLength: "short" });
     await dialog2.getByRole("button", { name: "Close" }).click();
   });
 
