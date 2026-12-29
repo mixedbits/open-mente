@@ -306,25 +306,42 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   // Another lesson in place of this one (RM1): asked for in its dialog, and followed in a line over this one.
   const [askingNew, setAskingNew] = useState(false);
   const replacement = session && usable(session) ? replacementOf(queue, slug, session) : null;
+  // This lesson is itself a new one, opened and not started: the queue replaces it at once, and the page waits for the next.
+  const replacedAtOnce = session?.status === "ready" && !!queue?.items.some((i) => i.sessionId === session.id && i.rebuild);
+  /** What was asked for in place of a lesson replaced at once: asked for again, as it was, if it isn't built. */
+  const [askedInstead, setAskedInstead] = useState<{ concept: string; focus: string | null; prompt?: api.PromptChoice | undefined } | null>(null);
+  async function queueRebuild(concept: string, focus: string | null, prompt?: api.PromptChoice): Promise<string> {
+    // (A prompt chosen writes a lesson of its own, without the reading as its body.)
+    if (!prompt) await keepReadings(slug, concept);
+    const { item, ...view } = await api.rebuildLesson(slug, concept, focus, prompt);
+    queueChanged(view);
+    return item.id;
+  }
   /** Have it built through the queue (QL1). Returns why it was refused, or null. */
   async function rebuild(focus: string | null, prompt?: api.PromptChoice): Promise<string | null> {
     const concept = session?.blueprint.focus?.conceptId;
-    if (!session || !concept) return null;
+    if (!concept) return null;
     try {
-      // (A prompt chosen writes a lesson of its own, without the reading as its body.)
-      if (!prompt) await keepReadings(slug, concept);
-      const { item, ...view } = await api.rebuildLesson(slug, concept, focus, prompt);
-      // This lesson was itself a new one, opened and not started: the queue replaced it at once, so the page waits for the next.
-      const replaced = session.status === "ready" && !!queue?.items.some((i) => i.sessionId === session.id && i.rebuild);
-      queueChanged(view);
-      if (replaced) {
+      const id = await queueRebuild(concept, focus, prompt);
+      if (replacedAtOnce) {
         setSession(null);
-        setFollowed(item.id);
+        setAskedInstead({ concept, focus, prompt });
+        setFollowed(id);
       }
       return null;
     } catch (e) {
       return (e as Error).message;
     }
+  }
+  /** "Try again" on a page with no lesson: the one asked for in place of the last, else whatever the page was opened for. */
+  function tryAgain() {
+    if (!askedInstead) return void open();
+    const { concept, focus, prompt } = askedInstead;
+    setError(null);
+    queueRebuild(concept, focus, prompt).then(setFollowed, (e: Error) => {
+      setFollowed(null);
+      setError(e.message);
+    });
   }
 
   /**
@@ -336,6 +353,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     setError(null);
     setCancelled(false);
     setFollowed(null);
+    setAskedInstead(null);
     try {
       const [state, view] = await Promise.all([api.getSession(slug), api.getLessonQueue()]);
       const opening = lessonOpening(state, view, { slug, conceptId, context: context?.trim() || null, forNote: !!showNote });
@@ -479,8 +497,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
   const active = session?.status === "active";
   // The open tool is a panel docked beside the lesson (D88): the page makes room for the one that is shown.
   const tools = active && !summary;
-  // (One at a time: while a new one is on its way, the line over the lesson has what can be done with it.)
-  const newLesson = bp?.focus && !replacement ? () => setAskingNew(true) : undefined;
+  // (One at a time: while a new one is on its way, the line over the lesson has what can be done with it. One that
+  // failed can be asked for another way.)
+  const newLesson = bp?.focus && (!replacement || replacement.state === "failed") ? () => setAskingNew(true) : undefined;
   const notesShown = !!session && !!notebookId && notes.open;
   const panelOpen = (tools && (tutorOpen || graph.open || panels.sketchbookOpen)) || notesShown;
   const panel = useLessonPanel(panelOpen);
@@ -635,9 +654,9 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
     if (!usable(session) && fetching) return <BeingMadePanel title="Getting your lesson's reading" now={<span className="thinking">{fetching.replace(/…$/, "")}</span>} hint="Your lesson is set up around it once it is here." item={null} />;
     if (!usable(session) && fetchingFor) return <p className="muted thinking">Loading your lesson</p>;
     // Its lesson is in the queue (QL1): the page follows the item, and opens the lesson once it is built.
-    if (!usable(session) && building) return <LessonBeingBuilt status={building} progress={followedProgress} taking={preparing} cost={costs?.session} onRetry={() => void open()} />;
+    if (!usable(session) && building) return <LessonBeingBuilt status={building} progress={followedProgress} taking={preparing} cost={costs?.session} onRetry={tryAgain} />;
     if (!usable(session)) {
-      return preparingPanel({ preparing, cancelling, cancelled, prep, problem: error ?? session?.error ?? "Something went wrong.", cost: costs?.session, onCancel: () => void cancel(), onPrepare: () => void open() });
+      return preparingPanel({ preparing, cancelling, cancelled, prep, problem: error ?? session?.error ?? "Something went wrong.", cost: costs?.session, onCancel: () => void cancel(), onPrepare: tryAgain });
     }
     const current = session!;
     if (!active) {
@@ -764,7 +783,7 @@ export function Session({ slug, goalStatement, conceptId = null, conceptTitle = 
       )}
 
       {replacement && !summary && <NewLessonLine key={replacement.id} item={replacement} onStart={onStartQueued} />}
-      {askingNew && session && !summary && <NewLessonDialog slug={slug} session={session} estimate={costs?.session} onBuild={rebuild} onClose={() => setAskingNew(false)} />}
+      {askingNew && session && !summary && <NewLessonDialog slug={slug} session={session} replacedAtOnce={replacedAtOnce} estimate={costs?.session} onBuild={rebuild} onClose={() => setAskingNew(false)} />}
 
       {makingSheet && bp?.focus && (
         <WorksheetMaker slug={slug} concepts={[{ id: bp.focus.conceptId, title: bp.focus.title }]} stay preset={sheetOffer} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onQueued={onQueueChanged} />

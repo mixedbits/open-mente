@@ -103,7 +103,10 @@ describe.runIf(existsSync(CHROME))("Another lesson asked for in the lesson, in a
 
   it("offers to try again when it couldn't be built", async () => {
     await open();
-    await setQueue(item("failed"));
+    await setQueue(item("failed", { message: "The model stopped." }));
+    await page.getByText(/couldn't be built: The model stopped/).waitFor();
+    // It can be asked for another way too.
+    expect(await tool().count()).toBe(1);
     await page.getByRole("button", { name: "Try again" }).click();
     await page.getByText(/^New lesson:/).waitFor();
     expect(sent.map((s) => s.path)).toContain("/api/lesson-queue/q1/retry");
@@ -125,9 +128,33 @@ describe.runIf(existsSync(CHROME))("Another lesson asked for in the lesson, in a
     // It is the one on the page: not announced as another.
     expect(await page.getByText("Your new lesson is ready").count()).toBe(0);
     await page.getByRole("button", { name: "Make a different lesson…" }).click();
+    await page.getByText("This one is thrown away as soon as you ask for it.").waitFor();
+    await page.getByLabel(/What should it focus on/).fill("Tool calls");
     await page.getByRole("button", { name: "Build it again" }).click();
     await page.getByRole("button", { name: "Start", exact: true }).waitFor({ state: "detached" });
     await page.getByText("Building your lesson").first().waitFor();
+    // It failed: tried again, it is the lesson asked for here, not the one the page was opened for.
+    await setQueue(item("failed"));
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByText("Building your lesson").first().waitFor();
+    const ask = { goal: "agents", conceptId: "loops", context: "Tool calls", front: true, rebuild: true };
+    expect(asked()).toEqual([ask, ask]);
+  });
+
+  it("isn't closed by Escape while it is being asked for", async () => {
+    await open();
+    let answer = () => {};
+    const waits = new Promise<void>((resolve) => (answer = resolve));
+    await page.route((u) => u.pathname === "/api/lesson-queue", async (route) => {
+      if (route.request().method() === "POST") await waits;
+      await route.fallback();
+    });
+    refuse = true;
+    await tool().click();
+    await page.getByRole("button", { name: "Build it again" }).click();
+    await page.keyboard.press("Escape");
+    answer();
+    await page.getByRole("dialog").getByText("The queue is busy.").waitFor();
   });
 
   it("fits a phone's width", async () => {

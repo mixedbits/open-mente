@@ -18,10 +18,19 @@ export function replacementOf(queue: LessonQueueView | null, slug: string, sessi
   return queue?.items.find((i) => isLesson(i) && !!i.rebuild && i.goalSlug === slug && i.conceptId === conceptId && i.sessionId !== session.id) ?? null;
 }
 
+/** What the dialog says happens to the lesson on the page. */
+function whatHappens(session: SessionView, replacedAtOnce: boolean): string {
+  if (session.status === "active") return "Keep going here while it's built: this lesson is thrown away only when you start the new one, and what you answered stays counted.";
+  if (replacedAtOnce) return "This one is thrown away as soon as you ask for it.";
+  return "You can still start this one until you start the new one.";
+}
+
 /** The dialog it is asked for in: over the lesson, so the learner's place in it is kept. */
-export function NewLessonDialog({ slug, session, estimate, onBuild, onClose }: {
+export function NewLessonDialog({ slug, session, replacedAtOnce, estimate, onBuild, onClose }: {
   slug: string;
   session: SessionView;
+  /** The lesson on the page is a new one itself, not started: the queue throws it away at once. */
+  replacedAtOnce: boolean;
   estimate: Estimate | undefined;
   onBuild: (focus: string | null, prompt?: PromptChoice) => Promise<string | null>;
   onClose: () => void;
@@ -38,34 +47,46 @@ export function NewLessonDialog({ slug, session, estimate, onBuild, onClose }: {
       live = false;
     };
   }, [session.id]);
+  // Asked for, and not answered yet: Escape would close it as if nothing had been.
+  const [busy, setBusy] = useState(false);
+  const build = async (what: string | null, prompt?: PromptChoice) => {
+    setBusy(true);
+    const why = await onBuild(what, prompt);
+    setBusy(false);
+    return why;
+  };
   const focus = session.blueprint.focus;
   if (!focus) return null;
-  const underWay = session.status === "active";
   return (
-    <Modal title={underWay ? "New lesson" : "Make a different lesson"} keep onClose={onClose}>
+    <Modal title={session.status === "active" ? "New lesson" : "Make a different lesson"} keep busy={busy} onClose={onClose}>
       <p className="muted">
-        A new lesson on <strong>{focus.title}</strong>, in place of this one. {underWay ? "Keep going here while it's built: this lesson is thrown away only when you start the new one, and what you answered stays counted." : "You can still start this one until you start the new one."}
+        A new lesson on <strong>{focus.title}</strong>, in place of this one. {whatHappens(session, replacedAtOnce)}
       </p>
-      <BuildLessonForm goal={slug} concept={{ id: focus.conceptId, title: focus.title, lessonLength: length?.lessonLength, autoLength: length?.autoLength }} rebuild estimate={estimate} cancelLabel="Keep this lesson" onBuild={onBuild} onClose={onClose} />
+      <BuildLessonForm goal={slug} concept={{ id: focus.conceptId, title: focus.title, lessonLength: length?.lessonLength, autoLength: length?.autoLength }} rebuild estimate={estimate} cancelLabel="Keep this lesson" onBuild={build} onClose={onClose} />
     </Modal>
   );
 }
 
-/** Over the lesson while the one to replace it is on its way: how far it is, then Start, or Try again. */
+/** Over the lesson while the one to replace it is on its way: how far it is, then Open, or why it failed. */
 export function NewLessonLine({ item, onStart }: { item: QueueItem; onStart: (item: QueueItem) => void }) {
   const { queue, queueChanged } = useQueue();
   const [error, setError] = useState<string | null>(null);
-  const retry = () => {
+  const change = (view: Promise<LessonQueueView>) => {
     setError(null);
-    api.retryQueuedLesson(item.id).then(queueChanged, (e: Error) => setError(e.message));
+    view.then(queueChanged, (e: Error) => setError(e.message));
   };
   return (
     <div className="alert muted-alert new-lesson-line" role="status">
       {item.state === "ready" && <span>Your new lesson is ready. Starting it replaces this one.</span>}
-      {item.state === "failed" && <span>Your new lesson couldn't be built. This one is as it was.</span>}
+      {item.state === "failed" && <span>Your new lesson couldn't be built{item.message ? `: ${item.message}` : "."} This one is as it was.</span>}
       {(item.state === "waiting" || item.state === "building") && <span>New lesson: <QueueProgress {...itemProgress(queue!, item)} /></span>}
       {item.state === "ready" && <button type="button" className="btn small" onClick={() => onStart(item)}>Open the new lesson</button>}
-      {item.state === "failed" && <button type="button" className="btn secondary small" onClick={retry}>Try again</button>}
+      {item.state === "failed" && (
+        <span className="actions">
+          <button type="button" className="btn secondary small" onClick={() => change(api.retryQueuedLesson(item.id))}>Try again</button>
+          <button type="button" className="btn ghost small" onClick={() => change(api.unqueueLesson(item.id))}>Remove</button>
+        </span>
+      )}
       {error && <span className="error-text" role="alert">{error}</span>}
     </div>
   );
