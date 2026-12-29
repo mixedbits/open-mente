@@ -1693,4 +1693,14 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE snapshots ADD COLUMN tutor INTEGER NOT NULL DEFAULT 0;
   `,
+  // A course homework's event and its assignment are one calendar entry (CAL1, D211): linked from before, or by the same title.
+  `
+  ALTER TABLE external_events ADD COLUMN assignment_id INTEGER REFERENCES assignments(id) ON DELETE CASCADE;
+  UPDATE external_events SET assignment_id = (
+    SELECT a.id FROM assignments a
+     WHERE a.goal_id = external_events.goal_id AND a.from_course = 1 AND a.title = external_events.title
+     ORDER BY a.id LIMIT 1
+  ) WHERE kind = 'due';
+  CREATE INDEX external_events_by_assignment ON external_events (assignment_id);
+  `,
 ];

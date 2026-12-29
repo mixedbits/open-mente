@@ -50,6 +50,8 @@ describe("a course's homework, exams and dates (SC3)", () => {
 
     // The homework row: an assignment on the lesson before it, with its questions; its file with that lesson's.
     expect(listAssignments(store, goal.id)).toMatchObject([{ title: "Problem set 1", conceptId: ids.get("Logic"), due: day(2), questions: 2 }]);
+    // Its due event is linked to the assignment (CAL1), so the calendar shows it once.
+    expect(store.db.get<{ assignment_id: number | null }>("SELECT assignment_id FROM external_events WHERE goal_id = ? AND kind = 'due' AND title = 'Problem set 1'", goal.id)!.assignment_id).toBe(listAssignments(store, goal.id)[0]!.id);
     expect(listCourseResources(store, goal.id).filter((r) => r.conceptId === ids.get("Logic")).map((r) => r.address)).toEqual(["https://course.test/ps1.pdf"]);
 
     // The exam after Proofs splits Unit 2 there; that milestone's checkpoint covers every lesson since the start.
