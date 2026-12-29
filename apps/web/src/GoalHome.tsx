@@ -115,7 +115,8 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // Concepts that can be on a worksheet (D103): they have practice of their own.
   const sheetConcepts = hasTutor ? concepts.filter((c) => c.onPaper && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title })) : [];
   const progress = goalProgress(concepts);
-  const { next } = progress;
+  const chosenToday = summary.chosenToday ? concepts.find((c) => c.id === summary.chosenToday!.conceptId) : null;
+  const next = chosenToday && !chosenToday.optional && !chosenToday.big && !chosenToday.subgoal && !chosenToday.sameAs && chosenToday.status !== "locked" ? chosenToday : progress.next;
   // What was typed for one big topic isn't sent for the next.
   useEffect(() => {
     setTopicContext("");

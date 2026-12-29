@@ -1711,4 +1711,15 @@ export const MIGRATIONS: readonly string[] = [
   ) WHERE kind = 'due' AND assignment_id IS NULL;
   CREATE INDEX external_events_by_assignment ON external_events (assignment_id);
   `,
+  // A class's day of the learner's choosing (CAL3, D211): the scheduler lays it out there first; only this day is kept.
+  `
+  CREATE TABLE chosen_class_days (
+    concept_id TEXT PRIMARY KEY REFERENCES concepts(id) ON DELETE CASCADE,
+    date       TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    start      TEXT,
+    minutes    INTEGER CHECK (minutes IS NULL OR minutes BETWEEN 5 AND 720),
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX chosen_class_days_date ON chosen_class_days (date);
+  `,
 ];

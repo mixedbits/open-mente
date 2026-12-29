@@ -53,6 +53,8 @@ export interface CalendarClass {
   late: ClassMiss[];
   /** A chosen day placed before what the class builds on (a relaxed goal): the lesson may still be locked. */
   locked?: boolean;
+  /** The day the learner chose for this class (CAL3), when it is today or later. */
+  chosen?: ChosenDay;
   /** For a studied class, the lesson's id. */
   sessionId?: string;
 }
@@ -82,7 +84,7 @@ export interface FixWay {
 }
 
 export interface CalendarIssue {
-  kind: "late_class" | "no_study_times" | "overcommitted" | "beyond_horizon" | "chosen_refused";
+  kind: "late_class" | "no_study_times" | "overcommitted" | "beyond_horizon" | "chosen_refused" | "chosen_missed";
   conceptId?: string;
   classId?: string;
   title?: string;
@@ -137,6 +139,21 @@ export interface CalendarOptions {
   changes?: CalendarChanges;
 }
 
+/** What a move would break (CAL3): before what the class builds on, after a date it is needed for, or refused in a strict goal. */
+export interface MoveBreak {
+  kind: "before_prerequisite" | "late" | "refused";
+  conceptId: string;
+  title: string;
+  goalId: string;
+  goalSlug: string;
+  goalStatement: string;
+  /** The date of the date given (exam, due date or deadline), for a late break. */
+  date?: string;
+  daysLate?: number;
+  neededFor?: ClassMiss;
+  message: string;
+}
+
 export interface CalendarPreview {
   plan: CalendarPlan;
   /** Classes whose days or length changed from the plan as things are now. */
@@ -151,6 +168,8 @@ export interface CalendarPreview {
     fromMinutes: number | null;
     toMinutes: number | null;
   }[];
+  /** What the move breaks for the class asked for: built on before it ends, needed before it is done, or refused. */
+  breaks: MoveBreak[];
 }
 
 /** A local wall-clock reader for one time zone, with daylight saving included. */
@@ -315,8 +334,13 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     if (day === null) chosenMap.delete(conceptId);
     else chosenMap.set(conceptId, day);
   }
-  // A chosen day that has passed with the class not studied is let go: the class is planned again.
-  for (const [conceptId, day] of chosenMap) if (day.date < today) chosenMap.delete(conceptId);
+  // A chosen day that has passed is let go (the class is planned again); it is reported once below if it was missed.
+  const pastChosen: { conceptId: string; day: ChosenDay }[] = [];
+  for (const [conceptId, day] of chosenMap) {
+    if (day.date >= today) continue;
+    pastChosen.push({ conceptId, day });
+    chosenMap.delete(conceptId);
+  }
 
   const hoursOverride = options.changes?.hours ?? {};
   const slots = (options.changes?.slots ?? learner.slots)
@@ -329,10 +353,14 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
   const goalsBySlug = new Map(goals.map((g) => [g.slug, g]));
   const conceptsByGoal = new Map<string, ConceptView[]>();
   const allConcepts = new Map<string, ConceptView>();
+  const goalOfConcept = new Map<string, Goal>();
   for (const g of goals) {
     const cs = store.concepts(g.id);
     conceptsByGoal.set(g.id, cs);
-    for (const c of cs) allConcepts.set(c.id, c);
+    for (const c of cs) {
+      allConcepts.set(c.id, c);
+      goalOfConcept.set(c.id, g);
+    }
   }
   const activeGoals = goals.filter((g) => g.status === "active" && !g.space);
   const activeGoalIds = new Set(activeGoals.map((g) => g.id));
@@ -374,6 +402,19 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     const cid = bp?.focus?.conceptId;
     if (!cid) continue;
     studiedByConcept.set(cid, (studiedByConcept.get(cid) ?? 0) + sessionMinutes(r.started_at, r.ended_at, bp));
+  }
+  // A chosen day that went by without its class being studied is let go and said to have been missed (CAL3).
+  const missedChosen: { conceptId: string; title: string; goal: Goal; date: string }[] = [];
+  for (const past of pastChosen) {
+    const concept = allConcepts.get(past.conceptId);
+    const goal = goalOfConcept.get(past.conceptId);
+    if (!concept || !goal || goal.status !== "active" || goal.space || atLeastProficient(concept.status)) continue;
+    const studiedThen = studiedRows.some((r) => {
+      const bp = parseBlueprint(r.blueprint);
+      return bp?.focus?.conceptId === past.conceptId && clock.dateOf(new Date(r.started_at).getTime()) === past.day.date;
+    });
+    if (studiedThen) continue;
+    missedChosen.push({ conceptId: past.conceptId, title: concept.title, goal, date: past.day.date });
   }
 
   // Assignments and given dates.
@@ -1164,8 +1205,22 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         days: c.days.map((d) => ({ date: d.date, start: d.start, minutes: d.minutes })),
         late,
         ...(locked ? { locked: true } : {}),
+        ...(c.originalChosen && c.originalChosen.date >= today ? { chosen: c.originalChosen } : {}),
       });
     }
+  }
+
+  for (const m of missedChosen) {
+    issues.push({
+      kind: "chosen_missed",
+      conceptId: m.conceptId,
+      title: m.title,
+      goalId: m.goal.id,
+      goalSlug: m.goal.slug,
+      goalStatement: m.goal.statement,
+      date: m.date,
+      ways: [],
+    });
   }
 
   const pendingUnits = units.filter((u) => u.classes.slice(u.next).some((c) => c.kind === "class" && c.remaining > 0));
@@ -1234,7 +1289,43 @@ export function previewCalendar(store: Store, options: CalendarOptions = {}, cha
     }
   }
   moved.sort((a, b) => a.conceptId.localeCompare(b.conceptId));
-  return { plan, moved };
+  const breaks: MoveBreak[] = [];
+  const requested = Object.entries(changes.chosen ?? {})
+    .filter(([, day]) => day !== null)
+    .map(([conceptId]) => conceptId);
+  for (const conceptId of requested) {
+    const cls = plan.classes.find((c) => c.status === "planned" && c.conceptId === conceptId);
+    if (!cls) continue;
+    const base = { conceptId, title: cls.title, goalId: cls.goalId, goalSlug: cls.goalSlug, goalStatement: cls.goalStatement };
+    const refused = plan.issues.find((i) => i.kind === "chosen_refused" && i.conceptId === conceptId);
+    if (refused) {
+      breaks.push({
+        ...base,
+        kind: "refused",
+        ...(refused.date ? { date: refused.date } : {}),
+        message: "In a strict goal, that day is before what this lesson builds on ends, so it is refused.",
+      });
+    }
+    if (cls.locked) {
+      breaks.push({
+        ...base,
+        kind: "before_prerequisite",
+        message: "Placed before what it builds on ends: the lesson may still be locked on that day.",
+      });
+    }
+    for (const miss of cls.late) {
+      breaks.push({
+        ...base,
+        kind: "late",
+        date: miss.date,
+        daysLate: miss.daysLate,
+        neededFor: miss,
+        message: `After ${miss.title} (${miss.date}) by ${miss.daysLate} day${miss.daysLate === 1 ? "" : "s"}.`,
+      });
+    }
+  }
+  breaks.sort((a, b) => a.conceptId.localeCompare(b.conceptId) || a.kind.localeCompare(b.kind) || (a.date ?? "").localeCompare(b.date ?? ""));
+  return { plan, moved, breaks };
 }
 
 /** Whether a class has any day inside a local date range (inclusive). */

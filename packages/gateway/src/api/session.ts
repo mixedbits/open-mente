@@ -204,6 +204,7 @@ async function startLesson(ctx: SessionContext, ready: SessionRow): Promise<void
     s = store.updateSession(s.id, { status: "active", startedAt: true });
     // Built again (QL1): from now it is the lesson on its concept, and the one it replaces goes.
     const bp = s.blueprint as Blueprint;
+    if (bp.focus) store.clearChosenDay(bp.focus.conceptId); // a chosen day is fulfilled once its class is started
     if (bp.replaces && bp.focus) ctx.deps.lessonQueue?.rebuiltStarted(s.goalId, bp.focus.conceptId);
   }
   sendJson(ctx.res, 200, { session: sessionView(store, s, true) });

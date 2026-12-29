@@ -14,6 +14,14 @@ export interface Slot {
   minutes: number;
 }
 
+/** A class moved to a day of the learner's own (CAL3): the day, and a time and length when that day has no study time. */
+export interface ChosenClassDay {
+  conceptId: string;
+  date: string;
+  start: string | null;
+  minutes: number | null;
+}
+
 /** SQL for the id of the learner the app is showing (D99): pages that look across goals look across that learner's. */
 export const SHOWN_LEARNER = "(SELECT id FROM learners WHERE current = 1)";
 /** SQL for the ids of the concepts of the learner the app is showing. */

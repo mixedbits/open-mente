@@ -33,6 +33,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
   let page: Page;
   let url = "";
   const requested: string[] = [];
+  const moves: unknown[] = [];
 
   beforeAll(async () => {
     server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
@@ -41,6 +42,33 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     browser = await chromium.launch({ executablePath: CHROME });
     page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     const plan = planForToday();
+    await page.route("**/api/calendar/preview", async (route) => {
+      const body = route.request().postDataJSON() as { from: string; to: string };
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          from: body.from,
+          to: body.to,
+          preview: {
+            plan,
+            moved: [{ conceptId: "cb", title: "Cells", goalId: "gb", goalSlug: "biology", goalStatement: "Biology", from: [], to: [], fromMinutes: 45, toMinutes: 60 }],
+            breaks: [{ kind: "late", conceptId: "ca", title: "Eigenvalues", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", date: "2026-01-06", daysLate: 2, message: "After Midterm (2026-01-06) by 2 days." }],
+          },
+        }),
+      });
+    });
+    await page.route("**/api/calendar/chosen", async (route) => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON();
+        moves.push(body);
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, chosen: { conceptId: body.conceptId, ...body } }) });
+      }
+      return route.continue();
+    });
+    await page.route("**/api/calendar/chosen/*", async (route) => {
+      if (route.request().method() === "DELETE") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true }) });
+      return route.continue();
+    });
     await page.route("**/api/calendar?**", async (route) => {
       requested.push(new URL(route.request().url()).search);
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar: plan }) });
@@ -84,6 +112,33 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await page.locator(".calendar-list").waitFor();
     await page.getByRole("button", { name: "Month" }).click();
     await page.locator(".calendar-month").waitFor();
+  });
+
+  it("moves a class from its menu after showing what moves and breaks, and keeps it", async () => {
+    const tomorrow = addDays(todayInTimezone("UTC"), 1);
+    await page.getByRole("button", { name: "More for Eigenvalues" }).click();
+    await page.getByRole("menuitem", { name: /Move to…/ }).click();
+    const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
+    await dialog.waitFor();
+    await dialog.getByLabel("Day").fill(tomorrow);
+    await dialog.getByLabel("Start time").fill("10:00");
+    await dialog.getByLabel("Length (minutes)").fill("90");
+    await dialog.getByRole("button", { name: "See what changes" }).click();
+    await dialog.getByText("What this breaks").waitFor();
+    expect(await dialog.innerText()).toContain("Cells");
+    expect(await dialog.innerText()).toContain("After Midterm (2026-01-06) by 2 days.");
+    await dialog.getByRole("button", { name: "Move it here" }).click();
+    await expect.poll(() => moves.length).toBe(1);
+    expect(moves[0]).toEqual({ conceptId: "ca", date: tomorrow, start: "10:00", minutes: 90 });
+  });
+
+  it("starts a move by dragging a class onto another day", async () => {
+    const tomorrow = addDays(todayInTimezone("UTC"), 1);
+    await page.locator(".calendar-entry.kind-planned").first().dragTo(page.locator(`.calendar-day[data-date="${tomorrow}"]`));
+    const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
+    await dialog.waitFor();
+    expect(await dialog.innerText()).toContain("That day has no study time");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
   });
 
   it("uses the list on a narrow window", async () => {

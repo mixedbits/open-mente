@@ -17,6 +17,17 @@ describe("/api/calendar (CAL1)", () => {
   const get = (path: string) => fetch(`${base}${path}`, { headers: { "x-openmente-token": TEST_TOKEN } });
   const post = (path: string, body: unknown) =>
     fetch(`${base}${path}`, { method: "POST", headers: { "x-openmente-token": TEST_TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const send = (method: "PUT" | "DELETE", path: string, body: unknown = {}) =>
+    fetch(`${base}${path}`, { method, headers: { "x-openmente-token": TEST_TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+  const nextDay = (from: string, weekdays: number[]) => {
+    for (let i = 0; i < 10; i++) {
+      const d = addDays(from, i);
+      if (weekdays.includes(weekdayOf(d))) return d;
+    }
+    throw new Error("no such weekday");
+  };
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), "om-calendar-api-"));
@@ -56,9 +67,10 @@ describe("/api/calendar (CAL1)", () => {
     const { a } = setup();
     const res = await post("/api/calendar/preview", { from: "2020-01-01", to: "2099-12-31", changes: { hours: { [a]: 0.5 } } });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { preview: { plan: { classes: { conceptId: string; minutes: number | null }[] }; moved: { conceptId: string; fromMinutes: number | null; toMinutes: number | null }[] } };
+    const body = (await res.json()) as { preview: { plan: { classes: { conceptId: string; minutes: number | null }[] }; moved: { conceptId: string; fromMinutes: number | null; toMinutes: number | null }[]; breaks: unknown[] } };
     expect(body.preview.moved).toContainEqual(expect.objectContaining({ conceptId: a, fromMinutes: 150, toMinutes: 60 }));
     expect(body.preview.plan.classes.find((c) => c.conceptId === a)!.minutes).toBe(60);
+    expect(Array.isArray(body.preview.breaks)).toBe(true);
     // The stored plan is as it was.
     const after = await get("/api/calendar?from=2020-01-01&to=2099-12-31");
     const stored = (await after.json()) as { calendar: { classes: { conceptId: string; minutes: number | null }[] } };
@@ -70,5 +82,41 @@ describe("/api/calendar (CAL1)", () => {
     expect((await get("/api/calendar?from=2026-02-10&to=2026-02-01")).status).toBe(400);
     const bad = await post("/api/calendar/preview", { from: "2026-02-01", to: "2026-02-10", changes: {} });
     expect(bad.status).toBe(200); // no change is a valid (empty) what-if
+  });
+
+  it("keeps a class's chosen day, asks time and length on a day with no study time, and lets it go", async () => {
+    const { a } = setup();
+    const today = new Date().toISOString().slice(0, 10);
+    const slotDay = nextDay(today, [1, 3, 5]);
+    const put = await send("PUT", "/api/calendar/chosen", { conceptId: a, date: slotDay });
+    expect(put.status).toBe(200);
+    let body = (await (await get(`/api/calendar?from=${today}&to=${addDays(slotDay, 40)}`)).json()) as { calendar: { classes: { conceptId: string; chosen?: { date: string }; days: { date: string }[] }[] } };
+    expect(body.calendar.classes.find((c) => c.conceptId === a)!.chosen).toEqual({ date: slotDay });
+    expect(body.calendar.classes.find((c) => c.conceptId === a)!.days[0]!.date).toBe(slotDay);
+
+    // A day with no study time needs a start time and a length.
+    const freeDay = nextDay(today, [0, 2, 4, 6]);
+    expect((await send("PUT", "/api/calendar/chosen", { conceptId: a, date: freeDay })).status).toBe(400);
+    expect((await send("PUT", "/api/calendar/chosen", { conceptId: a, date: freeDay, start: "10:00" })).status).toBe(400);
+    expect((await send("PUT", "/api/calendar/chosen", { conceptId: a, date: freeDay, start: "10:00", minutes: 90 })).status).toBe(200);
+    body = (await (await get(`/api/calendar?from=${today}&to=${addDays(freeDay, 40)}`)).json()) as typeof body;
+    expect(body.calendar.classes.find((c) => c.conceptId === a)!.chosen).toEqual({ date: freeDay, start: "10:00", minutes: 90 });
+
+    // Plan it for me: the chosen day is let go.
+    expect((await send("DELETE", `/api/calendar/chosen/${a}`)).status).toBe(200);
+    body = (await (await get(`/api/calendar?from=${today}&to=${addDays(freeDay, 40)}`)).json()) as typeof body;
+    expect(body.calendar.classes.find((c) => c.conceptId === a)!.chosen).toBeUndefined();
+  });
+
+  it("refuses a strict goal's move before what the class builds on ends", async () => {
+    const g = store.createGoal({ kind: "competence", statement: "Strict", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
+    const a = store.addConcept(g.id, { title: "A", pack: "math", masteryCriteria: "a", estHours: 4 });
+    const b = store.addConcept(g.id, { title: "B", pack: "math", masteryCriteria: "b", estHours: 1 });
+    store.addPrereq(a, b);
+    const today = new Date().toISOString().slice(0, 10);
+    const firstSlot = nextDay(today, [1, 3, 5]);
+    const res = await send("PUT", "/api/calendar/chosen", { conceptId: b, date: firstSlot });
+    expect(res.status).toBe(409);
+    expect(store.chosenDayForConcept(b)).toBeNull();
   });
 });

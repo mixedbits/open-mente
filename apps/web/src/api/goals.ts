@@ -97,6 +97,8 @@ export const atLeastProficient = (status: ConceptView["status"]): boolean => sta
 
 export interface GoalSummary {
   goal: Goal;
+  /** A class the learner chose for today (CAL3): offered first, in place of the roadmap's next one. */
+  chosenToday?: { conceptId: string; title: string } | null;
   concepts: ConceptView[];
   dueCards: number;
   totalCards: number;

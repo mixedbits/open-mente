@@ -4,6 +4,7 @@ import { bandOf } from "../learner/band.ts";
 import { packFor } from "../packs/registry.ts";
 import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
 import { atLeastProficient } from "../state/mastery.ts";
+import { chosenDayFocus } from "./chosen-day.ts";
 
 /**
  * What the next study session covers — decided by code from the learner's state (DESIGN §8.4),
@@ -112,17 +113,21 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   // Nor are big topics (H3) that don't have one yet: they wait for "Plan this topic".
   // Nor concepts that are the same as one in another goal (D93): they are studied there.
   const concepts = all.filter((c) => !c.optional && !c.subgoal && !c.big && !c.sameAs);
+  // A class moved to today (or tomorrow, preparing a day ahead) is offered first on its day (CAL3). A lesson
+  // already started stays the current one; the opened session is not replaced while active.
+  const dayFocus = chosen || goal.kind === "maintenance" ? null : chosenDayFocus(store, goal, profile, now);
+  const selected = chosen ?? dayFocus;
   // Maintenance goals refresh the stalest concept; any goal with nothing left to learn does too.
   // When the roadmap's frontier is inside a sub-goal (a broken-down concept that's open), this goal has
   // nothing of its own to teach next: relaxed mode doesn't skip past it to something locked.
   const insideSubgoal = all.some((c) => (c.subgoal || c.big || c.sameAs) && !c.optional && (c.status === "ready" || c.status === "in_progress"));
   const open = concepts.some((c) => c.status === "ready" || c.status === "in_progress");
-  const frontier = chosen ? null : goal.kind === "maintenance" ? null : insideSubgoal && !open ? null : pickFocus(concepts, goal.mode);
-  const refresh = chosen
-    ? atLeastProficient(chosen.status)
+  const frontier = selected ? null : goal.kind === "maintenance" ? null : insideSubgoal && !open ? null : pickFocus(concepts, goal.mode);
+  const refresh = selected
+    ? atLeastProficient(selected.status)
     : // A refresher only once everything required is proficient or mastered, topics with their own roadmap included.
       concepts.length > 0 && (goal.kind === "maintenance" || all.filter((c) => !c.optional).every((c) => atLeastProficient(c.status)));
-  const focus = chosen ?? frontier ?? (refresh ? pickStale(store, concepts) : null);
+  const focus = selected ?? frontier ?? (refresh ? pickStale(store, concepts) : null);
   const slot = nextSlot(profile, now);
   const minutes = slot?.minutes ?? DEFAULT_MINUTES;
   // Reviews first (capped), then the new material; practice gets the largest share for math.

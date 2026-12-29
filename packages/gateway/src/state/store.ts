@@ -6,7 +6,7 @@ import { StateError } from "./errors.ts";
 import type { ConceptStatus, Grader, MasteryEstimate } from "./mastery.ts";
 import type { ConceptHistory, MixUpGroup, NextStep, ScoreWorking } from "./insight.ts";
 import { changeRoadmap, type RoadmapChange } from "./roadmap-change.ts";
-import type { CardView, ConceptInput, ConceptView, ExtensionView, Goal, GoalInput, GoalPatch, ItemRow, JournalEntry, Learner, MilestoneView, PlanView, Profile, QueueRow, QueueState, SessionRow, SessionStatus, SourceView, TargetLevel, WorksheetRow, WorksheetHeader } from "./store-types.ts";
+import type { CardView, ChosenClassDay, ConceptInput, ConceptView, ExtensionView, Goal, GoalInput, GoalPatch, ItemRow, JournalEntry, Learner, MilestoneView, PlanView, Profile, QueueRow, QueueState, SessionRow, SessionStatus, SourceView, TargetLevel, WorksheetRow, WorksheetHeader } from "./store-types.ts";
 import type { StoreContext } from "./store/context.ts";
 import type { ChosenPrompt } from "../models/chosen-prompt.ts";
 import * as learners from "./store/learners.ts";
@@ -25,6 +25,7 @@ import * as items from "./store/items.ts";
 import * as worksheets from "./store/worksheets.ts";
 import * as sessions from "./store/sessions.ts";
 import * as queue from "./store/queue.ts";
+import * as chosenDays from "./store/chosen-days.ts";
 
 export * from "./store-types.ts";
 
@@ -120,6 +121,32 @@ export class Store {
   /** Save the current learner's profile; the first save sets up the first learner. */
   saveProfile(p: Profile): Profile {
     return learners.saveProfile(this.#ctx, p);
+  }
+
+  // ---------- chosen class days (CAL3) ----------
+
+  /** One learner's chosen class days, soonest first. */
+  listChosenDays(learnerId: string): ChosenClassDay[] {
+    return chosenDays.listChosenDays(this.#ctx, learnerId);
+  }
+
+  chosenDayForConcept(conceptId: string): ChosenClassDay | null {
+    return chosenDays.chosenDayForConcept(this.#ctx, conceptId);
+  }
+
+  /** Keep a class's chosen day (the day, or a time and length for a day with no study time). */
+  setChosenDay(conceptId: string, day: { date: string; start?: string | null; minutes?: number | null }): ChosenClassDay {
+    return chosenDays.setChosenDay(this.#ctx, conceptId, day);
+  }
+
+  /** Let a class's chosen day go: it is planned again by the study times. Returns whether there was one. */
+  clearChosenDay(conceptId: string): boolean {
+    return chosenDays.clearChosenDay(this.#ctx, conceptId);
+  }
+
+  /** The concept of a goal that has a chosen day on this local date, if any. */
+  chosenConceptOn(goalId: string, date: string): string | null {
+    return chosenDays.chosenConceptOn(this.#ctx, goalId, date);
   }
 
   // ---------- goals ----------
