@@ -68,6 +68,7 @@ export function TodayBanner({
                     gatedBy: concept?.gatedBy ?? null,
                     currentSessionStatus: session?.status ?? null,
                     currentSessionConceptId: session?.blueprint.focus?.conceptId ?? null,
+                    parkedActiveConceptIds: (sessions.get(entry.goalSlug)?.parked ?? []).filter((p) => p.status === "active").map((p) => p.conceptId),
                     earlierPending,
                   });
             return (

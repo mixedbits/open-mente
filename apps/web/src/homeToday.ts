@@ -183,6 +183,8 @@ export function classAction(
     gatedBy?: string | null;
     currentSessionStatus?: string | null;
     currentSessionConceptId?: string | null;
+    /** Concepts with an active lesson set aside in the goal (parked): still continued. */
+    parkedActiveConceptIds?: readonly string[];
     earlierPending?: boolean;
   },
 ): ClassAction {
@@ -199,9 +201,10 @@ export function classAction(
           : "Master what it builds on first.";
     return { kind: "cannot", reason };
   }
-  const currentHere = info.currentSessionConceptId === entry.conceptId && (info.currentSessionStatus === "active" || info.currentSessionStatus === "ready");
+  const parkedHere = !!info.parkedActiveConceptIds?.includes(entry.conceptId);
+  const currentHere = parkedHere || (info.currentSessionConceptId === entry.conceptId && (info.currentSessionStatus === "active" || info.currentSessionStatus === "ready"));
   if (info.earlierPending && !currentHere) return { kind: "cannot", reason: "Finish or set aside the earlier class today first." };
-  const continuing = currentHere ? info.currentSessionStatus === "active" : info.conceptStatus === "in_progress";
+  const continuing = parkedHere ? true : currentHere ? info.currentSessionStatus === "active" : info.conceptStatus === "in_progress";
   return { kind: "start", label: continuing ? "Continue" : "Start" };
 }
 

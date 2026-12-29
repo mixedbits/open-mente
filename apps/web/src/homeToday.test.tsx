@@ -71,6 +71,7 @@ describe("Today on Home helpers (CAL5)", () => {
     expect(classAction(entry, { conceptStatus: "in_progress" })).toEqual({ kind: "start", label: "Continue" });
     expect(classAction(entry, { currentSessionStatus: "active", currentSessionConceptId: entry.conceptId })).toEqual({ kind: "start", label: "Continue" });
     expect(classAction(entry, { currentSessionStatus: "active", currentSessionConceptId: "other" })).toEqual({ kind: "start", label: "Start" });
+    expect(classAction(entry, { currentSessionConceptId: "other", parkedActiveConceptIds: [entry.conceptId!] })).toEqual({ kind: "start", label: "Continue" });
   });
 
   it("picks a card's lesson from an active or fresh ready session, else today's first class, else the roadmap's next", () => {
