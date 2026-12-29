@@ -257,6 +257,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D208 | 2026-12-28 | A research material can sit under one parent material, one level deep (RF5; adds to RS1) | Asked for: a parent material and a child material in a research space. `library_sources.parent_source_id` points to another active material in the same space, at most one level deep: triggers refuse a parent from another space, a material that is itself a child, a self-parent, or making a material with children into a child. `PUT /api/goals/:id/space/material/:sourceId/parent` takes `{ parentId }` (`null` unfiles), and `spaceMaterial` returns `parentSourceId` with parents followed by their children in the learner's order. The materials switcher indents children and gives each material a parent selector ("Top level" or an eligible top-level material); a material with children keeps its selector disabled. Deleting a parent leaves its children as top-level materials. Editing content, tutor sections and planning stay flat: the relationship only groups the materials for the learner. |
 | D209 | 2026-12-28 | The research tutor can write a Markdown document into a research space (RT10a–RT10c; adds to RS1 and D208) | Asked for: the learner can ask the research tutor to create a document explaining something, with headings and diagrams through FigureFactory, and it is added to the space, under the open material when it can be (a child of a top-level material, or a sibling when the open material is already a child). **How.** A separate writer call, requested only from the learner's own message (`document` in the tutor's reply, never triggered by document text, quotes or readings), writes bounded Markdown with the Markdown and FigureFactory rules; the gateway edits nothing existing and saves it as a new `library_sources` material (kind `text`, snapshot marked `tutor: true` (via paste)) so it is editable, quotable, searchable and usable by the tutor and planner like a pasted material. With a material open, a top-level open material is its parent; an open child gets it as a sibling under the same parent (the tree stays one level deep, D208); with none open it is top level. Markdown `figure` fences render through FigureFactory in the reader, and the writer's figures are checked as other tutor figures are. The turn shows "Writing the document…", gives a link to open it, and records its own usage purpose and estimate room; one document per turn, bounded by title/length/figure limits. **Why a separate call.** The tutor's reply is short JSON and streams; a full document needs its own output budget and prompt. **Not in it:** rewriting or replacing an existing material, web images, or nesting deeper than one level. |
 | D210 | 2026-12-28 | A phone link is made only after a warning about the network (T47; finding 4 of the security audit; adds to D78) | Finding 4 of [the audit](audits/2026-12-27-security-audit-deepseek-v4-1-flash-1214-tee.md), which D78 already accepted: the phone page travels over plain HTTP on the local network, so someone who can change traffic there could change the page's script and read the link's key. Decided with Joel: a warning only, not HTTPS (PH3 stays the stricter setting). Before any phone link is opened, the phone-link panel (`apps/web/src/PhoneLink.tsx`, `PhoneWarning`) says to make one only on a network the learner trusts, and why: the answers are encrypted, but the page and its script arrive over plain HTTP, so someone who can change traffic there could change the script, read the link's key, and see or change the answers; use a network you trust, like home Wi-Fi, not public or shared Wi-Fi. **Make the link** makes it; **Cancel** (focused first) makes none; no link request is sent until **Make the link** is pressed. Every way in uses this panel: **Answer on my phone**, **On my phone**, a worksheet, practice, homework and a lesson. The QR panel is as before. |
+| D211 | 2026-12-28 | A calendar of every class, with a date for each (CAL1, CAL2; planned; adds to §8.2 step 5 and D168) | Asked for: a calendar that takes in all the classes, each with a date, so people can see what their schedule looks like. Dates exist today only for a goal's deadline, homework, exams and course rows that were given one; a lesson otherwise has hours and a place in the roadmap, and the study times say when the learner studies but not what. **How.** Code plans the classes still ahead into the study times, for all of a learner's active goals together, and works the dates out each time they are asked for; none is stored. **Turned down:** storing every planned date (out of date after one missed day), asking a model for the dates (code keeps the schedule, §2), and a calendar for each course (it couldn't show two courses wanting the same evening). Details in §13o |
 
 
 
@@ -2723,6 +2724,60 @@ when available. A bookmark made on a selection in Text goes to its page in Pages
 requested passage takes priority.
 
 **Not in this:** automatically saving the last place, several bookmarks, the phone.
+
+## 13o. The calendar (CAL1, CAL2, planned; D211)
+
+**Why.** Asked for: a calendar with all the classes on it, each with a date, so a learner can see what
+their schedule looks like. A **class** here is one lesson of a roadmap, in a course or any other goal.
+
+**What is on it**, for the learner shown and all their active goals together, the existing ones too:
+
+| Entry | Its date | From |
+|---|---|---|
+| A class studied | The days it was studied | `sessions.started_at` |
+| A class still ahead | Planned by code | The rules below |
+| Homework | Its due date | `assignments.due` |
+| An exam, or a lesson with a date in the course's CSV | The date given | `external_events` (SC3) |
+| A goal's deadline | The date given | `goals.deadline` |
+
+A course's homework is both an assignment and an event (SC3), with nothing linking the two: it is shown once, by the
+assignment's date (the one the learner can edit), so CAL1 adds the link. Homework with no due date isn't on the calendar. Paused and finished goals show only what was studied. Research spaces have no classes.
+
+**How a class gets its date (CAL1).** Code only, no model and no cost:
+
+1. The study times (`slots`) are laid out from today, in the learner's time zone, daylight saving included.
+2. A class is **still ahead** until its lesson is proficient. Each goal's are taken in the roadmap's order, each with
+   its hours and the time for practice and reviews the time fit adds (`PRACTICE_OVERHEAD`), less the time already
+   studied, and at least one study time. Left out: optional lessons, and those studied in another goal (they are on
+   that goal's). A lesson broken down into a goal of its own (H2) is planned as that goal's classes, in the lesson's
+   place and out of the parent's weekly hours, not as a second goal beside it.
+3. Each study time goes to the goal furthest behind its weekly hours; a tie goes to the goal with the nearest date.
+   A goal that has its hours for the week gets no more, so its pace is the one its fit uses, and a study time can
+   stay free. A class longer than one study time goes on into that goal's next ones and shows on each. No class is
+   planned before its prerequisites are planned to end, in another goal too.
+4. Planning runs forward from today; it does not reorder classes to meet a date. A class planned after an exam or due
+   date that covers it, or after its goal's deadline, is flagged. When the goals ask for more hours than the study
+   times hold, the dates run later and the calendar says so. Nothing is dropped or squeezed in.
+5. A big topic with no roadmap yet is shown after its prerequisites as "to be planned", with no study times. Maintenance
+   goals and finished roadmaps refresh what was practiced longest ago: their refreshers have no dates and take no study
+   time in the plan.
+
+The dates are worked out when asked for, not stored: a missed day, a finished class, a changed study time or
+a new course moves the rest by itself. Planned dates look planned ("planned for", not "due"). With no
+study times, the calendar has only the dates given and links to where study times are set. A roadmap not yet
+approved has no classes.
+
+**The page (CAL2).** **Calendar** in the sidebar: a month, a week or a list, starting on today, with a
+choice of which goals to show. Each goal has a color and its name; the kinds of entry differ by icon and
+label too. The list is the one for narrow windows and screen readers. A click opens the class, the homework or the goal.
+Planned classes can run on for months, so the API takes a range of days.
+
+**To settle at CAL1:** a date on a lesson's row in a CSV is a due date today (SC3): its class is planned as any other, and
+flagged if it comes later. A course that meets on set days means "this class is on that day" instead; a choice when the
+CSV is read would tell them apart.
+
+**Not in this:** moving a class by hand, importing or syncing an outside calendar (Google, Apple, `.ics`), dates read from a
+syllabus in PDF, new reminders, the phone.
 
 ## 14. Open questions
 
