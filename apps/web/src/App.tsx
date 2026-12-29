@@ -22,6 +22,7 @@ export function App() {
   const loaded = useLoadedState();
   const openPage = useOpenPageState();
   const { setup, profile, learners, goals, progress, goal, view, setView, setLoadError } = loaded;
+  const { openTarget, setOpenTarget, profileBack, setProfileBack } = openPage;
   const lessonQueue = useLessonQueue(view === "loading");
   // Changing models pauses the queue: the lesson being built is built again with the new model once that is done.
   const changingModels = view === "models" || view === "connect";
@@ -53,6 +54,12 @@ export function App() {
   useEffect(() => {
     setStudyError(null);
   }, [view, goal?.goal.id]);
+
+  // A calendar target is for opening that page once: leaving the goal lets it go, and the profile's way back belongs to the page it came from.
+  useEffect(() => {
+    if (view !== "goal") setOpenTarget(null);
+    if (view !== "profile") setProfileBack(null);
+  }, [view, setOpenTarget, setProfileBack]);
 
   // How a lesson or a roadmap was made (PX1): shown over the page it was opened from, which stays as it is.
   const [howMade, setHowMade] = useState<MadeTarget | null>(null);
@@ -89,7 +96,10 @@ export function App() {
         onNewGoal={() => setView("goal-new")}
         onNewSpace={() => setView("space-new")}
         onModel={() => setView("models")}
-        onSettings={() => setView("profile")}
+        onSettings={() => {
+          setProfileBack(null);
+          setView("profile");
+        }}
         settings={isSettings(view)}
         onStanding={() => setView("standing")}
         onNotebooks={() => setView("notebooks")}

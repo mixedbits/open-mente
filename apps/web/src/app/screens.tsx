@@ -73,15 +73,35 @@ function connectScreen(app: AppState, actions: AppActions) {
 }
 
 function profileScreen(app: AppState, actions: AppActions) {
-  const { profile, setProfile, goal, setView } = app;
+  const { profile, setProfile, goal, setView, profileBack, setProfileBack, setGoals, setLearners } = app;
   return (
     <ProfileForm
       initial={profile}
       onSaved={(p) => {
         setProfile(p);
+        if (profileBack === "calendar") {
+          setProfileBack(null);
+          void Promise.all([api.listGoals(), api.listLearners()])
+            .then(([gs, ws]) => {
+              setGoals(gs);
+              setLearners(ws);
+            })
+            .catch(() => {});
+          setView("calendar");
+          return;
+        }
         void actions.load(goal?.goal.slug);
       }}
-      {...(onboarded(app) ? { onCancel: () => setView(pageBehind(app)) } : {})}
+      {...(profileBack === "calendar"
+        ? {
+            onCancel: () => {
+              setProfileBack(null);
+              setView("calendar");
+            },
+          }
+        : onboarded(app)
+          ? { onCancel: () => setView(pageBehind(app)) }
+          : {})}
     />
   );
 }
@@ -120,14 +140,18 @@ function homeScreen(app: AppState, actions: AppActions) {
 }
 
 function calendarScreen(app: AppState, actions: AppActions) {
-  const { learners, goals, profile, setView } = app;
+  const { learners, profile, goals, setView, setProfileBack } = app;
   return (
     <Calendar
       key={learners.find((l) => l.current)?.id ?? ""}
       goals={goals}
       slots={profile?.slots ?? []}
+      timezone={profile?.timezone ?? "UTC"}
       onOpenGoal={(slug, target) => void actions.openGoal(slug, target)}
-      onEditStudyTimes={() => setView("profile")}
+      onEditStudyTimes={() => {
+        setProfileBack("calendar");
+        setView("profile");
+      }}
     />
   );
 }

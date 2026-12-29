@@ -34,8 +34,20 @@ const localNoon = (date: string): Date => {
 };
 const dateOfLocal = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
-/** Today, YYYY-MM-DD in this computer's time zone (the learner's for the app's clock). */
+/** Today, YYYY-MM-DD in this computer's time zone. */
 export const todayLocal = (now: Date = new Date()): string => dateOfLocal(now);
+
+/** Today, YYYY-MM-DD in the learner's time zone (the one the scheduler plans in, CAL1/CAL2). */
+export function todayInTimezone(timezone: string | null | undefined, now: Date = new Date()): string {
+  if (!timezone) return todayLocal(now);
+  try {
+    const fmt = new Intl.DateTimeFormat("en-US", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+    const p = Object.fromEntries(fmt.formatToParts(now).map((x) => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}`;
+  } catch {
+    return todayLocal(now);
+  }
+}
 
 export function addDays(date: string, n: number): string {
   return new Date(parseUTC(date) + n * DAY_MS).toISOString().slice(0, 10);

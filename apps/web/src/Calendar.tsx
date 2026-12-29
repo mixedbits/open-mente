@@ -32,7 +32,7 @@ import {
   goalColors,
   KIND_LABEL,
   shiftAnchor,
-  todayLocal,
+  todayInTimezone,
   WEEKDAYS,
   type CalendarEntry,
   type CalendarMode,
@@ -179,12 +179,15 @@ function DayEntries({
 export function Calendar({
   goals,
   slots,
+  timezone,
   onOpenGoal,
   onEditStudyTimes,
   initialPlan = null,
 }: {
   goals: readonly Goal[];
   slots: readonly Slot[];
+  /** The learner's time zone (the one the scheduler and the API's local days use). */
+  timezone: string;
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
   onEditStudyTimes: () => void;
   /** A plan already read (tests, and a page shown with its state): the page still reads its range in effect. */
@@ -193,7 +196,7 @@ export function Calendar({
   const [mode, setMode] = useState<CalendarMode>("month");
   const narrow = useNarrow();
   const effectiveMode: CalendarMode = narrow ? "list" : mode;
-  const [anchor, setAnchor] = useState<string>(() => todayLocal());
+  const [anchor, setAnchor] = useState<string>(() => todayInTimezone(timezone));
   const [plan, setPlan] = useState<CalendarPlan | null>(initialPlan);
   const [loading, setLoading] = useState(!initialPlan);
   const [error, setError] = useState<string | null>(null);
@@ -227,7 +230,7 @@ export function Calendar({
   const colors = useMemo(() => goalColors(goals, plan), [goals, plan]);
   const entries = useMemo(() => calendarEntries(plan, slots, range, hidden), [plan, slots, range, hidden]);
   const byDate = useMemo(() => entriesByDate(entries), [entries]);
-  const today = todayLocal();
+  const today = todayInTimezone(timezone);
   const noStudy = plan?.issues.find((i) => i.kind === "no_study_times");
   const over = plan?.issues.find((i) => i.kind === "overcommitted");
   const beyond = plan?.issues.find((i) => i.kind === "beyond_horizon");
@@ -270,7 +273,7 @@ export function Calendar({
           <button type="button" className="btn secondary small calendar-arrow" aria-label={effectiveMode === "month" ? "Previous month" : effectiveMode === "week" ? "Previous week" : "Previous 30 days"} onClick={() => shift(-1)}>
             <LuChevronLeft aria-hidden="true" />
           </button>
-          <button type="button" className="btn secondary small" onClick={() => setAnchor(todayLocal())}>Today</button>
+          <button type="button" className="btn secondary small" onClick={() => setAnchor(todayInTimezone(timezone))}>Today</button>
           <button type="button" className="btn secondary small calendar-arrow" aria-label={effectiveMode === "month" ? "Next month" : effectiveMode === "week" ? "Next week" : "Next 30 days"} onClick={() => shift(1)}>
             <LuChevronRight aria-hidden="true" />
           </button>

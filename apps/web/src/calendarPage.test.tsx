@@ -13,7 +13,7 @@ import {
   entryTime,
   goalColors,
   shiftAnchor,
-  todayLocal,
+  todayInTimezone,
   weekdayOf,
 } from "./calendarPage.ts";
 
@@ -45,8 +45,14 @@ describe("calendar page helpers (CAL2)", () => {
     expect(shiftAnchor("list", "2026-01-14", 1)).toBe("2026-02-13");
   });
 
+  it("takes today from the learner's time zone, not the computer's", () => {
+    const at = new Date("2026-01-01T20:00:00.000Z"); // 05:00 on January 2 in Tokyo
+    expect(todayInTimezone("Asia/Tokyo", at)).toBe("2026-01-02");
+    expect(todayInTimezone("UTC", at)).toBe("2026-01-01");
+  });
+
   it("lists a class's days, studied classes, given dates and study times, filtered by goal", () => {
-    const today = todayLocal();
+    const today = todayInTimezone("UTC");
     const tomorrow = addDays(today, 1);
     const plan = samplePlan(today, tomorrow);
     const slots = [{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }];
@@ -64,7 +70,7 @@ describe("calendar page helpers (CAL2)", () => {
   });
 
   it("opens a class at its concept, homework at its assignment, events at their goal and study times at settings", () => {
-    const today = todayLocal();
+    const today = todayInTimezone("UTC");
     const plan = samplePlan(today, addDays(today, 1));
     const entries = calendarEntries(plan, [{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }], calendarRange("week", today));
     const byTitle = (title: string) => entryOpenTarget(entries.find((e) => e.title === title)!);
@@ -75,7 +81,7 @@ describe("calendar page helpers (CAL2)", () => {
   });
 
   it("gives each goal a color and its name, stable across filtering", () => {
-    const today = todayLocal();
+    const today = todayInTimezone("UTC");
     const plan = samplePlan(today, addDays(today, 1));
     const goals = sampleGoals();
     const options = calendarGoals(goals, plan);
@@ -137,13 +143,15 @@ function samplePlan(today: string, tomorrow: string): CalendarPlan {
 }
 
 describe("the Calendar page (CAL2)", () => {
-  it("shows a month starting on today, with goals, study times, labeled kinds and this week's midterm", () => {
-    const today = todayLocal();
+  it("shows a month starting on today in the learner's zone, with goals, study times, labeled kinds and this week's midterm", () => {
+    const timezone = "Asia/Tokyo";
+    const today = todayInTimezone(timezone);
     const plan = samplePlan(today, addDays(today, 1));
     const html = renderToStaticMarkup(
       <Calendar
         goals={sampleGoals()}
         slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
+        timezone={timezone}
         initialPlan={plan}
         onOpenGoal={() => {}}
         onEditStudyTimes={() => {}}
@@ -163,6 +171,6 @@ describe("the Calendar page (CAL2)", () => {
     expect(html).toContain("Study time");
     expect(html).toContain("Late after Midterm");
     expect(html).toContain("--goal-color");
-    expect(html).toContain("Today");
+    expect(html).toContain('<span class="calendar-today-label">Today</span>');
   });
 });
