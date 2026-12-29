@@ -388,6 +388,21 @@ describe("the scheduling engine (CAL1)", () => {
     expect(plan.issues.some((i) => i.kind === "beyond_horizon")).toBe(false);
   });
 
+  it("does not schedule a strict goal's later lesson while an earlier milestone waits on an unplanned sub-goal", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Topology", { weeklyHours: 2, mode: "strict" });
+    const b = concept(g.id, "Homotopy", 1);
+    const a = concept(g.id, "Fundamental group", 1);
+    store.createSubgoal(a, null); // its own roadmap isn't approved yet
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m1', ?, 'M1', 'Check M1', 0)", g.id);
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m2', ?, 'M2', 'Check M2', 1)", g.id);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m1', ?)", a);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m2', ?)", b);
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
+    expect(plan.classes.filter((c) => c.status === "planned")).toEqual([]);
+    expect(plan.classes).toContainEqual(expect.objectContaining({ conceptId: a, status: "to_plan" }));
+  });
+
   it("keeps the roadmap after a future chosen class from jumping ahead, in a goal and a sub-goal", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }, { weekday: 5, start: "18:00", minutes: 60 }]);
     const g = goal("Spanish", { weeklyHours: 3 });

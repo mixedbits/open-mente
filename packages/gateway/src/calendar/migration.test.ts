@@ -30,6 +30,8 @@ describe("migration: course homework events link to their assignments (CAL1)", (
     // A homework whose title is also the lesson's title still links to its assignment.
     const c3 = store.addConcept(g.id, { title: "Homework", pack: "general", masteryCriteria: "Explain homework", estHours: 1 });
     const a3 = addAssignment(store, g.id, { title: "Homework", due: "2026-02-15", conceptId: c3, material: "3. Three." });
+    // Homework with no due date has no event: it must not take the lesson's due event.
+    addAssignment(store, g.id, { title: "Homework", due: null, conceptId: c3, material: "4. Four." });
     store.db.run("UPDATE assignments SET from_course = 1");
     // The learner edited a2's due date before upgrading: the old event keeps the old date and still links by title and lesson.
     store.db.run("UPDATE assignments SET due = '2026-02-10' WHERE id = ?", a2.id);

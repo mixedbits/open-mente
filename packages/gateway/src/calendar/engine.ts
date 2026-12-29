@@ -449,12 +449,9 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       if (id === concept.id) return false;
       const c = allConcepts.get(id);
       if (!c) return false;
-      if (c.optional || atLeastProficient(c.status)) return false;
-      // A lesson with no roadmap yet (or a big topic with none) is a to-be-planned entry and never ends.
-      if (c.subgoal && !c.subgoal.planned) return false;
-      if (c.big && !(c.subgoal && c.subgoal.planned)) return false;
-      // Studied elsewhere (D93) or covered by another goal (D96) still finishes when that goal's lesson does.
-      return true;
+      // An optional lesson isn't planned; a big topic or a sub-goal without a roadmap is a placeholder that stops the
+      // roadmap there, so anything after it stays unplanned rather than holding forever.
+      return !c.optional && !atLeastProficient(c.status);
     });
   };
   /** The roadmap's order with strict checkpoints' gates too, so a gated lesson is planned after its milestone. */
