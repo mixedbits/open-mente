@@ -257,7 +257,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D208 | 2026-12-28 | A research material can sit under one parent material, one level deep (RF5; adds to RS1) | Asked for: a parent material and a child material in a research space. `library_sources.parent_source_id` points to another active material in the same space, at most one level deep: triggers refuse a parent from another space, a material that is itself a child, a self-parent, or making a material with children into a child. `PUT /api/goals/:id/space/material/:sourceId/parent` takes `{ parentId }` (`null` unfiles), and `spaceMaterial` returns `parentSourceId` with parents followed by their children in the learner's order. The materials switcher indents children and gives each material a parent selector ("Top level" or an eligible top-level material); a material with children keeps its selector disabled. Deleting a parent leaves its children as top-level materials. Editing content, tutor sections and planning stay flat: the relationship only groups the materials for the learner. |
 | D209 | 2026-12-28 | The research tutor can write a Markdown document into a research space (RT10a–RT10c; adds to RS1 and D208) | Asked for: the learner can ask the research tutor to create a document explaining something, with headings and diagrams through FigureFactory, and it is added to the space, under the open material when it can be (a child of a top-level material, or a sibling when the open material is already a child). **How.** A separate writer call, requested only from the learner's own message (`document` in the tutor's reply, never triggered by document text, quotes or readings), writes bounded Markdown with the Markdown and FigureFactory rules; the gateway edits nothing existing and saves it as a new `library_sources` material (kind `text`, snapshot marked `tutor: true` (via paste)) so it is editable, quotable, searchable and usable by the tutor and planner like a pasted material. With a material open, a top-level open material is its parent; an open child gets it as a sibling under the same parent (the tree stays one level deep, D208); with none open it is top level. Markdown `figure` fences render through FigureFactory in the reader, and the writer's figures are checked as other tutor figures are. The turn shows "Writing the document…", gives a link to open it, and records its own usage purpose and estimate room; one document per turn, bounded by title/length/figure limits. **Why a separate call.** The tutor's reply is short JSON and streams; a full document needs its own output budget and prompt. **Not in it:** rewriting or replacing an existing material, web images, or nesting deeper than one level. |
 | D210 | 2026-12-28 | A phone link is made only after a warning about the network (T47; finding 4 of the security audit; adds to D78) | Finding 4 of [the audit](audits/2026-12-27-security-audit-deepseek-v4-1-flash-1214-tee.md), which D78 already accepted: the phone page travels over plain HTTP on the local network, so someone who can change traffic there could change the page's script and read the link's key. Decided with Joel: a warning only, not HTTPS (PH3 stays the stricter setting). Before any phone link is opened, the phone-link panel (`apps/web/src/PhoneLink.tsx`, `PhoneWarning`) says to make one only on a network the learner trusts, and why: the answers are encrypted, but the page and its script arrive over plain HTTP, so someone who can change traffic there could change the script, read the link's key, and see or change the answers; use a network you trust, like home Wi-Fi, not public or shared Wi-Fi. **Make the link** makes it; **Cancel** (focused first) makes none; no link request is sent until **Make the link** is pressed. Every way in uses this panel: **Answer on my phone**, **On my phone**, a worksheet, practice, homework and a lesson. The QR panel is as before. |
-| D211 | 2026-12-28 | A calendar of every class, with a date for each (CAL1–CAL5; planned; adds to §8.2 step 5 and D168; changes D115) | Asked for: a calendar that takes in all the classes, each with a date, so people can see what their schedule looks like; then, moving classes and adjusting a lesson's goals from the calendar, as one of the main reasons for it, and today's classes on Home. Dates exist today only for a goal's deadline, homework, exams and course rows that were given one; a lesson otherwise has hours and a place in the roadmap, and the study times say when the learner studies but not what. **How.** Code plans the classes still ahead into the study times, for all of a learner's active goals together, and works the dates out each time they are asked for; only a day the learner chose is stored (CAL3). A lesson's goals are changed through the roadmap changes there are (its mastery criteria, hours and length), proposed first and undone the same way (CAL4). **Turned down:** storing every planned date (out of date after one missed day), asking a model for the dates (code keeps the schedule, §2), and a calendar for each course (it couldn't show two courses wanting the same evening). Details in §13o |
+| D211 | 2026-12-28 | A calendar of every class, with a date for each (CAL1–CAL5; planned; adds to §8.2 step 5 and D168; changes D115) | Asked for: a calendar that takes in all the classes, each with a date, so people can see what their schedule looks like; then, moving classes and adjusting a lesson's goals from the calendar, as one of the main reasons for it, and today's classes on Home. Dates exist today only for a goal's deadline, homework, exams and course rows that were given one; a lesson otherwise has hours and a place in the roadmap, and the study times say when the learner studies but not what. **How.** Code plans the classes still ahead into the study times, for all of a learner's active goals together, and works the dates out each time they are asked for; only a day the learner chose is stored (CAL3). A lesson's goals are changed through the roadmap changes there are (its mastery criteria and hours), with its length, shown first and with an undo CAL4 adds. **Turned down:** storing every planned date (out of date after one missed day), asking a model for the dates (code keeps the schedule, §2), and a calendar for each course (it couldn't show two courses wanting the same evening). Details in §13o |
 
 
 
@@ -2756,7 +2756,8 @@ assignment's date (the one the learner can edit), so CAL1 adds the link. Homewor
 3. Each study time goes to the goal furthest behind its weekly hours; a tie goes to the goal with the nearest date.
    A goal that has its hours for the week gets no more, so its pace is the one its fit uses, and a study time can
    stay free. A class longer than one study time goes on into that goal's next ones and shows on each. No class is
-   planned before its prerequisites are planned to end, in another goal too.
+   planned before its prerequisites are planned to end, in another goal too, except on a day the learner chose in a
+   relaxed goal (CAL3). A lesson started or in progress comes first in its goal, as it does when studying.
 4. Planning runs forward from today; it does not reorder classes to meet a date. A class planned after an exam or due
    date that covers it, or after its goal's deadline, is flagged. When the goals ask for more hours than the study
    times hold, the dates run later and the calendar says so. Nothing is dropped or squeezed in.
@@ -2778,20 +2779,23 @@ Planned classes can run on for months, so the API takes a range of days.
 with the class.
 
 - **The rest are planned around it.** Classes with a chosen day are laid out first and take that day's study times;
-  on a day with none, the class gets the length of a usual study time. Its time counts toward its goal's weekly
+  on a day with none, moving it asks for a time and a length. Its time counts toward its goal's weekly
   hours. What doesn't fit on the day goes on into the goal's next study times.
 - **It counts on the day.** On its day the class is the one prepared ahead, offered first and named in the reminder,
-  in place of the roadmap's next one. Until then the roadmap goes on with the others. Without this, moving a class
-  would change only a picture. A lesson already started stays the current one.
+  in place of the roadmap's next one; before it, the roadmap goes on with the others. Preparing looks up to a day
+  ahead, so it goes by the date of the study time it prepares for, not today's. The scheduler and the reminders know only the weekly
+  study times today: they read chosen days too. Without all this, moving a class would change only a picture. A
+  lesson already started stays the current one.
 - **What a move breaks is said before it is kept:** a class placed before one it builds on, or after an exam, due
   date or deadline that needs it. The learner can go ahead. In a strict goal, a day before the planned end of what the
-  class builds on is refused, since the lesson would still be locked; a checkpoint not yet passed can still lock
-  it on the day, and the calendar says so.
+  class builds on is refused, since the lesson would still be locked. On the day it can still be locked, by a
+  prerequisite not yet proficient or a checkpoint not passed: the calendar says so, and the roadmap's next lesson is offered.
 - A chosen day that passes with the class not studied is let go: the class is planned again, and the calendar says it was
   missed. **Plan it for me** lets it go at once. A move changes no due date and not the roadmap's order.
 
 **Fitting a lesson's goals to its time (CAL4).** A class opened on the calendar shows what it is to teach, the hours it
-needs and the hours it has before the date it is needed for. A lesson's goals are its mastery criteria: what it
+needs and the time it has: the study time on its days, stopping at any exam, due date or deadline it is needed for. The
+learner can type other hours. A lesson's goals are its mastery criteria: what it
 teaches, and what the check, the practice and the grade hold the learner to.
 
 - **By hand:** change the goals, the hours or the length (LL1). No model is called.
@@ -2799,9 +2803,11 @@ teaches, and what the check, the practice and the grade hold the learner to.
   It is asked for the hours, not the date, and code checks the reply. What is left out can become a class of its
   own after this one, or be dropped by name. The reverse works too: with more time, the goals can go deeper.
 - **Agreed first, and undone.** The change is shown as before and after, and goes through the same roadmap changes
-  the goal's tutor proposes (`edit`, `add`), with their checks and undo.
+  the goal's tutor proposes (`edit`, `add`), with their checks; the length is saved with them. Those changes have no undo
+  today, so CAL4 builds one: the old goals, hours and length are kept to go back to, and a class added is removed
+  while no work has been done on it.
 - **What it touches.** A lesson made for the old goals and not started is made again, shown with its cost. (A roadmap change
-  discards the lesson prepared ahead already, but not one built through the lesson queue: CAL4 adds that.) One already started or studied
+  discards the lesson prepared ahead already, but not one built through the lesson queue or set aside: CAL4 adds those.) One already started or studied
   keeps its text. Work already graded stays as evidence; the lesson says its goals changed since. Easier
   goals never make a lesson proficient by themselves: that still takes graded work.
 - **Given goals are flagged.** In a course made from a syllabus or a CSV, or for a lesson an exam covers, narrowing
@@ -2814,7 +2820,8 @@ teaches, and what the check, the practice and the grade hold the learner to.
   marked done. Homework due and exams today are on it too.
 - The cards of courses with a class today come first, in the same order; the others keep theirs. This changes HM3 (D115):
   only lessons, in the order the goals were made.
-- A class shown for today and its course's card always name the same lesson.
+- A course's card names its current lesson, else its first class today not yet done. With two classes in one course, the
+  second can start once the first is finished or set aside.
 - Nothing today: one line, "No classes today. Next: Eigenvalues, Saturday at 10:00 AM". With no study times, one line with a link to
   set them. With no courses, no banner.
 - It uses CAL1's dates, so it makes no model call. It turns over at midnight in the learner's time zone, also while the app is open.
