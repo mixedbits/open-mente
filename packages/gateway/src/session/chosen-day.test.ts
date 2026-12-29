@@ -37,10 +37,14 @@ describe("a class chosen for a day (CAL3)", () => {
     expect(buildBlueprint(store, g.id, now).focus?.conceptId).toBe(b);
   });
 
-  it("also counts a day ahead, so a lesson prepared for tomorrow's study time is tomorrow's class", () => {
-    const { g, b } = goal();
+  it("goes by the date of the study time being prepared for, not today's, and before its day the roadmap goes on", () => {
+    const { g, a, b } = goal();
     store.setChosenDay(b, { date: "2026-01-06" });
-    expect(buildBlueprint(store, g.id, now).focus?.conceptId).toBe(b);
+    // Monday noon before Monday's 18:00 study time: Monday's class is the roadmap's next, not Tuesday's chosen one.
+    expect(buildBlueprint(store, g.id, now).focus?.conceptId).toBe(a);
+    // Monday evening after Monday's study time, preparing Tuesday's 18:00 within a day: Tuesday's chosen class.
+    store.saveProfile({ name: null, language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 2, start: "18:00", minutes: 60 }] });
+    expect(buildBlueprint(store, g.id, new Date("2026-01-05T19:00:00Z")).focus?.conceptId).toBe(b);
   });
 
   it("is not offered when it would still be locked; the roadmap's next lesson is", () => {

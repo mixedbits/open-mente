@@ -786,9 +786,8 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       a.unit.root.id.localeCompare(b.unit.root.id) ||
       a.index - b.index,
   );
-  const allocateChosen = (unit: Unit, c: WorkingClass): void => {
+  const daySlotsFor = (c: WorkingClass, date: string): { start: string; minutes: number }[] => {
     const chosen = c.chosen!;
-    const date = chosen.date;
     const regular = slots.filter((s) => s.weekday === weekdayOf(date)).sort((a, b) => a.start.localeCompare(b.start));
     let daySlots: { start: string; minutes: number }[] = regular.map((s) => ({ start: s.start, minutes: s.minutes }));
     if (chosen.start) {
@@ -801,41 +800,64 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     } else if (!daySlots.length) {
       daySlots = [{ start: "09:00", minutes: chosen.minutes ?? Math.max(c.minutes, minSlotMinutes || 45) }];
     }
+    return daySlots;
+  };
+  const consume = (unit: Unit, c: WorkingClass, day: string, slot: { start: string; minutes: number }): boolean => {
+    if (c.remaining <= 0) return false;
+    const key = `${day}|${slot.start}`;
+    if (reservedSlots.has(key)) return false;
+    const startMs = clock.utcOf(day, slot.start).getTime();
+    if (startMs < nowMs) return false;
+    const take = Math.min(c.remaining, slot.minutes);
+    if (take <= 0) return false;
+    reservedSlots.add(key);
+    const local = clock.dayParts(startMs);
+    c.days.push({ date: local.date, start: local.start, minutes: take });
+    c.remaining -= take;
+    unit.usedByWeek.set(weekKey(local.date), (unit.usedByWeek.get(weekKey(local.date)) ?? 0) + take);
+    if (c.remaining <= 0) finishClass(c, startMs + take * 60_000);
+    return true;
+  };
+  // Phase 1: every chosen class first takes its own day's study times (or its chosen time and length on a day with none).
+  const placedOnChosenDay = new Map<WorkingClass, boolean>();
+  for (const candidate of chosenCandidates) {
+    const { unit, c } = candidate;
+    const date = c.chosen!.date;
     let placed = false;
-    const consume = (day: string, slot: { start: string; minutes: number }): void => {
-      if (c.remaining <= 0) return;
-      const key = `${day}|${slot.start}`;
-      if (reservedSlots.has(key)) return;
-      const startMs = clock.utcOf(day, slot.start).getTime();
-      if (startMs < nowMs) return;
-      const take = Math.min(c.remaining, slot.minutes);
-      if (take <= 0) return;
-      reservedSlots.add(key);
-      const local = clock.dayParts(startMs);
-      c.days.push({ date: local.date, start: local.start, minutes: take });
-      c.remaining -= take;
-      placed = true;
-      unit.usedByWeek.set(weekKey(local.date), (unit.usedByWeek.get(weekKey(local.date)) ?? 0) + take);
-      if (c.remaining <= 0) finishClass(c, startMs + take * 60_000);
-    };
-    for (const slot of daySlots) {
-      consume(date, slot);
+    for (const slot of daySlotsFor(c, date)) {
+      if (consume(unit, c, date, slot)) placed = true;
       if (c.remaining <= 0) break;
     }
-    if (c.remaining > 0) {
-      for (let offset = 1; offset < MAX_PLAN_DAYS && c.remaining > 0; offset++) {
-        const day = addDays(date, offset);
-        const dayRegular = slots.filter((s) => s.weekday === weekdayOf(day)).sort((a, b) => a.start.localeCompare(b.start));
-        for (const slot of dayRegular) {
-          consume(day, slot);
-          if (c.remaining <= 0) break;
-        }
+    placedOnChosenDay.set(c, placed);
+    // Its chosen day (or chosen time today) has passed already: the choice is let go and the class is planned again.
+    if (!placed && date <= today) {
+      c.chosen = null;
+      const concept = allConcepts.get(c.conceptId);
+      const goal = goalOfConcept.get(c.conceptId);
+      if (date === today && concept && goal && goal.status === "active" && !goal.space && !atLeastProficient(concept.status)) {
+        const studiedToday = studiedRows.some((r) => {
+          const bp = parseBlueprint(r.blueprint);
+          return bp?.focus?.conceptId === c.conceptId && clock.dateOf(new Date(r.started_at).getTime()) === today;
+        });
+        if (!studiedToday) missedChosen.push({ conceptId: c.conceptId, title: concept.title, goal, date });
       }
     }
-    // Its chosen day (or chosen time today) has passed already: the choice is let go and the class is planned again.
-    if (!placed && date <= today) c.chosen = null;
-  };
-  for (const candidate of chosenCandidates) allocateChosen(candidate.unit, candidate.c);
+  }
+  // Phase 2: what didn't fit goes on into the goal's next study times, never taking another chosen class's own day slot.
+  for (const candidate of chosenCandidates) {
+    const { unit, c } = candidate;
+    if (!c.chosen || c.remaining <= 0) continue;
+    const date = c.chosen.date;
+    if (!placedOnChosenDay.get(c) && date <= today) continue;
+    for (let offset = 1; offset < MAX_PLAN_DAYS && c.remaining > 0; offset++) {
+      const day = addDays(date, offset);
+      const dayRegular = slots.filter((s) => s.weekday === weekdayOf(day)).sort((a, b) => a.start.localeCompare(b.start));
+      for (const slot of dayRegular) {
+        consume(unit, c, day, slot);
+        if (c.remaining <= 0) break;
+      }
+    }
+  }
   // The roadmap goes on around a chosen class: a class after it never jumps ahead of its chosen day.
   for (const unit of units) {
     const earlierChosen: string[] = [];
@@ -1205,7 +1227,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         days: c.days.map((d) => ({ date: d.date, start: d.start, minutes: d.minutes })),
         late,
         ...(locked ? { locked: true } : {}),
-        ...(c.originalChosen && c.originalChosen.date >= today ? { chosen: c.originalChosen } : {}),
+        ...(c.chosen ? { chosen: c.chosen } : {}),
       });
     }
   }

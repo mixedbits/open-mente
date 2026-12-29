@@ -34,6 +34,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
   let url = "";
   const requested: string[] = [];
   const moves: unknown[] = [];
+  const previews: unknown[] = [];
 
   beforeAll(async () => {
     server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
@@ -44,6 +45,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     const plan = planForToday();
     await page.route("**/api/calendar/preview", async (route) => {
       const body = route.request().postDataJSON() as { from: string; to: string };
+      previews.push(body as unknown);
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
@@ -132,13 +134,19 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     expect(moves[0]).toEqual({ conceptId: "ca", date: tomorrow, start: "10:00", minutes: 90 });
   });
 
-  it("starts a move by dragging a class onto another day", async () => {
-    const tomorrow = addDays(todayInTimezone("UTC"), 1);
-    await page.locator(".calendar-entry.kind-planned").first().dragTo(page.locator(`.calendar-day[data-date="${tomorrow}"]`));
+  it("starts a move by dragging a class onto another day, previews it, and keeps it with the drop's date", async () => {
+    const nextWeek = addDays(todayInTimezone("UTC"), 7); // same weekday as today, so it has a study time
+    const before = previews.length;
+    await page.locator(".calendar-entry.kind-planned").first().dragTo(page.locator(`.calendar-day[data-date="${nextWeek}"]`));
     const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
     await dialog.waitFor();
-    expect(await dialog.innerText()).toContain("That day has no study time");
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.getByText("What this breaks").waitFor(); // a day with a study time previews at once
+    expect(await dialog.locator('input[type="date"]').inputValue()).toBe(nextWeek);
+    await expect.poll(() => previews.length).toBeGreaterThan(before);
+    expect((previews[previews.length - 1] as { changes: { chosen: Record<string, { date: string }> } }).changes.chosen.ca).toEqual({ date: nextWeek });
+    await dialog.getByRole("button", { name: "Move it here" }).click();
+    await expect.poll(() => moves.length).toBeGreaterThan(0);
+    expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: nextWeek });
   });
 
   it("uses the list on a narrow window", async () => {

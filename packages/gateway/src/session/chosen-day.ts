@@ -1,5 +1,5 @@
 import { atLeastProficient } from "../state/mastery.ts";
-import type { ConceptView, Goal, Learner, Store } from "../state/store.ts";
+import type { ConceptView, Learner, Store } from "../state/store.ts";
 
 /** The local calendar day (YYYY-MM-DD) of a moment in a learner's time zone. */
 export function localDateOf(profile: Pick<Learner, "timezone">, at: Date): string {
@@ -23,13 +23,4 @@ export function chosenConceptForGoalOnDay(store: Store, goalId: string, date: st
   const c = store.concepts(goalId).find((x) => x.id === id);
   if (!c || c.optional || c.subgoal || c.big || c.sameAs || atLeastProficient(c.status) || c.status === "locked") return null;
   return c;
-}
-
-/**
- * A class the learner chose whose day is today, else tomorrow: preparing looks a day ahead and goes by the date
- * of the study time it prepares for, not today's (CAL3).
- */
-export function chosenDayFocus(store: Store, goal: Goal, profile: Pick<Learner, "timezone">, now: Date): ConceptView | null {
-  const today = localDateOf(profile, now);
-  return chosenConceptForGoalOnDay(store, goal.id, today) ?? chosenConceptForGoalOnDay(store, goal.id, addLocalDays(today, 1));
 }

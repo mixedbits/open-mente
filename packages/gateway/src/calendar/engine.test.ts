@@ -360,6 +360,36 @@ describe("the scheduling engine (CAL1)", () => {
     expect(after.issues.some((i) => i.kind === "chosen_missed")).toBe(false);
   });
 
+  it("lays every chosen class on its own day first, so one class's overflow doesn't take another's day", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 2, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("French", { weeklyHours: 4 });
+    const a = concept(g.id, "A", 3); // 225 min, spills over many study times
+    const b = concept(g.id, "B", 1);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [a]: { date: "2026-01-05" }, [b]: { date: "2026-01-06" } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(b)!.days[0]).toMatchObject({ date: "2026-01-06", start: "18:00", minutes: 60 });
+    expect(byId.get(b)!.chosen).toEqual({ date: "2026-01-06" });
+    expect(byId.get(a)!.days[0]).toMatchObject({ date: "2026-01-05", start: "18:00" });
+    expect(byId.get(a)!.days.some((d) => d.date === "2026-01-06")).toBe(false);
+  });
+
+  it("lets go of a chosen day today when its study time has already passed", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Music", { weeklyHours: 2 });
+    const a = concept(g.id, "Scales", 1);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T19:00:00Z"), // Monday 19:00: today's 18:00 study time has passed
+      chosen: { [a]: { date: "2026-01-05" } },
+    });
+    const cls = plan.classes.find((c) => c.conceptId === a)!;
+    expect(cls.days[0]!.date).toBe("2026-01-07"); // planned again at the next study time
+    expect(cls.chosen).toBeUndefined();
+    expect(plan.issues).toContainEqual(expect.objectContaining({ kind: "chosen_missed", conceptId: a, date: "2026-01-05" }));
+  });
+
   it("shows a chosen class's kept day on its class, and says what a move breaks before it is kept", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
     const g = goal("Geometry", { weeklyHours: 2 });

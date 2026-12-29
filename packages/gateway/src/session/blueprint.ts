@@ -4,7 +4,7 @@ import { bandOf } from "../learner/band.ts";
 import { packFor } from "../packs/registry.ts";
 import type { ConceptView, Goal, Profile, Store } from "../state/store.ts";
 import { atLeastProficient } from "../state/mastery.ts";
-import { chosenDayFocus } from "./chosen-day.ts";
+import { chosenConceptForGoalOnDay, localDateOf } from "./chosen-day.ts";
 
 /**
  * What the next study session covers — decided by code from the learner's state (DESIGN §8.4),
@@ -113,9 +113,12 @@ export function buildBlueprint(store: Store, goalId: string, now: Date, chosenId
   // Nor are big topics (H3) that don't have one yet: they wait for "Plan this topic".
   // Nor concepts that are the same as one in another goal (D93): they are studied there.
   const concepts = all.filter((c) => !c.optional && !c.subgoal && !c.big && !c.sameAs);
-  // A class moved to today (or tomorrow, preparing a day ahead) is offered first on its day (CAL3). A lesson
-  // already started stays the current one; the opened session is not replaced while active.
-  const dayFocus = chosen || goal.kind === "maintenance" ? null : chosenDayFocus(store, goal, profile, now);
+  // A class moved to the day of the study time being prepared for (within a day ahead) is offered first then (CAL3);
+  // before its day, the roadmap goes on with the others.
+  const lookSlot = nextSlot(profile, now);
+  const lookAhead = lookSlot && new Date(lookSlot.start).getTime() - now.getTime() <= 24 * 3600_000 && new Date(lookSlot.start).getTime() >= now.getTime() - 30 * 60_000;
+  const focusDate = lookAhead ? localDateOf(profile, new Date(lookSlot!.start)) : localDateOf(profile, now);
+  const dayFocus = chosen || goal.kind === "maintenance" ? null : chosenConceptForGoalOnDay(store, goal.id, focusDate);
   const selected = chosen ?? dayFocus;
   // Maintenance goals refresh the stalest concept; any goal with nothing left to learn does too.
   // When the roadmap's frontier is inside a sub-goal (a broken-down concept that's open), this goal has
