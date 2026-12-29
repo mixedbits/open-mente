@@ -96,12 +96,16 @@ export function sessionView(store: Store, s: SessionRow, fresh: boolean) {
   const assets = assetsOf(s);
   const checks = checksOf(s);
   const lesson = shownLesson(assets.lesson, checks);
+  const currentFocus = (s.blueprint as Blueprint).focus;
+  const focusConcept = currentFocus ? store.concepts(s.goalId).find((c) => c.id === currentFocus.conceptId) : undefined;
   // (Those of the lesson written in a guided one's place aren't the reading's, GU4.)
   const versions = assets.lesson?.guided ? [] : lessonVersions(store.db, s.id);
   return {
     id: s.id,
     status: s.status,
     fresh,
+    // A lesson already started or studied keeps its text; its goals changed on the calendar since (CAL4).
+    goalsChanged: !!currentFocus && !!focusConcept && focusConcept.masteryCriteria !== currentFocus.masteryCriteria,
     error: s.error,
     blueprint: s.blueprint as Blueprint,
     // The age band the page is laid out for (D101): the goal's grade as it is now, so a change shows at once. Null: no grade.

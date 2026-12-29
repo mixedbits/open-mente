@@ -19,6 +19,7 @@ import {
 } from "react-icons/lu";
 import * as api from "./api.ts";
 import type { CalendarClass, CalendarPlan, Goal, Slot } from "./api.ts";
+import { CalendarClassDialog } from "./CalendarClassDialog.tsx";
 import { MoveDialog } from "./CalendarMove.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import {
@@ -85,6 +86,7 @@ function EntryButton({
   entry,
   color,
   onOpenGoal,
+  onOpenClass,
   onEditStudyTimes,
   onDragStartClass,
   onDragEndClass,
@@ -94,6 +96,7 @@ function EntryButton({
   entry: CalendarEntry;
   color: string | undefined;
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
+  onOpenClass: (cls: CalendarClass) => void;
   onEditStudyTimes: () => void;
   onDragStartClass: (cls: CalendarClass) => void;
   onDragEndClass: () => void;
@@ -104,6 +107,10 @@ function EntryButton({
   const time = entryTime(entry);
   const late = lateText(entry);
   const open = () => {
+    if (entry.kind === "planned" && entry.class?.conceptId) {
+      onOpenClass(entry.class);
+      return;
+    }
     const goes = entryOpenTarget(entry);
     if (!goes) return;
     if ("study" in goes) {
@@ -198,6 +205,7 @@ function DayEntries({
   entries,
   colors,
   onOpenGoal,
+  onOpenClass,
   onEditStudyTimes,
   onDragStartClass,
   onDragEndClass,
@@ -207,6 +215,7 @@ function DayEntries({
   entries: readonly CalendarEntry[];
   colors: Map<string, string>;
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
+  onOpenClass: (cls: CalendarClass) => void;
   onEditStudyTimes: () => void;
   onDragStartClass: (cls: CalendarClass) => void;
   onDragEndClass: () => void;
@@ -221,6 +230,7 @@ function DayEntries({
           entry={e}
           color={e.goalSlug ? colors.get(e.goalSlug) : undefined}
           onOpenGoal={onOpenGoal}
+          onOpenClass={onOpenClass}
           onEditStudyTimes={onEditStudyTimes}
           onDragStartClass={onDragStartClass}
           onDragEndClass={onDragEndClass}
@@ -259,6 +269,7 @@ export function Calendar({
   const [attempt, setAttempt] = useState(0);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [move, setMove] = useState<{ cls: CalendarClass; date: string; autoPreview: boolean } | null>(null);
+  const [openClassId, setOpenClassId] = useState<string | null>(null);
   const [dragging, setDragging] = useState<CalendarClass | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -338,6 +349,7 @@ export function Calendar({
   const entryProps = {
     colors,
     onOpenGoal,
+    onOpenClass: (cls: CalendarClass) => cls.conceptId && setOpenClassId(cls.conceptId),
     onEditStudyTimes,
     onDragStartClass: setDragging,
     onDragEndClass: () => setDragging(null),
@@ -548,6 +560,18 @@ export function Calendar({
           autoPreview={move.autoPreview}
           onClose={() => setMove(null)}
           onMoved={() => setAttempt((n) => n + 1)}
+        />
+      )}
+      {openClassId && (
+        <CalendarClassDialog
+          key={openClassId}
+          conceptId={openClassId}
+          onClose={() => setOpenClassId(null)}
+          onChanged={() => setAttempt((n) => n + 1)}
+          onOpenGoal={(slug) => {
+            setOpenClassId(null);
+            onOpenGoal(slug);
+          }}
         />
       )}
     </section>

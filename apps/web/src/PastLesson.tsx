@@ -63,6 +63,7 @@ export function PastLesson({ sessionId, backTo = null, onBack, onOpen, onOpenGoa
       <p className="muted past-lesson-meta">
         The lesson you took{view.endedAt ? ` on ${dayOf(view.endedAt)}` : ""}, as it was. Reading it again is free. Select a passage to ask the tutor about it, note it or report a problem in it.
       </p>
+      {s.goalsChanged && <p className="hint">These goals have changed since this lesson was made; its text stays as it was.</p>}
       <MadeLine target={{ kind: "lesson", id: s.id, what: "lesson" }} extra={tools.versionsControl} />
       {others.length > 1 && (
         <label className="past-lesson-pick">

@@ -16,7 +16,7 @@ export type RoadmapChange =
   /** No longer the same as another goal's concept: studied here again. */
   | { op: "studyHere"; concept: string }
   | { op: "move"; concept: string; milestone?: string; /** null: first in its milestone. */ after?: string | null }
-  | { op: "edit"; concept: string; title?: string; masteryCriteria?: string; estHours?: number; prereqs?: string[] }
+  | { op: "edit"; concept: string; title?: string; masteryCriteria?: string; /** null: its hours aren't set. */ estHours?: number | null; prereqs?: string[] }
   | { op: "addMilestone"; key: string; title: string; checkpoint: string; /** The milestone it comes right after; absent: last. */ after?: string | null }
   | { op: "editMilestone"; milestone: string; title?: string; checkpoint?: string };
 
