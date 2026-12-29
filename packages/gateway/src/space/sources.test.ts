@@ -150,7 +150,8 @@ describe("the research tutor cites on request (RT7)", () => {
     replies.push({ sources: [{ sentence: 1, passage: 3, quote: QUOTE }] });
     const { found } = await (await post(`/api/goals/${slug}/space/tutor/${messages[1].id}/sources`, { open: sourceId })).json();
     const prompt = prompts.at(-1)!;
-    expect(prompt).toContain(`<<<passage 3 — Storage Engines\n${PARAGRAPH}`);
+    expect(prompt).toMatch(/<<<passage_[0-9a-f]{16}\n3 — Storage Engines\n/);
+    expect(prompt).toContain(PARAGRAPH);
     expect(prompt).toContain('The learner asked: "What does this mean?" (about: "The buffer cache keeps');
     expect(found).toBe(1);
   });

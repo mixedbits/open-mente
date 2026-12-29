@@ -7,6 +7,7 @@ import { figureInSentence, readReplyEnd, sketchInSentence } from "./reply-end.ts
 import { namedWorksIn, type NamedWork } from "../session/suggested.ts";
 import { getSnapshot, quoteFrom, quoteInSnapshot, quoteInText, snapshotText, type Snapshot } from "../library/reader.ts";
 import { addNote, goalNotebook, KEEP_ANSWER_SCORE, notesPrompt, textDoc, updateNote } from "../notes/notes.ts";
+import { fenced } from "../prompts/material.ts";
 import { gradeOpenAnswer } from "../session/grading.ts";
 import { openingPassages, passagesFor, type Passage } from "./passages.ts";
 import { copyTokenLimit, isCopyOf, isScanCopy, namedSections, noteCached, sectionAt, sectionPart, tokensOf, tutorCopy, withoutMarks, writesCache, type TutorCopy } from "./copy.ts";
@@ -36,7 +37,7 @@ const HISTORY = 8;
 const TURN_CHARS = 600;
 /** The longest question a research space's tutor takes. (In any script it still fits the address that prices a change it asks for.) */
 export const SPACE_QUESTION_CHARS = 1500;
-const NOTES_CHARS = 2500;
+const NOTES_CHARS = 3600;
 export const SELECTION_CHARS = 4000;
 /** What one question adds to the prompt, at most: a selected passage and the other passages, the recent turns, the notebook's open questions. */
 export const TUTOR_CHARS = SELECTION_CHARS + (PASSAGES - 1) * 1200 + HISTORY * TURN_CHARS + NOTES_CHARS;
@@ -444,7 +445,8 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
   const before = spaceMessages(store, goal.id).slice(-HISTORY);
   const level = DEPTH_INFO[goal.depth ?? "conversational"];
   const notes = notesPrompt(store, goal, null);
-  const fenced = (p: Passage, i: number) => `<<<passage ${i + 1}${i === selected ? " (the learner selected this one)" : ""} — ${flat(p.title)}${p.where ? `, ${clean(p.where)}` : ""}\n${clean(p.passage)}\npassage>>>`;
+  const passageBlock = (p: Passage, i: number, selectedHere: boolean) =>
+    fenced("passage", `${i + 1}${selectedHere ? " (the learner selected this one)" : ""} — ${p.title}${p.where ? `, ${p.where}` : ""}\n${p.passage}`);
   const rest = [
     `The document: ${clean(goal.statement)}. The learner wants to understand it at this level: ${level.label} (able to ${level.can}). It sets the words you may use and how deep an answer goes, not how much you write: don't add a layer for the level, or say "at an expert level". Answer in this language: ${goal.language}.`,
     ...audienceLines(goal),
@@ -452,11 +454,11 @@ function tutorPrompt(store: Store, goal: Goal, input: TutorInput, copy: TutorCop
     // Each turn on one line, and cut: a long reply can't crowd the passages out or pass for another speaker.
     // A reply's suggested goals go along by name, so "why the second one?" has something to refer to.
     ...(before.length ? ["", "The conversation so far:", ...before.map((m) => `${m.role === "user" ? "Learner" : "Tutor"}: ${flat(m.text).slice(0, TURN_CHARS)}${m.quote ? ` (about: "${flat(m.quote).slice(0, 200)}")` : ""}${m.goals.length ? ` (goals suggested: ${m.goals.map((g) => flat(g.title)).join("; ")})` : ""}`)] : []),
-    ...(notes ? ["", clean(notes).slice(0, NOTES_CHARS)] : []),
+    ...(notes ? ["", notes] : []),
     ...readingLines(copy, readingAt, pageShown),
     "",
     passagesHeading(copy.reads, passages.length - copy.passages.length, none),
-    ...passages.slice(copy.passages.length).map((p, k) => fenced(p, copy.passages.length + k)),
+    ...passages.slice(copy.passages.length).map((p, k) => passageBlock(p, copy.passages.length + k, copy.passages.length + k === selected)),
     ...(copy.reads === "parts" && copy.choice ? ["", WHOLE_HINT] : []),
     ...leftOutLines(copy.leftOut),
     "",
@@ -1008,9 +1010,9 @@ function passagesOfAnswer(store: Store, goal: Goal, sentences: TutorSentence[], 
 
 /** The one call **Sources** makes: its reply's text, and the passages it was given, numbered from 1 in this order. */
 async function sourcesCall(deps: LlmDeps, copy: TutorCopy, passages: Passage[], asked: SpaceMessage | null, sentences: TutorSentence[]): Promise<{ text: string; passages: Passage[] }> {
-  const fenced = (p: Passage, i: number) => `<<<passage ${i + 1} — ${flat(p.title)}${p.where ? `, ${clean(p.where)}` : ""}\n${clean(p.passage)}\npassage>>>`;
+  const passageBlock = (p: Passage, i: number) => fenced("passage", `${i + 1} — ${p.title}${p.where ? `, ${p.where}` : ""}\n${p.passage}`);
   const rest = [
-    ...passages.slice(copy.passages.length).map((p, k) => fenced(p, copy.passages.length + k)),
+    ...passages.slice(copy.passages.length).map((p, k) => passageBlock(p, copy.passages.length + k)),
     "",
     `The learner asked: "${flat(asked?.text ?? "").slice(0, TURN_CHARS)}"${asked?.quote ? ` (about: "${flat(asked.quote).slice(0, 200)}")` : ""}. You answered, sentence by sentence:`,
     ...sentences.map((s, i) => `${i + 1}. ${flat(s.text)}`),
