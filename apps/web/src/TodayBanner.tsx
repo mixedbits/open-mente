@@ -59,14 +59,17 @@ export function TodayBanner({
             const concept = entry.conceptId ? summary?.concepts.find((c) => c.id === entry.conceptId) : undefined;
             const session = sessions.get(entry.goalSlug)?.session ?? null;
             const earlierPending = classes.slice(0, i).some((c) => c.goalSlug === entry.goalSlug && !c.done);
-            const action = classAction(entry, {
-              mode: summary?.goal.mode ?? null,
-              conceptStatus: concept?.status ?? null,
-              gatedBy: concept?.gatedBy ?? null,
-              currentSessionStatus: session?.status ?? null,
-              currentSessionConceptId: session?.blueprint.focus?.conceptId ?? null,
-              earlierPending,
-            });
+            const action =
+              !entry.done && !summary
+                ? ({ kind: "cannot", reason: "This course couldn’t be read just now." } as const)
+                : classAction(entry, {
+                    mode: summary?.goal.mode ?? null,
+                    conceptStatus: concept?.status ?? null,
+                    gatedBy: concept?.gatedBy ?? null,
+                    currentSessionStatus: session?.status ?? null,
+                    currentSessionConceptId: session?.blueprint.focus?.conceptId ?? null,
+                    earlierPending,
+                  });
             return (
               <li key={entry.key} className={`today-class${action.kind === "done" ? " done" : ""}`}>
                 <span className="today-time">{entry.start ? clockText(entry.start) : "Time not set"}</span>

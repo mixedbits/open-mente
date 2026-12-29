@@ -40,6 +40,11 @@ describe("Today on Home helpers (CAL5)", () => {
       ["biology", { session: { id: "s1", status: "active", fresh: true, blueprint: { focus: { conceptId: "cb" } } } } as unknown as SessionState],
     ]);
     expect(todaysClasses(plan, TODAY, new Set(["algebra", "biology"]), activeSessions).find((c) => c.title === "Cell division")!.done).toBe(false);
+    // A lesson started today and then set aside is still active, not done.
+    const parked = new Map<string, SessionState | null>([
+      ["biology", { session: null, parked: [{ conceptId: "cb", status: "active" }] } as unknown as SessionState],
+    ]);
+    expect(todaysClasses(plan, TODAY, new Set(["algebra", "biology"]), parked).find((c) => c.title === "Cell division")!.done).toBe(false);
     const onlyStudied = { ...plan, classes: [plan.classes[2]!] };
     expect(todaysClasses(onlyStudied, TODAY, new Set(["biology"])).map((c) => [c.title, c.done])).toEqual([["Cell division", true]]);
     expect(todaysClasses(onlyStudied, TODAY, new Set(["biology"]), activeSessions).map((c) => [c.title, c.done])).toEqual([["Cell division", false]]);
@@ -61,6 +66,7 @@ describe("Today on Home helpers (CAL5)", () => {
     expect(classAction({ ...entry, locked: true }, { mode: "strict", gatedBy: "Checkpoint 1" })).toEqual({ kind: "cannot", reason: "Pass the “Checkpoint 1” checkpoint first." });
     expect(classAction({ ...entry, locked: true }, { mode: "strict" })).toEqual({ kind: "cannot", reason: "Master what it builds on first." });
     expect(classAction({ ...entry, locked: true }, { mode: "relaxed" })).toEqual({ kind: "start", label: "Start" });
+    expect(classAction({ ...entry, locked: true }, { mode: null })).toEqual({ kind: "cannot", reason: "This lesson may still be locked: its course couldn’t be read just now." });
     expect(classAction(entry, { earlierPending: true })).toEqual({ kind: "cannot", reason: "Finish or set aside the earlier class today first." });
     expect(classAction(entry, { conceptStatus: "in_progress" })).toEqual({ kind: "start", label: "Continue" });
     expect(classAction(entry, { currentSessionStatus: "active", currentSessionConceptId: entry.conceptId })).toEqual({ kind: "start", label: "Continue" });
@@ -183,5 +189,24 @@ describe("the Today banner (CAL5)", () => {
       />,
     );
     expect(html).toContain("Finish or set aside the earlier class today first.");
+  });
+
+  it("doesn't offer Start for a class whose course couldn't be read", () => {
+    const classes = [todaysClasses(plan, TODAY, new Set(["algebra"]))[0]!];
+    const html = renderToStaticMarkup(
+      <TodayBanner
+        classes={classes}
+        events={[]}
+        summaries={new Map()}
+        sessions={new Map()}
+        next={null}
+        hasStudyTimes
+        onStartLesson={() => {}}
+        onOpenGoal={() => {}}
+        onEditStudyTimes={() => {}}
+      />,
+    );
+    expect(html).toContain("This course couldn’t be read just now.");
+    expect(html).not.toContain(">Start<");
   });
 });

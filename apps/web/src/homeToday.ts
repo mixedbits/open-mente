@@ -33,8 +33,10 @@ export function todaysClasses(
     (c) => c.status === "studied" && activeSlugs.has(c.goalSlug) && c.days.some((d) => d.date === today),
   );
   const isActive = (c: CalendarClass): boolean => {
-    const s = sessions.get(c.goalSlug)?.session;
-    return !!s && s.status === "active" && s.id === c.sessionId;
+    const state = sessions.get(c.goalSlug);
+    const s = state?.session;
+    if (s && s.status === "active" && (s.id === c.sessionId || (!!c.conceptId && s.blueprint.focus?.conceptId === c.conceptId))) return true;
+    return !!c.conceptId && (state?.parked ?? []).some((p) => p.status === "active" && p.conceptId === c.conceptId);
   };
   const doneConcepts = new Set(
     studied
@@ -42,13 +44,16 @@ export function todaysClasses(
       .map((c) => c.conceptId)
       .filter((id): id is string => !!id),
   );
-  // A lesson under way isn't done: its planned class (or its started one) offers Continue.
+  // A lesson under way (or set aside) isn't done: its planned class (or its started one) offers Continue.
   const activeConcepts = new Set<string>();
   for (const [slug, state] of sessions) {
+    if (!slug) continue;
     const s = state?.session;
-    if (!slug || s?.status !== "active") continue;
-    const id = s.blueprint.focus?.conceptId;
-    if (id) activeConcepts.add(`${slug}:${id}`);
+    if (s?.status === "active") {
+      const id = s.blueprint.focus?.conceptId;
+      if (id) activeConcepts.add(`${slug}:${id}`);
+    }
+    for (const p of state?.parked ?? []) if (p.status === "active") activeConcepts.add(`${slug}:${p.conceptId}`);
   }
   const out: TodayClass[] = [];
   for (const c of plan.classes) {
@@ -183,9 +188,16 @@ export function classAction(
 ): ClassAction {
   if (entry.done) return { kind: "done" };
   if (!entry.conceptId) return { kind: "cannot", reason: "This topic has no lesson to start yet." };
-  // Strict goals keep their locks; a relaxed goal may study a locked concept (CAL3).
-  if (info.mode === "strict" && (entry.locked || info.conceptStatus === "locked")) {
-    return { kind: "cannot", reason: info.gatedBy ? `Pass the “${info.gatedBy}” checkpoint first.` : "Master what it builds on first." };
+  // Strict goals keep their locks; a relaxed goal may study a locked concept (CAL3). With the goal unread, a locked
+  // class stays blocked rather than offered.
+  if ((entry.locked && info.mode !== "relaxed") || (info.mode === "strict" && info.conceptStatus === "locked")) {
+    const reason =
+      info.mode == null
+        ? "This lesson may still be locked: its course couldn’t be read just now."
+        : info.gatedBy
+          ? `Pass the “${info.gatedBy}” checkpoint first.`
+          : "Master what it builds on first.";
+    return { kind: "cannot", reason };
   }
   const currentHere = info.currentSessionConceptId === entry.conceptId && (info.currentSessionStatus === "active" || info.currentSessionStatus === "ready");
   if (info.earlierPending && !currentHere) return { kind: "cannot", reason: "Finish or set aside the earlier class today first." };
