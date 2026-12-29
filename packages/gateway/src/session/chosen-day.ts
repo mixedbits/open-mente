@@ -1,3 +1,4 @@
+import { courseDaysForGoal } from "../calendar/course-days.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 import type { ConceptView, Learner, Store } from "../state/store.ts";
 
@@ -16,11 +17,22 @@ export function addLocalDays(date: string, n: number): string {
   return new Date(Date.UTC(y, m - 1, d) + n * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** The class of a goal the learner chose for a local day, when it can be taught then (CAL3). */
+/** Whether a concept can be the day's lesson: not optional, a sub-goal, a big topic, known elsewhere, done or locked. */
+function teachable(c: ConceptView | undefined): c is ConceptView {
+  return !!c && !c.optional && !c.subgoal && !c.big && !c.sameAs && !atLeastProficient(c.status) && c.status !== "locked";
+}
+
+/**
+ * The class of a goal offered for a local day: the learner's chosen day (CAL3), else the day its course file gives it
+ * (CAL6). A learner's chosen day wins over the course's.
+ */
 export function chosenConceptForGoalOnDay(store: Store, goalId: string, date: string): ConceptView | null {
+  const concepts = store.concepts(goalId);
   const id = store.chosenConceptOn(goalId, date);
-  if (!id) return null;
-  const c = store.concepts(goalId).find((x) => x.id === id);
-  if (!c || c.optional || c.subgoal || c.big || c.sameAs || atLeastProficient(c.status) || c.status === "locked") return null;
-  return c;
+  const chosen = id ? concepts.find((x) => x.id === id) : undefined;
+  if (teachable(chosen)) return chosen;
+  // A class moved by the learner keeps the day the learner chose, not the course's.
+  const courseDays = courseDaysForGoal(store, goalId);
+  const course = concepts.find((c) => courseDays[c.id] === date && !store.chosenDayForConcept(c.id));
+  return teachable(course) ? course : null;
 }

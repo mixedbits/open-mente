@@ -537,4 +537,73 @@ describe("the scheduling engine (CAL1)", () => {
     expect(yClass.days[0]).toMatchObject({ date: "2026-01-09", start: "18:00" });
     expect(nextClass.days[0]!.date >= "2026-01-12").toBe(true);
   });
+  it("lays a class on its course day, untimed on a day with no study time, for a usual study time's length (CAL6)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("History", { weeklyHours: 1 });
+    const a = concept(g.id, "A", 0.8); // 60 min, one usual study time
+    const b = concept(g.id, "B", 0.8);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      courseDays: { [a]: "2026-01-06" }, // Tuesday: no study time
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days).toEqual([{ date: "2026-01-06", start: null, minutes: 60 }]);
+    expect(byId.get(a)!.courseDay).toBe("2026-01-06");
+    // What comes after it waits until after its day.
+    expect(byId.get(b)!.days[0]!.date >= "2026-01-12").toBe(true);
+  });
+
+  it("lets the learner's chosen day win over the course day, and Plan it for me goes back to the course day (CAL6)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("French", { weeklyHours: 1 });
+    const a = concept(g.id, "A", 0.8);
+    const now = new Date("2026-01-05T12:00:00Z");
+    const moved = planCalendar(store, {
+      now,
+      courseDays: { [a]: "2026-01-05" },
+      chosen: { [a]: { date: "2026-01-06", start: "10:00", minutes: 60 } },
+    });
+    const movedClass = moved.classes.find((c) => c.conceptId === a)!;
+    expect(movedClass.days).toEqual([{ date: "2026-01-06", start: "10:00", minutes: 60 }]);
+    expect(movedClass.chosen).toEqual({ date: "2026-01-06", start: "10:00", minutes: 60 });
+    expect(movedClass.courseDay).toBe("2026-01-05");
+
+    // Without the learner's choice, the class is back on the course's day, at its study time.
+    const back = planCalendar(store, { now, courseDays: { [a]: "2026-01-05" } });
+    const backClass = back.classes.find((c) => c.conceptId === a)!;
+    expect(backClass.days).toEqual([{ date: "2026-01-05", start: "18:00", minutes: 60 }]);
+    expect(backClass.chosen).toBeUndefined();
+    expect(backClass.courseDay).toBe("2026-01-05");
+  });
+
+  it("keeps a strict goal's class on its course day before what it builds on, flagged locked and not refused (CAL6)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("Latin", { weeklyHours: 1, mode: "strict" });
+    const a = concept(g.id, "A", 1);
+    const b = concept(g.id, "B", 1);
+    store.addPrereq(a, b);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      courseDays: { [b]: "2026-01-05" },
+    });
+    const bClass = plan.classes.find((c) => c.conceptId === b)!;
+    expect(bClass.days[0]).toEqual({ date: "2026-01-05", start: "18:00", minutes: 60 });
+    expect(bClass.locked).toBe(true);
+    expect(plan.issues.some((i) => i.kind === "chosen_refused")).toBe(false);
+  });
+
+  it("lets go a course day that has passed, planning from today without calling it missed (CAL6)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("Geography", { weeklyHours: 1 });
+    const a = concept(g.id, "A", 0.8);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      courseDays: { [a]: "2026-01-02" },
+    });
+    const cls = plan.classes.find((c) => c.conceptId === a)!;
+    expect(cls.days[0]).toEqual({ date: "2026-01-05", start: "18:00", minutes: 60 });
+    expect(cls.courseDay).toBeUndefined();
+    expect(plan.issues.some((i) => i.kind === "chosen_missed")).toBe(false);
+  });
 });
+

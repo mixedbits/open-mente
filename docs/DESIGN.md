@@ -2843,7 +2843,7 @@ teaches, and what the check, the practice and the grade hold the learner to.
   set them. With no courses, no banner.
 - It uses CAL1's dates, so it makes no model call. It turns over at midnight in the learner's time zone, also while the app is open.
 
-**A course's class days (CAL6, planned; D213).** A date on a lesson's row in a course file is the day its class meets. As
+**A course's class days (CAL6; D213).** A date on a lesson's row in a course file is the day its class meets. As
 built (SC3, CAL1) it is a due date: the class is planned as any other, and flagged if it comes later.
 
 - **The course's day** works as a chosen day does (CAL3): the class is laid out there first, the others are planned

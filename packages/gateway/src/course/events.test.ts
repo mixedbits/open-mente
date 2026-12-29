@@ -9,6 +9,8 @@ import { listAssignments, saveWorking } from "../homework/assignments.ts";
 import { createGateway, listen } from "../server.ts";
 import { statePath } from "../state/db.ts";
 import { Store } from "../state/store.ts";
+import { buildBlueprint } from "../session/blueprint.ts";
+import { chosenConceptForGoalOnDay } from "../session/chosen-day.ts";
 import { applyCourseRows } from "./events.ts";
 import { listCourseResources } from "./resources.ts";
 
@@ -60,15 +62,24 @@ describe("a course's homework, exams and dates (SC3)", () => {
     expect(milestones[1]!.covers).toEqual(["Sets", "Logic", "Proofs"].map((t) => ids.get(t)));
     expect(milestones[0]!.covers).toBeUndefined();
 
-    // Each date ahead with its own fit: three lessons by tomorrow don't fit at 6 hours a week, one in 400 days does.
-    const fit = store.currentPlan(goal.id)!.plan.timeFit;
+    // Each due date and exam ahead with its own fit: three lessons by tomorrow don't fit at 6 hours a week. A
+    // lesson's row date is its class day (CAL6), not a due date, so it is kept apart in the plan and not fit as one.
+    const current = store.currentPlan(goal.id)!.plan;
+    expect(Object.values(current.course!.due)).toEqual([day(400)]);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM external_events WHERE goal_id = ? AND title = 'Proofs'", goal.id)!.n).toBe(0);
+    const fit = current.timeFit;
     expect(fit.events!.map((e) => [e.title, e.kind, e.fit])).toEqual([
       ["Midterm", "exam", "infeasible"],
       ["Problem set 1", "due", "infeasible"],
-      ["Proofs", "due", "on_track"],
     ]);
     // The goal has no deadline of its own, and says so still.
     expect(fit.fit).toBe("no_deadline");
+    // On its row's date the class is the one offered (CAL6); a learner's chosen day wins over the course's.
+    expect(chosenConceptForGoalOnDay(store, goal.id, day(400))?.id).toBe(ids.get("Proofs"));
+    store.setChosenDay(ids.get("Proofs")!, { date: day(10) });
+    expect(chosenConceptForGoalOnDay(store, goal.id, day(400))).toBeNull();
+    expect(chosenConceptForGoalOnDay(store, goal.id, day(10))?.id).toBe(ids.get("Proofs"));
+    expect(buildBlueprint(store, goal.id, new Date(Date.now() + 10 * 86_400_000)).focus?.conceptId).toBe(ids.get("Proofs"));
   });
 
   it("keeps rows of one name apart, and gives two exams at one place the same lessons", async () => {
@@ -91,6 +102,6 @@ describe("a course's homework, exams and dates (SC3)", () => {
     saveWorking(store, again!.id, 0, "{}, {1}");
     applyCourseRows(store, goal.id, plan.plan);
     expect(listAssignments(store, goal.id).map((a) => a.id)).toEqual([again!.id]);
-    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM external_events WHERE goal_id = ?", goal.id)!.n).toBe(3);
+    expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM external_events WHERE goal_id = ?", goal.id)!.n).toBe(2);
   });
 });
