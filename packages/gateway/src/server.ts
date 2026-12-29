@@ -47,7 +47,7 @@ import { handleCalendar } from "./api/calendar.ts";
 import { APP_CSP } from "./net/csp.ts";
 import type { Verifier } from "./verify/verifier.ts";
 
-export const VERSION = "0.11.1";
+export const VERSION = "0.12.0";
 
 export interface GatewayOptions extends SetupDeps, LearnerDeps, PracticeDeps, SessionDeps, UsageDeps, ArtDeps, AssessmentDeps, StandingDeps, ConnectionsApiDeps {
   /** Directory holding the built web UI. When absent, only the API is served. */
