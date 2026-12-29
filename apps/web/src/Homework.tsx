@@ -28,7 +28,7 @@ export function mergeNext(qs: readonly Question[], i: number): Question[] {
 }
 
 /** Homework in its own wide window, from the strip at the right. */
-export function HomeworkModal({ open, onClose, ...of }: Parameters<typeof Homework>[0] & { open: boolean; onClose: () => void }) {
+export function HomeworkModal({ open, onClose, initialAssignmentId = null, ...of }: Parameters<typeof Homework>[0] & { open: boolean; onClose: () => void }) {
   // Made when it is first opened, and kept after: closing it loses nothing typed, read or being made.
   const [made, setMade] = useState(open);
   if (open && !made) setMade(true);
@@ -36,7 +36,7 @@ export function HomeworkModal({ open, onClose, ...of }: Parameters<typeof Homewo
   return (
     <Modal title="Homework" keep shown={open} onClose={onClose}>
       <button type="button" className="icon-btn homework-close" aria-label="Close" onClick={onClose}>×</button>
-      <Homework {...of} />
+      <Homework {...of} initialAssignmentId={initialAssignmentId} />
     </Modal>
   );
 }
@@ -57,9 +57,12 @@ const workedLine = (a: api.AssignmentSummary) => `${a.worked} of ${a.questions} 
  * added from a PDF or pasted text; its questions are split out by their numbering, to be corrected; each has a box
  * for your working. Opened, it shows in the list's place.
  */
-export function Homework({ slug, lessons, conceptId = null }: { slug: string; lessons: { id: string; title: string }[]; /** One lesson's homework (its tab): added for it. */ conceptId?: string | null }) {
+export function Homework({ slug, lessons, conceptId = null, initialAssignmentId = null }: { slug: string; lessons: { id: string; title: string }[]; /** One lesson's homework (its tab): added for it. */ conceptId?: string | null; /** Assignment opened from the calendar (CAL2). */ initialAssignmentId?: number | null }) {
   const [list, setList] = useState<api.AssignmentSummary[] | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(initialAssignmentId);
+  useEffect(() => {
+    if (initialAssignmentId != null) setOpen(initialAssignmentId);
+  }, [initialAssignmentId]);
   const [adding, setAdding] = useState(false);
   const [making, setMaking] = useState(false);
   const [error, setError] = useState<string | null>(null);

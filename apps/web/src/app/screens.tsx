@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import * as api from "../api.ts";
+import { Calendar } from "../Calendar.tsx";
 import { ConnectModel } from "../ConnectModel.tsx";
 import { Home } from "../Home.tsx";
 import { LessonQueue } from "../LessonQueue.tsx";
@@ -72,15 +73,35 @@ function connectScreen(app: AppState, actions: AppActions) {
 }
 
 function profileScreen(app: AppState, actions: AppActions) {
-  const { profile, setProfile, goal, setView } = app;
+  const { profile, setProfile, goal, setView, profileBack, setProfileBack, setGoals, setLearners } = app;
   return (
     <ProfileForm
       initial={profile}
       onSaved={(p) => {
         setProfile(p);
+        if (profileBack === "calendar") {
+          setProfileBack(null);
+          void Promise.all([api.listGoals(), api.listLearners()])
+            .then(([gs, ws]) => {
+              setGoals(gs);
+              setLearners(ws);
+            })
+            .catch(() => {});
+          setView("calendar");
+          return;
+        }
         void actions.load(goal?.goal.slug);
       }}
-      {...(onboarded(app) ? { onCancel: () => setView(pageBehind(app)) } : {})}
+      {...(profileBack === "calendar"
+        ? {
+            onCancel: () => {
+              setProfileBack(null);
+              setView("calendar");
+            },
+          }
+        : onboarded(app)
+          ? { onCancel: () => setView(pageBehind(app)) }
+          : {})}
     />
   );
 }
@@ -116,6 +137,23 @@ function standingScreen(app: AppState, actions: AppActions) {
 function homeScreen(app: AppState, actions: AppActions) {
   const { learners, goals, setView, setGoals } = app;
   return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void actions.openGoal(slug)} onStart={(g) => void actions.startSession(g.slug, null, null)} onNewGoal={() => setView("goal-new")} onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})} />;
+}
+
+function calendarScreen(app: AppState, actions: AppActions) {
+  const { learners, profile, goals, setView, setProfileBack } = app;
+  return (
+    <Calendar
+      key={learners.find((l) => l.current)?.id ?? ""}
+      goals={goals}
+      slots={profile?.slots ?? []}
+      timezone={profile?.timezone ?? "UTC"}
+      onOpenGoal={(slug, target) => void actions.openGoal(slug, target)}
+      onEditStudyTimes={() => {
+        setProfileBack("calendar");
+        setView("profile");
+      }}
+    />
+  );
 }
 
 /** The page for the app's view: null while there is nothing to show for it. */
@@ -166,6 +204,8 @@ export function screenFor(app: AppState, actions: AppActions): ReactElement | nu
       return <PluginSettings />;
     case "home":
       return homeScreen(app, actions);
+    case "calendar":
+      return calendarScreen(app, actions);
     case "goal":
       return goalScreen(app, actions);
     default:

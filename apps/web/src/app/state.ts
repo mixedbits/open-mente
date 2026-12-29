@@ -42,7 +42,11 @@ export function useOpenPageState() {
   const [pastLesson, setPastLesson] = useState<{ id: string; back: "goal" | "notebooks" } | null>(null);
   /** A note to show in the lesson it was made in, once that lesson is open (NB6b). */
   const [showNote, setShowNote] = useState<{ noteId: number; sessionId: string; seq: number } | null>(null);
-  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, reopened, setReopened, pastLesson, setPastLesson, showNote, setShowNote };
+  /** What a page asked the goal page behind it to show (CAL2): a class's concept, or one homework assignment. */
+  const [openTarget, setOpenTarget] = useState<{ slug: string; conceptId?: string | null; assignmentId?: number | null } | null>(null);
+  /** Where the profile page returns when done (the calendar, when study times were opened from it). */
+  const [profileBack, setProfileBack] = useState<View | null>(null);
+  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, reopened, setReopened, pastLesson, setPastLesson, showNote, setShowNote, openTarget, setOpenTarget, profileBack, setProfileBack };
 }
 
 /** Pages with their own state in the app: the budget, the assessment or standing exam being taken, and why a lesson couldn't be queued. */

@@ -29,6 +29,8 @@ export interface RowTools {
   breakDown: ReturnType<typeof useBreakDown>;
   sameAs: ReturnType<typeof useSameAs>;
   buildAgain: { again: BuildAgain | null; setAgain: (again: BuildAgain | null) => void };
+  /** A concept the calendar opened (CAL2): its row is marked. */
+  focusConceptId?: string | null;
   /** Returns whether it worked. */
   asOneConcept: (conceptId: string) => Promise<boolean>;
   ownRoadmap: (id: string) => Promise<void>;
