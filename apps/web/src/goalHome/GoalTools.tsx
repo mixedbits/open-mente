@@ -12,7 +12,7 @@ import { Sketchbook, type DrawnEntry, type SketchLink } from "../Sketchbook.tsx"
 import { WorksheetMaker } from "../Worksheets.tsx";
 
 /** The tools in the strip down the page's right edge: which is open, the goal's notebook, and the panel they open in. */
-export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean) {
+export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean, start?: { assignmentId?: number | null } | null) {
   const [tutorOpen, setTutorOpen] = useState(false);
   // The goal's notebook, beside its page as beside its lessons: the same notes.
   const [notesOpen, setNotesOpen] = useState(false);
@@ -36,7 +36,8 @@ export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean) {
   // Read the page's worksheets again after one is deleted in the Worksheets dialog (WS7).
   const [sheetsRead, setSheetsRead] = useState(0);
   const [makingSheet, setMakingSheet] = useState(false);
-  const [homeworkOpen, setHomeworkOpen] = useState(false);
+  const [homeworkOpen, setHomeworkOpen] = useState(start?.assignmentId != null);
+  const homeworkStartId = start?.assignmentId ?? null;
   // What plugins have to open from here (a game of chess).
   const [starts, setStarts] = useState<api.PluginStart[]>([]);
   const [started, setStarted] = useState<api.PluginStart | null>(null);
@@ -51,7 +52,7 @@ export function useGoalTools(goal: GoalSummary["goal"], hasTutor: boolean) {
       live = false;
     };
   }, [goal.slug, hasTutor, pluginsAdded]);
-  return { pluginAdded: () => setPluginsAdded((n) => n + 1), starts, started, setStarted, homeworkOpen, setHomeworkOpen, tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
+  return { pluginAdded: () => setPluginsAdded((n) => n + 1), starts, started, setStarted, homeworkOpen, setHomeworkOpen, homeworkStartId, tutorOpen, setTutorOpen, notesOpen, setNotesOpen, notebookId, notesShown, sketchbookOpen, setSketchbookOpen, panelShown, tutorPanel, sheetsRead, setSheetsRead, makingSheet, setMakingSheet };
 }
 
 type Tools = ReturnType<typeof useGoalTools>;
@@ -214,7 +215,7 @@ export function GoalTools({ goal, tools, sheetConcepts, homework, onWorksheet, o
   return (
     <>
       <ToolRail tools={tools} sheetConcepts={sheetConcepts} homework={homework.length > 0} />
-      {homework.length > 0 && <HomeworkModal key={goal.slug} open={tools.homeworkOpen} slug={goal.slug} lessons={homework} onClose={() => tools.setHomeworkOpen(false)} />}
+      {homework.length > 0 && <HomeworkModal key={goal.slug} open={tools.homeworkOpen} slug={goal.slug} lessons={homework} initialAssignmentId={tools.homeworkStartId} onClose={() => tools.setHomeworkOpen(false)} />}
       {makingSheet && <WorksheetMaker slug={goal.slug} concepts={sheetConcepts} onOpen={onWorksheet} onClose={() => setMakingSheet(false)} onDeleted={() => setSheetsRead((n) => n + 1)} onQueued={onQueued} />}
       {panelShown && <PanelResizer {...tutorPanel} />}
       {notesShown && <NotesDrawer tools={tools} />}

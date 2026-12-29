@@ -8,7 +8,7 @@ type Concept = { id: string; title: string } | null;
 /** What the app does: each of these is told about in the module it is written in. */
 export interface AppActions {
   load: (preferSlug?: string) => Promise<void>;
-  openGoal: (slug: string) => Promise<void>;
+  openGoal: (slug: string, target?: { conceptId?: string | null; assignmentId?: number | null } | null) => Promise<void>;
   openSession: (slug: string, concept: Concept, context: string | null) => Promise<void>;
   startSession: (slug: string, concept: Concept, context: string | null) => Promise<void>;
   readLesson: (id: string, back: "goal" | "notebooks") => void;
@@ -84,7 +84,7 @@ function showLearner(app: AppState, actions: AppActions, id: string): void {
 export function appActions(app: AppState): AppActions {
   const actions: AppActions = {
     load: (preferSlug) => load(app, actions, preferSlug),
-    openGoal: (slug) => openGoal(app, slug),
+    openGoal: (slug, target) => openGoal(app, slug, target),
     openSession: (slug, concept, context) => openSession(app, actions, slug, concept, context),
     startSession: (slug, concept, context) => startSession(app, actions, slug, concept, context),
     readLesson: (id, back) => readLesson(app, id, back),

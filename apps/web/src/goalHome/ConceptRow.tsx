@@ -38,13 +38,13 @@ function ConceptBadge({ c, rows }: { c: ConceptView; rows: RowTools }) {
 
 /** A concept's row on the roadmap: its title and progress, its actions, and what opens under it. */
 export function ConceptRow({ c, index, rows }: { c: ConceptView; index: number | undefined; rows: RowTools }) {
-  const { goal, next, byId, reviewing, setReviewing, onOpenGoal, onChanged } = rows;
+  const { goal, next, byId, reviewing, setReviewing, onOpenGoal, onChanged, focusConceptId } = rows;
   const { breaking, setBreaking } = rows.breakDown;
   const { linking, rowError } = rows.sameAs;
   const { again } = rows.buildAgain;
   const { queueError, dueByConcept } = rows.lessons;
   return (
-    <li className={`${c.status} goal-row`}>
+    <li id={`concept-${c.id}`} className={`${c.status} goal-row${focusConceptId === c.id ? " calendar-focus" : ""}`}>
       <span className="idx">{index}</span>
       <span className="title">
         {c.id === next?.id && conceptLabel(c, next, byId, goal.mode)?.label === "Up next" && <span className="concept-label up-next">Up next</span>}

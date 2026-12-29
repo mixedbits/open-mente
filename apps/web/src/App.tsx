@@ -41,7 +41,7 @@ export function App() {
   // (Kept for the window's life: a reload reads it, a new window doesn't have it.)
   useEffect(() => {
     if (view === "goal" && goal) keepSessionGoal(goal.goal.slug);
-    else if (view === "home") keepSessionGoal(null);
+    else if (view === "home" || view === "calendar") keepSessionGoal(null);
   }, [view, goal?.goal.slug]);
 
   // A new page starts at the top (and shows any banner), not where the last one was scrolled to.
@@ -96,6 +96,8 @@ export function App() {
         onQueue={() => setView("queue")}
         onHome={() => setView("home")}
         home={view === "home"}
+        onCalendar={() => setView("calendar")}
+        calendar={view === "calendar"}
         queued={lessonQueue.queued}
         tutorsAtWork={lessonQueue.tutorsAtWork}
       >

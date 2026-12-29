@@ -2,9 +2,10 @@ import * as api from "../api.ts";
 import type { AppActions } from "./actions.ts";
 import type { AppState } from "./state.ts";
 
-export async function openGoal(app: AppState, slug: string) {
+export async function openGoal(app: AppState, slug: string, target?: { conceptId?: string | null; assignmentId?: number | null } | null) {
   const g = await api.getGoal(slug);
   app.setGoal(g);
+  app.setOpenTarget(target ? { slug, ...target } : null);
   const required = g.concepts.filter((c) => !c.optional);
   const done = required.filter((c) => api.atLeastProficient(c.status)).length;
   app.setProgress((p) => ({ ...p, [g.goal.slug]: required.length ? done / required.length : 0 }));

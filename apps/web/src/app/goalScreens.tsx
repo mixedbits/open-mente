@@ -66,11 +66,12 @@ function spaceScreen(app: AppState, actions: AppActions, goal: GoalSummary) {
 }
 
 function roadmapScreen(app: AppState, actions: AppActions, goal: GoalSummary) {
-  const { setView, setPracticeConcept, setWorksheetId, setReading, setReadingAt, setAssessment, readQueue } = app;
+  const { setView, setPracticeConcept, setWorksheetId, setReading, setReadingAt, setAssessment, readQueue, openTarget } = app;
   return (
     <GoalHome
       key={goal.goal.id}
       summary={goal}
+      openTarget={openTarget?.slug === goal.goal.slug ? openTarget : null}
       onChanged={() => void actions.load(goal.goal.slug)}
       onEdit={() => setView("goal-edit")}
       onEditStudyTimes={() => setView("profile")}

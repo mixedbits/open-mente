@@ -30,3 +30,4 @@ export * from "./api/promptSettings.ts";
 export * from "./api/sketchbook.ts";
 export * from "./api/plugins.ts";
 export * from "./api/turns.ts";
+export * from "./api/calendar.ts";

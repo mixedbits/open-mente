@@ -55,9 +55,11 @@ interface Props {
   /** Open a resource's saved copy in the reader (RD1). */
   onRead: (sourceId: number, passage?: string) => void;
   onNotebooks: () => void;
+  /** From the calendar (CAL2): the concept or homework assignment to show when the page opens. */
+  openTarget?: { conceptId?: string | null; assignmentId?: number | null } | null;
 }
 
-export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onStartQueued, onReadLesson, onSession, onAssessment, onRead, onNotebooks }: Props) {
+export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPractice, onWorksheet, onOpenGoal, onStudy, onQueued, onStartQueued, onReadLesson, onSession, onAssessment, onRead, onNotebooks, openTarget = null }: Props) {
   const { goal, concepts, plan } = summary;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   const order = new Map(concepts.map((c, i) => [c.id, i + 1]));
@@ -103,7 +105,13 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
   // The tutor that can be asked about the plan and to change the roadmap (D94): once there is a roadmap, and not in a
   // research space, which has its own beside its document.
   const hasTutor = plan?.status === "approved" && !goal.space && concepts.length > 0;
-  const tools = useGoalTools(goal, hasTutor);
+  const tools = useGoalTools(goal, hasTutor, openTarget);
+  // From the calendar: scroll the concept's row into view, and mark it.
+  useEffect(() => {
+    if (!openTarget?.conceptId) return;
+    const row = document.getElementById(`concept-${openTarget.conceptId}`);
+    row?.scrollIntoView({ block: "center" });
+  }, [openTarget?.conceptId, goal.id]);
   // Concepts that can be on a worksheet (D103): they have practice of their own.
   const sheetConcepts = hasTutor ? concepts.filter((c) => c.onPaper && !c.subgoal && !c.big && !c.sameAs).map((c) => ({ id: c.id, title: c.title })) : [];
   const progress = goalProgress(concepts);
@@ -118,6 +126,7 @@ export function GoalHome({ summary, onChanged, onEdit, onEditStudyTimes, onPract
     goal,
     next,
     byId,
+    focusConceptId: openTarget?.conceptId ?? null,
     estimate,
     lastLesson,
     lessons,

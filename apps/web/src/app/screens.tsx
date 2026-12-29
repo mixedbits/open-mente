@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import * as api from "../api.ts";
+import { Calendar } from "../Calendar.tsx";
 import { ConnectModel } from "../ConnectModel.tsx";
 import { Home } from "../Home.tsx";
 import { LessonQueue } from "../LessonQueue.tsx";
@@ -118,6 +119,19 @@ function homeScreen(app: AppState, actions: AppActions) {
   return <Home key={learners.find((l) => l.current)?.id ?? ""} goals={goals} onOpenGoal={(slug) => void actions.openGoal(slug)} onStart={(g) => void actions.startSession(g.slug, null, null)} onNewGoal={() => setView("goal-new")} onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})} />;
 }
 
+function calendarScreen(app: AppState, actions: AppActions) {
+  const { learners, goals, profile, setView } = app;
+  return (
+    <Calendar
+      key={learners.find((l) => l.current)?.id ?? ""}
+      goals={goals}
+      slots={profile?.slots ?? []}
+      onOpenGoal={(slug, target) => void actions.openGoal(slug, target)}
+      onEditStudyTimes={() => setView("profile")}
+    />
+  );
+}
+
 /** The page for the app's view: null while there is nothing to show for it. */
 export function screenFor(app: AppState, actions: AppActions): ReactElement | null {
   const { goal, standingExam, setView, setBudget } = app;
@@ -166,6 +180,8 @@ export function screenFor(app: AppState, actions: AppActions): ReactElement | nu
       return <PluginSettings />;
     case "home":
       return homeScreen(app, actions);
+    case "calendar":
+      return calendarScreen(app, actions);
     case "goal":
       return goalScreen(app, actions);
     default:

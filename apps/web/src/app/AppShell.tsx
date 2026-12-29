@@ -29,6 +29,9 @@ export interface ShellProps {
   /** The home page (HM1), and whether it is the page shown. */
   onHome: () => void;
   home: boolean;
+  /** The calendar (CAL2), and whether it is the page shown. */
+  onCalendar: () => void;
+  calendar: boolean;
   /** Lessons in the queue (waiting, being built, ready, or failed), for the count beside its link. */
   queued: number;
   /** Goals whose tutor is at work (JB1): marked in the lists, so a change left running is seen to go on. */
@@ -127,7 +130,7 @@ function AtWork({ g, tutorsAtWork }: { g: Goal; tutorsAtWork: api.TutorAtWork[] 
 }
 
 /** Home, then the goals and the research spaces, each section with its own "add". */
-function SidebarNav({ learners, onMoved, goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewSpace, onHome, home, tutorsAtWork }: Pick<ShellProps, "learners" | "onMoved" | "goals" | "progress" | "activeSlug" | "onOpenGoal" | "onNewGoal" | "onNewSpace" | "onHome" | "home" | "tutorsAtWork">) {
+function SidebarNav({ learners, onMoved, goals, progress, activeSlug, onOpenGoal, onNewGoal, onNewSpace, onHome, home, onCalendar, calendar, tutorsAtWork }: Pick<ShellProps, "learners" | "onMoved" | "goals" | "progress" | "activeSlug" | "onOpenGoal" | "onNewGoal" | "onNewSpace" | "onHome" | "home" | "onCalendar" | "calendar" | "tutorsAtWork">) {
   const space = inSpace(goals);
   const owner = learners.find(l => l.current)?.id ?? "";
   return (
@@ -136,6 +139,11 @@ function SidebarNav({ learners, onMoved, goals, progress, activeSlug, onOpenGoal
         <li>
           <button type="button" className={home ? "active" : ""} onClick={onHome}>
             <span className="nav-title">Home</span>
+          </button>
+        </li>
+        <li>
+          <button type="button" className={calendar ? "active" : ""} onClick={onCalendar}>
+            <span className="nav-title">Calendar</span>
           </button>
         </li>
       </ul>
@@ -173,13 +181,13 @@ function SidebarFoot({ primary, onModel, onSettings, settings, onStanding, onNot
   );
 }
 
-export function AppShell({ onMoved, learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onSettings, settings, onStanding, onNotebooks, onQueue, onHome, home, queued, tutorsAtWork, children }: ShellProps) {
+export function AppShell({ onMoved, learners, onShowLearner, onAddLearner, goals, progress, activeSlug, primary, onOpenGoal, onNewGoal, onNewSpace, onModel, onSettings, settings, onStanding, onNotebooks, onQueue, onHome, home, onCalendar, calendar, queued, tutorsAtWork, children }: ShellProps) {
   return (
     <div className="app">
       <aside className="sidebar">
         <Brand />
         <LearnerSwitch learners={learners} onShowLearner={onShowLearner} onAddLearner={onAddLearner} />
-        <SidebarNav learners={learners} onMoved={onMoved} goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} {...(tutorsAtWork ? { tutorsAtWork } : {})} />
+        <SidebarNav learners={learners} onMoved={onMoved} goals={goals} progress={progress} activeSlug={activeSlug} onOpenGoal={onOpenGoal} onNewGoal={onNewGoal} onNewSpace={onNewSpace} onHome={onHome} home={home} onCalendar={onCalendar} calendar={calendar} {...(tutorsAtWork ? { tutorsAtWork } : {})} />
         <SidebarFoot primary={primary} onModel={onModel} onSettings={onSettings} settings={settings} onStanding={onStanding} onNotebooks={onNotebooks} onQueue={onQueue} queued={queued} />
       </aside>
       <main className="main">{children}</main>
