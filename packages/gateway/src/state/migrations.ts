@@ -1697,24 +1697,17 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE external_events ADD COLUMN assignment_id INTEGER REFERENCES assignments(id) ON DELETE CASCADE;
   WITH ev AS (
-    SELECT id, goal_id, title, at,
-           ROW_NUMBER() OVER (PARTITION BY goal_id, title, at ORDER BY id DESC) AS rn
-      FROM external_events e
-     WHERE kind = 'due'
-       AND NOT EXISTS (
-         SELECT 1 FROM concepts c
-          WHERE c.goal_id = e.goal_id AND c.title = e.title
-            AND instr(e.scope_concept_ids, '"' || c.id || '"') > 0
-       )
+    SELECT id, goal_id, title, json_extract(scope_concept_ids, '$[0]') AS concept_id,
+           ROW_NUMBER() OVER (PARTITION BY goal_id, title, json_extract(scope_concept_ids, '$[0]') ORDER BY id DESC) AS rn
+      FROM external_events WHERE kind = 'due'
   ), ass AS (
-    SELECT id, goal_id, title, due, concept_id,
-           ROW_NUMBER() OVER (PARTITION BY goal_id, title, due ORDER BY id DESC) AS rn
+    SELECT id, goal_id, title, concept_id,
+           ROW_NUMBER() OVER (PARTITION BY goal_id, title, concept_id ORDER BY id DESC) AS rn
       FROM assignments WHERE from_course = 1
   )
   UPDATE external_events SET assignment_id = (
-    SELECT ass.id FROM ev JOIN ass ON ass.goal_id = ev.goal_id AND ass.title = ev.title AND ass.due = ev.at AND ass.rn = ev.rn
+    SELECT ass.id FROM ev JOIN ass ON ass.goal_id = ev.goal_id AND ass.title = ev.title AND ass.concept_id IS ev.concept_id AND ass.rn = ev.rn
      WHERE ev.id = external_events.id
-       AND (ass.concept_id IS NULL OR instr(external_events.scope_concept_ids, '"' || ass.concept_id || '"') > 0)
   ) WHERE kind = 'due' AND assignment_id IS NULL;
   CREATE INDEX external_events_by_assignment ON external_events (assignment_id);
   `,

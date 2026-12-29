@@ -449,10 +449,11 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       if (id === concept.id) return false;
       const c = allConcepts.get(id);
       if (!c) return false;
-      if (c.optional || c.sameAs || atLeastProficient(c.status)) return false;
-      // A big topic with no roadmap of its own, or one studied elsewhere, has no class here to finish.
-      if (c.big && !(c.subgoal && !c.subgoal.shared && c.subgoal.planned)) return false;
-      if (c.subgoal?.shared) return false;
+      if (c.optional || atLeastProficient(c.status)) return false;
+      // A lesson with no roadmap yet (or a big topic with none) is a to-be-planned entry and never ends.
+      if (c.subgoal && !c.subgoal.planned) return false;
+      if (c.big && !(c.subgoal && c.subgoal.planned)) return false;
+      // Studied elsewhere (D93) or covered by another goal (D96) still finishes when that goal's lesson does.
       return true;
     });
   };
