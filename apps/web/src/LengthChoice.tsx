@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import * as api from "./api.ts";
 import type { LessonLength } from "./api.ts";
 
@@ -15,6 +15,7 @@ const ABOUT: Record<LessonLength, string> = {
  * `onPick`, by whoever asked, when the lesson is built. (Give it a key with `chosen` in it, so it follows a change made elsewhere.)
  */
 export function LengthChoice({ conceptId, chosen, auto, disabled = false, onChanged, onPick }: { conceptId: string; chosen: LessonLength | null; auto: LessonLength; disabled?: boolean; onChanged?: () => void; onPick?: (length: LessonLength | null) => void }) {
+  const labelId = useId();
   const [length, setLength] = useState(chosen);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +34,25 @@ export function LengthChoice({ conceptId, chosen, auto, disabled = false, onChan
     } finally {
       setBusy(false);
     }
+  }
+  // In a panel, with room for it: every length in view, and what the one picked means.
+  if (onPick) {
+    const about = length ? ABOUT[length] : `By the hours the roadmap gives it: ${NAMES[auto].toLowerCase()}. ${ABOUT[auto]}`;
+    return (
+      <div className="length-choice">
+        <div className="prompt-choice-row">
+          <span className="hint" id={labelId}>Length:</span>
+          <div className="segmented" role="radiogroup" aria-labelledby={labelId}>
+            {([null, "short", "standard", "long"] as const).map((l) => (
+              <button key={l ?? "auto"} type="button" role="radio" aria-checked={length === l} className={length === l ? "active" : ""} disabled={disabled} onClick={() => void pick(l)}>
+                {l ? NAMES[l] : "Automatic"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="hint">{about}</p>
+      </div>
+    );
   }
   return (
     <span className="length-choice">

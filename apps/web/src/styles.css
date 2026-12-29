@@ -1795,6 +1795,8 @@ button.cite:hover, .tutor-sources button:hover .cite { background: var(--accent)
 .lesson-rail button:hover { background: var(--line); color: inherit; }
 .lesson-rail button.active { background: var(--surface); box-shadow: var(--shadow); color: inherit; }
 /* What isn't a panel (a new lesson) sits apart, at the foot. */
+.lesson-rail .rail-end { margin-top: auto; }
+.new-lesson-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .workspace .tutor { top: 0; bottom: 0; right: var(--rail-w); width: min(var(--lesson-panel-w, 420px), calc(100vw - var(--rail-w))); padding: 18px 20px; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; }
 .workspace .tutor .head-row h2 { margin: 0; font-size: 16px; }
 /* The panel's left edge is dragged to resize it. */
@@ -1821,6 +1823,7 @@ html:has(.panel-resizer.dragging) { user-select: none; cursor: col-resize; }
 @media (max-width: 899px) { .workspace .tutor { box-shadow: -12px 0 40px rgb(0 0 0 / 0.18); } .panel-resizer { display: none; } }
 @media (max-width: 700px) {
   .lesson-rail { top: auto; left: 0; width: auto; flex-direction: row; justify-content: space-around; padding: 6px 8px; border-left: 0; border-top: 1px solid var(--line); }
+  .lesson-rail .rail-end { margin-top: 0; }
   .workspace { padding-bottom: 96px; }
   .workspace .tutor { left: 0; right: 0; bottom: 78px; width: auto; border-left: 0; }
 }

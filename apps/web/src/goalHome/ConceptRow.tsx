@@ -3,7 +3,7 @@ import { Reviews } from "../Reviews.tsx";
 import { conceptLabel, conceptProgress, MASTERED_AT } from "./conceptText.ts";
 import { rowMistakes, rowMistakesTitle } from "./mistakes.ts";
 import { RowActions } from "./rowActions.tsx";
-import { BreakDownPanel, BuildAgainPanel, LinkingPanel } from "./rowPanels.tsx";
+import { BreakDownPanel, BuildPanel, LinkingPanel } from "./rowPanels.tsx";
 import type { RowTools } from "./rowTools.ts";
 
 /** What has been done on the concept so far, under its title. */
@@ -84,8 +84,8 @@ export function ConceptRow({ c, index, rows }: { c: ConceptView; index: number |
         </div>
       )}
       {linking?.id === c.id && <LinkingPanel c={c} linking={linking} sameAs={rows.sameAs} />}
-      {breaking?.id === c.id && <BreakDownPanel c={c} breaking={breaking} breakDown={rows.breakDown} asOneConcept={rows.asOneConcept} />}
-      {again?.id === c.id && <BuildAgainPanel c={c} again={again} rows={rows} />}
+      {breaking?.id === c.id && <BreakDownPanel c={c} breaking={breaking} breakDown={rows.breakDown} openLinking={rows.sameAs.openLinking} asOneConcept={rows.asOneConcept} />}
+      {again?.id === c.id && <BuildPanel c={c} again={again} rows={rows} />}
     </li>
   );
 }

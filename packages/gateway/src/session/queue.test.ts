@@ -1362,6 +1362,20 @@ describe("a lesson built again with a focus (QF1)", () => {
     expect(items.map((i) => i.state)).toEqual(["ready"]);
     expect(focusOf(items[0]!.sessionId!)).toBe("only the light reactions");
   });
+
+  it("leaves a built lesson as it was when the new one is refused (RM1)", async () => {
+    await withFocus("Photosynthesis", "the Calvin cycle");
+    await queue.settled();
+    const built = (await list()).items[0]!;
+    mode = "held";
+    await withFocus("Photosynthesis", "only the light reactions");
+    await until(() => holding);
+    expect((await rebuild("Photosynthesis", "more word problems")).status).toBe(409);
+    expect(store.lessonQueue().find((q) => q.id === built.id)?.state).toBe("ready");
+    expect(store.session(built.sessionId!).status).toBe("ready");
+    release();
+    await queue.settled();
+  });
 });
 
 describe("the lesson page takes a lesson and writes none (takeOnly, QL1)", () => {

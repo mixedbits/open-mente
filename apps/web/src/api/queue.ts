@@ -74,7 +74,7 @@ export const queueLessonFirst = (goal: string, conceptId: string, context: strin
  * `prompt` (PX3): the writer's prompt chosen; left out, a fresh one.
  */
 export const rebuildLesson = (goal: string, conceptId: string, context: string | null, prompt?: PromptChoice) =>
-  sendAs<LessonQueueView>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true, rebuild: true, ...(prompt ? { prompt } : {}) });
+  sendAs<LessonQueueView & { item: QueueItem }>("POST", "/api/lesson-queue", { goal, conceptId, context, front: true, rebuild: true, ...(prompt ? { prompt } : {}) });
 /** Have the practice problems of a lesson under way made, through the queue (PQ1). */
 export const queuePractice = (sessionId: string) => sendAs<LessonQueueView>("POST", "/api/lesson-queue/practice", { sessionId });
 /** Have a lesson written the other way (guided by its reading, or for the learner), through the queue (FX6). */

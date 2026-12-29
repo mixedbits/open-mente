@@ -89,9 +89,22 @@ describe("a proficient concept's button (RV4, CP1)", () => {
   });
 });
 
+describe("a row's menu is short (RM1)", () => {
+  it("offers one way to build with options, not one for each length", () => {
+    const fresh: ConceptView = { ...concept, status: "ready", lessons: 0, practice: true, lessonLength: null, autoLength: "standard" };
+    const html = renderToStaticMarkup(<RowActions c={fresh} rows={tools({ underWay: false, due: 0 })} />);
+    const labels = [...html.matchAll(/<li>([^|<]*)/g)].map((m) => m[1]);
+    expect(labels).toEqual(["Build with options…", "Practice", "Break down or link…"]);
+  });
+
+  it("offers a refresher with the same options on a proficient concept", () => {
+    expect(menu(tools({ underWay: false, due: 0 }))).toContain("Build a refresher lesson…|A new lesson on it; choose its focus and length");
+  });
+});
+
 describe("Build it again's hint (QL1, CP1)", () => {
-  it("says that starting the new lesson throws away the one in progress", () => {
-    expect(rebuildHint(true)).toContain("once you start the new one, the one in progress is thrown away");
-    expect(rebuildHint(false)).toBe("A new lesson in place of this one, with a focus if you like");
+  it("says that the new lesson replaces the one in progress once it is started", () => {
+    expect(rebuildHint(true)).toBe("Replaces the one in progress once you start the new one");
+    expect(rebuildHint(false)).toBe("A new lesson in place of this one");
   });
 });
