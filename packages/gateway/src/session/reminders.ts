@@ -2,7 +2,7 @@ import { Cron } from "croner";
 import type { Config } from "../config.ts";
 import type { Learner, Store } from "../state/store.ts";
 import { buildBlueprint, nextSlot } from "./blueprint.ts";
-import { classesAhead } from "./build-ahead.ts";
+import { classesAhead, lessonStatus } from "./build-ahead.ts";
 import { addLocalDays, localDateOf } from "./chosen-day.ts";
 
 /** How long before a study time its reminder goes out. */
@@ -90,6 +90,9 @@ export class Reminders {
         if (c.date > tomorrow) continue;
         const failed = this.#store.lessonQueue().find((q) => q.kind === "lesson" && q.auto && q.goalId === c.goalId && q.conceptId === c.conceptId && q.state === "failed");
         if (!failed) continue;
+        // A lesson is ready or being made for it meanwhile: nothing to tell.
+        const status = lessonStatus(this.#store, { goalId: c.goalId, goalSlug: c.goalSlug, conceptId: c.conceptId, status: "planned" }, { config, due: true, now });
+        if (status?.state !== "failed") continue;
         out.push({
           key: `${profile.id}:missing:${c.goalId}:${c.conceptId}:${c.date}`,
           title: `${whose}Lesson not ready`,

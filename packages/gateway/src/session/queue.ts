@@ -245,7 +245,10 @@ export class LessonQueue {
     }
     if (same && same.state !== "failed") {
       // A lesson the planner built ahead is the learner's now: it shows in their queue and is kept as theirs.
-      if (same.auto) this.#store.setQueueItemAuto(same.id, false);
+      if (same.auto) {
+        if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: open or remove one first.`);
+        this.#store.setQueueItemAuto(same.id, false);
+      }
       if (atFront && same.state === "waiting") this.#store.queueItemToFront(same.id);
       return this.#store.queueItem(same.id);
     }
@@ -253,7 +256,10 @@ export class LessonQueue {
     const already = rebuild ? null : this.#alreadyThere(goalId, conceptId, context);
     if (already) throw new StateError("conflict", already);
     if (same) {
-      if (same.auto) this.#store.setQueueItemAuto(same.id, false);
+      if (same.auto) {
+        if (!atFront && lessons.length >= QUEUE_MAX) throw new StateError("conflict", `The queue holds ${QUEUE_MAX} lessons at most: open or remove one first.`);
+        this.#store.setQueueItemAuto(same.id, false);
+      }
       if (atFront) this.#store.queueItemToFront(same.id);
       return this.retry(same.id);
     }
@@ -269,16 +275,19 @@ export class LessonQueue {
    * the five. The goal keeps its current lesson; the built lesson waits on the shelf. Null when a lesson for the
    * concept is there already, or the learner already asked for it.
    */
-  addAhead(goalId: string, conceptId: string, aheadRebuilt = false): QueueRow | null {
+  addAhead(goalId: string, conceptId: string, aheadRebuilt = false, explicit = false): QueueRow | null {
     this.#store.tidyLessonQueue();
     const any = this.#store.lessonQueue().find((q) => q.kind === "lesson" && q.goalId === goalId && q.conceptId === conceptId);
-    if (any) return any;
+    if (any) {
+      if (explicit && any.auto) this.#store.setQueueItemExplicit(any.id, true);
+      return any;
+    }
     const current = this.#store.currentSession(goalId);
     const bp = current?.blueprint as Blueprint | undefined;
     if (current && (current.status === "active" || current.status === "ready") && bp?.focus?.conceptId === conceptId && this.#preparer.isFresh(current)) return null;
     const shelf = this.#store.shelvedSession(goalId, conceptId, null);
     if (shelf && (shelf.status === "active" || shelf.status === "ready")) return null;
-    const row = this.#store.enqueueLesson(goalId, conceptId, null, false, false, { auto: true, aheadRebuilt });
+    const row = this.#store.enqueueLesson(goalId, conceptId, null, false, false, { auto: true, aheadRebuilt, explicit });
     this.#kick();
     return this.#store.queueItem(row.id);
   }
@@ -482,6 +491,8 @@ export class LessonQueue {
   retry(id: string): QueueRow {
     const row = this.#store.queueItem(id);
     if (row.state === "failed") this.#setState(id, "waiting", { message: null, stage: null });
+    // A planner's lesson waits behind every lesson the learner asked for, also when it is tried again.
+    if (row.auto) this.#store.orderWaitingManualFirst();
     this.#kick();
     return this.#store.queueItem(id);
   }
@@ -768,8 +779,9 @@ export class LessonQueue {
     const conceptId = item.conceptId!;
     const store = this.#store;
     const gone = () => this.#gone(item.id);
-    // The planner's lesson starts only while building ahead is allowed (BA1: monthly budget not reached).
-    if (item.auto) {
+    // The planner's lesson starts only while building ahead is allowed (BA1: monthly budget not reached); one the
+    // learner explicitly asked for with Prepare my week (BA2) builds whatever the window and budget.
+    if (item.auto && !item.explicit) {
       let allowed = false;
       try {
         allowed = await this.#allowedAhead();
@@ -781,6 +793,8 @@ export class LessonQueue {
         return void this.#setState(item.id, "waiting", { stage: null });
       }
     }
+    // Count the attempt before any refusal, so a planner lesson that can't be made stops after three tries too.
+    if (item.auto) store.bumpQueueAttempts(item.id);
     // A lesson is being prepared for the goal outside the queue (the one made ahead of a study time, or after a lesson):
     // it finishes first, so two aren't written at once, and one on this very concept is found below, not written again.
     await this.#preparedElsewhere(item.goalId, abort.signal);
@@ -795,7 +809,6 @@ export class LessonQueue {
     const already = rebuild ? null : this.#alreadyThere(item.goalId, conceptId, context);
     const why = this.#studyable(item.goalId, conceptId) ?? already;
     if (why) return void this.#setState(item.id, "failed", { stage: null, message: why });
-    if (item.auto) store.bumpQueueAttempts(item.id);
     this.#setState(item.id, "building", { stage: "planning", message: null });
     const prompt = store.queueItemPrompt(item.id);
     const ahead = item.auto ? { rebuilt: store.queueItem(item.id).aheadRebuilt } : null;

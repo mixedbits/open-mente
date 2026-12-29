@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { listCourseResources } from "../course/resources.ts";
 import type { Store } from "../state/store.ts";
 import type { AheadSnapshot, Blueprint } from "./blueprint.ts";
@@ -19,14 +20,16 @@ export function prerequisitesOf(store: Store, goalId: string, conceptId: string)
   return [...out];
 }
 
-/** A short signature of the results recorded on the concepts a lesson builds on. */
+/** A signature of the results recorded on the concepts a lesson builds on, including a score changed in place. */
 export function prereqEvidenceSignature(store: Store, ids: readonly string[]): string {
-  if (!ids.length) return "0:0";
-  const row = store.db.get<{ n: number; last: number | null }>(
-    `SELECT COUNT(*) AS n, MAX(id) AS last FROM evidence WHERE concept_id IN (${ids.map(() => "?").join(",")})`,
+  if (!ids.length) return "empty";
+  const rows = store.db.all(
+    `SELECT id, kind, score, grader, note, artifact_ref AS artifactRef, ts, weight FROM evidence
+      WHERE concept_id IN (${ids.map(() => "?").join(",")}) ORDER BY id`,
     ...ids,
   );
-  return `${row?.n ?? 0}:${row?.last ?? 0}`;
+  if (!rows.length) return "empty";
+  return createHash("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 16);
 }
 
 /** What a planner-built lesson was made from (BA1): its goals, length and results on what it builds on. */

@@ -49,7 +49,7 @@ describe("migration: course homework events link to their assignments (CAL1)", (
 
     // Put the database back to the schema just before this migration, as an upgraded app would find it.
     const raw = new DatabaseSync(path);
-    raw.exec("DROP INDEX external_events_by_assignment; ALTER TABLE external_events DROP COLUMN assignment_id; DROP TABLE chosen_class_days; DROP TABLE calendar_class_undos; ALTER TABLE lesson_queue DROP COLUMN auto; ALTER TABLE lesson_queue DROP COLUMN attempts; ALTER TABLE lesson_queue DROP COLUMN ahead_rebuilt;");
+    raw.exec("DROP INDEX external_events_by_assignment; ALTER TABLE external_events DROP COLUMN assignment_id; DROP TABLE chosen_class_days; DROP TABLE calendar_class_undos; ALTER TABLE lesson_queue DROP COLUMN auto; ALTER TABLE lesson_queue DROP COLUMN attempts; ALTER TABLE lesson_queue DROP COLUMN ahead_rebuilt; ALTER TABLE lesson_queue DROP COLUMN explicit;");
     raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 5}`);
     raw.close();
 
@@ -80,7 +80,7 @@ describe("migration: a course lesson's date is its class day, not a due date (CA
     store.close();
 
     const raw = new DatabaseSync(path);
-    raw.exec("ALTER TABLE lesson_queue DROP COLUMN auto; ALTER TABLE lesson_queue DROP COLUMN attempts; ALTER TABLE lesson_queue DROP COLUMN ahead_rebuilt;");
+    raw.exec("ALTER TABLE lesson_queue DROP COLUMN auto; ALTER TABLE lesson_queue DROP COLUMN attempts; ALTER TABLE lesson_queue DROP COLUMN ahead_rebuilt; ALTER TABLE lesson_queue DROP COLUMN explicit;");
     raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 2}`);
     raw.close();
 

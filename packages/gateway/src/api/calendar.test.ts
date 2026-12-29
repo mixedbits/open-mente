@@ -95,7 +95,7 @@ describe("/api/calendar (CAL1)", () => {
     expect(body.calendar.classes.find((c) => c.conceptId === a)!.days[0]!.date).toBe(slotDay);
 
     // A day with no study time needs a start time and a length.
-    const freeDay = nextDay(today, [0, 2, 4, 6]);
+    const freeDay = nextDay(addDays(today, 1), [0, 2, 4, 6]);
     expect((await send("PUT", "/api/calendar/chosen", { conceptId: a, date: freeDay })).status).toBe(400);
     expect((await send("PUT", "/api/calendar/chosen", { conceptId: a, date: freeDay, start: "10:00" })).status).toBe(400);
     expect((await send("PUT", "/api/calendar/chosen", { conceptId: a, date: freeDay, start: "10:00", minutes: 90 })).status).toBe(200);

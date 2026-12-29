@@ -357,7 +357,7 @@ async function handleClassRoute(deps: CalendarDeps, store: Store, req: IncomingM
       const undo = classUndo(store, concept.id);
       const configNow = config;
       const now = deps.now?.() ?? new Date();
-      const due = dueClasses(store, learner.id, now, configNow, planCalendar(store, { chosen: storedChosen(store, learner) }));
+      const due = dueClasses(store, learner.id, now, configNow, planCalendar(store, { chosen: storedChosen(store, learner), now }));
       const budgetReached = budgetStatus(store.db, configNow, store.budgetTimezone(), now).state === "reached";
       const status = lessonStatus(
         store,

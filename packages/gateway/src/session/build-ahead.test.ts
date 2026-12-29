@@ -61,6 +61,17 @@ describe("lessons built ahead (BA1)", () => {
     expect(aheadFresh(store, changedGoals)).toBe(true);
     store.db.run("UPDATE concepts SET lesson_length = 'long' WHERE id = ?", b);
     expect(aheadFresh(store, changedGoals)).toBe(false);
+
+    // A score changed in place on what it builds on (a re-answer or second opinion) also makes it out of date.
+    const g2 = goal("Chemistry 2");
+    const x = concept(g2.id, "X");
+    const y = concept(g2.id, "Y", { prerequisite: x });
+    store.recordEvidence(x, { kind: "problem", score: 0.5, grader: "llm" });
+    const bp2 = { goalId: g2.id, focus: { conceptId: y, title: "Y", pack: "general", status: "ready", masteryCriteria: "Master Y" } } as Blueprint;
+    const s2 = { goalId: g2.id, blueprint: { ...bp2, ahead: aheadSnapshot(store, bp2) } };
+    expect(aheadFresh(store, s2)).toBe(true);
+    store.db.run("UPDATE evidence SET score = 1 WHERE concept_id = ?", x);
+    expect(aheadFresh(store, s2)).toBe(false);
   });
 
   it("takes classes inside the window, soonest first, and skips what can't be built ahead", async () => {
@@ -200,6 +211,13 @@ describe("how a class's lesson stands (BA2)", () => {
     expect(lessonStatus(store, { goalId: g.id, goalSlug: g.slug, conceptId: c, status: "planned" }, { due: true })).toEqual({ state: "failed", message: "No model", itemId: failed.id });
     const waiting = store.enqueueLesson(g.id, d, null, false, false, { auto: true });
     expect(lessonStatus(store, { goalId: g.id, goalSlug: g.slug, conceptId: d, status: "planned" }, { due: true })).toEqual({ state: "waiting", message: "Waiting for its turn", itemId: waiting.id });
+    // A ready lesson is the answer even when an older planner item for it failed.
+    const e = concept(g.id, "Heat");
+    const failedOld = store.enqueueLesson(g.id, e, null, false, false, { auto: true });
+    store.updateQueueItem(failedOld.id, { state: "failed", message: "Old failure" });
+    const ready = store.createSession(g.id, "h", { goalId: g.id, focus: { conceptId: e, title: "Heat" } }, true);
+    store.updateSession(ready, { status: "ready", preparedAt: true });
+    expect(lessonStatus(store, { goalId: g.id, goalSlug: g.slug, conceptId: e, status: "planned" }, { due: true })).toEqual({ state: "ready" });
   });
 
   it("says nothing when a class isn't due to be made yet, and says what waits on readings", () => {
@@ -236,8 +254,10 @@ describe("how a class's lesson stands (BA2)", () => {
     const line = preview.classes.find((c) => c.conceptId === a)!;
     expect(line.toBuild).toBe(true);
     expect(line.readings.sites).toEqual(["books.test"]);
-    const whole = preview.classes.find((c) => c.conceptId === big);
-    if (whole) expect(whole.cannot).toMatch(/big topic/i);
+    const whole = preview.classes.find((c) => c.conceptId === big)!;
+    expect(whole).toBeDefined();
+    expect(whole.cannot).toMatch(/big topic/i);
+    expect(whole.toBuild).toBe(false);
     expect(preview.sites).toContain("books.test");
   });
 });

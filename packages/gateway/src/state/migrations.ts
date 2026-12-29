@@ -1757,5 +1757,6 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE lesson_queue ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE lesson_queue ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE lesson_queue ADD COLUMN ahead_rebuilt INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE lesson_queue ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0;
   `,
 ];

@@ -292,6 +292,8 @@ export interface QueueRow {
   attempts: number;
   /** A planner lesson built again once after what it builds on changed (BA1). */
   aheadRebuilt: boolean;
+  /** A planner lesson the learner explicitly asked for with Prepare my week (BA2): built whatever the window/budget. */
+  explicit: boolean;
 }
 
 export interface SessionRow {
