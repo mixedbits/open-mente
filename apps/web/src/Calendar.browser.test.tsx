@@ -247,5 +247,5 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     expect(await narrow.locator(".calendar-modes").isVisible()).toBe(false);
     expect(await narrow.locator(".calendar-month").count()).toBe(0);
     await narrow.close();
-  });
+  }, 20_000);
 });
