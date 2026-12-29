@@ -448,7 +448,12 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     return (milestoneConcepts.get(goalId)?.get(concept.gatedBy) ?? []).filter((id) => {
       if (id === concept.id) return false;
       const c = allConcepts.get(id);
-      return !c || !atLeastProficient(c.status);
+      if (!c) return false;
+      if (c.optional || c.sameAs || atLeastProficient(c.status)) return false;
+      // A big topic with no roadmap of its own, or one studied elsewhere, has no class here to finish.
+      if (c.big && !(c.subgoal && !c.subgoal.shared && c.subgoal.planned)) return false;
+      if (c.subgoal?.shared) return false;
+      return true;
     });
   };
   /** The roadmap's order with strict checkpoints' gates too, so a gated lesson is planned after its milestone. */
@@ -616,6 +621,8 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
 
   const plannedEnd = new Map<string, number>();
   const pendingByGoal = new Map<string, number>();
+  /** The latest end of the classes finished under each goal, so a chosen class laid out earlier still holds the sequence. */
+  const goalEndMax = new Map<string, number>();
   for (const unit of units) {
     for (const c of unit.classes) {
       if (c.kind !== "class") continue;
@@ -648,12 +655,14 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     c.plannedEnd = endMs;
     plannedEnd.set(c.conceptId, endMs);
     for (const gid of c.ancestorGoalIds) {
+      goalEndMax.set(gid, Math.max(goalEndMax.get(gid) ?? 0, endMs));
       const n = (pendingByGoal.get(gid) ?? 0) - 1;
       pendingByGoal.set(gid, Math.max(0, n));
       if (n > 0) continue;
+      const familyEnd = goalEndMax.get(gid) ?? endMs;
       const g = goalsById.get(gid);
-      if (g?.parentConceptId) plannedEnd.set(g.parentConceptId, endMs);
-      for (const coveredId of coveredByGoal.get(gid) ?? []) plannedEnd.set(coveredId, endMs);
+      if (g?.parentConceptId) plannedEnd.set(g.parentConceptId, familyEnd);
+      for (const coveredId of coveredByGoal.get(gid) ?? []) plannedEnd.set(coveredId, familyEnd);
     }
   };
 
@@ -788,6 +797,20 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     if (!placed && date <= today) c.chosen = null;
   };
   for (const candidate of chosenCandidates) allocateChosen(candidate.unit, candidate.c);
+  // The roadmap goes on around a chosen class: a class after it never jumps ahead of its chosen day.
+  for (const unit of units) {
+    const earlierChosen: string[] = [];
+    for (const c of unit.classes) {
+      if (c.kind !== "class") continue;
+      if (c.originalChosen && c.days.length > 0 && c.remaining <= 0) {
+        earlierChosen.push(c.conceptId);
+        continue;
+      }
+      if (earlierChosen.length && c.remaining > 0) {
+        for (const id of earlierChosen) if (!c.prereqs.includes(id) && id !== c.conceptId) c.prereqs.push(id);
+      }
+    }
+  }
   for (const unit of units) advanceUnit(unit);
 
   if (slots.length || units.some((u) => u.classes.some((c) => c.kind === "class" && c.chosen))) {
@@ -934,8 +957,11 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
 
   const issues: CalendarIssue[] = [];
   const hhmm = (minutesOfDay: number): string => `${String(Math.floor(minutesOfDay / 60)).padStart(2, "0")}:${String(minutesOfDay % 60).padStart(2, "0")}`;
+  let simulationsLeft = 40;
   /** Run the engine again with a change, without working out fixes for it (so a fix is known to work). */
-  const simulate = (extra: CalendarChanges): CalendarPlan => {
+  const simulate = (extra: CalendarChanges): CalendarPlan | null => {
+    if (simulationsLeft <= 0) return null;
+    simulationsLeft--;
     const baseChanges = options.changes;
     const chosen = { ...(baseChanges?.chosen ?? {}) } as Record<string, ChosenDay | null>;
     for (const [id, day] of Object.entries(extra.chosen ?? {})) chosen[id] = day;
@@ -946,7 +972,8 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     };
     return planCalendarWith(store, { ...options, changes }, false);
   };
-  const stillMisses = (plan: CalendarPlan, c: WorkingClass, k: Constraint): boolean => {
+  const stillMisses = (plan: CalendarPlan | null, c: WorkingClass, k: Constraint): boolean => {
+    if (!plan) return true;
     const out = plan.classes.find((x) => x.status === "planned" && x.conceptId === c.conceptId);
     if (!out || !out.days.length) return true;
     return out.days.at(-1)!.date > k.date;
@@ -1002,7 +1029,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       if (start) {
         const move: ChosenDay = { date: k.date, start, minutes: Math.min(720, Math.max(30, c.minutes)) };
         const sim = simulate({ chosen: { [c.conceptId]: move } });
-        const out = sim.classes.find((x) => x.status === "planned" && x.conceptId === c.conceptId);
+        const out = sim?.classes.find((x) => x.status === "planned" && x.conceptId === c.conceptId);
         if (out && out.days.length && out.days[0]!.date === k.date && out.days.at(-1)!.date <= k.date && !out.locked) {
           ways.push({ kind: "move_class", conceptId: c.conceptId, goalId: c.ownerGoalId, description: `Move this class to ${k.date}, before it is needed.` });
         }
@@ -1016,7 +1043,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       if (!stillMisses(simulate({ hours: { [c.conceptId]: low } }), c, k)) {
         let lo = low;
         let hi = baseHours;
-        for (let i = 0; i < 7; i++) {
+        for (let i = 0; i < 5; i++) {
           const mid = (lo + hi) / 2;
           if (!stillMisses(simulate({ hours: { [c.conceptId]: mid } }), c, k)) lo = mid;
           else hi = mid;
@@ -1182,8 +1209,8 @@ export function planCalendar(store: Store, options: CalendarOptions = {}): Calen
 
 /** What a change would do before it is kept: the changed plan and the classes it moves. Nothing is stored. */
 export function previewCalendar(store: Store, options: CalendarOptions = {}, changes: CalendarChanges = {}): CalendarPreview {
-  const base = planCalendar(store, { ...options, changes: options.changes });
-  const plan = planCalendar(store, { ...options, changes });
+  const base = planCalendarWith(store, { ...options, changes: options.changes }, false);
+  const plan = planCalendarWith(store, { ...options, changes }, false);
   const baseClasses = new Map(base.classes.filter((c) => c.status === "planned" && c.conceptId).map((c) => [c.conceptId!, c]));
   const moved: CalendarPreview["moved"] = [];
   for (const c of plan.classes) {

@@ -28,10 +28,10 @@ describe("migration: course homework events link to their assignments (CAL1)", (
     const a1 = addAssignment(store, g.id, { title: "Homework", due: "2026-02-01", conceptId: c1, material: "1. One." });
     const a2 = addAssignment(store, g.id, { title: "Homework", due: "2026-02-08", conceptId: c2, material: "2. Two." });
     store.db.run("UPDATE assignments SET from_course = 1");
-    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-02', ?)", g.id, JSON.stringify([c1]));
-    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-09', ?)", g.id, JSON.stringify([c2]));
-    // A lesson row whose title happens to be "Homework" is not a homework assignment.
-    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-15', ?)", g.id, JSON.stringify([c1]));
+    // A course row due before the homework events, sharing their title and date, is not homework.
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-01', ?)", g.id, JSON.stringify([c1]));
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-01', ?)", g.id, JSON.stringify([c1]));
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-08', ?)", g.id, JSON.stringify([c2]));
     store.close();
 
     // Put the database back to the schema just before this migration, as an upgraded app would find it.
@@ -44,7 +44,7 @@ describe("migration: course homework events link to their assignments (CAL1)", (
     const events = store.db.all<{ id: number; title: string; at: string; assignment_id: number | null }>(
       "SELECT id, title, at, assignment_id FROM external_events ORDER BY id",
     );
-    expect(events.map((e) => e.assignment_id)).toEqual([a1.id, a2.id, null]);
+    expect(events.map((e) => e.assignment_id)).toEqual([null, a1.id, a2.id]);
     store.close();
   });
 });

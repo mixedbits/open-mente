@@ -371,4 +371,47 @@ describe("the scheduling engine (CAL1)", () => {
     expect(planned.map((c) => c.title)).toEqual(["Vectors", "Eigenvalues"]);
     expect(planned[1]!.days[0]!.date >= planned[0]!.days.at(-1)!.date).toBe(true);
   });
+
+  it("does not let an optional milestone concept hold a strict gate forever", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Astronomy", { weeklyHours: 2, mode: "strict" });
+    const a = concept(g.id, "A", 1);
+    const o = concept(g.id, "O", 1);
+    const b = concept(g.id, "B", 1);
+    store.lowerTarget(g.id, "familiar", null, [o]);
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m1', ?, 'M1', 'Check M1', 0)", g.id);
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m2', ?, 'M2', 'Check M2', 1)", g.id);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m1', ?), ('m1', ?)", a, o);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m2', ?)", b);
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
+    expect(plan.classes.filter((c) => c.status === "planned").map((c) => c.title)).toEqual(["A", "B"]);
+    expect(plan.issues.some((i) => i.kind === "beyond_horizon")).toBe(false);
+  });
+
+  it("keeps the roadmap after a future chosen class from jumping ahead, in a goal and a sub-goal", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }, { weekday: 5, start: "18:00", minutes: 60 }]);
+    const g = goal("Spanish", { weeklyHours: 3 });
+    concept(g.id, "A", 0.4);
+    const b = concept(g.id, "B", 0.4);
+    concept(g.id, "C", 0.4);
+    let plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), chosen: { [b]: { date: "2026-01-09" } } });
+    const byTitle = (title: string) => plan.classes.find((c) => c.title === title && c.status === "planned")!;
+    expect(byTitle("A").days[0]!.date).toBe("2026-01-05");
+    expect(byTitle("B").days[0]).toMatchObject({ date: "2026-01-09", start: "18:00" });
+    expect(byTitle("C").days[0]!.date >= "2026-01-12").toBe(true);
+
+    // Inside a broken-down topic: the parent's next lesson waits for the chosen child class too.
+    const parent = goal("Calculus", { weeklyHours: 3 });
+    const topic = concept(parent.id, "Limits", 1);
+    const next = concept(parent.id, "Derivatives", 0.4);
+    store.addPrereq(topic, next);
+    const child = store.createSubgoal(topic, null);
+    concept(child.id, "X", 0.4);
+    const y = concept(child.id, "Y", 0.4);
+    plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), chosen: { [y]: { date: "2026-01-09" } } });
+    const yClass = plan.classes.find((c) => c.conceptId === y)!;
+    const nextClass = plan.classes.find((c) => c.conceptId === next)!;
+    expect(yClass.days[0]).toMatchObject({ date: "2026-01-09", start: "18:00" });
+    expect(nextClass.days[0]!.date >= "2026-01-12").toBe(true);
+  });
 });
