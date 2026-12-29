@@ -136,6 +136,9 @@ describe("the scheduling engine (CAL1)", () => {
     const issues = plan.issues.filter((i) => i.kind === "late_class");
     expect(issues).toHaveLength(4);
     expect(issues[0]!.ways.map((w) => w.kind)).toEqual(["more_study_time", "move_class", "less_in_lesson"]);
+    // Shortening Medieval cannot beat the deadline it misses because Cells still comes first.
+    const medievalLate = issues.find((i) => i.conceptId === h2 && i.neededFor?.kind === "deadline")!;
+    expect(medievalLate.ways.some((w) => w.kind === "less_in_lesson")).toBe(false);
   });
 
   it("gives a goal at risk of missing a date study times before another, and waits for prerequisites", () => {
@@ -305,5 +308,67 @@ describe("the scheduling engine (CAL1)", () => {
     const moved = previewCalendar(store, { now: new Date("2026-01-05T12:00:00Z") }, { chosen: { [b]: { date: "2026-01-10", start: "10:00", minutes: 75 } } });
     expect(moved.plan.classes.find((c) => c.conceptId === b)!.days[0]).toMatchObject({ date: "2026-01-10", start: "10:00" });
     expect(moved.moved.find((m) => m.conceptId === b)!.to[0]!.date).toBe("2026-01-10");
+  });
+
+  it("lays out a chosen class that is not the next one first, and continues what doesn't fit on its day", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }, { weekday: 5, start: "18:00", minutes: 60 }]);
+    const g = goal("German", { weeklyHours: 3 });
+    const a = concept(g.id, "A", 1);
+    const b = concept(g.id, "B", 1);
+    store.addPrereq(a, b);
+    let plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [b]: { date: "2026-01-07", start: "10:00", minutes: 90 } },
+    });
+    const planned = plan.classes.filter((c) => c.status === "planned");
+    const bClass = planned.find((c) => c.conceptId === b)!;
+    const aClass = planned.find((c) => c.conceptId === a)!;
+    expect(bClass.days[0]).toMatchObject({ date: "2026-01-07", start: "10:00", minutes: 75 });
+    expect(bClass.locked).toBe(true); // laid out before A ends in a relaxed goal
+    expect(aClass.days[0]!.date).toBe("2026-01-05");
+
+    // A longer chosen class spills into the goal's next study times after its day.
+    const g2 = goal("Italian", { weeklyHours: 3 });
+    const long = concept(g2.id, "Long", 2); // 150 minutes
+    plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [long]: { date: "2026-01-07" } },
+    });
+    const longClass = plan.classes.find((c) => c.conceptId === long)!;
+    expect(longClass.days).toEqual([
+      { date: "2026-01-07", start: "18:00", minutes: 60 },
+      { date: "2026-01-09", start: "18:00", minutes: 60 },
+      { date: "2026-01-12", start: "18:00", minutes: 30 },
+    ]);
+  });
+
+  it("refuses a strict goal's chosen day before what builds on it ends, and reports it", () => {
+    profile([{ weekday: 5, start: "18:00", minutes: 60 }]);
+    const g = goal("Latin", { weeklyHours: 1, mode: "strict" });
+    const a = concept(g.id, "A", 1);
+    const b = concept(g.id, "B", 1);
+    store.addPrereq(a, b);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [b]: { date: "2026-01-09", start: "10:00", minutes: 90 } },
+    });
+    const bClass = plan.classes.find((c) => c.conceptId === b)!;
+    expect(bClass.days[0]!.date).not.toBe("2026-01-09");
+    expect(plan.issues).toContainEqual(expect.objectContaining({ kind: "chosen_refused", conceptId: b, date: "2026-01-09" }));
+  });
+
+  it("plans a strict goal's lesson after its milestone gate, without a prerequisite edge", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Analysis", { weeklyHours: 2, mode: "strict" });
+    const later = concept(g.id, "Eigenvalues", 1); // created first
+    const earlier = concept(g.id, "Vectors", 1); // milestone 1 comes first
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m1', ?, 'M1', 'Check M1', 0)", g.id);
+    store.db.run("INSERT INTO milestones (id, goal_id, title, checkpoint, position) VALUES ('m2', ?, 'M2', 'Check M2', 1)", g.id);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m1', ?)", earlier);
+    store.db.run("INSERT INTO milestone_concepts (milestone_id, concept_id) VALUES ('m2', ?)", later);
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
+    const planned = plan.classes.filter((c) => c.status === "planned");
+    expect(planned.map((c) => c.title)).toEqual(["Vectors", "Eigenvalues"]);
+    expect(planned[1]!.days[0]!.date >= planned[0]!.days.at(-1)!.date).toBe(true);
   });
 });

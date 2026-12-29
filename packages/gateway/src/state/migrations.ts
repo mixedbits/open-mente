@@ -1696,10 +1696,19 @@ export const MIGRATIONS: readonly string[] = [
   // A course homework's event and its assignment are one calendar entry (CAL1, D211): linked from before, or by the same title.
   `
   ALTER TABLE external_events ADD COLUMN assignment_id INTEGER REFERENCES assignments(id) ON DELETE CASCADE;
+  WITH ev AS (
+    SELECT id, goal_id, title, scope_concept_ids,
+           ROW_NUMBER() OVER (PARTITION BY goal_id, title ORDER BY id) AS rn
+      FROM external_events WHERE kind = 'due'
+  ), ass AS (
+    SELECT id, goal_id, title, concept_id,
+           ROW_NUMBER() OVER (PARTITION BY goal_id, title ORDER BY id) AS rn
+      FROM assignments WHERE from_course = 1
+  )
   UPDATE external_events SET assignment_id = (
-    SELECT a.id FROM assignments a
-     WHERE a.goal_id = external_events.goal_id AND a.from_course = 1 AND a.title = external_events.title
-     ORDER BY a.id LIMIT 1
+    SELECT ass.id FROM ev JOIN ass ON ass.goal_id = ev.goal_id AND ass.title = ev.title AND ass.rn = ev.rn
+     WHERE ev.id = external_events.id
+       AND (ass.concept_id IS NULL OR instr(external_events.scope_concept_ids, '"' || ass.concept_id || '"') > 0)
   ) WHERE kind = 'due';
   CREATE INDEX external_events_by_assignment ON external_events (assignment_id);
   `,

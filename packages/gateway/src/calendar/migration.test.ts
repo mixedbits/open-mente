@@ -1,0 +1,50 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { addAssignment } from "../homework/assignments.ts";
+import { MIGRATIONS } from "../state/migrations.ts";
+import { Store } from "../state/store.ts";
+
+let dir: string;
+let path: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "om-calendar-migration-"));
+  path = join(dir, "state", "openmente.sqlite");
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("migration: course homework events link to their assignments (CAL1)", () => {
+  it("pairs duplicate titles one to one by scope, and leaves a due row that isn't homework alone", () => {
+    let store = new Store(path);
+    store.saveProfile({ name: "Ada", language: "en", timezone: "UTC", slots: [] });
+    const g = store.createGoal({ kind: "course", statement: "Biology", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const c1 = store.addConcept(g.id, { title: "Cells", pack: "general", masteryCriteria: "Explain cells", estHours: 1 });
+    const c2 = store.addConcept(g.id, { title: "Genes", pack: "general", masteryCriteria: "Explain genes", estHours: 1 });
+    const a1 = addAssignment(store, g.id, { title: "Homework", due: "2026-02-01", conceptId: c1, material: "1. One." });
+    const a2 = addAssignment(store, g.id, { title: "Homework", due: "2026-02-08", conceptId: c2, material: "2. Two." });
+    store.db.run("UPDATE assignments SET from_course = 1");
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-02', ?)", g.id, JSON.stringify([c1]));
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-09', ?)", g.id, JSON.stringify([c2]));
+    // A lesson row whose title happens to be "Homework" is not a homework assignment.
+    store.db.run("INSERT INTO external_events (goal_id, kind, title, at, scope_concept_ids) VALUES (?, 'due', 'Homework', '2026-02-15', ?)", g.id, JSON.stringify([c1]));
+    store.close();
+
+    // Put the database back to the schema just before this migration, as an upgraded app would find it.
+    const raw = new DatabaseSync(path);
+    raw.exec("DROP INDEX external_events_by_assignment; ALTER TABLE external_events DROP COLUMN assignment_id;");
+    raw.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+    raw.close();
+
+    store = new Store(path);
+    const events = store.db.all<{ id: number; title: string; at: string; assignment_id: number | null }>(
+      "SELECT id, title, at, assignment_id FROM external_events ORDER BY id",
+    );
+    expect(events.map((e) => e.assignment_id)).toEqual([a1.id, a2.id, null]);
+    store.close();
+  });
+});
