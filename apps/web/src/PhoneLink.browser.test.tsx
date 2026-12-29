@@ -17,6 +17,7 @@ describe.runIf(existsSync(CHROME))("a phone link warns before it is made", () =>
   let page: Page;
   let posts: unknown[] = [];
   let open = false;
+  let failNextPost = false;
 
   beforeAll(async () => {
     server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
@@ -29,6 +30,10 @@ describe.runIf(existsSync(CHROME))("a phone link warns before it is made", () =>
       if (!pathname.startsWith("/api/")) return route.continue();
       const json = (body: unknown) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
       if (req.method() === "POST" && pathname === "/api/sessions/s1/phone") {
+        if (failNextPost) {
+          failNextPost = false;
+          return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "No model." }) });
+        }
         posts.push(req.postDataJSON());
         open = true;
         return json({ url: "http://phone.test/p/1#key", qr: [[true, false], [false, true]], expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
@@ -56,6 +61,9 @@ describe.runIf(existsSync(CHROME))("a phone link warns before it is made", () =>
     // Cancel: the warning shows, says why, and sends nothing.
     await page.getByRole("button", { name: "Answer on my phone" }).click();
     await panel.getByText("Only make a phone link on a network you trust.").waitFor();
+    expect(await panel.getAttribute("role")).toBe("alertdialog");
+    expect(await panel.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(await panel.getAttribute("aria-describedby")).toBeTruthy();
     const why = await panel.innerText();
     expect(why).toContain("plain HTTP");
     expect(why).toContain("change the script and read the link's key");
@@ -91,5 +99,26 @@ describe.runIf(existsSync(CHROME))("a phone link warns before it is made", () =>
     expect(asked.ok()).toBe(true);
     expect(posts).toEqual([{ ask: "q1" }]);
     await panel.locator(".phone-qr").waitFor();
+    await panel.getByRole("button", { name: "Stop the link" }).click();
+    await expect.poll(() => panel.count()).toBe(0);
+    open = false;
+    posts = [];
+
+    // A failed attempt returns to the warning on Try again: no link is requested without Make the link.
+    failNextPost = true;
+    await page.getByRole("button", { name: "Answer on my phone" }).click();
+    await panel.getByText("Only make a phone link on a network you trust.").waitFor();
+    await panel.getByRole("button", { name: "Make the link" }).click();
+    await panel.getByText("No model.").waitFor();
+    expect(posts).toEqual([]);
+    await panel.getByRole("button", { name: "Try again" }).click();
+    await panel.getByText("Only make a phone link on a network you trust.").waitFor();
+    expect(posts).toEqual([]);
+    const [retried] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/sessions/s1/phone"),
+      panel.getByRole("button", { name: "Make the link" }).click(),
+    ]);
+    expect(retried.ok()).toBe(true);
+    expect(posts).toEqual([{}]);
   }, 30_000);
 });

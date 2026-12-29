@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LuSmartphone } from "react-icons/lu";
 import * as api from "./api.ts";
 import type { PhoneDraft as Draft, PhoneLink as Link, PhonePhoto as Photo, PhoneSees } from "./api.ts";
@@ -272,13 +272,15 @@ export const PHONE_WARNING = {
 };
 
 /** The warning shown before a phone link is made, with its reason. */
-export function PhoneWarning() {
+export function PhoneWarning({ titleId, whyId }: { titleId?: string; whyId?: string } = {}) {
   return (
     <>
-      <p>
+      <p id={titleId}>
         <strong>{PHONE_WARNING.title}</strong>
       </p>
-      <p className="hint">{PHONE_WARNING.why}</p>
+      <p id={whyId} className="hint">
+        {PHONE_WARNING.why}
+      </p>
     </>
   );
 }
@@ -329,6 +331,8 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
   const [error, setError] = useState<string | null>(null);
   /** A new link waiting for the learner to confirm the warning, and the question it was asked for (PH12), if any. */
   const [pending, setPending] = useState<{ ask?: string } | null>(null);
+  const warningTitleId = useId();
+  const warningWhyId = useId();
 
   // A link opened earlier for this lesson (the page was reloaded) is picked up again; its code can't be shown again, but its drafts are.
   useEffect(() => {
@@ -390,6 +394,8 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
             setStatus(null);
             setLink(null);
             setShown(false);
+            setError(null);
+            setPending(null);
           }
         })
         .catch(() => {});
@@ -486,11 +492,18 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
     </button>
   );
   const asking = pending !== null;
+  const warningShown = asking && !error && !open;
   return (
     <Drafts.Provider value={{ target, drafts, photos, took, sees, used, submitted, asked: status?.asked ?? null, ask }}>
       {children(button)}
       {shown && (
-        <div className="phone-link panel" role="dialog" aria-label={label}>
+        <div
+          className="phone-link panel"
+          role={warningShown ? "alertdialog" : "dialog"}
+          aria-label={warningShown ? undefined : label}
+          aria-labelledby={warningShown ? warningTitleId : undefined}
+          aria-describedby={warningShown ? warningWhyId : undefined}
+        >
           {/* A question the phone couldn't be asked for, with the link still open (PH12). */}
           {error && open && <p className="error-text" role="alert">{error}</p>}
           {error && !open ? (
@@ -506,19 +519,23 @@ export function PhoneAnswers({ target, children, onGraded, onTutorAsked, onNoted
               </p>
             </>
           ) : asking ? (
-            <PhoneWarning />
+            <PhoneWarning titleId={warningTitleId} whyId={warningWhyId} />
           ) : (
             <p className="hint">A phone link is open for this page{status?.connected ? ", and your phone is connected" : ""}. To show a new code, stop it and open another.</p>
           )}
           <div className="highlight-note-foot">
-            {asking && !error ? (
+            {warningShown ? (
               <>
                 <button type="button" className="btn ghost small" disabled={busy} autoFocus onClick={cancelWarning}>Cancel</button>
                 <button type="button" className="btn small" disabled={busy} onClick={() => void start(pending.ask)}>Make the link</button>
               </>
             ) : (
               <>
-                {open ? <button type="button" className="btn ghost small" onClick={() => void stop()}>Stop the link</button> : <button type="button" className="btn small" disabled={busy} onClick={() => void start(pending?.ask)}>Try again</button>}
+                {open ? (
+                  <button type="button" className="btn ghost small" onClick={() => void stop()}>Stop the link</button>
+                ) : (
+                  <button type="button" className="btn small" disabled={busy} onClick={() => warn(pending?.ask)}>Try again</button>
+                )}
                 <button type="button" className="btn small" onClick={() => setShown(false)}>{open ? "Hide" : "Close"}</button>
               </>
             )}
