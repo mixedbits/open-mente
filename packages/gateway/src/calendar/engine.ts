@@ -867,6 +867,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         if (take > 0) {
           c.days.push({ date, start: null, minutes: take });
           c.remaining -= take;
+          unit.usedByWeek.set(weekKey(date), (unit.usedByWeek.get(weekKey(date)) ?? 0) + take);
           placed = true;
           if (c.remaining <= 0) finishClass(c, endOfDateMs(date));
         }

@@ -104,4 +104,22 @@ describe("a course's homework, exams and dates (SC3)", () => {
     expect(listAssignments(store, goal.id).map((a) => a.id)).toEqual([again!.id]);
     expect(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM external_events WHERE goal_id = ?", goal.id)!.n).toBe(2);
   });
+  it("offers the first teachable class on a shared course day, and a course day again after a chosen day has passed", async () => {
+    const goal = store.createGoal({ kind: "course", statement: "Philosophy", weeklyHours: 3, targetLevel: "working", mode: "relaxed", language: "en" });
+    const outline = {
+      groups: [{ title: "All", lessons: [lesson("Plato", { due: day(10) }), lesson("Aristotle", { due: day(10) }), lesson("Kant")] }],
+      homework: [],
+      exams: [],
+    };
+    const { plan } = (await send(`/api/goals/${goal.slug}/plan/outline`, outline)) as { plan: { id: number } };
+    await send(`/api/goals/${goal.slug}/plan/${plan.id}/approve`, {});
+    const ids = new Map(store.concepts(goal.id).map((c) => [c.title, c.id]));
+    // The first class on the shared day is already proficient: the second is offered.
+    for (let i = 0; i < 4; i++) store.recordEvidence(ids.get("Plato")!, { kind: "problem", score: 1, grader: "deterministic" });
+    expect(chosenConceptForGoalOnDay(store, goal.id, day(10))?.id).toBe(ids.get("Aristotle"));
+    // Aristotle moved to a day already gone by: the engine lets that choice go, so its course day is offered again.
+    store.setChosenDay(ids.get("Aristotle")!, { date: day(-2) });
+    expect(chosenConceptForGoalOnDay(store, goal.id, day(10))?.id).toBe(ids.get("Aristotle"));
+  });
+
 });

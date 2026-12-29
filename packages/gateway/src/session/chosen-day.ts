@@ -31,8 +31,15 @@ export function chosenConceptForGoalOnDay(store: Store, goalId: string, date: st
   const id = store.chosenConceptOn(goalId, date);
   const chosen = id ? concepts.find((x) => x.id === id) : undefined;
   if (teachable(chosen)) return chosen;
-  // A class moved by the learner keeps the day the learner chose, not the course's.
+  // A class moved by the learner keeps the day the learner chose, not the course's; a chosen day already gone by is
+  // let go by the engine (CAL3/CAL6), so its class is offered on its course day again.
   const courseDays = courseDaysForGoal(store, goalId);
-  const course = concepts.find((c) => courseDays[c.id] === date && !store.chosenDayForConcept(c.id));
-  return teachable(course) ? course : null;
+  const today = localDateOf(store.learnerOf(goalId), new Date());
+  for (const c of concepts) {
+    if (courseDays[c.id] !== date) continue;
+    const chosenDay = store.chosenDayForConcept(c.id);
+    if (chosenDay && chosenDay.date >= today) continue;
+    if (teachable(c)) return c;
+  }
+  return null;
 }

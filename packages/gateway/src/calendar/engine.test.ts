@@ -549,7 +549,23 @@ describe("the scheduling engine (CAL1)", () => {
     const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
     expect(byId.get(a)!.days).toEqual([{ date: "2026-01-06", start: null, minutes: 60 }]);
     expect(byId.get(a)!.courseDay).toBe("2026-01-06");
-    // What comes after it waits until after its day.
+    // What comes after it waits until after its day, and its time counts toward the goal's weekly hours.
+    expect(byId.get(b)!.days[0]!.date >= "2026-01-12").toBe(true);
+  });
+
+
+  it("counts an untimed course-day class toward its goal's weekly hours (CAL6)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Economics", { weeklyHours: 1 });
+    const a = concept(g.id, "A", 0.8); // 60 min, the whole week's 1 hour
+    const b = concept(g.id, "B", 0.8);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      courseDays: { [a]: "2026-01-06" }, // Tuesday: no study time, placed untimed
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days[0]).toEqual({ date: "2026-01-06", start: null, minutes: 60 });
+    // B doesn't also use Wednesday of the same week over the goal's 1 hour a week.
     expect(byId.get(b)!.days[0]!.date >= "2026-01-12").toBe(true);
   });
 
