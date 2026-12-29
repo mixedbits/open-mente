@@ -102,7 +102,7 @@ function rebuildDraft(state: RoadmapState, final: readonly string[], whole: Fail
     const row = db.get<{ title: string; kind: "knowledge" | "skill"; pack: string; mastery_criteria: string; est_hours: number | null }>("SELECT title, kind, pack, mastery_criteria, est_hours FROM concepts WHERE id = ?", id)!;
     const prereqs = db.all<{ from_concept: string }>("SELECT from_concept FROM prereqs WHERE to_concept = ?", id).map((r) => keyOf.get(r.from_concept)!);
     const old = draftOf.get(id);
-    return { ...(old ?? {}), key: keyOf.get(id)!, title: row.title, kind: row.kind, pack: row.pack, masteryCriteria: row.mastery_criteria, estHours: row.est_hours ?? old?.estHours ?? 1, prereqs };
+    return { ...(old ?? {}), key: keyOf.get(id)!, title: row.title, kind: row.kind, pack: row.pack, masteryCriteria: row.mastery_criteria, estHours: row.est_hours ?? 1, prereqs };
   });
   const draft = DraftSchema.safeParse({
     ...base,

@@ -110,6 +110,8 @@ describe("fitting a lesson's goals to its time (CAL4)", () => {
     undoClassFit(store, now, vars.id);
     expect(store.concepts(g.id).find((c) => c.id === vars.id)).toMatchObject({ masteryCriteria: "Use ints, strings and lists", estHours: null });
     expect(sessionView(store, store.session(session), true).goalsChanged).toBe(false);
+    // The plan's draft follows the cleared hours (the scheduler's default of 1 h), not the old value.
+    expect(store.currentPlan(g.id)?.plan.draft.concepts.find((c) => c.title === "Variables")?.estHours).toBe(1);
   });
 
   it("keeps a class added by a fit when work has been done on it", () => {
