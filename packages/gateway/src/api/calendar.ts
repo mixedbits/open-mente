@@ -131,6 +131,18 @@ function cleanChanges(input: z.infer<typeof ChangesSchema>): CalendarChanges {
   };
 }
 
+/** The chosen-day rules PUT and preview share: today or later, start and minutes together, and both on a day with no study time. */
+function validateChosenDay(learner: Learner, day: ChosenDay, today: string): void {
+  if (day.date < today) throw new HttpError(400, "invalid", "Choose today or a later day.");
+  const hasStart = day.start != null;
+  const hasMinutes = day.minutes != null;
+  if (hasStart !== hasMinutes) throw new HttpError(400, "invalid", "Give both a start time and a length, or neither.");
+  const hasSlot = learner.slots.some((s) => s.weekday === weekdayOf(day.date));
+  if (!hasSlot && !hasStart) {
+    throw new HttpError(400, "invalid", "That day has no study time: choose a time and a length.");
+  }
+}
+
 /** The chosen days kept in state, as the engine takes them. */
 function storedChosen(store: Store, learner: Learner): Record<string, ChosenDay> {
   return Object.fromEntries(
@@ -215,7 +227,9 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
     const config = await loadConfig(home);
     const due = dueClasses(store, learner.id, now, config, plan);
     const budgetReached = budgetStatus(store.db, config, store.budgetTimezone(), now).state === "reached";
-    const calendar = calendarInRange(plan, from, to);
+    // Home's Today banner keeps proficient studied rows to show a finished lesson as done; the calendar hides them.
+    const includeStudiedProficient = url.searchParams.get("studied") === "all";
+    const calendar = calendarInRange(plan, from, to, { includeStudiedProficient });
     calendar.classes = calendar.classes.map((c) => {
       const status = lessonStatus(
         store,
@@ -233,6 +247,8 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
     const { from, to } = rangeDefault(store, body.from ?? null, body.to ?? null);
     const learner = store.currentLearner()!;
     const changes = cleanChanges(body.changes);
+    const today = localToday(learner.timezone);
+    for (const day of Object.values(changes.chosen ?? {})) if (day) validateChosenDay(learner, day, today);
     const preview = previewCalendar(store, { chosen: storedChosen(store, learner), now }, changes);
     sendJson(res, 200, {
       from,
@@ -259,15 +275,8 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
       throw new HttpError(409, "conflict", "This lesson can't be moved: it isn't a class still ahead.");
     }
     const today = localToday(learner.timezone);
-    if (body.date < today) throw new HttpError(400, "invalid", "Choose today or a later day.");
-    const hasStart = body.start != null;
-    const hasMinutes = body.minutes != null;
-    if (hasStart !== hasMinutes) throw new HttpError(400, "invalid", "Give both a start time and a length, or neither.");
-    const hasSlot = learner.slots.some((s) => s.weekday === weekdayOf(body.date));
-    if (!hasSlot && !hasStart) {
-      throw new HttpError(400, "invalid", "That day has no study time: choose a time and a length.");
-    }
     const day: ChosenDay = { date: body.date, start: body.start ?? null, minutes: body.minutes ?? null };
+    validateChosenDay(learner, day, today);
     const preview = previewCalendar(store, { chosen: storedChosen(store, learner), now }, { chosen: { [body.conceptId]: day } });
     if (preview.plan.issues.some((i) => i.kind === "chosen_refused" && i.conceptId === body.conceptId)) {
       throw new HttpError(409, "conflict", "This goal is strict: that day is before what this lesson builds on ends.");

@@ -73,6 +73,8 @@ export interface CalendarClass {
   courseDay?: string;
   /** For a studied class, the lesson's id. */
   sessionId?: string;
+  /** A studied class of a concept already proficient or mastered: kept by planCalendar for Home, hidden by calendarInRange (CAL10). */
+  hideOnCalendar?: boolean;
 }
 
 export interface CalendarEvent {
@@ -246,6 +248,10 @@ const parseDate = (date: string): number => {
 };
 const addDays = (date: string, n: number): string => new Date(parseDate(date) + n * DAY_MS).toISOString().slice(0, 10);
 const weekdayOf = (date: string): number => new Date(parseDate(date)).getUTCDay();
+const minutesOf = (start: string): number => {
+  const [h, m] = start.split(":").map(Number) as [number, number];
+  return h * 60 + m;
+};
 const daysBetween = (later: string, earlier: string): number => Math.round((parseDate(later) - parseDate(earlier)) / DAY_MS);
 /** The start of the local Sunday–Saturday week a local date falls in. */
 const weekKey = (date: string): string => addDays(date, -weekdayOf(date));
@@ -800,7 +806,14 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
   // times, even before what it builds on is done (and is flagged locked), and what doesn't fit goes on into later
   // study times. A learner's chosen day wins over the course's day. In a strict goal a chosen day is still refused
   // through the main loop, but the course's day is a fact and stays, flagged.
-  const reservedSlots = new Set<string>();
+  // Each study-time slot is a timeline: minutes already taken from its start, so a short class leaves the rest of
+  // the slot usable (CAL9). Phase 2 spill-over never enters a slot another class has its own day on.
+  const slotUsed = new Map<string, number>();
+  const anchoredSlots = new Map<string, Set<Unit>>();
+  const slotCapacity = (day: string, start: string, fallback: number): number => {
+    const regular = slots.find((s) => s.weekday === weekdayOf(day) && s.start === start);
+    return Math.max(fallback, regular?.minutes ?? 0);
+  };
   const usualMinutes = minSlotMinutes || 45;
   const fixedCandidates: { unit: Unit; c: WorkingClass; index: number; source: "chosen" | "course"; date: string }[] = [];
   for (const unit of units) {
@@ -826,10 +839,13 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     const regular = slots.filter((s) => s.weekday === weekdayOf(date)).sort((a, b) => a.start.localeCompare(b.start));
     if (anchor.start) {
       const matching = regular.find((s) => s.start === anchor.start);
-      // The chosen time and length win on any day, even one with study times; later study times stay for spill-over.
+      const anchorMinutes = anchor.minutes ?? matching?.minutes ?? Math.max(c.minutes, usualMinutes);
+      const anchorEnd = minutesOf(anchor.start) + anchorMinutes;
+      // The chosen time and length win on any day, even one with study times; later study times stay for spill-over
+      // only when they start at or after the chosen block ends, so the class never overlaps itself.
       return [
-        { start: anchor.start, minutes: anchor.minutes ?? matching?.minutes ?? Math.max(c.minutes, usualMinutes) },
-        ...regular.filter((s) => s.start > anchor.start!).map((s) => ({ start: s.start, minutes: s.minutes })),
+        { start: anchor.start, minutes: anchorMinutes },
+        ...regular.filter((s) => minutesOf(s.start) >= anchorEnd).map((s) => ({ start: s.start, minutes: s.minutes })),
       ];
     }
     const daySlots: { start: string; minutes: number }[] = regular.map((s) => ({ start: s.start, minutes: s.minutes }));
@@ -839,15 +855,25 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     }
     return daySlots;
   };
-  const consume = (unit: Unit, c: WorkingClass, day: string, slot: { start: string; minutes: number }): boolean => {
+  const consume = (
+    unit: Unit,
+    c: WorkingClass,
+    day: string,
+    slot: { start: string; minutes: number },
+    options: { exactStart?: boolean; onlyFree?: boolean } = {},
+  ): boolean => {
     if (c.remaining <= 0) return false;
     const key = `${day}|${slot.start}`;
-    if (reservedSlots.has(key)) return false;
-    const startMs = clock.utcOf(day, slot.start).getTime();
+    if (options.onlyFree && anchoredSlots.has(key)) return false;
+    const capacity = slotCapacity(day, slot.start, slot.minutes);
+    const used = slotUsed.get(key) ?? 0;
+    if (used >= capacity) return false;
+    if (options.exactStart && used > 0) return false;
+    const startMs = clock.utcOf(day, slot.start).getTime() + used * 60_000;
     if (startMs < nowMs) return false;
-    const take = Math.min(c.remaining, slot.minutes);
+    const take = Math.min(c.remaining, slot.minutes, capacity - used);
     if (take <= 0) return false;
-    reservedSlots.add(key);
+    slotUsed.set(key, used + take);
     const local = clock.dayParts(startMs);
     c.days.push({ date: local.date, start: local.start, minutes: take });
     c.remaining -= take;
@@ -875,7 +901,11 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       }
     } else {
       for (const slot of daySlotsFor(c, date)) {
-        if (consume(unit, c, date, slot)) placed = true;
+        const anchoredKey = `${date}|${slot.start}`;
+        const owners = anchoredSlots.get(anchoredKey) ?? new Set<Unit>();
+        owners.add(unit);
+        anchoredSlots.set(anchoredKey, owners);
+        if (consume(unit, c, date, slot, { exactStart: source === "chosen" && !!c.chosen?.start })) placed = true;
         if (c.remaining <= 0) break;
       }
     }
@@ -907,7 +937,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       const day = addDays(date, offset);
       const dayRegular = slots.filter((s) => s.weekday === weekdayOf(day)).sort((a, b) => a.start.localeCompare(b.start));
       for (const slot of dayRegular) {
-        consume(unit, c, day, slot);
+        consume(unit, c, day, slot, { onlyFree: true });
         if (c.remaining <= 0) break;
       }
     }
@@ -932,103 +962,144 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     for (let offset = 0; offset < MAX_PLAN_DAYS; offset++) {
       if (!activeUnits().some((u) => u.classes[u.next]?.kind === "class")) break;
       const date = addDays(today, offset);
-      const daySlots: { start: string; minutes: number }[] = slots.filter((s) => s.weekday === weekdayOf(date)).map((s) => ({ start: s.start, minutes: s.minutes }));
-      // A chosen day with no study time (or at a time not in the weekly study times) gets the time the learner chose;
-      // a chosen time matching a study time keeps the learner's length when one was given.
-      for (const unit of activeUnits()) {
-        const c = unit.classes[unit.next]!;
-        if (c.kind !== "class" || !c.chosen || c.chosen.date !== date || c.days.length > 0) continue;
-        const start = c.chosen.start ?? (daySlots.length ? null : "09:00");
-        if (!start) continue;
-        const existing = daySlots.find((s) => s.start === start);
-        if (existing) {
-          if (c.chosen.minutes != null) existing.minutes = c.chosen.minutes;
-          continue;
+      // Strict goals: a chosen time already passed today is missed (not refused); once its chosen day is gone, it is
+      // let go as missed if its time had passed, else left for the final flag as refused.
+      for (const unit of units) {
+        if (unit.root.mode !== "strict") continue;
+        for (const c of unit.classes) {
+          if (c.kind !== "class" || !c.chosen || c.days.length > 0 || c.remaining <= 0) continue;
+          const chosenDay = c.chosen;
+          if (chosenDay.date > date) continue;
+          if (chosenDay.date === date) {
+            if (chosenDay.start && clock.utcOf(date, chosenDay.start).getTime() < nowMs) {
+              c.chosen = null;
+              c.chosenExpired = true;
+              recordMissedChosen(c.conceptId, date);
+            }
+            continue;
+          }
+          const hadUsable = chosenDay.start
+            ? clock.utcOf(chosenDay.date, chosenDay.start).getTime() >= nowMs
+            : daySlotsFor(c, chosenDay.date).some((s) => clock.utcOf(chosenDay.date, s.start).getTime() >= nowMs);
+          if (!hadUsable) {
+            c.chosenExpired = true;
+            recordMissedChosen(c.conceptId, chosenDay.date);
+          }
+          c.chosen = null;
         }
-        daySlots.push({ start, minutes: c.chosen.minutes ?? Math.max(c.minutes, usualMinutes) });
+      }
+      const daySlots: { start: string; minutes: number }[] = slots.filter((s) => s.weekday === weekdayOf(date)).map((s) => ({ start: s.start, minutes: s.minutes }));
+      // A chosen day with no study time (or at a time not in the weekly study times) gets the time the learner chose,
+      // for any class whose chosen day this is (not only the unit's next class), keeping the chosen length when given.
+      for (const unit of units) {
+        for (const c of unit.classes) {
+          if (c.kind !== "class" || c.remaining <= 0 || !c.chosen || c.chosen.date !== date || c.days.length > 0) continue;
+          const start = c.chosen.start ?? (daySlots.length ? null : "09:00");
+          if (!start) continue;
+          const existing = daySlots.find((s) => s.start === start);
+          if (existing) {
+            if (c.chosen.minutes != null) existing.minutes = c.chosen.minutes;
+            continue;
+          }
+          daySlots.push({ start, minutes: c.chosen.minutes ?? Math.max(c.minutes, usualMinutes) });
+        }
       }
       daySlots.sort((a, b) => a.start.localeCompare(b.start));
       if (!daySlots.length) continue;
+      const byGoal = (a: { unit: Unit }, b: { unit: Unit }) => a.unit.root.createdAt.localeCompare(b.unit.root.createdAt) || a.unit.root.id.localeCompare(b.unit.root.id);
       for (const slot of daySlots) {
-        if (reservedSlots.has(`${date}|${slot.start}`)) continue;
-        const slotStart = clock.utcOf(date, slot.start);
-        const slotMs = slotStart.getTime();
-        if (slotMs < nowMs) continue;
+        const key = `${date}|${slot.start}`;
+        const anchoredOwners = anchoredSlots.get(key);
+        const capacity = slotCapacity(date, slot.start, slot.minutes);
+        const usedAtStart = slotUsed.get(key) ?? 0;
+        if (usedAtStart >= capacity) continue;
+        let cursorMs = clock.utcOf(date, slot.start).getTime() + usedAtStart * 60_000;
+        if (cursorMs < nowMs) continue;
         const week = weekKey(date);
-        const eligible: { unit: Unit; risk: Risk | null; chosen: boolean; behind: number; nearest: string }[] = [];
-        for (const unit of activeUnits()) {
-          const c = unit.classes[unit.next]!;
-          if (c.kind !== "class") continue;
-          let isChosenSlot = false;
-          const chosenDay = c.chosen;
-          if (chosenDay && chosenDay.date >= today && c.days.length === 0) {
-            if (unit.root.mode === "strict") {
-              if (date < chosenDay.date) continue;
-              if (date === chosenDay.date) {
-                if (chosenDay.start && chosenDay.start !== slot.start) continue;
-                isChosenSlot = true;
-              } else {
-                // The chosen day passed: let go if its time had passed, else in a strict goal the day is refused.
-                const hadUsable = daySlotsFor(c, chosenDay.date).some((s) => clock.utcOf(chosenDay.date, s.start).getTime() >= nowMs);
-                if (!hadUsable) {
-                  c.chosenExpired = true;
-                  recordMissedChosen(c.conceptId, chosenDay.date);
+        let remainingSlot = capacity - usedAtStart;
+        const attempted = new Set<Unit>();
+        // Pack the slot sequentially: a short class leaves its remaining minutes for the next eligible class/goal,
+        // with the same chosen, risk, weekly-hours and readiness rules.
+        while (remainingSlot > 0) {
+          const slotDate = clock.dateOf(cursorMs);
+          const slotStartLocal = clock.dayParts(cursorMs).start;
+          const eligible: { unit: Unit; risk: Risk | null; chosen: boolean; behind: number; nearest: string }[] = [];
+          for (const unit of activeUnits()) {
+            if (attempted.has(unit) || anchoredOwners?.has(unit)) continue;
+            const c = unit.classes[unit.next]!;
+            if (c.kind !== "class") continue;
+            let isChosenSlot = false;
+            const chosenDay = c.chosen;
+            if (chosenDay && chosenDay.date >= today && c.days.length === 0) {
+              if (unit.root.mode === "strict") {
+                if (date < chosenDay.date) continue;
+                if (date === chosenDay.date) {
+                  if (slotDate !== date) continue;
+                  if (chosenDay.start && chosenDay.start !== slotStartLocal) continue;
+                  isChosenSlot = true;
+                } else {
+                  c.chosen = null;
                 }
+              } else {
                 c.chosen = null;
               }
+            }
+            if (!c.forceReady && !readyAt(c.prereqs, cursorMs)) {
+              if (!(isChosenSlot && unit.root.mode === "relaxed")) continue;
+            }
+            const risk = isChosenSlot ? null : riskFor(unit, cursorMs);
+            const used = unit.usedByWeek.get(week) ?? 0;
+            if (!isChosenSlot && !risk && used > 0 && used + remainingSlot > unit.weeklyMinutes + 1e-6) continue;
+            eligible.push({ unit, risk, chosen: isChosenSlot, behind: unit.weeklyMinutes - used, nearest: nearestDate(unit, date) });
+          }
+          if (!eligible.length) break;
+          const chosen = eligible.filter((e) => e.chosen).sort(byGoal);
+          const atRisk = eligible
+            .filter((e) => !e.chosen && e.risk)
+            .sort((a, b) => a.risk!.date.localeCompare(b.risk!.date) || byGoal(a, b));
+          const others = eligible
+            .filter((e) => !e.chosen && !e.risk)
+            .sort((a, b) => b.behind - a.behind || a.nearest.localeCompare(b.nearest) || byGoal(a, b));
+          const pick = chosen[0] ?? atRisk[0] ?? others[0];
+          if (!pick) break;
+          const unit = pick.unit;
+          attempted.add(unit);
+          const first = unit.classes[unit.next]!;
+          const usedAtPick = unit.usedByWeek.get(week) ?? 0;
+          let consumed = 0;
+          while (remainingSlot > 0 && unit.next < unit.classes.length) {
+            const c = unit.classes[unit.next]!;
+            if (c.kind !== "class") break;
+            const localDate = clock.dateOf(cursorMs);
+            const localStart = clock.dayParts(cursorMs).start;
+            const chosenHere = !!(c.chosen && c.chosen.date >= today && c.days.length === 0);
+            if (c !== first && chosenHere) {
+              if (c.chosen!.date !== localDate) break;
+              if (c.chosen!.start && c.chosen!.start !== localStart) break;
+            }
+            if (!c.forceReady && !readyAt(c.prereqs, cursorMs)) break;
+            const weeklyLeft =
+              pick.chosen || pick.risk || (chosenHere && c.chosen!.date === localDate)
+                ? Infinity
+                : Math.max(0, unit.weeklyMinutes - usedAtPick - consumed);
+            let take = Math.min(remainingSlot, c.remaining, weeklyLeft);
+            if (chosenHere && c.chosen!.date === localDate && c.chosen!.minutes != null) take = Math.min(take, c.chosen!.minutes);
+            if (take <= 0) break;
+            c.days.push({ date: localDate, start: localStart, minutes: take });
+            cursorMs += take * 60_000;
+            remainingSlot -= take;
+            consumed += take;
+            c.remaining -= take;
+            if (c.remaining <= 0) {
+              finishClass(c, cursorMs);
+              advanceUnit(unit);
             } else {
-              c.chosen = null;
+              break;
             }
           }
-          if (!c.forceReady && !readyAt(c.prereqs, slotMs)) {
-            if (!(isChosenSlot && unit.root.mode === "relaxed")) continue;
-          }
-          const risk = isChosenSlot ? null : riskFor(unit, slotMs);
-          const used = unit.usedByWeek.get(week) ?? 0;
-          if (!isChosenSlot && !risk && used > 0 && used + slot.minutes > unit.weeklyMinutes + 1e-6) continue;
-          eligible.push({ unit, risk, chosen: isChosenSlot, behind: unit.weeklyMinutes - used, nearest: nearestDate(unit, date) });
+          if (consumed > 0) unit.usedByWeek.set(week, usedAtPick + consumed);
         }
-        if (!eligible.length) continue;
-        const byGoal = (a: { unit: Unit }, b: { unit: Unit }) => a.unit.root.createdAt.localeCompare(b.unit.root.createdAt) || a.unit.root.id.localeCompare(b.unit.root.id);
-        const chosen = eligible.filter((e) => e.chosen).sort(byGoal);
-        const atRisk = eligible
-          .filter((e) => !e.chosen && e.risk)
-          .sort((a, b) => a.risk!.date.localeCompare(b.risk!.date) || byGoal(a, b));
-        const others = eligible
-          .filter((e) => !e.chosen && !e.risk)
-          .sort((a, b) => b.behind - a.behind || a.nearest.localeCompare(b.nearest) || byGoal(a, b));
-        const pick = chosen[0] ?? atRisk[0] ?? others[0];
-        if (!pick) continue;
-        const unit = pick.unit;
-        const first = unit.classes[unit.next]!;
-        let cursorMs = slotMs;
-        let remainingSlot = slot.minutes;
-        let consumed = 0;
-        while (remainingSlot > 0 && unit.next < unit.classes.length) {
-          const c = unit.classes[unit.next]!;
-          if (c.kind !== "class") break;
-          if (c !== first && c.chosen && c.chosen.date >= today && c.days.length === 0) {
-            const localDate = clock.dateOf(cursorMs);
-            if (c.chosen.date !== localDate) break;
-            if (c.chosen.start && c.chosen.start !== clock.dayParts(cursorMs).start) break;
-          }
-          if (!c.forceReady && !readyAt(c.prereqs, cursorMs)) break;
-          const take = Math.min(remainingSlot, c.remaining);
-          if (take <= 0) break;
-          const local = clock.dayParts(cursorMs);
-          c.days.push({ date: local.date, start: local.start, minutes: take });
-          cursorMs += take * 60_000;
-          remainingSlot -= take;
-          consumed += take;
-          c.remaining -= take;
-          if (c.remaining <= 0) {
-            finishClass(c, cursorMs);
-            advanceUnit(unit);
-          } else {
-            break;
-          }
-        }
-        if (consumed > 0) unit.usedByWeek.set(week, (unit.usedByWeek.get(week) ?? 0) + consumed);
+        if (remainingSlot < capacity - usedAtStart) slotUsed.set(key, capacity - remainingSlot);
       }
     }
   }
@@ -1062,8 +1133,9 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     const bp = parseBlueprint(r.blueprint);
     const conceptId = bp?.focus?.conceptId ?? null;
     const c = conceptId ? allConcepts.get(conceptId) : null;
-    // A concept already proficient or mastered isn't shown as a studied class on the calendar (its time still counts above).
-    if (c && atLeastProficient(c.status)) continue;
+    // A concept already proficient or mastered isn't shown as a studied class on the calendar (CAL10), but planCalendar
+    // keeps the row for Home's Today banner (its time still counts above).
+    const hideOnCalendar = !!c && atLeastProficient(c.status);
     const local = clock.dayParts(new Date(r.started_at).getTime());
     const minutes = sessionMinutes(r.started_at, r.ended_at, bp);
     classes.push({
@@ -1080,6 +1152,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       days: [{ date: local.date, start: local.start, minutes }],
       late: [],
       sessionId: r.id,
+      ...(hideOnCalendar ? { hideOnCalendar: true } : {}),
     });
   }
 
@@ -1432,9 +1505,14 @@ export function classInRange(c: CalendarClass, from: string, to: string): boolea
 }
 
 /** Cut a plan to a range of local days for the calendar page (classes keep only the days inside it). */
-export function calendarInRange(plan: CalendarPlan, from: string, to: string): CalendarPlan {
+export function calendarInRange(plan: CalendarPlan, from: string, to: string, options: { includeStudiedProficient?: boolean } = {}): CalendarPlan {
   const classes = plan.classes
-    .map((c) => ({ ...c, days: c.days.filter((d) => d.date >= from && d.date <= to) }))
+    .filter((c) => options.includeStudiedProficient || !c.hideOnCalendar)
+    .map((c) => {
+      const copy: CalendarClass = { ...c, days: c.days.filter((d) => d.date >= from && d.date <= to) };
+      delete copy.hideOnCalendar;
+      return copy;
+    })
     .filter((c) => c.days.length > 0);
   const events = plan.events.filter((e) => e.date >= from && e.date <= to);
   const shown = new Set(classes.map((c) => c.id));
