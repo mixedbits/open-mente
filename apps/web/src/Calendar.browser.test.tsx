@@ -355,6 +355,21 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: nextWeek, start: "17:00", minutes: 60 });
   });
 
+  it("does not open a move dialog when a dragged entry is released outside a day", async () => {
+    const entry = page.locator(".calendar-entry.kind-planned").first();
+    const box = await entry.boundingBox();
+    if (!box) throw new Error("entry is not visible");
+    const startX = box.x + box.width / 2;
+    const startY = box.y + Math.min(14, box.height / 2);
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 8, startY + 8, { steps: 3 });
+    await page.mouse.move(4, 4, { steps: 6 });
+    await page.mouse.up();
+    expect(await page.getByRole("dialog", { name: /Move “Eigenvalues”/ }).count()).toBe(0);
+    expect(moves).toHaveLength(0);
+  });
+
   it("uses the full width of the window in month, week and list (CAL7)", async () => {
     await page.getByRole("button", { name: "Month", exact: true }).click();
     const wrap = await page.locator(".main > .page").boundingBox();

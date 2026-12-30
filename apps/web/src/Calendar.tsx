@@ -644,8 +644,7 @@ export function Calendar({
     const pointerId = e.pointerId;
     const startX = e.clientX;
     const startY = e.clientY;
-    const fallback = defaultMoveTime(cls, slots, entry.date, { start: entry.start, minutes: entry.minutes });
-    let target = { date: entry.date, start: fallback.start, minutes: fallback.minutes };
+    let target: { date: string; start: string; minutes: number } | null = null;
     let moving = false;
 
     const cellAt = (x: number, y: number): HTMLElement | null => {
@@ -654,16 +653,20 @@ export function Calendar({
     };
 
     const update = (x: number, y: number) => {
+      setDragPoint({ x, y });
       const cell = cellAt(x, y);
       if (!cell?.dataset.date) {
+        // Released outside a day cell: no move is offered (a stale target would move it to where it never went).
+        target = null;
         setDragOver(null);
         return;
       }
       let date = cell.dataset.date;
       const todayInRange = range.from <= today && today <= range.to;
       if (date < today) date = todayInRange ? today : entry.date;
-      let start: string | undefined;
-      let minutes = fallback.minutes;
+      const defaults = defaultMoveTime(cls, slots, date, { start: entry.start, minutes: entry.minutes });
+      let start = defaults.start;
+      let minutes = defaults.minutes;
       const timedCol = cell.classList.contains("calendar-week-col");
       if (timedCol && weekGridRef.current) {
         const grid = weekGridRef.current;
@@ -672,21 +675,15 @@ export function Calendar({
         const rect = cell.getBoundingClientRect();
         const total = (endHour - startHour) * 60;
         if (Number.isFinite(startHour) && Number.isFinite(endHour) && rect.height > 0 && total > 0) {
-          const len = Math.max(5, Math.min(entry.minutes ?? cls.minutes ?? 60, total));
+          const len = Math.max(5, Math.min(defaults.minutes, total));
           const raw = startHour * 60 + ((y - rect.top) / rect.height) * total;
           const clamped = Math.max(startHour * 60, Math.min(endHour * 60 - len, snapMinutes(raw, 15)));
           start = formatClock(clamped);
           minutes = len;
         }
       }
-      if (start === undefined) {
-        const defaults = defaultMoveTime(cls, slots, date, { start: entry.start, minutes: entry.minutes });
-        start = defaults.start;
-        minutes = defaults.minutes;
-      }
       target = { date, start, minutes };
       setDragOver(date);
-      setDragPoint({ x, y });
     };
 
     function track(p: PointerEvent) {
@@ -743,9 +740,9 @@ export function Calendar({
     function finish(p: PointerEvent) {
       if (p.pointerId !== pointerId) return;
       const moved = moving;
-      const dropped = { ...target };
+      const dropped = target ? { ...target } : null;
       cleanup(moved);
-      if (moved) beginMove(cls, dropped.date, true, dropped.start, dropped.minutes);
+      if (moved && dropped) beginMove(cls, dropped.date, true, dropped.start, dropped.minutes);
     }
 
     dragStop.current = cancel;
@@ -948,11 +945,6 @@ export function Calendar({
                 {week.readings > 0 && week.toBuild > 0 && (
                   <p className="hint">
                     {week.readings} reading{week.readings === 1 ? "" : "s"} will download from {week.sites.length ? week.sites.join(", ") : "their sites"} when you press Prepare.
-                  </p>
-                )}
-                {weekDone !== null && week.toBuild > 0 && (
-                  <p className="hint" role="status">
-                    {weekDone === 0 ? "Nothing new to prepare." : `Preparing ${weekDone} lesson${weekDone === 1 ? "" : "s"} now.`}
                   </p>
                 )}
                 {weekProgress && <p className="hint thinking" role="status">{weekProgress}</p>}
