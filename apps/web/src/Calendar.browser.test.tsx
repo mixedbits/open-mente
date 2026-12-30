@@ -325,17 +325,17 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await dialog.waitFor();
     await dialog.getByText("What this breaks").waitFor(); // a dropped class previews at once
     expect(await dialog.locator('input[type="date"]').inputValue()).toBe(nextWeek);
-    expect(await dialog.getByLabel("Start time").inputValue()).toBe("18:00");
+    expect(await dialog.getByLabel("Start time").inputValue()).toBe("17:00");
     expect(await dialog.getByLabel("Length (minutes)").inputValue()).toBe("60");
     await expect.poll(() => previews.length).toBeGreaterThan(before);
     expect((previews[previews.length - 1] as { changes: { chosen: Record<string, { date: string; start: string; minutes: number }> } }).changes.chosen.ca).toEqual({
       date: nextWeek,
-      start: "18:00",
+      start: "17:00",
       minutes: 60,
     });
     await dialog.getByRole("button", { name: "Move it here" }).click();
     await expect.poll(() => moves.length).toBeGreaterThan(0);
-    expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: nextWeek, start: "18:00", minutes: 60 });
+    expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: nextWeek, start: "17:00", minutes: 60 });
   });
 
   it("uses the full width of the window in month, week and list (CAL7)", async () => {

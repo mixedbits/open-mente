@@ -424,8 +424,10 @@ export function defaultMoveTime(
   const slot = slots
     .filter((s) => s.weekday === weekdayOf(date))
     .sort((a, b) => a.start.localeCompare(b.start))[0];
-  const start = cls.chosen?.start ?? day?.start ?? occurrence?.start ?? cls.days[0]?.start ?? slot?.start ?? "18:00";
-  const minutes = cls.chosen?.minutes ?? day?.minutes ?? occurrence?.minutes ?? cls.minutes ?? 60;
+  // On another day its study time wins over the time the class had: moving a Monday 6 PM class to a Tuesday
+  // whose study time is 10 AM uses 10 AM, as choosing just the day always did. The dragged occurrence comes next.
+  const start = cls.chosen?.start ?? day?.start ?? slot?.start ?? occurrence?.start ?? cls.days[0]?.start ?? "18:00";
+  const minutes = cls.chosen?.minutes ?? day?.minutes ?? cls.minutes ?? occurrence?.minutes ?? 60;
   return { start, minutes };
 }
 

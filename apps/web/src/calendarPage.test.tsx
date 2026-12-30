@@ -169,7 +169,9 @@ describe("week time grid and move defaults (CAL11)", () => {
     const tomorrow = addDays(today, 1);
     const cls = samplePlan(today, tomorrow).classes[0]!;
     const slots = [{ weekday: weekdayOf(tomorrow), start: "09:00", minutes: 30 }, { weekday: weekdayOf(tomorrow), start: "08:00", minutes: 30 }];
-    expect(defaultMoveTime(cls, slots, tomorrow)).toEqual({ start: "18:00", minutes: 60 });
+    // Another day's study time wins over the class's own (Monday 6 PM → Tuesday with an 8 AM study time).
+    expect(defaultMoveTime(cls, slots, tomorrow)).toEqual({ start: "08:00", minutes: 60 });
+    expect(defaultMoveTime(cls, slots, tomorrow, { start: "18:00", minutes: 60 })).toEqual({ start: "08:00", minutes: 60 });
     const plain = { ...cls, days: [{ date: today, start: null, minutes: 45 }], minutes: 45 };
     expect(defaultMoveTime(plain, slots, tomorrow)).toEqual({ start: "08:00", minutes: 45 });
     expect(defaultMoveTime(plain, [], tomorrow)).toEqual({ start: "18:00", minutes: 45 });
