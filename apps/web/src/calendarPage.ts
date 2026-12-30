@@ -1,4 +1,4 @@
-import type { CalendarClass, CalendarDay, CalendarEvent, CalendarPlan, ClassMiss, Goal, Slot } from "./api.ts";
+import type { CalendarClass, CalendarDay, CalendarEvent, CalendarPlan, ClassMiss, Goal, Slot, WeekPlan } from "./api.ts";
 
 export type CalendarMode = "month" | "week" | "list";
 
@@ -133,36 +133,6 @@ export function dayNumber(date: string): number {
 
 const PALETTE = ["#2563eb", "#b45309", "#047857", "#7c3aed", "#be123c", "#0e7490", "#a21caf", "#4d7c0f", "#c2410c", "#1d4ed8"];
 
-export interface GoalOption {
-  slug: string;
-  statement: string;
-  color: string;
-}
-
-/** The goals with something to filter by (active, or with studied classes in the plan), each with its color. */
-export function calendarGoals(goals: readonly Goal[], plan: CalendarPlan | null): GoalOption[] {
-  const inPlan = new Set<string>();
-  if (plan) for (const c of plan.classes) inPlan.add(c.goalSlug);
-  if (plan) for (const e of plan.events) inPlan.add(e.goalSlug);
-  const all = goals.filter((g) => !g.space);
-  const colorBySlug = new Map<string, string>();
-  let colorIndex = 0;
-  for (const g of all) if (!colorBySlug.has(g.slug)) colorBySlug.set(g.slug, PALETTE[colorIndex++ % PALETTE.length]!);
-  const list = new Map<string, { slug: string; statement: string }>();
-  for (const g of all) {
-    if (g.status === "active" || inPlan.has(g.slug)) list.set(g.slug, { slug: g.slug, statement: g.statement });
-  }
-  if (plan) {
-    for (const item of [...plan.classes, ...plan.events]) {
-      if (!list.has(item.goalSlug) && !colorBySlug.has(item.goalSlug)) colorBySlug.set(item.goalSlug, PALETTE[colorIndex++ % PALETTE.length]!);
-      if (!list.has(item.goalSlug)) list.set(item.goalSlug, { slug: item.goalSlug, statement: item.goalStatement });
-    }
-  }
-  return [...list.values()]
-    .sort((a, b) => a.statement.localeCompare(b.statement) || a.slug.localeCompare(b.slug))
-    .map((g) => ({ ...g, color: colorBySlug.get(g.slug) ?? PALETTE[0]! }));
-}
-
 export function goalColors(goals: readonly Goal[], plan: CalendarPlan | null): Map<string, string> {
   const map = new Map<string, string>();
   let i = 0;
@@ -187,17 +157,11 @@ const KIND_ORDER: Record<EntryKind, number> = {
 };
 
 /** Every entry on the page: classes and given dates for goals shown, plus the learner's weekly study times. */
-export function calendarEntries(
-  plan: CalendarPlan | null,
-  slots: readonly Slot[],
-  range: Pick<CalendarRange, "days">,
-  hiddenGoals: ReadonlySet<string> = new Set(),
-): CalendarEntry[] {
+export function calendarEntries(plan: CalendarPlan | null, slots: readonly Slot[], range: Pick<CalendarRange, "days">): CalendarEntry[] {
   const days = new Set(range.days);
   const entries: CalendarEntry[] = [];
   if (plan) {
     for (const c of plan.classes) {
-      if (hiddenGoals.has(c.goalSlug)) continue;
       const kind: EntryKind = c.status === "planned" ? "planned" : c.status === "studied" ? "studied" : "to_plan";
       c.days.forEach((d: CalendarDay, i: number) => {
         if (!days.has(d.date)) return;
@@ -217,7 +181,7 @@ export function calendarEntries(
       });
     }
     for (const e of plan.events) {
-      if (hiddenGoals.has(e.goalSlug) || !days.has(e.date)) continue;
+      if (!days.has(e.date)) continue;
       entries.push({
         key: `event:${e.id}`,
         date: e.date,
@@ -308,4 +272,191 @@ export function entryOpenTarget(entry: CalendarEntry): { study: true } | { slug:
     };
   }
   return null;
+}
+
+/** Minutes from midnight of a local HH:MM clock time. */
+export function parseClock(time: string): number {
+  const [h, m] = time.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
+/** HH:MM for minutes from midnight (clamped to the day). */
+export function formatClock(minutes: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60 - 1, Math.round(minutes)));
+  return `${pad2(Math.floor(clamped / 60))}:${pad2(clamped % 60)}`;
+}
+
+/** Round minutes to the nearest drag step (15 minutes by default). */
+export function snapMinutes(minutes: number, step = 15): number {
+  return Math.round(minutes / step) * step;
+}
+
+/** A timed entry with a start and a length (not study time, which is drawn behind the grid). */
+export function isTimedEntry(entry: Pick<CalendarEntry, "kind" | "start" | "minutes">): boolean {
+  return entry.kind !== "study" && !!entry.start && entry.minutes !== null && entry.minutes > 0;
+}
+
+export interface DayBlockLayout {
+  key: string;
+  entry: CalendarEntry;
+  /** Minutes from midnight. */
+  startMin: number;
+  endMin: number;
+  /** Minutes from midnight (the same as startMin / endMin): where the block sits in the day. */
+  top: number;
+  height: number;
+  /** 0-based column within its overlap cluster, and how many columns that cluster uses. */
+  column: number;
+  columns: number;
+}
+
+/**
+ * Layout the timed classes and events of one week-grid day (CAL11). Entries that overlap in time are put
+ * side by side with greedy interval columns inside each connected cluster; a cluster with no overlaps
+ * takes the full width (column 0 of 1). Study times, all-day entries and entries without a length are left out.
+ */
+export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
+  const timed = entries
+    .filter(isTimedEntry)
+    .map((entry) => {
+      const startMin = Math.max(0, Math.min(24 * 60, parseClock(entry.start!)));
+      // A studied class can carry a huge recorded length (a session left open); draw it as at most 8 hours.
+      const displayMinutes = entry.kind === "studied" ? Math.min(entry.minutes ?? 0, STUDIED_DISPLAY_CAP_MIN) : (entry.minutes ?? 0);
+      const endMin = Math.max(startMin, Math.min(24 * 60, startMin + displayMinutes));
+      return { entry, startMin, endMin };
+    })
+    .filter((item) => item.endMin > item.startMin)
+    .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin || a.entry.key.localeCompare(b.entry.key));
+
+  const placed: DayBlockLayout[] = [];
+  let cluster: typeof timed = [];
+  let clusterEnd = -1;
+
+  const flush = () => {
+    if (!cluster.length) return;
+    const columnEnds: number[] = [];
+    const assigned: { item: (typeof timed)[number]; column: number }[] = [];
+    for (const item of cluster) {
+      let column = columnEnds.findIndex((end) => end <= item.startMin);
+      if (column === -1) {
+        column = columnEnds.length;
+        columnEnds.push(item.endMin);
+      } else {
+        columnEnds[column] = item.endMin;
+      }
+      assigned.push({ item, column });
+    }
+    const columns = columnEnds.length;
+    for (const { item, column } of assigned) {
+      placed.push({
+        key: item.entry.key,
+        entry: item.entry,
+        startMin: item.startMin,
+        endMin: item.endMin,
+        top: item.startMin,
+        height: item.endMin - item.startMin,
+        column,
+        columns,
+      });
+    }
+    cluster = [];
+    clusterEnd = -1;
+  };
+
+  for (const item of timed) {
+    if (cluster.length && item.startMin >= clusterEnd) flush();
+    cluster.push(item);
+    clusterEnd = Math.max(clusterEnd, item.endMin);
+  }
+  flush();
+  return placed;
+}
+
+/** The most a studied block is drawn as in the week grid (its recorded minutes can be huge). */
+export const STUDIED_DISPLAY_CAP_MIN = 8 * 60;
+
+/**
+ * The hours the week grid shows (CAL11): from an hour before the earliest timed entry or study time
+ * to an hour after the latest end, clamped to 0–24; 8:00–20:00 when nothing has a time.
+ * A studied class longer than the display cap (a session left open) is left out, so it cannot
+ * stretch the whole grid to 24 hours; ordinary studied classes and all planned entries still count.
+ */
+export function weekHourRange(entries: readonly CalendarEntry[]): { startHour: number; endHour: number } {
+  let earliest = Infinity;
+  let latest = -Infinity;
+  for (const entry of entries) {
+    if (entry.kind === "studied" && (entry.minutes ?? 0) > STUDIED_DISPLAY_CAP_MIN) continue;
+    if (!entry.start || entry.minutes === null || entry.minutes <= 0) continue;
+    const start = parseClock(entry.start);
+    earliest = Math.min(earliest, start);
+    latest = Math.max(latest, start + entry.minutes);
+  }
+  if (!Number.isFinite(earliest) || !Number.isFinite(latest)) return { startHour: 8, endHour: 20 };
+  const startHour = Math.max(0, Math.floor(earliest / 60) - 1);
+  const endHour = Math.min(24, Math.ceil(latest / 60) + 1);
+  return { startHour, endHour: Math.max(endHour, startHour + 1) };
+}
+
+export interface MoveTimeDefaults {
+  start: string;
+  minutes: number;
+}
+
+export interface MoveTimeOptions {
+  /** The start and length of the occurrence being dragged, when known. */
+  start?: string | null;
+  minutes?: number | null;
+}
+
+/**
+ * Where a class starts and how long it lasts when moved to a day (CAL11): its chosen time, else the
+ * target day's existing start, else that day's first study slot, else the dragged occurrence's start,
+ * else its first planned day's start, else 18:00. Minutes go chosen, the target day's existing length,
+ * the class's minutes, the dragged occurrence's minutes, else 60.
+ */
+export function defaultMoveTime(
+  cls: Pick<CalendarClass, "chosen" | "days" | "minutes">,
+  slots: readonly Slot[],
+  date: string,
+  occurrence?: MoveTimeOptions,
+): MoveTimeDefaults {
+  const day = cls.days.find((d) => d.date === date);
+  const slot = slots
+    .filter((s) => s.weekday === weekdayOf(date))
+    .sort((a, b) => a.start.localeCompare(b.start))[0];
+  // On another day its study time wins over the time the class had: moving a Monday 6 PM class to a Tuesday
+  // whose study time is 10 AM uses 10 AM, as choosing just the day always did. The dragged occurrence comes next.
+  const start = cls.chosen?.start ?? day?.start ?? slot?.start ?? occurrence?.start ?? cls.days[0]?.start ?? "18:00";
+  const minutes = cls.chosen?.minutes ?? day?.minutes ?? cls.minutes ?? occurrence?.minutes ?? 60;
+  return { start, minutes };
+}
+
+/** What **Prepare my week** explains before it lists anything (BA3). */
+export const PREPARE_WEEK_EXPLANATION =
+  "Builds the lessons for your classes in the next seven days ahead of time, so they are ready before class. It doesn't move or reschedule any classes.";
+
+export interface PrepareWeekCopy {
+  summary: string;
+  /** The plain line under the summary: all ready, no classes, or what is being prepared now. */
+  note: string;
+  /** Null when nothing needs building: only Close is offered, never a disabled "Prepare 0 lessons". */
+  prepareLabel: string | null;
+}
+
+/** The words in **Prepare my week** for its counts and its nothing-to-build state (BA3). */
+export function prepareWeekCopy(week: Pick<WeekPlan, "classes" | "toBuild">, options: { done?: number | null; busy?: boolean } = {}): PrepareWeekCopy {
+  const count = week.classes.length;
+  const summary = `Next seven days: ${count} class${count === 1 ? "" : "es"}, ${week.toBuild} lesson${week.toBuild === 1 ? "" : "s"} to build.`;
+  if (week.toBuild === 0) {
+    const done = options.done ?? null;
+    const note =
+      count === 0
+        ? "No classes in the next seven days."
+        : done !== null && done > 0
+          ? `Preparing ${done} lesson${done === 1 ? "" : "s"} now.`
+          : "All lessons for the next seven days are ready.";
+    return { summary, note, prepareLabel: null };
+  }
+  const prepareLabel = options.busy ? "Preparing…" : week.toBuild === 1 ? "Prepare 1 lesson" : `Prepare ${week.toBuild} lessons`;
+  return { summary, note: "", prepareLabel };
 }

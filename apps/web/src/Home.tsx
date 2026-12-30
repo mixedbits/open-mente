@@ -95,7 +95,7 @@ export function Home({
         active.map((g) => Promise.all([api.getGoal(g.slug).catch(() => null), api.getSession(g.slug).catch(() => null)])),
       );
       const cal = active.length
-        ? await api.getCalendar(today, addDays(today, 90)).then(
+        ? await api.getCalendar(today, addDays(today, 90), { studied: "all" }).then(
             (r) => ({ calendar: r.calendar, failed: false }),
             () => ({ calendar: null, failed: true }),
           )

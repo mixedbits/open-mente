@@ -87,17 +87,21 @@ describe("the scheduling engine (CAL1)", () => {
     // A started session on Triangles: 50 minutes studied before now.
     const sid = store.createSession(g.id, "h", { minutes: 50, focus: { conceptId: studied, title: "Triangles" } });
     store.db.run("UPDATE sessions SET status = 'done', started_at = ?, ended_at = ? WHERE id = ?", "2026-01-03T10:00:00.000Z", "2026-01-03T10:50:00.000Z", sid);
-    // A className whose whole time was already studied still gets one study time.
+    // A class whose whole time was already studied still gets at least one minute.
     const tiny = concept(g.id, "Points", 0.1); // 7.5 -> 8 min
     const sid2 = store.createSession(g.id, "h", { minutes: 30, focus: { conceptId: tiny, title: "Points" } });
     store.db.run("UPDATE sessions SET status = 'done', started_at = ?, ended_at = ? WHERE id = ?", "2026-01-02T11:00:00.000Z", "2026-01-02T11:30:00.000Z", sid2);
+    // A small class keeps its own estimate (7.5 -> 8 min), not the 30-minute study time.
+    const small = concept(g.id, "Segments", 0.1);
 
     const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
     expect(plan.classes.some((c) => c.conceptId === done || c.conceptId === optional)).toBe(false);
     const studiedClass = plan.classes.find((c) => c.conceptId === studied && c.status === "planned")!;
-    expect(studiedClass.minutes).toBe(30);
+    expect(studiedClass.minutes).toBe(25);
     const tinyClass = plan.classes.find((c) => c.conceptId === tiny && c.status === "planned")!;
-    expect(tinyClass.minutes).toBe(30); // at least one study time
+    expect(tinyClass.minutes).toBe(1); // its whole time was already studied
+    const smallClass = plan.classes.find((c) => c.conceptId === small && c.status === "planned")!;
+    expect(smallClass.minutes).toBe(8);
     // The sessions themselves are on the days they were studied.
     const history = plan.classes.filter((c) => c.status === "studied");
     expect(history.map((c) => [c.conceptId, c.days[0]!.date, c.minutes])).toEqual([
@@ -184,7 +188,7 @@ describe("the scheduling engine (CAL1)", () => {
   it("lays study times out in the learner's time zone, across daylight saving", () => {
     profile([{ weekday: 0, start: "18:00", minutes: 60 }], "America/New_York");
     const g = goal("Piano", { weeklyHours: 1 });
-    for (const title of ["Scales", "Chords", "Arpeggios", "Sight reading"]) concept(g.id, title, 0.4);
+    for (const title of ["Scales", "Chords", "Arpeggios", "Sight reading"]) concept(g.id, title, 0.8);
 
     const plan = planCalendar(store, { now: new Date("2026-03-06T12:00:00Z") }); // Friday before spring forward
     expect(plan.timezone).toBe("America/New_York");
@@ -224,8 +228,8 @@ describe("the scheduling engine (CAL1)", () => {
     const next = concept(parent.id, "Derivatives", 1);
     store.addPrereq(topic, next);
     const child = store.createSubgoal(topic, null);
-    const c1 = concept(child.id, "Limit intuition", 0.4);
-    const c2 = concept(child.id, "Limit laws", 0.4);
+    const c1 = concept(child.id, "Limit intuition", 0.8);
+    const c2 = concept(child.id, "Limit laws", 0.8);
     store.addPrereq(c1, c2);
 
     const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
@@ -298,9 +302,9 @@ describe("the scheduling engine (CAL1)", () => {
     // Fewer hours for Numbers: it takes less time and the classes around it move.
     const preview = previewCalendar(store, { now: new Date("2026-01-05T12:00:00Z") }, { hours: { [b]: 0.5 } });
     const bAfter = preview.plan.classes.find((c) => c.conceptId === b)!;
-    expect(bAfter.minutes).toBe(60); // 0.5h is 38 min, but at least one 60-min study time
+    expect(bAfter.minutes).toBe(38); // 0.5h * 1.25 = 37.5 -> 38 min, its own estimate
     expect(preview.moved.map((m) => m.conceptId)).toContain(b);
-    expect(preview.moved.find((m) => m.conceptId === b)).toMatchObject({ fromMinutes: bBefore.minutes, toMinutes: 60 });
+    expect(preview.moved.find((m) => m.conceptId === b)).toMatchObject({ fromMinutes: bBefore.minutes, toMinutes: 38 });
     // The plan as things are is unchanged.
     expect(planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") })).toEqual(before);
 
@@ -347,7 +351,7 @@ describe("the scheduling engine (CAL1)", () => {
     const g = goal("Physics", { weeklyHours: 1 });
     const a = concept(g.id, "Forces", 1);
     const past = "2026-01-04";
-    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), chosen: { [a]: { date: past } } });
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), chosen: { [a]: { date: past, start: "10:00", minutes: 60 } } });
     const cls = plan.classes.find((c) => c.conceptId === a)!;
     expect(cls.days[0]!.date).toBe("2026-01-05"); // planned again, not stuck on the missed day
     expect(cls.chosen).toBeUndefined();
@@ -356,7 +360,7 @@ describe("the scheduling engine (CAL1)", () => {
     // Studied on its chosen day: it wasn't missed.
     const sid = store.createSession(g.id, "h", { minutes: 45, focus: { conceptId: a, title: "Forces" } });
     store.db.run("UPDATE sessions SET status = 'done', started_at = ?, ended_at = ? WHERE id = ?", "2026-01-04T18:00:00.000Z", "2026-01-04T18:45:00.000Z", sid);
-    const after = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), chosen: { [a]: { date: past } } });
+    const after = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), chosen: { [a]: { date: past, start: "10:00", minutes: 60 } } });
     expect(after.issues.some((i) => i.kind === "chosen_missed")).toBe(false);
   });
 
@@ -393,8 +397,8 @@ describe("the scheduling engine (CAL1)", () => {
   it("sends a chosen class that doesn't fit today into the goal's next study times, without calling it missed", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
     const g = goal("Two today", { weeklyHours: 2 });
-    const a = concept(g.id, "A", 0.4);
-    const b = concept(g.id, "B", 0.4);
+    const a = concept(g.id, "A", 0.8); // 60 min, the whole Monday study time
+    const b = concept(g.id, "B", 0.4); // 30 min: no real time remains today
     const plan = planCalendar(store, {
       now: new Date("2026-01-05T12:00:00Z"),
       chosen: { [a]: { date: "2026-01-05" }, [b]: { date: "2026-01-05" } },
@@ -608,6 +612,108 @@ describe("the scheduling engine (CAL1)", () => {
     expect(plan.issues.some((i) => i.kind === "chosen_refused")).toBe(false);
   });
 
+  it("keeps a class's own lesson estimate even with a long study time (CAL9)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 180 }]);
+    const g = goal("Short lessons", { weeklyHours: 3 });
+    const small = concept(g.id, "Small", 0.1); // 7.5 -> 8 min
+    const medium = concept(g.id, "Medium", 1); // 75 min
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(small)!.minutes).toBe(8);
+    expect(byId.get(medium)!.minutes).toBe(75);
+    expect(byId.get(small)!.days[0]).toEqual({ date: "2026-01-05", start: "18:00", minutes: 8 });
+  });
+
+  it("does not show proficient or mastered concepts as studied classes, but keeps in-progress history (CAL10)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("Geometry", { weeklyHours: 1 });
+    const prof = concept(g.id, "Angles", 1);
+    const mastered = concept(g.id, "Triangles", 1);
+    const inProgress = concept(g.id, "Circles", 1);
+    proficient(prof);
+    // Make Triangles mastered: proficient, practice since then, later recall two days after.
+    clock = new Date("2026-01-01T12:00:00Z");
+    for (let i = 0; i < 4; i++) store.recordEvidence(mastered, { kind: "problem", score: 1, grader: "deterministic" });
+    clock = new Date("2026-01-01T12:05:00Z");
+    store.recordEvidence(mastered, { kind: "problem", score: 1, grader: "deterministic", artifactRef: "item:p1" });
+    clock = new Date("2026-01-03T12:00:00Z");
+    store.recordEvidence(mastered, { kind: "assessment", score: 1, grader: "deterministic", artifactRef: "item:a1" });
+    store.recordEvidence(mastered, { kind: "assessment", score: 0.9, grader: "deterministic", artifactRef: "item:a2" });
+    clock = new Date("2026-01-05T12:00:00Z");
+    // Cirles is in progress with one graded answer.
+    store.recordEvidence(inProgress, { kind: "problem", score: 0.5, grader: "deterministic" });
+    expect(store.concepts(g.id).find((c) => c.id === prof)!.status).toBe("proficient");
+    expect(store.concepts(g.id).find((c) => c.id === mastered)!.status).toBe("mastered");
+    expect(store.concepts(g.id).find((c) => c.id === inProgress)!.status).toBe("in_progress");
+    const session = (conceptId: string, title: string, startedAt: string, minutes: number) => {
+      const sid = store.createSession(g.id, "h", { minutes, focus: { conceptId, title } });
+      const end = new Date(new Date(startedAt).getTime() + minutes * 60_000).toISOString();
+      store.db.run("UPDATE sessions SET status = 'done', started_at = ?, ended_at = ? WHERE id = ?", startedAt, end, sid);
+    };
+    session(prof, "Angles", "2026-01-02T10:00:00.000Z", 45);
+    session(mastered, "Triangles", "2026-01-03T10:00:00.000Z", 60);
+    session(inProgress, "Circles", "2026-01-04T10:00:00.000Z", 30);
+
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
+    const studied = plan.classes.filter((c) => c.status === "studied");
+    // planCalendar keeps every studied row (Home's Today banner shows a proficient lesson done); the calendar range
+    // hides proficient and mastered concepts' studied rows but keeps in-progress history.
+    expect(studied.map((c) => c.conceptId)).toEqual(expect.arrayContaining([prof, mastered, inProgress]));
+    expect(studied.find((c) => c.conceptId === inProgress)).toMatchObject({ status: "studied", minutes: 30, days: [{ date: "2026-01-04", start: "10:00", minutes: 30 }] });
+    const calendar = calendarInRange(plan, "2026-01-01", "2026-01-31");
+    const calendarStudied = calendar.classes.filter((c) => c.status === "studied");
+    expect(calendarStudied.some((c) => c.conceptId === prof || c.conceptId === mastered)).toBe(false);
+    expect(calendarStudied).toMatchObject([{ conceptId: inProgress, status: "studied", minutes: 30, days: [{ date: "2026-01-04", start: "10:00", minutes: 30 }] }]);
+    expect(calendarStudied.every((c) => c.hideOnCalendar === undefined)).toBe(true);
+    // The studied time still counts toward what is left to study.
+    const planned = plan.classes.find((c) => c.conceptId === inProgress && c.status === "planned")!;
+    expect(planned.minutes).toBe(45); // 75 min lesson - 30 min already studied
+  });
+
+  it("honors a chosen start and length on a day that has study times (CAL11)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("French", { weeklyHours: 2 });
+    const a = concept(g.id, "Greetings", 1); // 75 min
+    const now = new Date("2026-01-05T12:00:00Z");
+    const chosen = { date: "2026-01-05", start: "19:30", minutes: 45 };
+    const plan = planCalendar(store, { now, chosen: { [a]: chosen } });
+    const cls = plan.classes.find((c) => c.conceptId === a)!;
+    expect(cls.days[0]).toEqual({ date: "2026-01-05", start: "19:30", minutes: 45 });
+    expect(cls.days[1]).toMatchObject({ date: "2026-01-07", start: "18:00" });
+    const preview = previewCalendar(store, { now }, { chosen: { [a]: chosen } });
+    const moved = preview.moved.find((m) => m.conceptId === a)!;
+    expect(moved.to[0]).toEqual({ date: "2026-01-05", start: "19:30", minutes: 45 });
+  });
+
+  it("plans a chosen class at its chosen time even when another class keeps the overlapping study time (CAL11)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("Two classes", { weeklyHours: 2 });
+    const a = concept(g.id, "A", 1); // 75 min
+    const b = concept(g.id, "B", 1); // 75 min, chosen
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [b]: { date: "2026-01-05", start: "18:30", minutes: 45 } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(b)!.days[0]).toEqual({ date: "2026-01-05", start: "18:30", minutes: 45 });
+    expect(byId.get(a)!.days[0]).toEqual({ date: "2026-01-05", start: "18:00", minutes: 60 });
+  });
+
+  it("uses a chosen length when the chosen start matches a regular study time, and still displaces that slot for others (CAL11)", () => {
+    profile([{ weekday: 1, start: "19:00", minutes: 60 }]);
+    const g = goal("Same time", { weeklyHours: 2 });
+    const a = concept(g.id, "A", 1); // 75 min
+    const b = concept(g.id, "B", 1); // 75 min
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [a]: { date: "2026-01-05", start: "19:00", minutes: 25 } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days[0]).toEqual({ date: "2026-01-05", start: "19:00", minutes: 25 });
+    expect(byId.get(a)!.days[1]).toMatchObject({ date: "2026-01-12", start: "19:00", minutes: 50 });
+    expect(byId.get(b)!.days.some((d) => d.date === "2026-01-05" && d.start === "19:00")).toBe(false);
+  });
+
   it("lets go a course day that has passed, planning from today without calling it missed (CAL6)", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
     const g = goal("Geography", { weeklyHours: 1 });
@@ -621,5 +727,103 @@ describe("the scheduling engine (CAL1)", () => {
     expect(cls.courseDay).toBeUndefined();
     expect(plan.issues.some((i) => i.kind === "chosen_missed")).toBe(false);
   });
-});
+  it("keeps later study times for spill-over only at or after the chosen block ends, so a class never overlaps itself (CAL11)", () => {
+    profile([{ weekday: 1, start: "19:00", minutes: 60 }]);
+    const g = goal("No self-overlap", { weeklyHours: 2 });
+    const a = concept(g.id, "A", 1); // 75 min
+    const now = new Date("2026-01-05T12:00:00Z");
+    const plan = planCalendar(store, { now, chosen: { [a]: { date: "2026-01-05", start: "18:30", minutes: 60 } } });
+    const cls = plan.classes.find((c) => c.conceptId === a)!;
+    expect(cls.days).toEqual([
+      { date: "2026-01-05", start: "18:30", minutes: 60 },
+      { date: "2026-01-12", start: "19:00", minutes: 15 },
+    ]);
+    // A regular study time starting exactly when the chosen block ends is still used for spill-over.
+    const g2 = goal("Exact end", { weeklyHours: 2 });
+    const b = concept(g2.id, "B", 1);
+    const exact = planCalendar(store, { now, chosen: { [b]: { date: "2026-01-05", start: "18:00", minutes: 60 } } });
+    expect(exact.classes.find((c) => c.conceptId === b)!.days).toEqual([
+      { date: "2026-01-05", start: "18:00", minutes: 60 },
+      { date: "2026-01-05", start: "19:00", minutes: 15 },
+    ]);
+  });
 
+  it("keeps a strict goal's chosen exact time on the same day when an earlier class in the goal finishes first (CAL11)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("Strict pair", { weeklyHours: 2, mode: "strict" });
+    const a = concept(g.id, "A", 0.4); // 30 min at 18:00
+    const b = concept(g.id, "B", 0.4); // 30 min, chosen at 19:30
+    store.addPrereq(a, b);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [b]: { date: "2026-01-05", start: "19:30", minutes: 30 } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days[0]).toEqual({ date: "2026-01-05", start: "18:00", minutes: 30 });
+    expect(byId.get(b)!.days[0]).toEqual({ date: "2026-01-05", start: "19:30", minutes: 30 });
+    expect(byId.get(b)!.chosen).toEqual({ date: "2026-01-05", start: "19:30", minutes: 30 });
+    expect(plan.issues.some((i) => i.kind === "chosen_refused" || i.kind === "chosen_missed")).toBe(false);
+  });
+
+  it("treats a strict chosen start already passed today as missed, not refused, when a later study time remains today (CAL11)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 3, start: "18:00", minutes: 60 }]);
+    const g = goal("Strict passed", { weeklyHours: 2, mode: "strict" });
+    const a = concept(g.id, "A", 0.4);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"), // noon: chosen 10:00 passed, 18:00 still ahead
+      chosen: { [a]: { date: "2026-01-05", start: "10:00", minutes: 30 } },
+    });
+    const cls = plan.classes.find((c) => c.conceptId === a)!;
+    expect(cls.days[0]).toEqual({ date: "2026-01-05", start: "18:00", minutes: 30 });
+    expect(cls.chosen).toBeUndefined();
+    expect(plan.issues).toContainEqual(expect.objectContaining({ kind: "chosen_missed", conceptId: a, date: "2026-01-05" }));
+    expect(plan.issues.some((i) => i.kind === "chosen_refused")).toBe(false);
+  });
+
+  it("keeps a strict chosen start inside a regular slot from being scheduled twice at the same time (CAL11)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 180 }]);
+    const g = goal("Strict chosen overlap", { weeklyHours: 10, mode: "strict" });
+    const a = concept(g.id, "A", 0.8); // 60 min at 18:00
+    const b = concept(g.id, "B", 2); // 150 min, chosen at 19:00
+    store.addPrereq(a, b);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [b]: { date: "2026-01-05", start: "19:00", minutes: 150 } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days).toEqual([{ date: "2026-01-05", start: "18:00", minutes: 60 }]);
+    expect(byId.get(b)!.days).toEqual([{ date: "2026-01-05", start: "19:00", minutes: 150 }]);
+    expect(byId.get(b)!.days.filter((d) => d.date === "2026-01-05" && d.start === "19:00")).toHaveLength(1);
+    expect(byId.get(b)!.chosen).toEqual({ date: "2026-01-05", start: "19:00", minutes: 150 });
+    expect(plan.issues.some((i) => i.kind === "chosen_refused" || i.kind === "chosen_missed")).toBe(false);
+  });
+
+  it("packs short classes from different goals into one study slot sequentially (CAL9)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 180 }]);
+    const ga = goal("Short A", { weeklyHours: 3 });
+    const a = concept(ga.id, "A", 0.1); // 8 min
+    clock = new Date("2026-01-05T12:00:01Z"); // A's goal was created first
+    const gb = goal("Short B", { weeklyHours: 3 });
+    const b = concept(gb.id, "B", 0.1); // 8 min
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days).toEqual([{ date: "2026-01-05", start: "18:00", minutes: 8 }]);
+    expect(byId.get(b)!.days).toEqual([{ date: "2026-01-05", start: "18:08", minutes: 8 }]);
+  });
+
+  it("lets another goal use the time left after a short chosen class (CAL9, CAL11)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const ga = goal("Chosen short", { weeklyHours: 2 });
+    const a = concept(ga.id, "A", 0.1); // 8 min
+    const gb = goal("After chosen", { weeklyHours: 2 });
+    const b = concept(gb.id, "B", 0.1); // 8 min
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [a]: { date: "2026-01-05", start: "18:00", minutes: 8 } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days).toEqual([{ date: "2026-01-05", start: "18:00", minutes: 8 }]);
+    expect(byId.get(a)!.chosen).toEqual({ date: "2026-01-05", start: "18:00", minutes: 8 });
+    expect(byId.get(b)!.days).toEqual([{ date: "2026-01-05", start: "18:08", minutes: 8 }]);
+  });
+});

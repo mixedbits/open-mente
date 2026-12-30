@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   LuBookOpen,
   LuCalendarClock,
@@ -27,22 +27,31 @@ import { MoveDialog } from "./CalendarMove.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import {
   calendarEntries,
-  calendarGoals,
   calendarRange,
   dayNumber,
+  defaultMoveTime,
   entriesByDate,
   entryOpenTarget,
   entryTime,
+  formatClock,
   formatDateLong,
   formatDateShort,
   goalColors,
+  isTimedEntry,
   KIND_LABEL,
+  layoutDay,
+  parseClock,
+  PREPARE_WEEK_EXPLANATION,
+  prepareWeekCopy,
   shiftAnchor,
+  snapMinutes,
   todayInTimezone,
   WEEKDAYS,
+  weekHourRange,
   weekdayOf,
   type CalendarEntry,
   type CalendarMode,
+  type DayBlockLayout,
   type EntryKind,
 } from "./calendarPage.ts";
 
@@ -97,6 +106,52 @@ function lessonClass(lesson: LessonStatus): string {
   return `calendar-lesson state-${lesson.state}`;
 }
 
+function lessonChipText(lesson: LessonStatus): string {
+  if (lesson.state === "ready") return "Lesson ready";
+  if (lesson.state === "making") return "Being made";
+  if (lesson.state === "failed") return "Lesson failed";
+  return lesson.message ?? "Waiting";
+}
+
+function entryDescription(entry: CalendarEntry): string {
+  const label = KIND_LABEL[entry.kind];
+  const time = entryTime(entry);
+  const late = lateText(entry);
+  const cls = entry.class;
+  return [
+    label,
+    entry.title,
+    entry.goalStatement,
+    formatDateLong(entry.date),
+    time ? `at ${time}` : null,
+    cls?.chosen?.date === entry.date ? "chosen day" : cls?.courseDay === entry.date ? "course day" : null,
+    entry.locked ? "still locked" : null,
+    late ? `late ${late}` : null,
+    cls?.lesson ? lessonText(cls.lesson) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function openEntry(
+  entry: CalendarEntry,
+  onOpenGoal: (slug: string, target?: CalendarTarget) => void,
+  onOpenClass: (cls: CalendarClass) => void,
+  onEditStudyTimes: () => void,
+) {
+  if (entry.kind === "planned" && entry.class?.conceptId) {
+    onOpenClass(entry.class);
+    return;
+  }
+  const goes = entryOpenTarget(entry);
+  if (!goes) return;
+  if ("study" in goes) {
+    onEditStudyTimes();
+    return;
+  }
+  onOpenGoal(goes.slug, goes.target);
+}
+
 function EntryButton({
   entry,
   color,
@@ -115,7 +170,7 @@ function EntryButton({
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
   onOpenClass: (cls: CalendarClass) => void;
   onEditStudyTimes: () => void;
-  onDragStartClass: (cls: CalendarClass) => void;
+  onDragStartClass: (cls: CalendarClass, entry: CalendarEntry) => void;
   onDragEndClass: () => void;
   onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
   onClearChosen: (conceptId: string) => void;
@@ -125,34 +180,10 @@ function EntryButton({
   const label = KIND_LABEL[entry.kind];
   const time = entryTime(entry);
   const late = lateText(entry);
-  const open = () => {
-    if (entry.kind === "planned" && entry.class?.conceptId) {
-      onOpenClass(entry.class);
-      return;
-    }
-    const goes = entryOpenTarget(entry);
-    if (!goes) return;
-    if ("study" in goes) {
-      onEditStudyTimes();
-      return;
-    }
-    onOpenGoal(goes.slug, goes.target);
-  };
+  const open = () => openEntry(entry, onOpenGoal, onOpenClass, onEditStudyTimes);
   const canMove = entry.kind === "planned" && entry.class?.conceptId;
   const cls = entry.class;
-  const description = [
-    label,
-    entry.title,
-    entry.goalStatement,
-    formatDateLong(entry.date),
-    time ? `at ${time}` : null,
-    cls?.chosen?.date === entry.date ? "chosen day" : cls?.courseDay === entry.date ? "course day" : null,
-    entry.locked ? "still locked" : null,
-    late ? `late ${late}` : null,
-    cls?.lesson ? lessonText(cls.lesson) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const description = entryDescription(entry);
   return (
     <div
       className={`calendar-entry-wrap${entry.late.length ? " is-late" : ""}`}
@@ -167,7 +198,7 @@ function EntryButton({
           if (!canMove || !cls) return;
           e.dataTransfer.setData("text/plain", cls.conceptId ?? "");
           e.dataTransfer.effectAllowed = "move";
-          onDragStartClass(cls);
+          onDragStartClass(cls, entry);
         }}
         onDragEnd={onDragEndClass}
         onClick={open}
@@ -226,7 +257,7 @@ function EntryButton({
               {
                 label: "Move to…",
                 hint: "Give this class a day of your own",
-                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? cls.days[0]?.date ?? entry.date, false),
+                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? entry.date, false),
               },
               ...(cls.chosen
                 ? [{ label: "Plan it for me", hint: "Let your study times plan this class again", onSelect: () => onClearChosen(cls.conceptId!) }]
@@ -257,7 +288,7 @@ function DayEntries({
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
   onOpenClass: (cls: CalendarClass) => void;
   onEditStudyTimes: () => void;
-  onDragStartClass: (cls: CalendarClass) => void;
+  onDragStartClass: (cls: CalendarClass, entry: CalendarEntry) => void;
   onDragEndClass: () => void;
   onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
   onClearChosen: (conceptId: string) => void;
@@ -286,6 +317,140 @@ function DayEntries({
   );
 }
 
+function gridStyle(startMin: number, endMin: number, rangeStartMin: number, totalMinutes: number): CSSProperties {
+  const start = Math.max(rangeStartMin, Math.min(rangeStartMin + totalMinutes, startMin));
+  const end = Math.max(start, Math.min(rangeStartMin + totalMinutes, endMin));
+  return {
+    top: `${((start - rangeStartMin) / totalMinutes) * 100}%`,
+    height: `${((end - start) / totalMinutes) * 100}%`,
+  };
+}
+
+function WeekEntry({
+  entry,
+  color,
+  layout,
+  style,
+  dragging,
+  onOpenGoal,
+  onOpenClass,
+  onEditStudyTimes,
+  onMoveClass,
+  onClearChosen,
+  onRetryLesson,
+  onDownloadReadings,
+  onPointerDrag,
+}: {
+  entry: CalendarEntry;
+  color: string | undefined;
+  layout: DayBlockLayout;
+  style: CSSProperties;
+  dragging: boolean;
+  onOpenGoal: (slug: string, target?: CalendarTarget) => void;
+  onOpenClass: (cls: CalendarClass) => void;
+  onEditStudyTimes: () => void;
+  onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
+  onClearChosen: (conceptId: string) => void;
+  onRetryLesson: (itemId: string) => void;
+  onDownloadReadings: (cls: CalendarClass) => void;
+  onPointerDrag: (e: ReactPointerEvent<HTMLButtonElement>, cls: CalendarClass, entry: CalendarEntry) => void;
+}) {
+  const cls = entry.class;
+  const canMove = entry.kind === "planned" && !!cls?.conceptId;
+  const open = () => openEntry(entry, onOpenGoal, onOpenClass, onEditStudyTimes);
+  const time = entryTime(entry);
+  const late = lateText(entry);
+  const tiny = layout.height <= 20;
+  const short = layout.height <= 40;
+  const showChips = layout.height >= 42;
+  const showGoal = layout.height >= 90 && !!entry.goalStatement;
+  const chosen = cls?.chosen?.date === entry.date;
+  const course = !chosen && cls?.courseDay === entry.date;
+  const menu = cls
+    ? [
+        ...(canMove
+          ? [
+              {
+                label: "Move to…",
+                hint: "Give this class a day of your own",
+                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? entry.date, false),
+              },
+              ...(cls.chosen
+                ? [{ label: "Plan it for me", hint: "Let your study times plan this class again", onSelect: () => onClearChosen(cls.conceptId!) }]
+                : []),
+            ]
+          : []),
+        ...(cls.lesson?.state === "failed" && cls.lesson.itemId
+          ? [{ label: "Try again", onSelect: () => onRetryLesson(cls.lesson!.itemId!) }]
+          : []),
+        ...(cls.lesson?.state === "waiting" && cls.lesson.readings && cls.conceptId
+          ? [{ label: "Download readings", onSelect: () => onDownloadReadings(cls) }]
+          : []),
+      ]
+    : [];
+  return (
+    <div
+      className={`calendar-week-block-wrap${dragging ? " is-dragging" : ""}`}
+      style={style}
+      data-date={entry.date}
+      data-column={layout.column}
+      data-columns={layout.columns}
+    >
+      <button
+        type="button"
+        className={`calendar-week-block kind-${entry.kind}${entry.late.length ? " is-late" : ""}${entry.locked ? " is-locked" : ""}${tiny ? " is-tiny" : short ? " is-short" : ""}`}
+        style={{ "--goal-color": color ?? "var(--muted)" } as CSSProperties}
+        data-concept-id={cls?.conceptId ?? undefined}
+        aria-label={entryDescription(entry)}
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          if (canMove && cls) onPointerDrag(e, cls, entry);
+        }}
+        onClick={open}
+      >
+        <span className="calendar-week-block-title">{entry.title}</span>
+        {!tiny && time && <span className="calendar-week-block-time">{time}</span>}
+        {showGoal && (
+          <span className="calendar-week-block-goal">
+            <span className="goal-dot" aria-hidden="true" />
+            {entry.goalStatement}
+          </span>
+        )}
+        {showChips && (chosen || course || entry.late.length > 0 || entry.locked || cls?.lesson) && (
+          <span className="calendar-week-chips">
+            {chosen && <span className="calendar-week-chip chosen">Chosen</span>}
+            {course && <span className="calendar-week-chip chosen">Course day</span>}
+            {entry.late.length > 0 && (
+              <span className="calendar-week-chip late" title={late}>
+                <LuTriangleAlert aria-hidden="true" />
+                Late
+              </span>
+            )}
+            {entry.locked && (
+              <span className="calendar-week-chip locked" title="Locked: builds on what is not done yet">
+                Locked
+              </span>
+            )}
+            {cls?.lesson && (
+              <span className={`calendar-week-chip ${lessonClass(cls.lesson)}`} title={lessonText(cls.lesson)}>
+                {cls.lesson.state === "failed" && <LuTriangleAlert aria-hidden="true" />}
+                {cls.lesson.state === "waiting" && <LuClock aria-hidden="true" />}
+                {lessonChipText(cls.lesson)}
+              </span>
+            )}
+          </span>
+        )}
+      </button>
+      {menu.length > 0 && (
+        <span className="calendar-week-menu" onPointerDown={(e) => e.stopPropagation()}>
+          <RowMenu label={`More for ${entry.title}`} items={menu} />
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function Calendar({
   goals,
   slots,
@@ -311,11 +476,13 @@ export function Calendar({
   const [loading, setLoading] = useState(!initialPlan);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const [move, setMove] = useState<{ cls: CalendarClass; date: string; autoPreview: boolean } | null>(null);
+  const [move, setMove] = useState<{ cls: CalendarClass; date: string; autoPreview: boolean; start?: string | undefined; minutes?: number | undefined } | null>(null);
   const [openClassId, setOpenClassId] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<CalendarClass | null>(null);
+  const [dragging, setDragging] = useState<{ cls: CalendarClass; entry: CalendarEntry } | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [weekDrag, setWeekDrag] = useState<{ sourceKey: string; cls: CalendarClass; title: string; date: string; startMin: number; minutes: number } | null>(null);
+  const weekGridRef = useRef<HTMLDivElement | null>(null);
+  const dragStop = useRef<(() => void) | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [weekOpen, setWeekOpen] = useState(false);
   const [week, setWeek] = useState<WeekPlan | null>(null);
@@ -360,29 +527,20 @@ export function Calendar({
     return () => clearInterval(timer);
   }, [hasBuilding, range.from, range.to]);
 
-  const goalOptions = useMemo(() => calendarGoals(goals, plan), [goals, plan]);
+  useEffect(() => () => dragStop.current?.(), []);
+
   const colors = useMemo(() => goalColors(goals, plan), [goals, plan]);
-  const entries = useMemo(() => calendarEntries(plan, slots, range, hidden), [plan, slots, range, hidden]);
+  const entries = useMemo(() => calendarEntries(plan, slots, range), [plan, slots, range]);
   const byDate = useMemo(() => entriesByDate(entries), [entries]);
   const today = todayInTimezone(timezone);
   const noStudy = plan?.issues.find((i) => i.kind === "no_study_times");
   const over = plan?.issues.find((i) => i.kind === "overcommitted");
   const beyond = plan?.issues.find((i) => i.kind === "beyond_horizon");
-  const allHidden = goalOptions.length > 0 && goalOptions.every((g) => hidden.has(g.slug));
-
-  const toggleGoal = (slug: string) =>
-    setHidden((prev) => {
-      const next = new Set(prev);
-      if (next.has(slug)) next.delete(slug);
-      else next.add(slug);
-      return next;
-    });
 
   const shift = (direction: -1 | 1) => setAnchor((a) => shiftAnchor(effectiveMode, a, direction));
-  const hasStudyTime = (date: string) => slots.some((s) => s.weekday === weekdayOf(date));
-  const beginMove = (cls: CalendarClass, date: string, autoPreview: boolean) => {
+  const beginMove = (cls: CalendarClass, date: string, autoPreview: boolean, start?: string, minutes?: number) => {
     setActionError(null);
-    setMove({ cls, date, autoPreview });
+    setMove({ cls, date, autoPreview, start, minutes });
   };
   const clearChosen = async (conceptId: string) => {
     setActionError(null);
@@ -453,7 +611,7 @@ export function Calendar({
       setWeekBusy(false);
     }
   };
-  const dropOn = (date: string) => ({
+  const dropOn = (date: string, timed = false) => ({
     onDragOver: (e: DragEvent) => {
       if (!dragging) return;
       e.preventDefault();
@@ -462,19 +620,164 @@ export function Calendar({
     onDragLeave: () => setDragOver((prev) => (prev === date ? null : prev)),
     onDrop: (e: DragEvent) => {
       e.preventDefault();
-      const cls = dragging;
+      const drag = dragging;
       setDragging(null);
       setDragOver(null);
-      if (cls && cls.conceptId) beginMove(cls, date, hasStudyTime(date));
+      if (!drag || !drag.cls.conceptId) return;
+      const cls = drag.cls;
+      // A past day is not a place a class can move to: use today when it is in range, else where it came from.
+      const todayInRange = range.from <= today && today <= range.to;
+      const date0 = date < today ? (todayInRange ? today : drag.entry.date) : date;
+      const defaults = defaultMoveTime(cls, slots, date0, { start: drag.entry.start, minutes: drag.entry.minutes });
+      let start = defaults.start;
+      let minutes = defaults.minutes;
+      if (timed) {
+        const grid = weekGridRef.current;
+        const body = grid?.querySelector<HTMLElement>(".calendar-week-body");
+        const startHour = Number(grid?.dataset.startHour);
+        const endHour = Number(grid?.dataset.endHour);
+        if (body && Number.isFinite(startHour) && Number.isFinite(endHour)) {
+          const rect = body.getBoundingClientRect();
+          const total = (endHour - startHour) * 60;
+          if (rect.height > 0 && total > 0) {
+            const raw = startHour * 60 + ((e.clientY - rect.top) / rect.height) * total;
+            const length = Math.max(5, Math.min(minutes, total));
+            const snapped = snapMinutes(raw, 15);
+            const clamped = Math.max(startHour * 60, Math.min(endHour * 60 - length, snapped));
+            start = formatClock(clamped);
+            minutes = length;
+          }
+        }
+      }
+      beginMove(cls, date0, true, start, minutes);
     },
   });
+
+  /** CAL11: drag a planned class block in the week time grid to another day and/or start time (15-minute steps). */
+  const startWeekDrag = (e: ReactPointerEvent<HTMLButtonElement>, cls: CalendarClass, entry: CalendarEntry) => {
+    if (!e.isPrimary || e.button !== 0 || dragStop.current || !cls.conceptId) return;
+    const grid = weekGridRef.current;
+    const body = grid?.querySelector<HTMLElement>(".calendar-week-body");
+    const cols = grid ? Array.from(grid.querySelectorAll<HTMLElement>(".calendar-week-col")) : [];
+    if (!grid || !body || !cols.length) return;
+    const startHour = Number(grid.dataset.startHour);
+    const endHour = Number(grid.dataset.endHour);
+    const rangeStartMin = startHour * 60;
+    const rangeEndMin = endHour * 60;
+    const totalMinutes = rangeEndMin - rangeStartMin;
+    if (!(totalMinutes > 0)) return;
+    const originalStart = parseClock(entry.start ?? formatClock(rangeStartMin));
+    const length = Math.max(5, Math.min(entry.minutes ?? cls.minutes ?? 60, totalMinutes));
+    const button = e.currentTarget;
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const sourceKey = entry.key;
+    let target = { date: entry.date, startMin: originalStart };
+    let moving = false;
+
+    const dayAt = (x: number): string => {
+      let best = cols[0]!;
+      let bestDist = Infinity;
+      for (const col of cols) {
+        const r = col.getBoundingClientRect();
+        if (x >= r.left && x <= r.right) return col.dataset.date!;
+        const dist = x < r.left ? r.left - x : x - r.right;
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = col;
+        }
+      }
+      return best.dataset.date!;
+    };
+
+    const update = (x: number, y: number) => {
+      const bodyRect = body.getBoundingClientRect();
+      const pxPerMin = bodyRect.height / totalMinutes;
+      if (!(pxPerMin > 0)) return;
+      const snapped = snapMinutes(originalStart + (y - startY) / pxPerMin, 15);
+      const startMin = Math.max(rangeStartMin, Math.min(rangeEndMin - length, snapped));
+      // Never drag a class onto a past day: clamp to today when it is in this week, else keep its source day.
+      const rawDate = dayAt(x);
+      const todayInRange = range.from <= today && today <= range.to;
+      const date = rawDate < today ? (todayInRange ? today : entry.date) : rawDate;
+      target = { date, startMin };
+      setWeekDrag({ sourceKey, cls, title: entry.title, date: target.date, startMin, minutes: length });
+    };
+
+    function track(p: PointerEvent) {
+      if (p.pointerId !== pointerId) return;
+      if (!moving) {
+        if (Math.hypot(p.clientX - startX, p.clientY - startY) < 5) return;
+        moving = true;
+      }
+      update(p.clientX, p.clientY);
+    }
+
+    function suppressClick(ev: MouseEvent) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+
+    function cleanup(moved = false) {
+      dragStop.current = null;
+      setWeekDrag(null);
+      button.removeEventListener("pointermove", track);
+      button.removeEventListener("pointerup", finish);
+      document.removeEventListener("lostpointercapture", lost);
+      button.removeEventListener("pointercancel", cancelled);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("blur", cancel);
+      if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
+      if (moved) {
+        // A captured pointerup can synthesize a click on the original block: swallow it once.
+        const reset = () => {
+          button.removeEventListener("click", suppressClick, true);
+          button.removeEventListener("pointerdown", reset);
+          button.removeEventListener("keydown", reset);
+        };
+        button.addEventListener("click", suppressClick, { capture: true, once: true });
+        button.addEventListener("pointerdown", reset, { once: true });
+        button.addEventListener("keydown", reset, { once: true });
+      }
+    }
+
+    function cancel() {
+      cleanup();
+    }
+    function cancelled(p: PointerEvent) {
+      if (p.pointerId === pointerId) cancel();
+    }
+    function lost(p: PointerEvent) {
+      if (p.pointerId === pointerId) cancel();
+    }
+    function key(ev: KeyboardEvent) {
+      if (ev.key === "Escape") cancel();
+    }
+    function finish(p: PointerEvent) {
+      if (p.pointerId !== pointerId) return;
+      const moved = moving;
+      const dropped = { ...target };
+      cleanup(moved);
+      if (moved) beginMove(cls, dropped.date, true, formatClock(dropped.startMin), length);
+    }
+
+    dragStop.current = cancel;
+    button.setPointerCapture(pointerId);
+    button.addEventListener("pointermove", track);
+    button.addEventListener("pointerup", finish);
+    document.addEventListener("lostpointercapture", lost);
+    button.addEventListener("pointercancel", cancelled);
+    window.addEventListener("keydown", key);
+    window.addEventListener("blur", cancel);
+  };
 
   const entryProps = {
     colors,
     onOpenGoal,
     onOpenClass: (cls: CalendarClass) => cls.conceptId && setOpenClassId(cls.conceptId),
     onEditStudyTimes,
-    onDragStartClass: setDragging,
+    onDragStartClass: (cls: CalendarClass, entry: CalendarEntry) => setDragging({ cls, entry }),
     onDragEndClass: () => setDragging(null),
     onMoveClass: beginMove,
     onClearChosen: (conceptId: string) => void clearChosen(conceptId),
@@ -482,6 +785,10 @@ export function Calendar({
     onDownloadReadings: (cls: CalendarClass) => void downloadReadings(cls),
   };
   const chosenIssues = plan?.issues.filter((i) => (i.kind === "chosen_missed" || i.kind === "chosen_refused") && i.conceptId) ?? [];
+  const weekHours = weekHourRange(entries);
+  const weekRangeStart = weekHours.startHour * 60;
+  const weekTotalMinutes = (weekHours.endHour - weekHours.startHour) * 60;
+  const weekCopy = week ? prepareWeekCopy(week, { done: weekDone, busy: weekBusy }) : null;
 
   return (
     <section className="page calendar-page" aria-busy={loading}>
@@ -524,42 +831,47 @@ export function Calendar({
       {weekOpen && (
         <Modal title="Prepare my week" onClose={() => setWeekOpen(false)} busy={weekBusy}>
           <div className="prepare-week">
+            <p className="hint">{PREPARE_WEEK_EXPLANATION}</p>
             {!week && !weekError && <p className="muted thinking" role="status">Looking at your next seven days…</p>}
             {weekError && <p className="error-text" role="alert">{weekError}</p>}
-            {week && (
+            {week && weekCopy && (
               <>
                 <p className="muted">
-                  Next seven days: {week.classes.length} class{week.classes.length === 1 ? "" : "es"}, {week.toBuild} lesson{week.toBuild === 1 ? "" : "s"} to build.
+                  {weekCopy.summary}
                   {weekEstimate && week.toBuild > 0 && <> <CostHint estimate={weekEstimate} per="the week" /></>}
                 </p>
-                {week.readings > 0 && (
+                <p className="hint prepare-week-note" role="status">{weekCopy.note}</p>
+                {week.readings > 0 && week.toBuild > 0 && (
                   <p className="hint">
                     {week.readings} reading{week.readings === 1 ? "" : "s"} will download from {week.sites.length ? week.sites.join(", ") : "their sites"} when you press Prepare.
                   </p>
                 )}
-                {weekDone !== null && (
+                {weekDone !== null && week.toBuild > 0 && (
                   <p className="hint" role="status">
                     {weekDone === 0 ? "Nothing new to prepare." : `Preparing ${weekDone} lesson${weekDone === 1 ? "" : "s"} now.`}
                   </p>
                 )}
                 {weekProgress && <p className="hint thinking" role="status">{weekProgress}</p>}
-                <ul className="prepare-week-list" role="list">
-                  {week.classes.map((c) => (
-                    <li key={`${c.goalId}:${c.conceptId}`} className={c.cannot ? "cannot" : c.toBuild ? "to-build" : "ready"}>
-                      <strong>{formatDateShort(c.date)}{c.start ? ` ${c.start}` : ""}</strong>{" "}
-                      <span>{c.title}</span> <span className="muted">({c.goalStatement})</span>
-                      <span className="hint">
-                        {c.cannot ? ` — can’t be made: ${c.cannot}` : c.status ? ` — ${lessonText(c.status)}` : c.toBuild ? " — will be built" : ""}
-                        {c.toBuild && c.readings.count > 0 ? ` · readings from ${c.readings.sites.length ? c.readings.sites.join(", ") : "its course"}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                {week.classes.length === 0 && <p className="hint">No classes in the next seven days.</p>}
+                {week.classes.length > 0 && (
+                  <ul className="prepare-week-list" role="list">
+                    {week.classes.map((c) => (
+                      <li key={`${c.goalId}:${c.conceptId}`} className={c.cannot ? "cannot" : c.toBuild ? "to-build" : "ready"}>
+                        <strong>{formatDateShort(c.date)}{c.start ? ` ${c.start}` : ""}</strong>{" "}
+                        <span>{c.title}</span> <span className="muted">({c.goalStatement})</span>
+                        <span className="hint">
+                          {c.cannot ? ` — can’t be made: ${c.cannot}` : c.status ? ` — ${lessonText(c.status)}` : c.toBuild ? " — will be built" : ""}
+                          {c.toBuild && c.readings.count > 0 ? ` · readings from ${c.readings.sites.length ? c.readings.sites.join(", ") : "its course"}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <div className="actions">
-                  <button type="button" className="btn" disabled={weekBusy || week.toBuild === 0} onClick={() => void prepareWeek()}>
-                    {weekBusy ? "Preparing…" : week.toBuild === 1 ? "Prepare 1 lesson" : `Prepare ${week.toBuild} lessons`}
-                  </button>
+                  {weekCopy.prepareLabel && (
+                    <button type="button" className="btn" disabled={weekBusy} onClick={() => void prepareWeek()}>
+                      {weekCopy.prepareLabel}
+                    </button>
+                  )}
                   <button type="button" className="btn secondary" disabled={weekBusy} onClick={() => setWeekOpen(false)}>Close</button>
                 </div>
               </>
@@ -571,24 +883,6 @@ export function Calendar({
             )}
           </div>
         </Modal>
-      )}
-
-      {goalOptions.length > 0 && (
-        <fieldset className="calendar-goal-filter">
-          <legend>Goals shown</legend>
-          <div className="calendar-goal-options">
-            {goalOptions.map((g) => (
-              <label key={g.slug} className="calendar-goal-option">
-                <input type="checkbox" checked={!hidden.has(g.slug)} onChange={() => toggleGoal(g.slug)} />
-                <span className="goal-dot" style={{ background: g.color }} aria-hidden="true" />
-                <span>{g.statement}</span>
-              </label>
-            ))}
-            {hidden.size > 0 && (
-              <button type="button" className="link" onClick={() => setHidden(new Set())}>Show all</button>
-            )}
-          </div>
-        </fieldset>
       )}
 
       {noStudy && (
@@ -635,13 +929,6 @@ export function Calendar({
       )}
       {loading && !plan && !error && <p className="muted thinking" role="status">Loading the calendar…</p>}
 
-      {plan && allHidden && (
-        <p className="hint" role="status">
-          No goals are shown.{" "}
-          <button type="button" className="link" onClick={() => setHidden(new Set())}>Show all goals</button>
-        </p>
-      )}
-
       {plan && effectiveMode === "month" && (
         <div className="calendar-month" role="grid" aria-label={range.monthLabel}>
           <div className="calendar-weekdays" role="row">
@@ -683,23 +970,138 @@ export function Calendar({
       )}
 
       {plan && effectiveMode === "week" && (
-        <div className="calendar-week" aria-label={`Week of ${formatDateShort(range.from)}`}>
-          {range.days.map((date) => {
-            const isToday = date === today;
-            const dayEntries = byDate.get(date) ?? [];
-            const headingId = `calendar-week-${date}`;
-            return (
-              <section key={date} data-date={date} className={`calendar-week-day${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`} aria-labelledby={headingId} aria-current={isToday ? "date" : undefined} {...dropOn(date)}>
-                <h3 id={headingId} className="calendar-day-title">
-                  <span>{formatDateShort(date)}</span>
-                  {isToday && <span className="calendar-today-label">Today</span>}
-                </h3>
-                <div className="calendar-day-entries">
-                  <DayEntries entries={dayEntries} {...entryProps} />
+        <div
+          ref={weekGridRef}
+          className={`calendar-week${weekDrag ? " is-dragging" : ""}`}
+          role="region"
+          aria-label={`Week of ${formatDateShort(range.from)}`}
+          data-start-hour={weekHours.startHour}
+          data-end-hour={weekHours.endHour}
+          style={{ "--week-hours": weekHours.endHour - weekHours.startHour } as CSSProperties}
+        >
+          <div className="calendar-week-head">
+            <div className="calendar-week-gutter calendar-week-gutter-head" aria-hidden="true" />
+            {range.days.map((date) => {
+              const isToday = date === today;
+              return (
+                <div
+                  key={date}
+                  className={`calendar-week-head-day${isToday ? " today" : ""}${weekDrag?.date === date ? " drop-target" : ""}`}
+                  data-date={date}
+                  title={formatDateLong(date)}
+                  aria-current={isToday ? "date" : undefined}
+                >
+                  <h3 className="calendar-week-head-day-heading" id={`calendar-week-head-${date}`}>
+                    <span className="calendar-week-head-dayname">{WEEKDAYS[weekdayOf(date)]}</span>
+                    <span className="calendar-week-head-date">
+                      {dayNumber(date)}
+                      {isToday && <span className="calendar-today-label">Today</span>}
+                    </span>
+                  </h3>
                 </div>
-              </section>
-            );
-          })}
+              );
+            })}
+          </div>
+          <div className="calendar-week-allday" role="group" aria-label="All day">
+            <div className="calendar-week-gutter calendar-week-allday-label">All day</div>
+            {range.days.map((date) => {
+              const allDay = (byDate.get(date) ?? []).filter((e) => e.kind !== "study" && !isTimedEntry(e));
+              const isToday = date === today;
+              return (
+                <div
+                  key={date}
+                  className={`calendar-week-allday-day${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`}
+                  data-date={date}
+                  role="group"
+                  aria-labelledby={`calendar-week-head-${date}`}
+                  {...dropOn(date)}
+                >
+                  {allDay.length > 0 && (
+                    <div className="calendar-day-entries">
+                      <DayEntries entries={allDay} {...entryProps} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="calendar-week-body">
+            <div className="calendar-week-hours" aria-hidden="true">
+              {Array.from({ length: weekHours.endHour - weekHours.startHour }, (_, i) => weekHours.startHour + i).map((hour) => (
+                <span key={hour} className="calendar-week-hour-label" style={{ top: `${((hour - weekHours.startHour) / (weekHours.endHour - weekHours.startHour)) * 100}%` }}>
+                  {formatClock(hour * 60)}
+                </span>
+              ))}
+            </div>
+            {range.days.map((date) => {
+              const isToday = date === today;
+              const dayEntries = byDate.get(date) ?? [];
+              const layouts = layoutDay(dayEntries);
+              const studies = dayEntries.filter((e) => e.kind === "study" && e.start && e.minutes);
+              return (
+                <div
+                  key={date}
+                  className={`calendar-week-col${isToday ? " today" : ""}${weekDrag?.date === date ? " drop-target" : ""}${dragOver === date ? " drag-over" : ""}`}
+                  data-date={date}
+                  role="group"
+                  aria-labelledby={`calendar-week-head-${date}`}
+                  aria-current={isToday ? "date" : undefined}
+                  {...dropOn(date, true)}
+                >
+                  {studies.map((e) => {
+                    const studyLabel = `${KIND_LABEL.study} · ${entryTime(e)}`;
+                    return (
+                      <button
+                        key={e.key}
+                        type="button"
+                        className="calendar-week-study"
+                        aria-label={studyLabel}
+                        title={studyLabel}
+                        style={gridStyle(parseClock(e.start!), parseClock(e.start!) + (e.minutes ?? 0), weekRangeStart, weekTotalMinutes)}
+                        onClick={() => onEditStudyTimes()}
+                      >
+                        <span>Study time</span>
+                      </button>
+                    );
+                  })}
+                  {layouts.map((layout) => (
+                    <WeekEntry
+                      key={layout.key}
+                      entry={layout.entry}
+                      color={layout.entry.goalSlug ? colors.get(layout.entry.goalSlug) : undefined}
+                      layout={layout}
+                      style={{
+                        ...gridStyle(layout.startMin, layout.endMin, weekRangeStart, weekTotalMinutes),
+                        left: `${(layout.column / layout.columns) * 100}%`,
+                        width: `${100 / layout.columns}%`,
+                      }}
+                      dragging={weekDrag?.sourceKey === layout.key}
+                      onOpenGoal={onOpenGoal}
+                      onOpenClass={entryProps.onOpenClass}
+                      onEditStudyTimes={onEditStudyTimes}
+                      onMoveClass={beginMove}
+                      onClearChosen={entryProps.onClearChosen}
+                      onRetryLesson={entryProps.onRetryLesson}
+                      onDownloadReadings={entryProps.onDownloadReadings}
+                      onPointerDrag={startWeekDrag}
+                    />
+                  ))}
+                  {weekDrag?.date === date && (
+                    <div
+                      className="calendar-week-ghost"
+                      aria-hidden="true"
+                      style={gridStyle(weekDrag.startMin, weekDrag.startMin + weekDrag.minutes, weekRangeStart, weekTotalMinutes)}
+                    >
+                      <span className="calendar-week-ghost-title">{weekDrag.title}</span>
+                      <span className="calendar-week-ghost-time">
+                        {formatClock(weekDrag.startMin)} · {weekDrag.minutes} min
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -725,17 +1127,19 @@ export function Calendar({
         </ol>
       )}
 
-      {plan && !allHidden && entries.length === 0 && (
+      {plan && entries.length === 0 && (
         <p className="hint" role="status">Nothing on the calendar in these days.</p>
       )}
       {move && (
         <MoveDialog
-          key={`${move.cls.conceptId}:${move.date}:${move.autoPreview}`}
+          key={`${move.cls.conceptId}:${move.date}:${move.autoPreview}:${move.start ?? ""}:${move.minutes ?? ""}`}
           cls={move.cls}
           slots={slots}
           timezone={timezone}
           range={{ from: range.from, to: range.to }}
           initialDate={move.date}
+          initialStart={move.start}
+          initialMinutes={move.minutes}
           autoPreview={move.autoPreview}
           onClose={() => setMove(null)}
           onMoved={() => setAttempt((n) => n + 1)}

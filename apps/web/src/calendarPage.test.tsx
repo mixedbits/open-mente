@@ -6,14 +6,21 @@ import {
   addDays,
   addMonths,
   calendarEntries,
-  calendarGoals,
   calendarRange,
+  defaultMoveTime,
   entriesByDate,
   entryOpenTarget,
   entryTime,
+  formatClock,
   goalColors,
+  layoutDay,
+  parseClock,
+  PREPARE_WEEK_EXPLANATION,
+  prepareWeekCopy,
   shiftAnchor,
+  snapMinutes,
   todayInTimezone,
+  weekHourRange,
   weekdayOf,
 } from "./calendarPage.ts";
 
@@ -51,7 +58,7 @@ describe("calendar page helpers (CAL2)", () => {
     expect(todayInTimezone("UTC", at)).toBe("2026-01-01");
   });
 
-  it("lists a class's days, studied classes, given dates and study times, filtered by goal", () => {
+  it("lists a class's days, studied classes, given dates and study times", () => {
     const today = todayInTimezone("UTC");
     const tomorrow = addDays(today, 1);
     const plan = samplePlan(today, tomorrow);
@@ -62,11 +69,10 @@ describe("calendar page helpers (CAL2)", () => {
     expect(entries.map((e) => e.kind)).toEqual(expect.arrayContaining(["planned", "studied", "homework", "exam", "study"]));
     expect(entryTime(entries.find((e) => e.kind === "planned")!)).toBe("18:00 · 60 min");
     expect(entriesByDate(entries).get(today)?.map((e) => e.title)).toContain("Eigenvalues");
-
-    const filtered = calendarEntries(plan, slots, range, new Set(["algebra"]));
-    expect(filtered.some((e) => e.goalSlug === "algebra")).toBe(false);
-    expect(filtered.some((e) => e.goalSlug === "biology")).toBe(true);
-    expect(filtered.some((e) => e.kind === "study")).toBe(true); // study times belong to the learner, not a goal
+    // Every goal's entries are shown, each with its goal name and color (CAL8 has no goal filter).
+    expect(entries.some((e) => e.goalSlug === "algebra")).toBe(true);
+    expect(entries.some((e) => e.goalSlug === "biology")).toBe(true);
+    expect(entries.find((e) => e.kind === "study")?.goalSlug).toBeNull();
   });
 
   it("opens a class at its concept, homework at its assignment, events at their goal and study times at settings", () => {
@@ -80,14 +86,154 @@ describe("calendar page helpers (CAL2)", () => {
     expect(entryOpenTarget(entries.find((e) => e.kind === "study")!)).toEqual({ study: true });
   });
 
-  it("gives each goal a color and its name, stable across filtering", () => {
+  it("gives each goal a color, stable for its classes and events", () => {
     const today = todayInTimezone("UTC");
     const plan = samplePlan(today, addDays(today, 1));
-    const goals = sampleGoals();
-    const options = calendarGoals(goals, plan);
-    expect(options.map((g) => g.statement)).toEqual(["Algebra", "Biology"]);
-    expect(new Set(options.map((g) => g.color)).size).toBe(2);
-    expect(goalColors(goals, plan).get("algebra")).toBe(options.find((g) => g.slug === "algebra")!.color);
+    const colors = goalColors(sampleGoals(), plan);
+    expect(colors.get("algebra")).toBeTruthy();
+    expect(colors.get("biology")).toBeTruthy();
+    expect(colors.get("algebra")).not.toBe(colors.get("biology"));
+    expect(colors.get("space")).toBeUndefined();
+  });
+});
+
+describe("week time grid and move defaults (CAL11)", () => {
+  it("parses, formats and snaps clock times to 15 minutes", () => {
+    expect(parseClock("18:30")).toBe(1110);
+    expect(formatClock(1110)).toBe("18:30");
+    expect(formatClock(24 * 60 + 30)).toBe("23:59");
+    expect(snapMinutes(1118)).toBe(1125);
+    expect(snapMinutes(1100)).toBe(1095);
+  });
+
+  it("lays overlapping classes side by side and leaves separate clusters full width", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    plan.classes = [
+      { ...plan.classes[0]!, id: "a", title: "A", days: [{ date: today, start: "09:00", minutes: 90 }] },
+      { ...plan.classes[0]!, id: "b", conceptId: "cb", title: "B", days: [{ date: today, start: "09:30", minutes: 30 }] },
+      { ...plan.classes[0]!, id: "c", conceptId: "cc", title: "C", days: [{ date: today, start: "10:00", minutes: 60 }] },
+      { ...plan.classes[0]!, id: "d", conceptId: "cd", title: "D", days: [{ date: today, start: "11:30", minutes: 30 }] },
+    ];
+    const entries = calendarEntries(plan, [{ weekday: weekdayOf(today), start: "08:00", minutes: 60 }], calendarRange("week", today));
+    const layouts = layoutDay(entries);
+    // Study time, all-day homework/exam/deadline are left out of the timed layout.
+    expect(layouts.map((l) => l.entry.title)).toEqual(["A", "B", "C", "D"]);
+    const byTitle = (title: string) => layouts.find((l) => l.entry.title === title)!;
+    expect(byTitle("A")).toMatchObject({ startMin: 540, endMin: 630, top: 540, height: 90, column: 0, columns: 2 });
+    expect(byTitle("B")).toMatchObject({ startMin: 570, endMin: 600, column: 1, columns: 2 });
+    // C overlaps A but not B: it reuses B's column in the same cluster.
+    expect(byTitle("C")).toMatchObject({ startMin: 600, endMin: 660, column: 1, columns: 2 });
+    // D starts where the cluster ends, so it is a cluster of its own and takes the full width.
+    expect(byTitle("D")).toMatchObject({ startMin: 690, endMin: 720, column: 0, columns: 1 });
+  });
+
+  it("gives touching entries full width and puts three overlapping entries in three columns", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    plan.events = [];
+    plan.classes = [
+      { ...plan.classes[0]!, id: "a", title: "A", days: [{ date: today, start: "09:00", minutes: 60 }] },
+      { ...plan.classes[0]!, id: "b", conceptId: "cb", title: "B", days: [{ date: today, start: "09:15", minutes: 60 }] },
+      { ...plan.classes[0]!, id: "c", conceptId: "cc", title: "C", days: [{ date: today, start: "09:30", minutes: 30 }] },
+      { ...plan.classes[0]!, id: "d", conceptId: "cd", title: "D", days: [{ date: today, start: "10:15", minutes: 30 }] },
+    ];
+    const layouts = layoutDay(calendarEntries(plan, [], calendarRange("week", today)));
+    const byTitle = (title: string) => layouts.find((l) => l.entry.title === title)!;
+    expect([byTitle("A").column, byTitle("A").columns]).toEqual([0, 3]);
+    expect([byTitle("B").column, byTitle("B").columns]).toEqual([1, 3]);
+    expect([byTitle("C").column, byTitle("C").columns]).toEqual([2, 3]);
+    // D touches the end of the cluster: full width on its own.
+    expect([byTitle("D").column, byTitle("D").columns]).toEqual([0, 1]);
+  });
+
+  it("picks visible hours from entries and study times, padded and clamped, defaulting to 8–20", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    const range = calendarRange("week", today);
+    expect(weekHourRange(calendarEntries(plan, [], range))).toEqual({ startHour: 9, endHour: 20 });
+    // A 17:00 study slot pulls the grid up to 16:00; a late class pushes the end to 22:00.
+    plan.classes[0]!.days = [{ date: today, start: "20:30", minutes: 60 }];
+    plan.classes[1]!.days = [];
+    const withStudy = calendarEntries(plan, [{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }], range);
+    expect(weekHourRange(withStudy)).toEqual({ startHour: 16, endHour: 23 });
+    const base = withStudy.find((e) => e.kind === "planned")!;
+    const early = { ...base, key: "early", date: today, start: "00:15", minutes: 30 };
+    const late = { ...base, key: "late", date: today, start: "23:30", minutes: 60 };
+    expect(weekHourRange([early, late])).toEqual({ startHour: 0, endHour: 24 });
+    expect(weekHourRange([])).toEqual({ startHour: 8, endHour: 20 });
+  });
+
+  it("defaults a move to the class's chosen/first time, else the day's first study slot, else 18:00", () => {
+    const today = todayInTimezone("UTC");
+    const tomorrow = addDays(today, 1);
+    const cls = samplePlan(today, tomorrow).classes[0]!;
+    const slots = [{ weekday: weekdayOf(tomorrow), start: "09:00", minutes: 30 }, { weekday: weekdayOf(tomorrow), start: "08:00", minutes: 30 }];
+    // Another day's study time wins over the class's own (Monday 6 PM → Tuesday with an 8 AM study time).
+    expect(defaultMoveTime(cls, slots, tomorrow)).toEqual({ start: "08:00", minutes: 60 });
+    expect(defaultMoveTime(cls, slots, tomorrow, { start: "18:00", minutes: 60 })).toEqual({ start: "08:00", minutes: 60 });
+    const plain = { ...cls, days: [{ date: today, start: null, minutes: 45 }], minutes: 45 };
+    expect(defaultMoveTime(plain, slots, tomorrow)).toEqual({ start: "08:00", minutes: 45 });
+    expect(defaultMoveTime(plain, [], tomorrow)).toEqual({ start: "18:00", minutes: 45 });
+    const chosen = { ...cls, chosen: { date: today, start: "07:15", minutes: 90 } };
+    expect(defaultMoveTime(chosen, slots, tomorrow)).toEqual({ start: "07:15", minutes: 90 });
+  });
+
+  it("prefers the target day's start, then the dragged occurrence, over the class's first day", () => {
+    const today = todayInTimezone("UTC");
+    const day2 = addDays(today, 2);
+    const day3 = addDays(today, 3);
+    const cls = samplePlan(today, addDays(today, 1)).classes[0]!;
+    const multi = {
+      ...cls,
+      minutes: 60,
+      days: [
+        { date: today, start: "09:00", minutes: 60 },
+        { date: day2, start: "14:00", minutes: 90 },
+      ],
+    };
+    // Moving to a day the class already has uses that day's start and length.
+    expect(defaultMoveTime(multi, [], day2, { start: "09:00", minutes: 60 })).toEqual({ start: "14:00", minutes: 90 });
+    // A day with no occurrence keeps the dragged occurrence's start and length.
+    expect(defaultMoveTime(multi, [], day3, { start: "09:00", minutes: 60 })).toEqual({ start: "09:00", minutes: 60 });
+    // No occurrence known: fall back to the target day's start, then days[0].
+    expect(defaultMoveTime(multi, [], day2)).toEqual({ start: "14:00", minutes: 90 });
+    expect(defaultMoveTime(multi, [], day3)).toEqual({ start: "09:00", minutes: 60 });
+  });
+
+  it("keeps a huge studied session from blowing up the week grid or its block height", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    plan.events = [];
+    plan.classes = [
+      { ...plan.classes[1]!, minutes: 8154, days: [{ date: today, start: "10:00", minutes: 8154 }] },
+      { ...plan.classes[0]!, id: "class:p", conceptId: "cp", title: "Planned", status: "planned", minutes: 60, days: [{ date: today, start: "09:00", minutes: 60 }] },
+    ];
+    const entries = calendarEntries(plan, [], calendarRange("week", today));
+    // The studied entry is ignored when framing the week: only the planned 09:00–10:00 class counts.
+    expect(weekHourRange(entries)).toEqual({ startHour: 8, endHour: 11 });
+    const layouts = layoutDay(entries);
+    const byTitle = (title: string) => layouts.find((l) => l.entry.title === title)!;
+    expect(byTitle("Planned")).toMatchObject({ startMin: 540, endMin: 600, height: 60 });
+    // The studied block stays at its start but is drawn no taller than 8 hours.
+    expect(byTitle("Cells")).toMatchObject({ startMin: 600, endMin: 600 + 480, height: 480 });
+  });
+
+  it("explains Prepare my week and offers only Close when there is nothing to build (BA3)", () => {
+    expect(PREPARE_WEEK_EXPLANATION).toContain("ahead of time");
+    expect(PREPARE_WEEK_EXPLANATION).toContain("doesn't move or reschedule");
+    const oneClass = [{ conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: "2026-01-05", start: "18:00", toBuild: false, readings: { waiting: false, sites: [], count: 0 } }];
+    const ready = prepareWeekCopy({ classes: oneClass, toBuild: 0 });
+    expect(ready.summary).toBe("Next seven days: 1 class, 0 lessons to build.");
+    expect(ready.note).toBe("All lessons for the next seven days are ready.");
+    expect(ready.prepareLabel).toBeNull();
+    expect(prepareWeekCopy({ classes: [], toBuild: 0 }).note).toBe("No classes in the next seven days.");
+    expect(prepareWeekCopy({ classes: oneClass, toBuild: 0 }, { done: 2 }).note).toBe("Preparing 2 lessons now.");
+    const three = prepareWeekCopy({ classes: oneClass, toBuild: 3 });
+    expect(three.summary).toBe("Next seven days: 1 class, 3 lessons to build.");
+    expect(three.prepareLabel).toBe("Prepare 3 lessons");
+    expect(prepareWeekCopy({ classes: oneClass, toBuild: 1 }).prepareLabel).toBe("Prepare 1 lesson");
+    expect(prepareWeekCopy({ classes: oneClass, toBuild: 3 }, { busy: true }).prepareLabel).toBe("Preparing…");
   });
 });
 
@@ -158,7 +304,8 @@ describe("the Calendar page (CAL2)", () => {
       />,
     );
     expect(html).toContain("Calendar");
-    expect(html).toContain("Goals shown");
+    expect(html).not.toContain("Goals shown");
+    expect(html).not.toContain("calendar-goal-filter");
     expect(html).toContain("Algebra");
     expect(html).toContain("Biology");
     expect(html).toContain("Planned class");

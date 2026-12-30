@@ -31,6 +31,20 @@ const plan: CalendarPlan = {
     },
     {
       kind: "class",
+      id: "class:f",
+      conceptId: "cf",
+      title: "Fourier series",
+      masteryCriteria: "Expand periodic functions",
+      goalId: "ga",
+      goalSlug: "algebra",
+      goalStatement: "Algebra",
+      status: "planned",
+      minutes: 60,
+      days: [{ date: today, start: "18:30", minutes: 60 }],
+      late: [],
+    },
+    {
+      kind: "class",
       id: "class:b",
       conceptId: "cb",
       title: "Cells",
@@ -52,18 +66,20 @@ const plan: CalendarPlan = {
 (window as unknown as { __calendarPlan: CalendarPlan }).__calendarPlan = plan;
 
 createRoot(document.getElementById("root")!).render(
-  <main style={{ maxWidth: 1200, margin: "0 auto", padding: 24 }}>
-    <Calendar
-      goals={goals}
-      slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
-      timezone={timezone}
-      initialPlan={plan}
-      onOpenGoal={(slug, target) => {
-        (window as unknown as { __calendarOpen?: unknown }).__calendarOpen = { slug, target };
-      }}
-      onEditStudyTimes={() => {
-        (window as unknown as { __calendarStudy?: boolean }).__calendarStudy = true;
-      }}
-    />
+  <main className="main">
+    <div className="page">
+      <Calendar
+        goals={goals}
+        slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
+        timezone={timezone}
+        initialPlan={plan}
+        onOpenGoal={(slug, target) => {
+          (window as unknown as { __calendarOpen?: unknown }).__calendarOpen = { slug, target };
+        }}
+        onEditStudyTimes={() => {
+          (window as unknown as { __calendarStudy?: boolean }).__calendarStudy = true;
+        }}
+      />
+    </div>
   </main>,
 );
