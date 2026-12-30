@@ -495,7 +495,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await page.getByRole("button", { name: /Planned class.*Untimed/ }).waitFor();
     await page.getByRole("button", { name: "Week", exact: true }).click();
     await page.locator(".calendar-week").waitFor();
-    const tomorrow = addDays(today, 1);
+    const tomorrow = weekdayOf(today) < 6 ? addDays(today, 1) : today;
     const source = page.locator('.calendar-week-allday-day .calendar-entry:has-text("Untimed")');
     await source.dragTo(page.locator(`.calendar-week-allday-day[data-date="${tomorrow}"]`));
     const dialog = page.getByRole("dialog", { name: /Move “Untimed”/ });

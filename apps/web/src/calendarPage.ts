@@ -410,9 +410,9 @@ export interface MoveTimeOptions {
 
 /**
  * Where a class starts and how long it lasts when moved to a day (CAL11): its chosen time, else the
- * target day's existing start, else the dragged occurrence's start, else its first planned day's
- * start, else that day's first study slot, else 18:00; minutes follow the same order, then the
- * class's minutes, else 60.
+ * target day's existing start, else that day's first study slot, else the dragged occurrence's start,
+ * else its first planned day's start, else 18:00. Minutes go chosen, the target day's existing length,
+ * the class's minutes, the dragged occurrence's minutes, else 60.
  */
 export function defaultMoveTime(
   cls: Pick<CalendarClass, "chosen" | "days" | "minutes">,
