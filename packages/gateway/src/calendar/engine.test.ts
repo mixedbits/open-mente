@@ -780,6 +780,24 @@ describe("the scheduling engine (CAL1)", () => {
     expect(plan.issues.some((i) => i.kind === "chosen_refused")).toBe(false);
   });
 
+  it("keeps a strict chosen start inside a regular slot from being scheduled twice at the same time (CAL11)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 180 }]);
+    const g = goal("Strict chosen overlap", { weeklyHours: 10, mode: "strict" });
+    const a = concept(g.id, "A", 0.8); // 60 min at 18:00
+    const b = concept(g.id, "B", 2); // 150 min, chosen at 19:00
+    store.addPrereq(a, b);
+    const plan = planCalendar(store, {
+      now: new Date("2026-01-05T12:00:00Z"),
+      chosen: { [b]: { date: "2026-01-05", start: "19:00", minutes: 150 } },
+    });
+    const byId = new Map(plan.classes.filter((c) => c.status === "planned").map((c) => [c.conceptId, c]));
+    expect(byId.get(a)!.days).toEqual([{ date: "2026-01-05", start: "18:00", minutes: 60 }]);
+    expect(byId.get(b)!.days).toEqual([{ date: "2026-01-05", start: "19:00", minutes: 150 }]);
+    expect(byId.get(b)!.days.filter((d) => d.date === "2026-01-05" && d.start === "19:00")).toHaveLength(1);
+    expect(byId.get(b)!.chosen).toEqual({ date: "2026-01-05", start: "19:00", minutes: 150 });
+    expect(plan.issues.some((i) => i.kind === "chosen_refused" || i.kind === "chosen_missed")).toBe(false);
+  });
+
   it("packs short classes from different goals into one study slot sequentially (CAL9)", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 180 }]);
     const ga = goal("Short A", { weeklyHours: 3 });
