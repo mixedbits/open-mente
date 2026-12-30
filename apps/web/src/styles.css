@@ -2115,6 +2115,11 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .calendar-entry.kind-to_plan { border-style: dashed; }
 .calendar-entry.is-late { border-color: var(--err); background: color-mix(in srgb, var(--err-soft) 55%, var(--surface)); }
 .calendar-entry.is-locked { border-style: dotted; }
+.calendar-entry.can-move { cursor: grab; touch-action: none; }
+.calendar-entry-wrap.is-dragging { opacity: 0.35; }
+.calendar-drag-ghost { position: fixed; z-index: 60; pointer-events: none; display: flex; flex-direction: column; gap: 2px; max-width: 240px; padding: 7px 10px; border: 1.5px dashed var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent-soft) 90%, var(--surface)); color: var(--fg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); font-size: 13px; }
+.calendar-drag-ghost strong { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-drag-ghost span { font-size: 11px; color: var(--accent-text); font-weight: 600; }
 .calendar-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
 .calendar-kind { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); min-width: 0; }
 .calendar-kind svg { width: 12px; height: 12px; flex: none; }
