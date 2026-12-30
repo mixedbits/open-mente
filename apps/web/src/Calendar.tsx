@@ -170,7 +170,7 @@ function EntryButton({
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
   onOpenClass: (cls: CalendarClass) => void;
   onEditStudyTimes: () => void;
-  onDragStartClass: (cls: CalendarClass) => void;
+  onDragStartClass: (cls: CalendarClass, entry: CalendarEntry) => void;
   onDragEndClass: () => void;
   onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
   onClearChosen: (conceptId: string) => void;
@@ -198,7 +198,7 @@ function EntryButton({
           if (!canMove || !cls) return;
           e.dataTransfer.setData("text/plain", cls.conceptId ?? "");
           e.dataTransfer.effectAllowed = "move";
-          onDragStartClass(cls);
+          onDragStartClass(cls, entry);
         }}
         onDragEnd={onDragEndClass}
         onClick={open}
@@ -257,7 +257,7 @@ function EntryButton({
               {
                 label: "Move to…",
                 hint: "Give this class a day of your own",
-                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? cls.days[0]?.date ?? entry.date, false),
+                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? entry.date, false),
               },
               ...(cls.chosen
                 ? [{ label: "Plan it for me", hint: "Let your study times plan this class again", onSelect: () => onClearChosen(cls.conceptId!) }]
@@ -288,7 +288,7 @@ function DayEntries({
   onOpenGoal: (slug: string, target?: CalendarTarget) => void;
   onOpenClass: (cls: CalendarClass) => void;
   onEditStudyTimes: () => void;
-  onDragStartClass: (cls: CalendarClass) => void;
+  onDragStartClass: (cls: CalendarClass, entry: CalendarEntry) => void;
   onDragEndClass: () => void;
   onMoveClass: (cls: CalendarClass, date: string, autoPreview: boolean) => void;
   onClearChosen: (conceptId: string) => void;
@@ -373,7 +373,7 @@ function WeekEntry({
               {
                 label: "Move to…",
                 hint: "Give this class a day of your own",
-                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? cls.days[0]?.date ?? entry.date, false),
+                onSelect: () => onMoveClass(cls, cls.chosen?.date ?? entry.date, false),
               },
               ...(cls.chosen
                 ? [{ label: "Plan it for me", hint: "Let your study times plan this class again", onSelect: () => onClearChosen(cls.conceptId!) }]
@@ -478,7 +478,7 @@ export function Calendar({
   const [attempt, setAttempt] = useState(0);
   const [move, setMove] = useState<{ cls: CalendarClass; date: string; autoPreview: boolean; start?: string | undefined; minutes?: number | undefined } | null>(null);
   const [openClassId, setOpenClassId] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<CalendarClass | null>(null);
+  const [dragging, setDragging] = useState<{ cls: CalendarClass; entry: CalendarEntry } | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [weekDrag, setWeekDrag] = useState<{ sourceKey: string; cls: CalendarClass; title: string; date: string; startMin: number; minutes: number } | null>(null);
   const weekGridRef = useRef<HTMLDivElement | null>(null);
@@ -611,7 +611,7 @@ export function Calendar({
       setWeekBusy(false);
     }
   };
-  const dropOn = (date: string) => ({
+  const dropOn = (date: string, timed = false) => ({
     onDragOver: (e: DragEvent) => {
       if (!dragging) return;
       e.preventDefault();
@@ -620,13 +620,36 @@ export function Calendar({
     onDragLeave: () => setDragOver((prev) => (prev === date ? null : prev)),
     onDrop: (e: DragEvent) => {
       e.preventDefault();
-      const cls = dragging;
+      const drag = dragging;
       setDragging(null);
       setDragOver(null);
-      if (cls && cls.conceptId) {
-        const time = defaultMoveTime(cls, slots, date);
-        beginMove(cls, date, true, time.start, time.minutes);
+      if (!drag || !drag.cls.conceptId) return;
+      const cls = drag.cls;
+      // A past day is not a place a class can move to: use today when it is in range, else where it came from.
+      const todayInRange = range.from <= today && today <= range.to;
+      const date0 = date < today ? (todayInRange ? today : drag.entry.date) : date;
+      const defaults = defaultMoveTime(cls, slots, date0, { start: drag.entry.start, minutes: drag.entry.minutes });
+      let start = defaults.start;
+      let minutes = defaults.minutes;
+      if (timed) {
+        const grid = weekGridRef.current;
+        const body = grid?.querySelector<HTMLElement>(".calendar-week-body");
+        const startHour = Number(grid?.dataset.startHour);
+        const endHour = Number(grid?.dataset.endHour);
+        if (body && Number.isFinite(startHour) && Number.isFinite(endHour)) {
+          const rect = body.getBoundingClientRect();
+          const total = (endHour - startHour) * 60;
+          if (rect.height > 0 && total > 0) {
+            const raw = startHour * 60 + ((e.clientY - rect.top) / rect.height) * total;
+            const length = Math.max(5, Math.min(minutes, total));
+            const snapped = snapMinutes(raw, 15);
+            const clamped = Math.max(startHour * 60, Math.min(endHour * 60 - length, snapped));
+            start = formatClock(clamped);
+            minutes = length;
+          }
+        }
       }
+      beginMove(cls, date0, true, start, minutes);
     },
   });
 
@@ -674,7 +697,11 @@ export function Calendar({
       if (!(pxPerMin > 0)) return;
       const snapped = snapMinutes(originalStart + (y - startY) / pxPerMin, 15);
       const startMin = Math.max(rangeStartMin, Math.min(rangeEndMin - length, snapped));
-      target = { date: dayAt(x), startMin };
+      // Never drag a class onto a past day: clamp to today when it is in this week, else keep its source day.
+      const rawDate = dayAt(x);
+      const todayInRange = range.from <= today && today <= range.to;
+      const date = rawDate < today ? (todayInRange ? today : entry.date) : rawDate;
+      target = { date, startMin };
       setWeekDrag({ sourceKey, cls, title: entry.title, date: target.date, startMin, minutes: length });
     };
 
@@ -750,7 +777,7 @@ export function Calendar({
     onOpenGoal,
     onOpenClass: (cls: CalendarClass) => cls.conceptId && setOpenClassId(cls.conceptId),
     onEditStudyTimes,
-    onDragStartClass: setDragging,
+    onDragStartClass: (cls: CalendarClass, entry: CalendarEntry) => setDragging({ cls, entry }),
     onDragEndClass: () => setDragging(null),
     onMoveClass: beginMove,
     onClearChosen: (conceptId: string) => void clearChosen(conceptId),
@@ -946,6 +973,7 @@ export function Calendar({
         <div
           ref={weekGridRef}
           className={`calendar-week${weekDrag ? " is-dragging" : ""}`}
+          role="region"
           aria-label={`Week of ${formatDateShort(range.from)}`}
           data-start-hour={weekHours.startHour}
           data-end-hour={weekHours.endHour}
@@ -963,22 +991,31 @@ export function Calendar({
                   title={formatDateLong(date)}
                   aria-current={isToday ? "date" : undefined}
                 >
-                  <span className="calendar-week-head-dayname">{WEEKDAYS[weekdayOf(date)]}</span>
-                  <span className="calendar-week-head-date">
-                    {dayNumber(date)}
-                    {isToday && <span className="calendar-today-label">Today</span>}
-                  </span>
+                  <h3 className="calendar-week-head-day-heading" id={`calendar-week-head-${date}`}>
+                    <span className="calendar-week-head-dayname">{WEEKDAYS[weekdayOf(date)]}</span>
+                    <span className="calendar-week-head-date">
+                      {dayNumber(date)}
+                      {isToday && <span className="calendar-today-label">Today</span>}
+                    </span>
+                  </h3>
                 </div>
               );
             })}
           </div>
-          <div className="calendar-week-allday">
+          <div className="calendar-week-allday" role="group" aria-label="All day">
             <div className="calendar-week-gutter calendar-week-allday-label">All day</div>
             {range.days.map((date) => {
               const allDay = (byDate.get(date) ?? []).filter((e) => e.kind !== "study" && !isTimedEntry(e));
               const isToday = date === today;
               return (
-                <div key={date} className={`calendar-week-allday-day${isToday ? " today" : ""}`} data-date={date}>
+                <div
+                  key={date}
+                  className={`calendar-week-allday-day${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`}
+                  data-date={date}
+                  role="group"
+                  aria-labelledby={`calendar-week-head-${date}`}
+                  {...dropOn(date)}
+                >
                   {allDay.length > 0 && (
                     <div className="calendar-day-entries">
                       <DayEntries entries={allDay} {...entryProps} />
@@ -1004,23 +1041,29 @@ export function Calendar({
               return (
                 <div
                   key={date}
-                  className={`calendar-week-col${isToday ? " today" : ""}${weekDrag?.date === date ? " drop-target" : ""}`}
+                  className={`calendar-week-col${isToday ? " today" : ""}${weekDrag?.date === date ? " drop-target" : ""}${dragOver === date ? " drag-over" : ""}`}
                   data-date={date}
-                  role="gridcell"
-                  aria-label={formatDateLong(date)}
+                  role="group"
+                  aria-labelledby={`calendar-week-head-${date}`}
                   aria-current={isToday ? "date" : undefined}
+                  {...dropOn(date, true)}
                 >
-                  {studies.map((e) => (
-                    <div
-                      key={e.key}
-                      className="calendar-week-study"
-                      aria-label={`${KIND_LABEL.study} · ${entryTime(e)}`}
-                      title={`${KIND_LABEL.study} · ${entryTime(e)}`}
-                      style={gridStyle(parseClock(e.start!), parseClock(e.start!) + (e.minutes ?? 0), weekRangeStart, weekTotalMinutes)}
-                    >
-                      <span>Study time</span>
-                    </div>
-                  ))}
+                  {studies.map((e) => {
+                    const studyLabel = `${KIND_LABEL.study} · ${entryTime(e)}`;
+                    return (
+                      <button
+                        key={e.key}
+                        type="button"
+                        className="calendar-week-study"
+                        aria-label={studyLabel}
+                        title={studyLabel}
+                        style={gridStyle(parseClock(e.start!), parseClock(e.start!) + (e.minutes ?? 0), weekRangeStart, weekTotalMinutes)}
+                        onClick={() => onEditStudyTimes()}
+                      >
+                        <span>Study time</span>
+                      </button>
+                    );
+                  })}
                   {layouts.map((layout) => (
                     <WeekEntry
                       key={layout.key}

@@ -67,17 +67,19 @@ const plan: CalendarPlan = {
 
 createRoot(document.getElementById("root")!).render(
   <main className="main">
-    <Calendar
-      goals={goals}
-      slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
-      timezone={timezone}
-      initialPlan={plan}
-      onOpenGoal={(slug, target) => {
-        (window as unknown as { __calendarOpen?: unknown }).__calendarOpen = { slug, target };
-      }}
-      onEditStudyTimes={() => {
-        (window as unknown as { __calendarStudy?: boolean }).__calendarStudy = true;
-      }}
-    />
+    <div className="page">
+      <Calendar
+        goals={goals}
+        slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
+        timezone={timezone}
+        initialPlan={plan}
+        onOpenGoal={(slug, target) => {
+          (window as unknown as { __calendarOpen?: unknown }).__calendarOpen = { slug, target };
+        }}
+        onEditStudyTimes={() => {
+          (window as unknown as { __calendarStudy?: boolean }).__calendarStudy = true;
+        }}
+      />
+    </div>
   </main>,
 );

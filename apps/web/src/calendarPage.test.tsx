@@ -177,6 +177,46 @@ describe("week time grid and move defaults (CAL11)", () => {
     expect(defaultMoveTime(chosen, slots, tomorrow)).toEqual({ start: "07:15", minutes: 90 });
   });
 
+  it("prefers the target day's start, then the dragged occurrence, over the class's first day", () => {
+    const today = todayInTimezone("UTC");
+    const day2 = addDays(today, 2);
+    const day3 = addDays(today, 3);
+    const cls = samplePlan(today, addDays(today, 1)).classes[0]!;
+    const multi = {
+      ...cls,
+      minutes: 60,
+      days: [
+        { date: today, start: "09:00", minutes: 60 },
+        { date: day2, start: "14:00", minutes: 90 },
+      ],
+    };
+    // Moving to a day the class already has uses that day's start and length.
+    expect(defaultMoveTime(multi, [], day2, { start: "09:00", minutes: 60 })).toEqual({ start: "14:00", minutes: 90 });
+    // A day with no occurrence keeps the dragged occurrence's start and length.
+    expect(defaultMoveTime(multi, [], day3, { start: "09:00", minutes: 60 })).toEqual({ start: "09:00", minutes: 60 });
+    // No occurrence known: fall back to the target day's start, then days[0].
+    expect(defaultMoveTime(multi, [], day2)).toEqual({ start: "14:00", minutes: 90 });
+    expect(defaultMoveTime(multi, [], day3)).toEqual({ start: "09:00", minutes: 60 });
+  });
+
+  it("keeps a huge studied session from blowing up the week grid or its block height", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    plan.events = [];
+    plan.classes = [
+      { ...plan.classes[1]!, minutes: 8154, days: [{ date: today, start: "10:00", minutes: 8154 }] },
+      { ...plan.classes[0]!, id: "class:p", conceptId: "cp", title: "Planned", status: "planned", minutes: 60, days: [{ date: today, start: "09:00", minutes: 60 }] },
+    ];
+    const entries = calendarEntries(plan, [], calendarRange("week", today));
+    // The studied entry is ignored when framing the week: only the planned 09:00–10:00 class counts.
+    expect(weekHourRange(entries)).toEqual({ startHour: 8, endHour: 11 });
+    const layouts = layoutDay(entries);
+    const byTitle = (title: string) => layouts.find((l) => l.entry.title === title)!;
+    expect(byTitle("Planned")).toMatchObject({ startMin: 540, endMin: 600, height: 60 });
+    // The studied block stays at its start but is drawn no taller than 8 hours.
+    expect(byTitle("Cells")).toMatchObject({ startMin: 600, endMin: 600 + 480, height: 480 });
+  });
+
   it("explains Prepare my week and offers only Close when there is nothing to build (BA3)", () => {
     expect(PREPARE_WEEK_EXPLANATION).toContain("ahead of time");
     expect(PREPARE_WEEK_EXPLANATION).toContain("doesn't move or reschedule");

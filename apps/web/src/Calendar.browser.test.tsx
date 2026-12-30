@@ -4,15 +4,15 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { addDays, todayInTimezone, weekdayOf } from "./calendarPage.ts";
-import type { CalendarClassDetails, WeekPlan } from "./api.ts";
+import type { CalendarClassDetails, CalendarPlan, WeekPlan } from "./api.ts";
 
 // CAL2: clicking a class, homework or study time opens it; filters and modes work; a narrow window uses the list; the range is asked for.
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-function planForToday() {
+function planForToday(): CalendarPlan {
   const today = todayInTimezone("UTC");
   return {
     generatedAt: "2026-01-05T12:00:00.000Z",
@@ -34,24 +34,21 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
   let browser: Browser;
   let page: Page;
   let url = "";
+  const today = todayInTimezone("UTC");
+  let plan: CalendarPlan = planForToday();
+  let addedTitle: string | null = null;
+  let classDetails: CalendarClassDetails;
   const requested: string[] = [];
   const moves: unknown[] = [];
   const previews: unknown[] = [];
   const applied: unknown[] = [];
   let undos = 0;
   let preparePosts = 0;
-  let weekPreview: WeekPlan = { from: "", to: "", classes: [], toBuild: 0, readings: 0, sites: [] };
+  const emptyWeekPreview = (): WeekPlan => ({ from: "", to: "", classes: [], toBuild: 0, readings: 0, sites: [] });
+  let weekPreview: WeekPlan = emptyWeekPreview();
 
-  beforeAll(async () => {
-    server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
-    await server.listen();
-    const address = server.httpServer!.address() as { port: number };
-    browser = await chromium.launch({ executablePath: CHROME });
-    page = await browser.newPage({ viewport: { width: 1200, height: 1300 } });
-    const plan = planForToday();
-    const today = todayInTimezone("UTC");
-    let addedTitle: string | null = null;
-    let classDetails: CalendarClassDetails = {
+  function freshClassDetails(): CalendarClassDetails {
+    return {
       class: {
         conceptId: "ca",
         title: "Eigenvalues",
@@ -75,6 +72,14 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
       fit: { estimate: null, model: "ollama/test" },
       undo: null,
     };
+  }
+
+  beforeAll(async () => {
+    server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
+    await server.listen();
+    const address = server.httpServer!.address() as { port: number };
+    browser = await chromium.launch({ executablePath: CHROME });
+    page = await browser.newPage({ viewport: { width: 1200, height: 1300 } });
     await page.route("**/api/calendar/class/**", async (route) => {
       const req = route.request();
       const url = new URL(req.url());
@@ -164,9 +169,23 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar: plan }) });
     });
     url = `http://127.0.0.1:${address.port}/src/testing/calendar-harness.html`;
+  }, 60_000);
+
+  // Each test starts from the same plan and a freshly loaded page, so the order they run in does not matter.
+  beforeEach(async () => {
+    plan = planForToday();
+    addedTitle = null;
+    classDetails = freshClassDetails();
+    requested.length = 0;
+    moves.length = 0;
+    previews.length = 0;
+    applied.length = 0;
+    undos = 0;
+    preparePosts = 0;
+    weekPreview = emptyWeekPreview();
     await page.goto(url);
     await page.locator(".calendar-entry").first().waitFor({ timeout: 30_000 });
-  }, 60_000);
+  });
 
   afterAll(async () => {
     await browser?.close();
@@ -321,6 +340,8 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
 
   it("uses the full width of the window in month, week and list (CAL7)", async () => {
     await page.getByRole("button", { name: "Month", exact: true }).click();
+    const wrap = await page.locator(".main > .page").boundingBox();
+    expect(wrap!.width).toBeGreaterThan(760);
     const month = await page.locator(".calendar-month").boundingBox();
     expect(month!.width).toBeGreaterThan(760);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -379,6 +400,108 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     expect(await dialog.getByLabel("Day").inputValue()).toBe(targetDate);
     expect(await dialog.getByLabel("Start time").inputValue()).toBe("19:00");
     await expect.poll(() => previews.length).toBeGreaterThan(before);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "detached" });
+  });
+
+  it("clicks a week study block to open study times, and activates a week class from the keyboard", async () => {
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await page.locator(".calendar-week").waitFor();
+    await page.evaluate(() => {
+      delete (window as unknown as { __calendarStudy?: boolean }).__calendarStudy;
+      delete (window as unknown as { __calendarOpen?: unknown }).__calendarOpen;
+    });
+    const study = page.locator(".calendar-week-study").first();
+    expect(await study.evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe("none");
+    await study.click();
+    expect(await page.evaluate(() => (window as unknown as { __calendarStudy?: boolean }).__calendarStudy)).toBe(true);
+
+    // The week's day headers are headings, and columns are labelled by them.
+    expect(await page.locator(".calendar-week-head-day h3").count()).toBe(7);
+    const col = page.locator(".calendar-week-col").first();
+    const labelledBy = await col.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    expect(await page.locator(`#${labelledBy}`).count()).toBe(1);
+
+    const block = page.locator('.calendar-week-block[data-concept-id="ca"]').first();
+    await block.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: /Class: Eigenvalues/ });
+    await dialog.waitFor();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.waitFor({ state: "detached" });
+  });
+
+  it("opens a week block's menu above the rest of the grid and moves from it", async () => {
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await page.locator(".calendar-week").waitFor();
+    const wrap = page.locator('.calendar-week-block-wrap:has(.calendar-week-block[data-concept-id="ca"])');
+    await wrap.getByRole("button", { name: "More for Eigenvalues" }).click();
+    const menu = page.getByRole("menu", { name: "More for Eigenvalues" });
+    await menu.waitFor();
+    // The menu and its backdrop are fixed above later blocks (the wrapper does not trap their stacking).
+    const menuBox = await menu.boundingBox();
+    expect(menuBox).not.toBeNull();
+    await page.getByRole("menuitem", { name: /Move to…/ }).click();
+    const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
+    await dialog.waitFor();
+    expect(await dialog.getByLabel("Day").inputValue()).toBe(today);
+    expect(await dialog.getByLabel("Start time").inputValue()).toBe("18:00");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "detached" });
+  });
+
+  it("does not open the class after dragging a week block, and its menu button does not start a drag", async () => {
+    const targetDate = weekdayOf(today) < 6 ? addDays(today, 1) : today;
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await page.locator(".calendar-week").waitFor();
+
+    // Pressing and moving on the ⋯ button must not move the block.
+    const wrap = page.locator('.calendar-week-block-wrap:has(.calendar-week-block[data-concept-id="ca"])');
+    const more = wrap.getByRole("button", { name: "More for Eigenvalues" });
+    const moreBox = await more.boundingBox();
+    if (!moreBox) throw new Error("week menu button is not visible");
+    expect(moreBox.width).toBeGreaterThanOrEqual(24);
+    expect(moreBox.height).toBeGreaterThanOrEqual(24);
+    await page.mouse.move(moreBox.x + moreBox.width / 2, moreBox.y + moreBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(moreBox.x + moreBox.width / 2 + 20, moreBox.y + moreBox.height / 2 + 20, { steps: 3 });
+    expect(await page.locator(".calendar-week-ghost").count()).toBe(0);
+    expect(await page.locator(".calendar-week.is-dragging").count()).toBe(0);
+    await page.mouse.up();
+    if (await page.getByRole("menu").count()) await page.keyboard.press("Escape");
+
+    await dragWeekBlock("ca", 18 * 60, targetDate, 19 * 60);
+    const moveDialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
+    await moveDialog.waitFor();
+    // The drag suppresses the click that would otherwise open the class.
+    expect(await page.getByRole("dialog", { name: /Class: Eigenvalues/ }).count()).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toBeUndefined();
+    await moveDialog.getByRole("button", { name: "Cancel" }).click();
+    await moveDialog.waitFor({ state: "detached" });
+  });
+
+  it("drops an untimed class from the week all-day row onto another day", async () => {
+    plan.classes.push({
+      ...plan.classes[0]!,
+      id: "class:u",
+      conceptId: "cu",
+      title: "Untimed",
+      status: "planned",
+      minutes: 60,
+      days: [{ date: today, start: null, minutes: 60 }],
+    });
+    await page.reload();
+    await page.getByRole("button", { name: /Planned class.*Untimed/ }).waitFor();
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await page.locator(".calendar-week").waitFor();
+    const tomorrow = addDays(today, 1);
+    const source = page.locator('.calendar-week-allday-day .calendar-entry:has-text("Untimed")');
+    await source.dragTo(page.locator(`.calendar-week-allday-day[data-date="${tomorrow}"]`));
+    const dialog = page.getByRole("dialog", { name: /Move “Untimed”/ });
+    await dialog.waitFor();
+    expect(await dialog.getByLabel("Day").inputValue()).toBe(tomorrow);
+    expect(await dialog.getByLabel("Length (minutes)").inputValue()).toBe("60");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await dialog.waitFor({ state: "detached" });
   });

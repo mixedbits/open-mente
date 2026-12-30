@@ -98,6 +98,8 @@ export function MoveDialog({
   useEffect(() => {
     if (autoRan.current || !autoPreview || !initialDate) return;
     autoRan.current = true;
+    // Never auto-preview a day that has already passed (a drag should not open straight into an error).
+    if (initialDate < today) return;
     void runPreview(key, date, start, minutes);
   }, []);
 
