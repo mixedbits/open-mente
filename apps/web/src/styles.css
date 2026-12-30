@@ -2137,7 +2137,7 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .calendar-lesson.state-failed { color: var(--err); }
 .calendar-lesson.state-waiting { color: var(--muted); }
 .calendar-lesson-action { align-self: flex-start; }
-.prepare-week { display: flex; flex-direction: column; gap: 12px; min-width: min(620px, 80vw); max-width: 720px; }
+.prepare-week { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; max-width: none; }
 .prepare-week-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; max-height: 50vh; overflow: auto; }
 .prepare-week-list li.cannot { color: var(--muted); }
 .prepare-week-note { margin: -4px 0 0; }
@@ -2227,16 +2227,24 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .calendar-chosen { font-size: 10.5px; font-weight: 700; color: var(--accent-text); }
 .calendar-prepare-week { margin-left: auto; }
 .calendar-day.drag-over, .calendar-list-day.drag-over { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
-.calendar-move { display: flex; flex-direction: column; gap: 14px; min-width: min(620px, 80vw); max-width: 680px; }
-.calendar-move-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
-.calendar-move-preview { display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+/* Calendar dialogs need room for the move preview and class goals; the default 560px modal clipped them. */
+dialog.modal:has(.calendar-move), dialog.modal:has(.calendar-class), dialog.modal:has(.prepare-week) { max-width: none; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
+dialog.modal:has(.calendar-move) { width: min(880px, calc(100vw - 32px)); }
+dialog.modal:has(.calendar-class) { width: min(820px, calc(100vw - 32px)); }
+dialog.modal:has(.prepare-week) { width: min(760px, calc(100vw - 32px)); }
+dialog.modal:has(.calendar-move) .modal-body, dialog.modal:has(.calendar-class) .modal-body, dialog.modal:has(.prepare-week) .modal-body { min-width: 0; max-height: calc(100vh - 34px); max-height: calc(100dvh - 34px); overflow-y: auto; overflow-wrap: anywhere; }
+.calendar-move { display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0; max-width: none; }
+.calendar-move-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.calendar-move-preview { display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; min-width: 0; }
+.calendar-move-preview > div { min-width: 0; }
 .calendar-move-preview h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.calendar-move-list, .calendar-move-breaks { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.calendar-move-list, .calendar-move-breaks { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; overflow-wrap: anywhere; }
+.calendar-move-list { max-height: min(40vh, 380px); overflow-y: auto; padding-right: 6px; }
 .calendar-move-list .hint { display: block; }
 .calendar-move-break, .calendar-move-breaks li.refused { color: var(--err); font-weight: 600; }
 
 /* Fitting a lesson's goals to its time (CAL4). */
-.calendar-class { display: flex; flex-direction: column; gap: 14px; min-width: min(680px, 82vw); max-width: 740px; }
+.calendar-class { display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0; max-width: none; }
 .calendar-class-facts { display: flex; flex-direction: column; gap: 10px; }
 .calendar-class-facts p { margin: 2px 0 0; line-height: 1.45; }
 .calendar-class-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 20px; }

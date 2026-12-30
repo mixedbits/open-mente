@@ -706,14 +706,13 @@ export function Calendar({
       setDragging(null);
       setDragOver(null);
       setDragPoint(null);
-      button.removeEventListener("pointermove", track);
-      button.removeEventListener("pointerup", finish);
-      button.removeEventListener("pointercancel", cancelled);
-      document.removeEventListener("lostpointercapture", lost);
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerup", finish, true);
+      window.removeEventListener("pointercancel", cancelled, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("blur", cancel);
-      if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
       if (moved) {
+        // Releasing over the original button can synthesize a click: swallow it once.
         const reset = () => {
           button.removeEventListener("click", suppressClick, true);
           button.removeEventListener("pointerdown", reset);
@@ -731,9 +730,6 @@ export function Calendar({
     function cancelled(p: PointerEvent) {
       if (p.pointerId === pointerId) cancel();
     }
-    function lost(p: PointerEvent) {
-      if (p.pointerId === pointerId) cancel();
-    }
     function key(ev: KeyboardEvent) {
       if (ev.key === "Escape") cancel();
     }
@@ -745,12 +741,12 @@ export function Calendar({
       if (moved && dropped) beginMove(cls, dropped.date, true, dropped.start, dropped.minutes);
     }
 
+    // Track on the window, not with setPointerCapture: WKWebView (the Mac app) can drop pointerup or
+    // fire lostpointercapture mid-drag on a captured button, which made dragging silently do nothing.
     dragStop.current = cancel;
-    button.setPointerCapture(pointerId);
-    button.addEventListener("pointermove", track);
-    button.addEventListener("pointerup", finish);
-    button.addEventListener("pointercancel", cancelled);
-    document.addEventListener("lostpointercapture", lost);
+    window.addEventListener("pointermove", track, true);
+    window.addEventListener("pointerup", finish, true);
+    window.addEventListener("pointercancel", cancelled, true);
     window.addEventListener("keydown", key);
     window.addEventListener("blur", cancel);
   };
@@ -824,15 +820,13 @@ export function Calendar({
     function cleanup(moved = false) {
       dragStop.current = null;
       setWeekDrag(null);
-      button.removeEventListener("pointermove", track);
-      button.removeEventListener("pointerup", finish);
-      document.removeEventListener("lostpointercapture", lost);
-      button.removeEventListener("pointercancel", cancelled);
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerup", finish, true);
+      window.removeEventListener("pointercancel", cancelled, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("blur", cancel);
-      if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
       if (moved) {
-        // A captured pointerup can synthesize a click on the original block: swallow it once.
+        // Releasing over the original block can synthesize a click: swallow it once.
         const reset = () => {
           button.removeEventListener("click", suppressClick, true);
           button.removeEventListener("pointerdown", reset);
@@ -850,9 +844,6 @@ export function Calendar({
     function cancelled(p: PointerEvent) {
       if (p.pointerId === pointerId) cancel();
     }
-    function lost(p: PointerEvent) {
-      if (p.pointerId === pointerId) cancel();
-    }
     function key(ev: KeyboardEvent) {
       if (ev.key === "Escape") cancel();
     }
@@ -864,12 +855,11 @@ export function Calendar({
       if (moved) beginMove(cls, dropped.date, true, formatClock(dropped.startMin), length);
     }
 
+    // Window-level tracking, without setPointerCapture (see startEntryDrag): works in WKWebView too.
     dragStop.current = cancel;
-    button.setPointerCapture(pointerId);
-    button.addEventListener("pointermove", track);
-    button.addEventListener("pointerup", finish);
-    document.addEventListener("lostpointercapture", lost);
-    button.addEventListener("pointercancel", cancelled);
+    window.addEventListener("pointermove", track, true);
+    window.addEventListener("pointerup", finish, true);
+    window.addEventListener("pointercancel", cancelled, true);
     window.addEventListener("keydown", key);
     window.addEventListener("blur", cancel);
   };
