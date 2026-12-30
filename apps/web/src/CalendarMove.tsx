@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import type { CalendarClass, CalendarPreview, Slot } from "./api.ts";
-import { addDays, formatDateShort, todayInTimezone, weekdayOf } from "./calendarPage.ts";
+import { addDays, defaultMoveTime, formatDateShort, todayInTimezone } from "./calendarPage.ts";
 import { Modal } from "./Modal.tsx";
-
-function needsTime(date: string, slots: readonly Slot[]): boolean {
-  return !slots.some((s) => s.weekday === weekdayOf(date));
-}
 
 function dayList(days: CalendarClass["days"]): string {
   return days
@@ -15,8 +11,9 @@ function dayList(days: CalendarClass["days"]): string {
 }
 
 /**
- * Moving a class (CAL3): pick a day (and, on a day with no study time, a time and a length), see what else would move
- * and what it would break, then keep it. "Plan it for me" lets the study times plan it again.
+ * Moving a class (CAL3, CAL11): pick a day, a start time and a length (even on a day with study time),
+ * see what else would move and what it would break, then keep it. "Plan it for me" lets the study times
+ * plan it again.
  */
 export function MoveDialog({
   cls,
@@ -24,6 +21,8 @@ export function MoveDialog({
   timezone,
   range,
   initialDate,
+  initialStart,
+  initialMinutes,
   autoPreview,
   onClose,
   onMoved,
@@ -33,14 +32,19 @@ export function MoveDialog({
   timezone: string;
   range: { from: string; to: string };
   initialDate: string;
+  /** A dropped start time (HH:MM) and length: win over the class's defaults. */
+  initialStart?: string | undefined;
+  initialMinutes?: number | undefined;
   autoPreview: boolean;
   onClose: () => void;
   onMoved: () => void;
 }) {
   const today = todayInTimezone(timezone);
-  const [date, setDate] = useState(initialDate || cls.chosen?.date || cls.days[0]?.date || today);
-  const [start, setStart] = useState(cls.chosen?.start ?? "18:00");
-  const [minutes, setMinutes] = useState(String(cls.chosen?.minutes ?? cls.minutes ?? 60));
+  const firstDate = initialDate || cls.chosen?.date || cls.days[0]?.date || today;
+  const defaults = defaultMoveTime(cls, slots, firstDate);
+  const [date, setDate] = useState(firstDate);
+  const [start, setStart] = useState(initialStart ?? defaults.start);
+  const [minutes, setMinutes] = useState(String(initialMinutes ?? defaults.minutes));
   const [preview, setPreview] = useState<CalendarPreview | null>(null);
   const [previewFor, setPreviewFor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,11 +53,11 @@ export function MoveDialog({
 
   const conceptId = cls.conceptId;
   if (!conceptId) return null;
-  const askTime = !date || needsTime(date, slots);
   const minutesNum = Number(minutes);
-  const validTime = !askTime || (/^([01]\d|2[0-3]):[0-5]\d$/.test(start) && Number.isInteger(minutesNum) && minutesNum >= 5 && minutesNum <= 720);
-  const keyOf = (d: string) => `${d}|${needsTime(d, slots) ? `${start}|${minutes}` : ""}`;
-  const key = keyOf(date);
+  const validTime =
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(start) && Number.isInteger(minutesNum) && minutesNum >= 5 && minutesNum <= 720;
+  const keyOf = (d: string, s: string, m: string) => `${d}|${s}|${m}`;
+  const key = keyOf(date, start, minutes);
   const current = preview && previewFor === key ? preview : null;
 
   useEffect(() => {
@@ -62,21 +66,20 @@ export function MoveDialog({
     setError(null);
   }, [date, start, minutes]);
 
-  const runPreview = async (forKey = key, d = date) => {
+  const runPreview = async (forKey = key, d = date, s = start, m = minutes) => {
+    const length = Number(m);
     if (!d || d < today) {
       setError("Choose today or a later day.");
       return;
     }
-    if (needsTime(d, slots)) {
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !Number.isInteger(minutesNum) || minutesNum < 5 || minutesNum > 720) {
-        setError("Choose a start time and a length of 5 to 720 minutes.");
-        return;
-      }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s) || !Number.isInteger(length) || length < 5 || length > 720) {
+      setError("Choose a start time and a length of 5 to 720 minutes.");
+      return;
     }
     setLoading(true);
     setError(null);
     try {
-      const changes = { chosen: { [conceptId]: needsTime(d, slots) ? { date: d, start, minutes: minutesNum } : { date: d } } };
+      const changes = { chosen: { [conceptId]: { date: d, start: s, minutes: length } } };
       const from = range.from <= d ? range.from : d;
       const to = range.to >= addDays(d, 30) ? range.to : addDays(d, 30);
       const r = await api.previewCalendar(from, to, changes);
@@ -95,18 +98,17 @@ export function MoveDialog({
   useEffect(() => {
     if (autoRan.current || !autoPreview || !initialDate) return;
     autoRan.current = true;
-    if (!needsTime(initialDate, slots)) void runPreview(keyOf(initialDate), initialDate);
+    void runPreview(key, date, start, minutes);
   }, []);
 
   const refused = current?.breaks.some((b) => b.kind === "refused") ?? false;
 
   const save = async () => {
-    if (!current || refused || !date) return;
+    if (!current || refused || !date || !validTime) return;
     setSaving(true);
     setError(null);
     try {
-      const ask = needsTime(date, slots);
-      await api.setChosenDay(conceptId, ask ? { date, start, minutes: minutesNum } : { date });
+      await api.setChosenDay(conceptId, { date, start, minutes: minutesNum });
       onMoved();
       onClose();
     } catch (e) {
@@ -141,20 +143,16 @@ export function MoveDialog({
             <span>Day</span>
             <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
           </label>
-          {askTime && (
-            <>
-              <label className="field">
-                <span>Start time</span>
-                <input type="time" value={start} onChange={(e) => setStart(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>Length (minutes)</span>
-                <input type="number" min={5} max={720} step={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-              </label>
-            </>
-          )}
+          <label className="field">
+            <span>Start time</span>
+            <input type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Length (minutes)</span>
+            <input type="number" min={5} max={720} step={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+          </label>
         </div>
-        {askTime && date && <p className="hint">That day has no study time: choose a time and a length for this class.</p>}
+        {!validTime && <p className="hint">Choose a start time and a length of 5 to 720 minutes.</p>}
         <div className="actions">
           <button type="button" className="btn secondary small" disabled={!validTime || loading || saving || !date} onClick={() => void runPreview()}>
             {loading ? "Checking…" : "See what changes"}
@@ -219,7 +217,7 @@ export function MoveDialog({
             <button type="button" className="btn secondary" onClick={onClose}>Cancel</button>
           </div>
         )}
-        {date && date >= today && !askTime && !current && <p className="hint">Choose “See what changes” to see what would move.</p>}
+        {date && date >= today && validTime && !current && !loading && <p className="hint">Choose “See what changes” to see what would move.</p>}
       </div>
     </Modal>
   );

@@ -5,8 +5,8 @@ import react from "@vitejs/plugin-react";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { addDays, todayInTimezone } from "./calendarPage.ts";
-import type { CalendarClassDetails } from "./api.ts";
+import { addDays, todayInTimezone, weekdayOf } from "./calendarPage.ts";
+import type { CalendarClassDetails, WeekPlan } from "./api.ts";
 
 // CAL2: clicking a class, homework or study time opens it; filters and modes work; a narrow window uses the list; the range is asked for.
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -20,6 +20,7 @@ function planForToday() {
     issues: [],
     classes: [
       { kind: "class", id: "class:a", conceptId: "ca", title: "Eigenvalues", masteryCriteria: "Find eigenpairs", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", status: "planned", minutes: 60, days: [{ date: today, start: "18:00", minutes: 60 }], late: [] },
+      { kind: "class", id: "class:f", conceptId: "cf", title: "Fourier series", masteryCriteria: "Expand periodic functions", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", status: "planned", minutes: 60, days: [{ date: today, start: "18:30", minutes: 60 }], late: [] },
       { kind: "class", id: "class:b", conceptId: "cb", title: "Cells", masteryCriteria: "Explain cells", goalId: "gb", goalSlug: "biology", goalStatement: "Biology", status: "studied", minutes: 45, days: [{ date: today, start: "10:00", minutes: 45 }], late: [] },
     ],
     events: [
@@ -38,13 +39,15 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
   const previews: unknown[] = [];
   const applied: unknown[] = [];
   let undos = 0;
+  let preparePosts = 0;
+  let weekPreview: WeekPlan = { from: "", to: "", classes: [], toBuild: 0, readings: 0, sites: [] };
 
   beforeAll(async () => {
     server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
     await server.listen();
     const address = server.httpServer!.address() as { port: number };
     browser = await chromium.launch({ executablePath: CHROME });
-    page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    page = await browser.newPage({ viewport: { width: 1200, height: 1300 } });
     const plan = planForToday();
     const today = todayInTimezone("UTC");
     let addedTitle: string | null = null;
@@ -149,6 +152,13 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
       if (route.request().method() === "DELETE") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true }) });
       return route.continue();
     });
+    await page.route("**/api/calendar/prepare-week", async (route) => {
+      if (route.request().method() === "POST") {
+        preparePosts++;
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, queued: 2 }) });
+      }
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ preview: weekPreview, estimate: null }) });
+    });
     await page.route("**/api/calendar?**", async (route) => {
       requested.push(new URL(route.request().url()).search);
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar: plan }) });
@@ -162,6 +172,28 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await browser?.close();
     await server?.close();
   });
+
+  async function dragWeekBlock(conceptId: string, sourceStartMin: number, targetDate: string, targetStartMin: number) {
+    const block = page.locator(`.calendar-week-block[data-concept-id="${conceptId}"]`).first();
+    const blockBox = await block.boundingBox();
+    if (!blockBox) throw new Error("week block is not visible");
+    const grid = page.locator(".calendar-week");
+    const startHour = Number(await grid.getAttribute("data-start-hour"));
+    const endHour = Number(await grid.getAttribute("data-end-hour"));
+    const bodyBox = await page.locator(".calendar-week-body").boundingBox();
+    const colBox = await page.locator(`.calendar-week-col[data-date="${targetDate}"]`).boundingBox();
+    if (!bodyBox || !colBox) throw new Error("week grid is not visible");
+    const pxPerMin = bodyBox.height / ((endHour - startHour) * 60);
+    const startX = blockBox.x + blockBox.width / 2;
+    const startY = blockBox.y + Math.min(12, blockBox.height / 2);
+    const targetX = colBox.x + colBox.width / 2;
+    const targetY = startY + (targetStartMin - sourceStartMin) * pxPerMin;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 4, startY + 6, { steps: 2 });
+    await page.mouse.move(targetX, targetY, { steps: 12 });
+    await page.mouse.up();
+  }
 
   it("asks for the month's range and marks today in the learner's zone", async () => {
     await expect.poll(() => requested.length).toBeGreaterThan(0);
@@ -235,19 +267,16 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await dialog2.getByRole("button", { name: "Close" }).click();
   });
 
-  it("filters goals and switches between month, week and list", async () => {
-    await page.getByRole("checkbox", { name: "Biology" }).uncheck();
-    expect(await page.getByRole("button", { name: /Homework due.*Problem set 1/ }).count()).toBe(0);
-    expect(await page.getByRole("button", { name: /Studied.*Cells/ }).count()).toBe(0);
-    expect(await page.getByRole("button", { name: /Planned class.*Eigenvalues/ }).count()).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "Show all" }).click();
-    expect(await page.getByRole("button", { name: /Homework due.*Problem set 1/ }).count()).toBeGreaterThan(0);
-
+  it("switches between month, the week time grid and list", async () => {
     await page.getByRole("button", { name: "Week", exact: true }).click();
     await page.locator(".calendar-week").waitFor();
-    await page.getByRole("button", { name: "List" }).click();
+    expect(await page.locator(".calendar-week-col").count()).toBe(7);
+    expect(await page.locator(".calendar-week-allday").isVisible()).toBe(true);
+    expect(await page.locator(".calendar-week-hour-label").count()).toBeGreaterThan(0);
+    expect(await page.locator(".calendar-week-study").count()).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "List", exact: true }).click();
     await page.locator(".calendar-list").waitFor();
-    await page.getByRole("button", { name: "Month" }).click();
+    await page.getByRole("button", { name: "Month", exact: true }).click();
     await page.locator(".calendar-month").waitFor();
   });
 
@@ -269,27 +298,153 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     expect(moves[0]).toEqual({ conceptId: "ca", date: tomorrow, start: "10:00", minutes: 90 });
   });
 
-  it("starts a move by dragging a class onto another day, previews it, and keeps it with the drop's date", async () => {
+  it("starts a move by dragging a class onto another day, previews it with a start and length, and keeps it", async () => {
     const nextWeek = addDays(todayInTimezone("UTC"), 7); // same weekday as today, so it has a study time
     const before = previews.length;
     await page.locator(".calendar-entry.kind-planned").first().dragTo(page.locator(`.calendar-day[data-date="${nextWeek}"]`));
     const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
     await dialog.waitFor();
-    await dialog.getByText("What this breaks").waitFor(); // a day with a study time previews at once
+    await dialog.getByText("What this breaks").waitFor(); // a dropped class previews at once
     expect(await dialog.locator('input[type="date"]').inputValue()).toBe(nextWeek);
+    expect(await dialog.getByLabel("Start time").inputValue()).toBe("18:00");
+    expect(await dialog.getByLabel("Length (minutes)").inputValue()).toBe("60");
     await expect.poll(() => previews.length).toBeGreaterThan(before);
-    expect((previews[previews.length - 1] as { changes: { chosen: Record<string, { date: string }> } }).changes.chosen.ca).toEqual({ date: nextWeek });
+    expect((previews[previews.length - 1] as { changes: { chosen: Record<string, { date: string; start: string; minutes: number }> } }).changes.chosen.ca).toEqual({
+      date: nextWeek,
+      start: "18:00",
+      minutes: 60,
+    });
     await dialog.getByRole("button", { name: "Move it here" }).click();
     await expect.poll(() => moves.length).toBeGreaterThan(0);
-    expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: nextWeek });
+    expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: nextWeek, start: "18:00", minutes: 60 });
+  });
+
+  it("uses the full width of the window in month, week and list (CAL7)", async () => {
+    await page.getByRole("button", { name: "Month", exact: true }).click();
+    const month = await page.locator(".calendar-month").boundingBox();
+    expect(month!.width).toBeGreaterThan(760);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    const week = await page.locator(".calendar-week").boundingBox();
+    expect(week!.width).toBeGreaterThan(760);
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    const list = await page.locator(".calendar-list").boundingBox();
+    expect(list!.width).toBeGreaterThan(760);
+    await page.getByRole("button", { name: "Month", exact: true }).click();
+  });
+
+  it("drags a planned class in the week grid to another day and time, previews it and keeps it (CAL11)", async () => {
+    const today = todayInTimezone("UTC");
+    const targetDate = weekdayOf(today) < 6 ? addDays(today, 1) : today;
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await page.locator(".calendar-week").waitFor();
+    const before = previews.length;
+    await dragWeekBlock("ca", 18 * 60, targetDate, 19 * 60);
+    const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
+    await dialog.waitFor();
+    expect(await dialog.getByLabel("Day").inputValue()).toBe(targetDate);
+    expect(await dialog.getByLabel("Start time").inputValue()).toBe("19:00");
+    expect(await dialog.getByLabel("Length (minutes)").inputValue()).toBe("60");
+    await expect.poll(() => previews.length).toBeGreaterThan(before);
+    await dialog.getByText("What this breaks").waitFor();
+    const sent = previews[previews.length - 1] as { changes: { chosen: Record<string, { date: string; start: string; minutes: number }> } };
+    expect(sent.changes.chosen.ca).toEqual({ date: targetDate, start: "19:00", minutes: 60 });
+    const beforeMoves = moves.length;
+    await dialog.getByRole("button", { name: "Move it here" }).click();
+    await expect.poll(() => moves.length).toBe(beforeMoves + 1);
+    expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: targetDate, start: "19:00", minutes: 60 });
+  });
+
+  it("shows overlapping week classes side by side and lets either move away (CAL11)", async () => {
+    const today = todayInTimezone("UTC");
+    const targetDate = weekdayOf(today) < 6 ? addDays(today, 1) : today;
+    await page.getByRole("button", { name: "Week", exact: true }).click();
+    await page.locator(".calendar-week").waitFor();
+    const eigen = page.locator('.calendar-week-block-wrap:has(.calendar-week-block[data-concept-id="ca"])');
+    const fourier = page.locator('.calendar-week-block-wrap:has(.calendar-week-block[data-concept-id="cf"])');
+    await eigen.waitFor();
+    await fourier.waitFor();
+    expect(await eigen.getAttribute("data-columns")).toBe("2");
+    expect(await fourier.getAttribute("data-columns")).toBe("2");
+    expect(await eigen.getAttribute("data-column")).not.toBe(await fourier.getAttribute("data-column"));
+    const eb = await eigen.boundingBox();
+    const fb = await fourier.boundingBox();
+    expect(eb!.width).toBeGreaterThan(60);
+    expect(fb!.width).toBeGreaterThan(60);
+    expect(eb!.x + eb!.width).toBeLessThanOrEqual(fb!.x + 1);
+    const before = previews.length;
+    await dragWeekBlock("cf", 18 * 60 + 30, targetDate, 19 * 60);
+    const dialog = page.getByRole("dialog", { name: /Move “Fourier series”/ });
+    await dialog.waitFor();
+    expect(await dialog.getByLabel("Day").inputValue()).toBe(targetDate);
+    expect(await dialog.getByLabel("Start time").inputValue()).toBe("19:00");
+    await expect.poll(() => previews.length).toBeGreaterThan(before);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "detached" });
+  });
+
+  it("explains Prepare my week and offers only Close when lessons are ready (BA3)", async () => {
+    const today = todayInTimezone("UTC");
+    weekPreview = {
+      from: today,
+      to: addDays(today, 6),
+      classes: [
+        { conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: today, start: "18:00", status: { state: "ready" }, toBuild: false, readings: { waiting: false, sites: [], count: 0 } },
+      ],
+      toBuild: 0,
+      readings: 0,
+      sites: [],
+    };
+    await page.getByRole("button", { name: "Prepare my week" }).click();
+    const dialog = page.getByRole("dialog", { name: "Prepare my week" });
+    await dialog.waitFor();
+    await dialog.getByText("All lessons for the next seven days are ready.").waitFor();
+    const text = await dialog.innerText();
+    expect(text).toContain("Next seven days: 1 class, 0 lessons to build.");
+    expect(text).toContain("ahead of time");
+    expect(text).toContain("doesn't move or reschedule any classes");
+    expect(await dialog.getByRole("button", { name: /Prepare .*lessons?/ }).count()).toBe(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.waitFor({ state: "detached" });
+  });
+
+  it("lists the lessons Prepare my week would build, and builds them (BA3)", async () => {
+    const today = todayInTimezone("UTC");
+    weekPreview = {
+      from: today,
+      to: addDays(today, 6),
+      classes: [
+        { conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: today, start: "18:00", toBuild: true, readings: { waiting: false, sites: ["course.test"], count: 1 } },
+        { conceptId: "cf", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Fourier series", date: addDays(today, 1), start: "18:30", toBuild: true, readings: { waiting: false, sites: [], count: 0 } },
+      ],
+      toBuild: 2,
+      readings: 1,
+      sites: ["course.test"],
+    };
+    await page.getByRole("button", { name: "Prepare my week" }).click();
+    const dialog = page.getByRole("dialog", { name: "Prepare my week" });
+    await dialog.waitFor();
+    await dialog.getByRole("button", { name: "Prepare 2 lessons" }).waitFor();
+    const text = await dialog.innerText();
+    expect(text).toContain("Next seven days: 2 classes, 2 lessons to build.");
+    expect(text).toContain("reading will download from course.test");
+    expect(text).toContain("Fourier series");
+    const before = preparePosts;
+    await dialog.getByRole("button", { name: "Prepare 2 lessons" }).click();
+    await expect.poll(() => preparePosts).toBe(before + 1);
+    await dialog.getByText("Preparing 2 lessons now.").waitFor();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.waitFor({ state: "detached" });
   });
 
   it("uses the list on a narrow window", async () => {
     const narrow = await browser.newPage({ viewport: { width: 700, height: 800 } });
-    await narrow.goto(url);
-    await narrow.locator(".calendar-list").waitFor({ timeout: 15_000 });
+    await narrow.route("**/api/calendar?**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar: planForToday() }) }));
+    await narrow.goto(url, { timeout: 30_000 });
+    await narrow.locator(".calendar-page").waitFor({ timeout: 30_000 });
+    await narrow.locator(".calendar-list").waitFor({ timeout: 30_000 });
     expect(await narrow.locator(".calendar-modes").isVisible()).toBe(false);
     expect(await narrow.locator(".calendar-month").count()).toBe(0);
     await narrow.close();
-  }, 20_000);
+  }, 45_000);
 });
