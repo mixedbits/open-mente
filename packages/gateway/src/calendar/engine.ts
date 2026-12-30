@@ -1022,7 +1022,6 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         // with the same chosen, risk, weekly-hours and readiness rules.
         while (remainingSlot > 0) {
           const slotDate = clock.dateOf(cursorMs);
-          const slotStartLocal = clock.dayParts(cursorMs).start;
           const eligible: { unit: Unit; risk: Risk | null; chosen: boolean; behind: number; nearest: string }[] = [];
           for (const unit of activeUnits()) {
             if (attempted.has(unit) || anchoredOwners?.has(unit)) continue;
@@ -1035,7 +1034,10 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
                 if (date < chosenDay.date) continue;
                 if (date === chosenDay.date) {
                   if (slotDate !== date) continue;
-                  if (chosenDay.start && chosenDay.start !== slotStartLocal) continue;
+                  // Match only the slot the chosen start belongs to: an advanced cursor inside an earlier regular
+                  // slot must not satisfy a later chosen start (or the class gets placed once there and again in its own slot).
+                  if (chosenDay.start && chosenDay.start !== slot.start) continue;
+                  if (chosenDay.start && cursorMs !== clock.utcOf(date, slot.start).getTime()) continue;
                   isChosenSlot = true;
                 } else {
                   c.chosen = null;
@@ -1075,7 +1077,10 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
             const chosenHere = !!(c.chosen && c.chosen.date >= today && c.days.length === 0);
             if (c !== first && chosenHere) {
               if (c.chosen!.date !== localDate) break;
-              if (c.chosen!.start && c.chosen!.start !== localStart) break;
+              // Same rule as eligibility: a chosen start matches only its own slot, never a later cursor position
+              // inside an earlier regular slot.
+              if (c.chosen!.start && c.chosen!.start !== slot.start) break;
+              if (c.chosen!.start && cursorMs !== clock.utcOf(date, slot.start).getTime()) break;
             }
             if (!c.forceReady && !readyAt(c.prereqs, cursorMs)) break;
             const weeklyLeft =
@@ -1085,6 +1090,15 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
             let take = Math.min(remainingSlot, c.remaining, weeklyLeft);
             if (chosenHere && c.chosen!.date === localDate && c.chosen!.minutes != null) take = Math.min(take, c.chosen!.minutes);
             if (take <= 0) break;
+            // A chosen class already partly placed at this date/start must not be given a second entry there.
+            if (
+              c.chosen &&
+              c.chosen.date === localDate &&
+              c.chosen.start === localStart &&
+              c.days.some((d) => d.date === localDate && d.start === localStart)
+            ) {
+              break;
+            }
             c.days.push({ date: localDate, start: localStart, minutes: take });
             cursorMs += take * 60_000;
             remainingSlot -= take;
