@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, webkit, type Browser, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { addDays, todayInTimezone, weekdayOf } from "./calendarPage.ts";
@@ -10,6 +10,8 @@ import type { CalendarClassDetails, CalendarPlan, WeekPlan } from "./api.ts";
 
 // CAL2: clicking a class, homework or study time opens it; filters and modes work; a narrow window uses the list; the range is asked for.
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+// E2E_WEBKIT=1 runs the same browser tests in WebKit (Safari's engine, as in the Mac app's WKWebView).
+const WEBKIT = process.env.E2E_WEBKIT === "1";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 function planForToday(): CalendarPlan {
@@ -29,7 +31,7 @@ function planForToday(): CalendarPlan {
   };
 }
 
-describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)", () => {
+describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browser (CAL2)", () => {
   let server: ViteDevServer;
   let browser: Browser;
   let page: Page;
@@ -78,7 +80,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     server = await createServer({ root, configFile: false, plugins: [react()], logLevel: "silent", server: { port: 0, host: "127.0.0.1" } });
     await server.listen();
     const address = server.httpServer!.address() as { port: number };
-    browser = await chromium.launch({ executablePath: CHROME });
+    browser = await (WEBKIT ? webkit.launch() : chromium.launch({ executablePath: CHROME }));
     page = await browser.newPage({ viewport: { width: 1200, height: 1300 } });
     await page.route("**/api/calendar/class/**", async (route) => {
       const req = route.request();
@@ -341,6 +343,10 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
     await dialog.waitFor();
     await dialog.getByText("What this breaks").waitFor(); // a dropped class previews at once
+    // The move dialog is wide enough for its three fields and the preview list, unlike the old 560px modal.
+    const dialogBox = await dialog.boundingBox();
+    expect(dialogBox!.width).toBeGreaterThan(700);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     expect(await dialog.locator('input[type="date"]').inputValue()).toBe(nextWeek);
     expect(await dialog.getByLabel("Start time").inputValue()).toBe("17:00");
     expect(await dialog.getByLabel("Length (minutes)").inputValue()).toBe("60");
