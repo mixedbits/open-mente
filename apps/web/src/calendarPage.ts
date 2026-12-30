@@ -320,7 +320,9 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
     .filter(isTimedEntry)
     .map((entry) => {
       const startMin = Math.max(0, Math.min(24 * 60, parseClock(entry.start!)));
-      const endMin = Math.max(startMin, Math.min(24 * 60, startMin + (entry.minutes ?? 0)));
+      // A studied class can carry a huge recorded length (a session left open); draw it as at most 8 hours.
+      const displayMinutes = entry.kind === "studied" ? Math.min(entry.minutes ?? 0, STUDIED_DISPLAY_CAP_MIN) : (entry.minutes ?? 0);
+      const endMin = Math.max(startMin, Math.min(24 * 60, startMin + displayMinutes));
       return { entry, startMin, endMin };
     })
     .filter((item) => item.endMin > item.startMin)
@@ -370,14 +372,20 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
   return placed;
 }
 
+/** The most a studied block is drawn as in the week grid (its recorded minutes can be huge). */
+export const STUDIED_DISPLAY_CAP_MIN = 8 * 60;
+
 /**
  * The hours the week grid shows (CAL11): from an hour before the earliest timed entry or study time
  * to an hour after the latest end, clamped to 0–24; 8:00–20:00 when nothing has a time.
+ * A studied class longer than the display cap (a session left open) is left out, so it cannot
+ * stretch the whole grid to 24 hours; ordinary studied classes and all planned entries still count.
  */
 export function weekHourRange(entries: readonly CalendarEntry[]): { startHour: number; endHour: number } {
   let earliest = Infinity;
   let latest = -Infinity;
   for (const entry of entries) {
+    if (entry.kind === "studied" && (entry.minutes ?? 0) > STUDIED_DISPLAY_CAP_MIN) continue;
     if (!entry.start || entry.minutes === null || entry.minutes <= 0) continue;
     const start = parseClock(entry.start);
     earliest = Math.min(earliest, start);
@@ -394,18 +402,30 @@ export interface MoveTimeDefaults {
   minutes: number;
 }
 
+export interface MoveTimeOptions {
+  /** The start and length of the occurrence being dragged, when known. */
+  start?: string | null;
+  minutes?: number | null;
+}
+
 /**
- * Where a class starts and how long it lasts when moved to a day (CAL11): its chosen time or its first
- * planned day's start, else that day's first study slot, else 18:00; its chosen/day minutes, else the
+ * Where a class starts and how long it lasts when moved to a day (CAL11): its chosen time, else the
+ * target day's existing start, else the dragged occurrence's start, else its first planned day's
+ * start, else that day's first study slot, else 18:00; minutes follow the same order, then the
  * class's minutes, else 60.
  */
-export function defaultMoveTime(cls: Pick<CalendarClass, "chosen" | "days" | "minutes">, slots: readonly Slot[], date: string): MoveTimeDefaults {
+export function defaultMoveTime(
+  cls: Pick<CalendarClass, "chosen" | "days" | "minutes">,
+  slots: readonly Slot[],
+  date: string,
+  occurrence?: MoveTimeOptions,
+): MoveTimeDefaults {
   const day = cls.days.find((d) => d.date === date);
   const slot = slots
     .filter((s) => s.weekday === weekdayOf(date))
     .sort((a, b) => a.start.localeCompare(b.start))[0];
-  const start = cls.chosen?.start ?? cls.days[0]?.start ?? slot?.start ?? "18:00";
-  const minutes = cls.chosen?.minutes ?? day?.minutes ?? cls.minutes ?? 60;
+  const start = cls.chosen?.start ?? day?.start ?? occurrence?.start ?? cls.days[0]?.start ?? slot?.start ?? "18:00";
+  const minutes = cls.chosen?.minutes ?? day?.minutes ?? occurrence?.minutes ?? cls.minutes ?? 60;
   return { start, minutes };
 }
 
