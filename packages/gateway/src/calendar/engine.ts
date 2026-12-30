@@ -648,7 +648,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
         const hours = Number.isFinite(hoursRaw) && hoursRaw > 0 ? hoursRaw : DEFAULT_CLASS_HOURS;
         const baseMinutes = Math.round(hours * PRACTICE_OVERHEAD * 60);
         const already = studiedByConcept.get(concept.id) ?? 0;
-        const minutes = Math.max(baseMinutes - already, slots.length ? minSlotMinutes : 0, 1);
+        const minutes = Math.max(baseMinutes - already, 1);
         const courseDay = courseDays[concept.id];
         const wc: WorkingClass = {
           kind: "class",
@@ -824,17 +824,18 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
   const daySlotsFor = (c: WorkingClass, date: string): { start: string; minutes: number }[] => {
     const anchor = c.chosen ?? { date: c.courseDay ?? date, start: null, minutes: null };
     const regular = slots.filter((s) => s.weekday === weekdayOf(date)).sort((a, b) => a.start.localeCompare(b.start));
-    let daySlots: { start: string; minutes: number }[] = regular.map((s) => ({ start: s.start, minutes: s.minutes }));
     if (anchor.start) {
-      if (daySlots.some((s) => s.start === anchor.start)) daySlots = daySlots.filter((s) => s.start >= anchor.start!);
-      else {
-        daySlots.push({ start: anchor.start, minutes: anchor.minutes ?? Math.max(c.minutes, minSlotMinutes || 45) });
-        daySlots.sort((a, b) => a.start.localeCompare(b.start));
-        daySlots = daySlots.filter((s) => s.start >= anchor.start!);
-      }
-    } else if (!daySlots.length && c.chosen) {
+      const matching = regular.find((s) => s.start === anchor.start);
+      // The chosen time and length win on any day, even one with study times; later study times stay for spill-over.
+      return [
+        { start: anchor.start, minutes: anchor.minutes ?? matching?.minutes ?? Math.max(c.minutes, usualMinutes) },
+        ...regular.filter((s) => s.start > anchor.start!).map((s) => ({ start: s.start, minutes: s.minutes })),
+      ];
+    }
+    const daySlots: { start: string; minutes: number }[] = regular.map((s) => ({ start: s.start, minutes: s.minutes }));
+    if (!daySlots.length && c.chosen) {
       // (A chosen day with no study time always has a time; this only guards malformed input.)
-      daySlots = [{ start: "09:00", minutes: anchor.minutes ?? Math.max(c.minutes, minSlotMinutes || 45) }];
+      return [{ start: "09:00", minutes: anchor.minutes ?? Math.max(c.minutes, usualMinutes) }];
     }
     return daySlots;
   };
@@ -932,14 +933,19 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       if (!activeUnits().some((u) => u.classes[u.next]?.kind === "class")) break;
       const date = addDays(today, offset);
       const daySlots: { start: string; minutes: number }[] = slots.filter((s) => s.weekday === weekdayOf(date)).map((s) => ({ start: s.start, minutes: s.minutes }));
-      // A chosen day with no study time (or at a time not in the weekly study times) gets the time the learner chose.
+      // A chosen day with no study time (or at a time not in the weekly study times) gets the time the learner chose;
+      // a chosen time matching a study time keeps the learner's length when one was given.
       for (const unit of activeUnits()) {
         const c = unit.classes[unit.next]!;
         if (c.kind !== "class" || !c.chosen || c.chosen.date !== date || c.days.length > 0) continue;
         const start = c.chosen.start ?? (daySlots.length ? null : "09:00");
         if (!start) continue;
-        if (daySlots.some((s) => s.start === start)) continue;
-        daySlots.push({ start, minutes: c.chosen.minutes ?? Math.max(c.minutes, minSlotMinutes || 45) });
+        const existing = daySlots.find((s) => s.start === start);
+        if (existing) {
+          if (c.chosen.minutes != null) existing.minutes = c.chosen.minutes;
+          continue;
+        }
+        daySlots.push({ start, minutes: c.chosen.minutes ?? Math.max(c.minutes, usualMinutes) });
       }
       daySlots.sort((a, b) => a.start.localeCompare(b.start));
       if (!daySlots.length) continue;
@@ -1056,6 +1062,8 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     const bp = parseBlueprint(r.blueprint);
     const conceptId = bp?.focus?.conceptId ?? null;
     const c = conceptId ? allConcepts.get(conceptId) : null;
+    // A concept already proficient or mastered isn't shown as a studied class on the calendar (its time still counts above).
+    if (c && atLeastProficient(c.status)) continue;
     const local = clock.dayParts(new Date(r.started_at).getTime());
     const minutes = sessionMinutes(r.started_at, r.ended_at, bp);
     classes.push({

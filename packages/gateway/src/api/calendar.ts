@@ -260,11 +260,13 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
     }
     const today = localToday(learner.timezone);
     if (body.date < today) throw new HttpError(400, "invalid", "Choose today or a later day.");
+    const hasStart = body.start != null;
+    const hasMinutes = body.minutes != null;
+    if (hasStart !== hasMinutes) throw new HttpError(400, "invalid", "Give both a start time and a length, or neither.");
     const hasSlot = learner.slots.some((s) => s.weekday === weekdayOf(body.date));
-    if (!hasSlot && (body.start == null || body.minutes == null)) {
+    if (!hasSlot && !hasStart) {
       throw new HttpError(400, "invalid", "That day has no study time: choose a time and a length.");
     }
-    if ((body.start == null) !== (body.minutes == null)) throw new HttpError(400, "invalid", "Choose both a time and a length.");
     const day: ChosenDay = { date: body.date, start: body.start ?? null, minutes: body.minutes ?? null };
     const preview = previewCalendar(store, { chosen: storedChosen(store, learner), now }, { chosen: { [body.conceptId]: day } });
     if (preview.plan.issues.some((i) => i.kind === "chosen_refused" && i.conceptId === body.conceptId)) {
