@@ -443,20 +443,33 @@ export interface PrepareWeekCopy {
   prepareLabel: string | null;
 }
 
-/** The words in **Prepare my week** for its counts and its nothing-to-build state (BA3). */
+/** The words in **Prepare my week** for its counts, what is being made and its nothing-to-build state (BA3). */
 export function prepareWeekCopy(week: Pick<WeekPlan, "classes" | "toBuild">, options: { done?: number | null; busy?: boolean } = {}): PrepareWeekCopy {
   const count = week.classes.length;
-  const summary = `Next seven days: ${count} class${count === 1 ? "" : "es"}, ${week.toBuild} lesson${week.toBuild === 1 ? "" : "s"} to build.`;
-  if (week.toBuild === 0) {
-    const done = options.done ?? null;
-    const note =
-      count === 0
-        ? "No classes in the next seven days."
-        : done !== null && done > 0
-          ? `Preparing ${done} lesson${done === 1 ? "" : "s"} now.`
-          : "All lessons for the next seven days are ready.";
-    return { summary, note, prepareLabel: null };
-  }
-  const prepareLabel = options.busy ? "Preparing…" : week.toBuild === 1 ? "Prepare 1 lesson" : `Prepare ${week.toBuild} lessons`;
-  return { summary, note: "", prepareLabel };
+  if (count === 0) return { summary: "No classes in the next seven days.", note: "", prepareLabel: null };
+  const ready = week.classes.filter((c) => c.status?.state === "ready").length;
+  const making = week.classes.filter((c) => c.status?.state === "making").length;
+  const queued = week.classes.filter((c) => c.status?.state === "waiting" && c.status?.message === "Waiting for its turn").length;
+  const inProgress = making + queued;
+  const failed = week.classes.filter((c) => c.status?.state === "failed").length;
+  const cannot = week.classes.filter((c) => c.cannot).length;
+  const toBuild = week.toBuild;
+  const parts: string[] = [];
+  if (ready > 0) parts.push(`${ready} ready`);
+  if (inProgress > 0) parts.push(`${inProgress} being made`);
+  if (failed > 0) parts.push(`${failed} failed`);
+  const others = Math.max(0, toBuild - failed);
+  if (others > 0) parts.push(`${others} to build`);
+  if (cannot > 0) parts.push(`${cannot} can’t be made`);
+  const summary = `Next seven days: ${count} class${count === 1 ? "" : "es"}${parts.length ? ` · ${parts.join(" · ")}` : ""}.`;
+  const note =
+    inProgress > 0
+      ? `Preparing ${inProgress} lesson${inProgress === 1 ? "" : "s"} now — this window updates as they finish.`
+      : failed > 0
+        ? "Some lessons couldn’t be made; try again below."
+        : toBuild === 0
+          ? "All lessons for the next seven days are ready."
+          : "";
+  const prepareLabel = toBuild === 0 ? null : options.busy ? "Starting…" : failed === toBuild ? `Try ${toBuild} lesson${toBuild === 1 ? "" : "s"} again` : `Prepare ${toBuild} lesson${toBuild === 1 ? "" : "s"}`;
+  return { summary, note, prepareLabel };
 }

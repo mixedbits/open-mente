@@ -160,6 +160,8 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await page.route("**/api/calendar/prepare-week", async (route) => {
       if (route.request().method() === "POST") {
         preparePosts++;
+        // The lessons are now being made: the preview the dialog polls reflects that.
+        weekPreview = { ...weekPreview, toBuild: 0, classes: weekPreview.classes.map((c) => ({ ...c, toBuild: false, status: { state: "making" } })) };
         return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, queued: 2 }) });
       }
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({ preview: weekPreview, estimate: null }) });
@@ -211,6 +213,21 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await page.mouse.down();
     await page.mouse.move(startX + 4, startY + 6, { steps: 2 });
     await page.mouse.move(targetX, targetY, { steps: 12 });
+    await page.mouse.up();
+  }
+
+  /** Pointer-drag an entry button onto a day cell (month, list, or the week's all-day row / a timed column). */
+  async function dragEntryTo(source: ReturnType<Page["locator"]>, target: ReturnType<Page["locator"]>) {
+    await source.scrollIntoViewIfNeeded();
+    const a = await source.boundingBox();
+    const b = await target.boundingBox();
+    if (!a || !b) throw new Error("drag source or target is not visible");
+    const startX = a.x + a.width / 2;
+    const startY = a.y + Math.min(14, a.height / 2);
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 4, startY + 6, { steps: 2 });
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
     await page.mouse.up();
   }
 
@@ -320,7 +337,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
   it("starts a move by dragging a class onto another day, previews it with a start and length, and keeps it", async () => {
     const nextWeek = addDays(todayInTimezone("UTC"), 7); // same weekday as today, so it has a study time
     const before = previews.length;
-    await page.locator(".calendar-entry.kind-planned").first().dragTo(page.locator(`.calendar-day[data-date="${nextWeek}"]`));
+    await dragEntryTo(page.locator(".calendar-entry.kind-planned").first(), page.locator(`.calendar-day[data-date="${nextWeek}"]`));
     const dialog = page.getByRole("dialog", { name: /Move “Eigenvalues”/ });
     await dialog.waitFor();
     await dialog.getByText("What this breaks").waitFor(); // a dropped class previews at once
@@ -336,6 +353,21 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await dialog.getByRole("button", { name: "Move it here" }).click();
     await expect.poll(() => moves.length).toBeGreaterThan(0);
     expect(moves[moves.length - 1]).toEqual({ conceptId: "ca", date: nextWeek, start: "17:00", minutes: 60 });
+  });
+
+  it("does not open a move dialog when a dragged entry is released outside a day", async () => {
+    const entry = page.locator(".calendar-entry.kind-planned").first();
+    const box = await entry.boundingBox();
+    if (!box) throw new Error("entry is not visible");
+    const startX = box.x + box.width / 2;
+    const startY = box.y + Math.min(14, box.height / 2);
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 8, startY + 8, { steps: 3 });
+    await page.mouse.move(4, 4, { steps: 6 });
+    await page.mouse.up();
+    expect(await page.getByRole("dialog", { name: /Move “Eigenvalues”/ }).count()).toBe(0);
+    expect(moves).toHaveLength(0);
   });
 
   it("uses the full width of the window in month, week and list (CAL7)", async () => {
@@ -497,7 +529,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await page.locator(".calendar-week").waitFor();
     const tomorrow = weekdayOf(today) < 6 ? addDays(today, 1) : today;
     const source = page.locator('.calendar-week-allday-day .calendar-entry:has-text("Untimed")');
-    await source.dragTo(page.locator(`.calendar-week-allday-day[data-date="${tomorrow}"]`));
+    await dragEntryTo(source, page.locator(`.calendar-week-allday-day[data-date="${tomorrow}"]`));
     const dialog = page.getByRole("dialog", { name: /Move “Untimed”/ });
     await dialog.waitFor();
     expect(await dialog.getByLabel("Day").inputValue()).toBe(tomorrow);
@@ -523,7 +555,7 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await dialog.waitFor();
     await dialog.getByText("All lessons for the next seven days are ready.").waitFor();
     const text = await dialog.innerText();
-    expect(text).toContain("Next seven days: 1 class, 0 lessons to build.");
+    expect(text).toContain("Next seven days: 1 class · 1 ready.");
     expect(text).toContain("ahead of time");
     expect(text).toContain("doesn't move or reschedule any classes");
     expect(await dialog.getByRole("button", { name: /Prepare .*lessons?/ }).count()).toBe(0);
@@ -549,13 +581,16 @@ describe.runIf(existsSync(CHROME))("the Calendar page in a real browser (CAL2)",
     await dialog.waitFor();
     await dialog.getByRole("button", { name: "Prepare 2 lessons" }).waitFor();
     const text = await dialog.innerText();
-    expect(text).toContain("Next seven days: 2 classes, 2 lessons to build.");
+    expect(text).toContain("Next seven days: 2 classes · 2 to build.");
     expect(text).toContain("reading will download from course.test");
     expect(text).toContain("Fourier series");
     const before = preparePosts;
     await dialog.getByRole("button", { name: "Prepare 2 lessons" }).click();
     await expect.poll(() => preparePosts).toBe(before + 1);
-    await dialog.getByText("Preparing 2 lessons now.").waitFor();
+    await dialog.getByText("Preparing 2 lessons now — this window updates as they finish.").waitFor();
+    // The dialog keeps polling and says they are ready once they are.
+    weekPreview = { ...weekPreview, toBuild: 0, classes: weekPreview.classes.map((c) => ({ ...c, status: { state: "ready" } })) };
+    await dialog.getByText("All lessons for the next seven days are ready.").waitFor({ timeout: 5000 });
     await dialog.getByRole("button", { name: "Close" }).click();
     await dialog.waitFor({ state: "detached" });
   });

@@ -304,7 +304,8 @@ export function prepareWeekPreview(store: Store, learnerId: string, now: Date, c
     const cannot = cannotMakeAhead(store, goal, c.conceptId)?.reason;
     const readings = readingsOf(store, c.goalId, c.conceptId);
     const status = lessonStatus(store, { goalId: c.goalId, goalSlug: c.goalSlug, conceptId: c.conceptId, status: c.status }, { ...(preparer ? { preparer } : {}), config, due: true, now });
-    const done = status?.state === "ready" || status?.state === "making";
+    // Queued and waiting its turn is already being prepared: opening the dialog again must not offer to prepare it twice.
+    const done = status?.state === "ready" || status?.state === "making" || (status?.state === "waiting" && status?.message === "Waiting for its turn");
     const toBuild = !done && !cannot;
     return {
       conceptId: c.conceptId,

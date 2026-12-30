@@ -222,18 +222,28 @@ describe("week time grid and move defaults (CAL11)", () => {
   it("explains Prepare my week and offers only Close when there is nothing to build (BA3)", () => {
     expect(PREPARE_WEEK_EXPLANATION).toContain("ahead of time");
     expect(PREPARE_WEEK_EXPLANATION).toContain("doesn't move or reschedule");
-    const oneClass = [{ conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: "2026-01-05", start: "18:00", toBuild: false, readings: { waiting: false, sites: [], count: 0 } }];
-    const ready = prepareWeekCopy({ classes: oneClass, toBuild: 0 });
-    expect(ready.summary).toBe("Next seven days: 1 class, 0 lessons to build.");
+    const one = (status?: { state: "ready" | "making" | "failed" | "waiting"; message?: string }) => [{ conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: "2026-01-05", start: "18:00", toBuild: false, readings: { waiting: false, sites: [], count: 0 }, ...(status ? { status } : {}) }];
+    const ready = prepareWeekCopy({ classes: one({ state: "ready" }), toBuild: 0 });
+    expect(ready.summary).toBe("Next seven days: 1 class · 1 ready.");
     expect(ready.note).toBe("All lessons for the next seven days are ready.");
     expect(ready.prepareLabel).toBeNull();
-    expect(prepareWeekCopy({ classes: [], toBuild: 0 }).note).toBe("No classes in the next seven days.");
-    expect(prepareWeekCopy({ classes: oneClass, toBuild: 0 }, { done: 2 }).note).toBe("Preparing 2 lessons now.");
-    const three = prepareWeekCopy({ classes: oneClass, toBuild: 3 });
-    expect(three.summary).toBe("Next seven days: 1 class, 3 lessons to build.");
+    expect(prepareWeekCopy({ classes: [], toBuild: 0 }).summary).toBe("No classes in the next seven days.");
+    // Being made (or queued and waiting its turn) is not "ready": the window keeps updating until it is.
+    const making = prepareWeekCopy({ classes: one({ state: "making" }), toBuild: 0 }, { done: 2 });
+    expect(making.summary).toBe("Next seven days: 1 class · 1 being made.");
+    expect(making.note).toBe("Preparing 1 lesson now — this window updates as they finish.");
+    expect(making.prepareLabel).toBeNull();
+    const queued = prepareWeekCopy({ classes: one({ state: "waiting", message: "Waiting for its turn" }), toBuild: 0 });
+    expect(queued.note).toContain("Preparing 1 lesson now");
+    const failed = prepareWeekCopy({ classes: one({ state: "failed" }), toBuild: 1 });
+    expect(failed.summary).toBe("Next seven days: 1 class · 1 failed.");
+    expect(failed.note).toContain("try again");
+    expect(failed.prepareLabel).toBe("Try 1 lesson again");
+    const three = prepareWeekCopy({ classes: one(), toBuild: 3 });
+    expect(three.summary).toBe("Next seven days: 1 class · 3 to build.");
     expect(three.prepareLabel).toBe("Prepare 3 lessons");
-    expect(prepareWeekCopy({ classes: oneClass, toBuild: 1 }).prepareLabel).toBe("Prepare 1 lesson");
-    expect(prepareWeekCopy({ classes: oneClass, toBuild: 3 }, { busy: true }).prepareLabel).toBe("Preparing…");
+    expect(prepareWeekCopy({ classes: one(), toBuild: 1 }).prepareLabel).toBe("Prepare 1 lesson");
+    expect(prepareWeekCopy({ classes: one(), toBuild: 3 }, { busy: true }).prepareLabel).toBe("Starting…");
   });
 });
 

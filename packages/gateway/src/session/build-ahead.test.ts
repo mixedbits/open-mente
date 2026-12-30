@@ -260,4 +260,16 @@ describe("how a class's lesson stands (BA2)", () => {
     expect(whole.toBuild).toBe(false);
     expect(preview.sites).toContain("books.test");
   });
+
+  it("counts a queued lesson waiting for its turn as already being prepared (BA3)", () => {
+    const g = goal("Writing");
+    const c = concept(g.id, "Scene");
+    const row = store.enqueueLesson(g.id, c, null, false, false, { auto: true, explicit: true });
+    store.updateQueueItem(row.id, { state: "waiting" });
+    const preview = prepareWeekPreview(store, store.currentLearner()!.id, NOW, cfg({ prepareWindow: "off" }));
+    const scene = preview.classes.find((x) => x.conceptId === c)!;
+    expect(scene.status).toMatchObject({ state: "waiting", message: "Waiting for its turn" });
+    expect(scene.toBuild).toBe(false);
+    expect(preview.toBuild).toBe(0);
+  });
 });
