@@ -126,6 +126,28 @@ describe("/api/calendar (CAL1)", () => {
     expect((await send("PUT", "/api/calendar/chosen", { conceptId: a, date: slotDay, start: "19:30", minutes: 4 })).status).toBe(400);
   });
 
+  it("applies the same chosen-day validation rules to preview changes as PUT", async () => {
+    const { a } = setup();
+    const today = new Date().toISOString().slice(0, 10);
+    const slotDay = nextDay(addDays(today, 1), [1, 3, 5]);
+    const freeDay = nextDay(addDays(today, 1), [0, 2, 4, 6]);
+    const preview = (chosen: Record<string, unknown>) => post("/api/calendar/preview", { changes: { chosen } });
+    // Start and minutes go together, on a study day too.
+    expect((await preview({ [a]: { date: slotDay, start: "19:30" } })).status).toBe(400);
+    expect((await preview({ [a]: { date: slotDay, minutes: 45 } })).status).toBe(400);
+    expect((await preview({ [a]: { date: slotDay, start: "25:00", minutes: 45 } })).status).toBe(400);
+    expect((await preview({ [a]: { date: slotDay, start: "19:30", minutes: 4 } })).status).toBe(400);
+    // A day with no study time needs a start and a length.
+    expect((await preview({ [a]: { date: freeDay } })).status).toBe(400);
+    expect((await preview({ [a]: { date: freeDay, start: "10:00" } })).status).toBe(400);
+    expect((await preview({ [a]: { date: freeDay, minutes: 90 } })).status).toBe(400);
+    // Past days are refused like PUT.
+    expect((await preview({ [a]: { date: addDays(today, -1), start: "10:00", minutes: 90 } })).status).toBe(400);
+    expect((await preview({ [a]: { date: slotDay } })).status).toBe(200);
+    expect((await preview({ [a]: { date: freeDay, start: "10:00", minutes: 90 } })).status).toBe(200);
+    expect((await preview({ [a]: null })).status).toBe(200);
+  });
+
   it("refuses a strict goal's move before what the class builds on ends", async () => {
     const g = store.createGoal({ kind: "competence", statement: "Strict", weeklyHours: 1, targetLevel: "working", mode: "strict", language: "en" });
     const a = store.addConcept(g.id, { title: "A", pack: "math", masteryCriteria: "a", estHours: 4 });

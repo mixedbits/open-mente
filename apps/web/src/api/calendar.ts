@@ -146,8 +146,8 @@ export interface CalendarPreview {
 }
 
 /** The calendar between two local days (CAL1/CAL2): classes planned by code, studied classes and given dates. */
-export const getCalendar = (from: string, to: string) =>
-  call<CalendarRange>(`/api/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+export const getCalendar = (from: string, to: string, options: { studied?: "all" } = {}) =>
+  call<CalendarRange>(`/api/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${options.studied === "all" ? "&studied=all" : ""}`);
 
 /** What moving a class (or another study-time change) would move and break, before it is kept (CAL3). */
 export const previewCalendar = (from: string, to: string, changes: { chosen?: Record<string, ChosenDay | null>; hours?: Record<string, number>; slots?: { weekday: number; start: string; minutes: number }[] }) =>
