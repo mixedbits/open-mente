@@ -94,6 +94,17 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 | Sketch layout (SK3): `layout tree` draws a link that isn't part of the tree (a second parent, a cycle) straight, so it can cross a box; a link's label can lie across another link (never a box or another label); a link between shapes of two different `layout` lines is drawn straight | A crowded or not quite tree-shaped picture can be harder to read | Unscheduled |
 | Refusal handling / server-side fallbacks for Claude 5.x models | A safety decline should route to a fallback model, not just error | Unscheduled (not done in M5) |
 
+## Calendar follow-ups (2026-12-29, from use)
+
+| # | Item | Demo | Status | PR |
+|---|---|---|---|---|
+| CAL7 | **The calendar uses the full width**: the Calendar page takes all the width the window gives it, not a narrow centered column, in month, week and list; the days and entry cards grow with it. Narrow windows still use the list | Open Calendar on a wide window → the month fills the page | 📋 | |
+| CAL8 | **No "Goals shown" filter on the calendar**: it was unclear and didn't work for the learner; remove it. Each entry keeps its goal's color (and goal name where it helps) | Open Calendar → no Goals shown box; entries are still colored by goal | 📋 | |
+| CAL9 | **A class's length is the lesson's, not the study slot's**: the engine no longer raises every class to the length of the shortest study time (a lesson that was 60 minutes showed 180 when the study time was 3 hours). A class's planned minutes come from its own estimate and practice overhead; it is still scheduled into a study-time slot, but its length is no longer the slot's | A lesson estimated at 1 hour with 3-hour study times shows its own minutes, not 180 | 📋 | |
+| CAL10 | **Done concepts leave the calendar**: a concept that is proficient or mastered is no longer shown as studied classes on the calendar. Planned classes still ahead, given dates (homework, exams, deadlines) and study times stay | Finish a lesson to proficient → its class disappears from the calendar | 📋 | |
+| CAL11 | **Drag a class to a day and a time**: the week view is a time grid (hours down, seven days across); drag a planned class vertically to change its start time and horizontally to another day, snapping to a step (15 minutes), with a drop showing what else moves or breaks first. Classes that overlap in time sit side by side so each can be moved away. A chosen day carries its exact start and length on any day, including days with study times. **Move to…** offers day, start and length for the keyboard | Drag a class from 7:00 PM to 8:30 PM; drag a second onto the same hour → both show side by side and either moves away | 📋 | |
+| BA3 | **Prepare my week says what it does, and works**: the dialog explains in one line that it builds the next seven days' lessons ahead of time (so they are ready before class) and doesn't move classes. **It looked broken because** with everything already ready it offered a disabled **Prepare 0 lessons** and said nothing more; now when nothing needs building it says so plainly ("All lessons for the next seven days are ready") with **Close**, and any other reason the click seems to do nothing is fixed | Open Prepare my week with everything ready → "Next seven days: 1 class, 0 lessons to build", that all are ready, and Close (no disabled button); with lessons missing → it lists them, their cost, and **Prepare N lessons** builds them | 📋 | |
+
 ## After the MVP
 
 **Desktop and product**
