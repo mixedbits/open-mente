@@ -153,6 +153,9 @@ export function clockText(start: string | null): string {
   return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+/** "5 PM", or "5:30 PM" when it isn't on the hour: for the calendar's narrow columns. */
+export const clockShort = (start: string): string => clockText(start).replace(/:00(?=\s?[AP]M)/i, "");
+
 /** "1 h" or "45 min" for a class's length. */
 export function lengthText(minutes: number): string {
   if (!minutes) return "";

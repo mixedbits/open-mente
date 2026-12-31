@@ -275,19 +275,16 @@ export class LessonQueue {
    * the five. The goal keeps its current lesson; the built lesson waits on the shelf. Null when a lesson for the
    * concept is there already, or the learner already asked for it.
    */
-  addAhead(goalId: string, conceptId: string, aheadRebuilt = false, explicit = false): QueueRow | null {
+  addAhead(goalId: string, conceptId: string, aheadRebuilt = false): QueueRow | null {
     this.#store.tidyLessonQueue();
     const any = this.#store.lessonQueue().find((q) => q.kind === "lesson" && q.goalId === goalId && q.conceptId === conceptId);
-    if (any) {
-      if (explicit && any.auto) this.#store.setQueueItemExplicit(any.id, true);
-      return any;
-    }
+    if (any) return any;
     const current = this.#store.currentSession(goalId);
     const bp = current?.blueprint as Blueprint | undefined;
     if (current && (current.status === "active" || current.status === "ready") && bp?.focus?.conceptId === conceptId && this.#preparer.isFresh(current)) return null;
     const shelf = this.#store.shelvedSession(goalId, conceptId, null);
     if (shelf && (shelf.status === "active" || shelf.status === "ready")) return null;
-    const row = this.#store.enqueueLesson(goalId, conceptId, null, false, false, { auto: true, aheadRebuilt, explicit });
+    const row = this.#store.enqueueLesson(goalId, conceptId, null, false, false, { auto: true, aheadRebuilt });
     this.#kick();
     return this.#store.queueItem(row.id);
   }
@@ -779,9 +776,8 @@ export class LessonQueue {
     const conceptId = item.conceptId!;
     const store = this.#store;
     const gone = () => this.#gone(item.id);
-    // The planner's lesson starts only while building ahead is allowed (BA1: monthly budget not reached); one the
-    // learner explicitly asked for with Prepare my week (BA2) builds whatever the window and budget.
-    if (item.auto && !item.explicit) {
+    // The planner's lesson starts only while building ahead is allowed (BA1: monthly budget not reached).
+    if (item.auto) {
       let allowed = false;
       try {
         allowed = await this.#allowedAhead();

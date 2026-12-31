@@ -43,7 +43,7 @@ function positionAtTheEnd(ctx: StoreContext): number {
   return last + 1;
 }
 
-export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null, atFront: boolean, rebuild: boolean, opts: { auto?: boolean; aheadRebuilt?: boolean; explicit?: boolean } = {}): QueueRow {
+export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: string, context: string | null, atFront: boolean, rebuild: boolean, opts: { auto?: boolean; aheadRebuilt?: boolean } = {}): QueueRow {
   const id = randomUUID();
   // A learner's lesson goes after other learner lessons, ahead of planner items (BA1); a planner item goes at the end.
   let position: number;
@@ -58,7 +58,7 @@ export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: stri
     }
   }
   ctx.db.run(
-    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at, rebuild, auto, ahead_rebuilt, explicit) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?)",
+    "INSERT INTO lesson_queue (id, goal_id, concept_id, context, position, state, created_at, rebuild, auto, ahead_rebuilt) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?)",
     id,
     goalId,
     conceptId,
@@ -68,7 +68,6 @@ export function enqueueLesson(ctx: StoreContext, goalId: string, conceptId: stri
     rebuild ? 1 : 0,
     opts.auto ? 1 : 0,
     opts.aheadRebuilt ? 1 : 0,
-    opts.explicit ? 1 : 0,
   );
   orderWaitingManualFirst(ctx);
   return ctx.store.queueItem(id);
@@ -171,10 +170,6 @@ export function setQueueItemPrompt(ctx: StoreContext, id: string, prompt: Chosen
 export function setQueueItemAuto(ctx: StoreContext, id: string, auto: boolean): void {
   ctx.db.run("UPDATE lesson_queue SET auto = ? WHERE id = ?", auto ? 1 : 0, id);
   orderWaitingManualFirst(ctx);
-}
-
-export function setQueueItemExplicit(ctx: StoreContext, id: string, explicit: boolean): void {
-  ctx.db.run("UPDATE lesson_queue SET explicit = ? WHERE id = ?", explicit ? 1 : 0, id);
 }
 
 /** Keep every waiting lesson the learner asked for ahead of the planner's waiting lessons, each group in its order. */

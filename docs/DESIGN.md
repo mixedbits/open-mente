@@ -263,6 +263,7 @@ doing effortful work (retrieval, problems — not rereading), accepting tests, h
 | D214 | 2026-12-29 | Another lesson is asked for in the lesson again, and a row's menu is short (RM1; changes D125 and LL1) | Asked for: the menu on a concept's row "is too long now and i like the previous re-build lesson flow, bring it back and improve the ux and reduce the options here". **The menu.** A concept with no lesson had six choices, three of them the same build at another length. It has three: **Build with options…**, **Practice** and **Break down or link…**. Marking a concept as the same as one in another goal (D93) is a link in the break-down panel, since both answer "this isn't a few lessons of its own". **One form** (`BuildLessonForm`) asks for a first lesson, a refresher and one built again: the focus, the length and, built again, the prompt (PX3). **In the lesson.** **New lesson…** is back at the foot of the lesson's tools, and **Make a different lesson…** beside **Start**, as before D125. They open that form in a dialog, so the place in the lesson is kept. What was wrong with the earlier flow was that the lesson was thrown away at once and nothing could be studied until the new one was written; now it is D125's rebuild through the queue, and the lesson stays until the new one is started. A line over the lesson says how far the new one is, then offers it, or **Try again**. While one is on its way the page doesn't offer another; one that failed says why, and can be tried again, removed or asked for another way. Where the lesson on the page is itself a rebuilt one, not started, the queue replaces it at once, so the page waits for the next. **Turned down:** leaving the page for the concept's row to ask (what D125 did; it is where nobody looked), and putting the length in the menu |
 | D215 | 2026-12-29 | The calendar from use: full width, no goal filter, lessons' own lengths, done concepts gone, drag by day and time (CAL7–CAL11, BA3) | Asked for after dogfooding: the Calendar page was narrow, "Goals shown" was unclear and didn't work, **Prepare my week** didn't seem to do anything, classes showed 180 minutes instead of the lesson's 60, proficient or mastered concepts stayed on the calendar, and classes should be dragged to a day and a time, especially when they overlap. **Width and filter (CAL7, CAL8).** The calendar's page wrapper no longer takes the 760px reading column; month, week and list use the window's width. The goal checkbox filter is removed; goal colors and names stay on the entries. **Lengths (CAL9).** The engine no longer raises a class to the shortest study time (`minSlotMinutes`); its minutes are its own estimate with practice overhead (at least 1). Leftover time in a study slot is offered to the next eligible class or goal, so short classes from different goals share one slot instead of each taking a whole one. **Done concepts (CAL10).** `calendarInRange` leaves out studied classes whose concept is proficient or mastered; `planCalendar` still returns them (marked `hideOnCalendar`), and the calendar route includes them only with `?studied=all`, which Home asks for so Today's banner keeps the class finished today. **Time grid and dragging (CAL11).** The week view is an hour grid: hours in a gutter, seven day columns, all-day entries (homework, exams, deadlines, untimed classes) on top, study times as subtle buttons that still open study-time settings behind the classes. Timed entries that overlap sit side by side (greedy interval columns per cluster); a long studied session is capped at 8 hours for layout and doesn't stretch the visible hours. A planned class is dragged with pointer events (mouse and touch): vertical changes its start in 15-minute steps, horizontal changes the day; the drop target is highlighted and a ghost shows the title and time; days before today clamp to today. Dropping opens **Move to…**'s dialog prefilled with that day, start and length and previews what else moves or breaks; the class is kept only on **Move it here**. HTML5 drag in month/list and onto the week's all-day row still works. **Move to…** always shows Day, Start time and Length, and defaults for a day to the class's chosen time, else that day's existing class time or first study time, else the dragged occurrence's time, else the class's first day, else 18:00 (lengths likewise, ending with the class's minutes and 60). **Chosen times (CAL11 engine).** A chosen day carries its exact start and minutes on any day, including days with study times: the chosen slot's minutes win, and later regular slots after the chosen block ends are kept for spill-over. The same rules are validated on `/api/calendar/preview` as on PUT `/api/calendar/chosen` (start and minutes together or neither; both required on a day with no study time). A strict goal's chosen time is injected for any class chosen that day, not only the goal's next class, so a valid time after an earlier class is kept. **Prepare my week (BA3, BA4).** The dialog says it builds the lessons for the classes in the next seven days ahead of time and doesn't move classes; with nothing to build it says all lessons for the next seven days are ready and offers Close, rather than a disabled **Prepare 0 lessons** button. While lessons are being made it keeps polling: counts show ready, being made and failed; a queued lesson waiting its turn counts as being made (not ready, and not offered to prepare again); the list updates until each is ready or failed, and a failed lesson says so with **Try again**. **Every-view dragging (CAL12, CAL13).** Month, list and the week's all-day row drag by pointer events (mouse and touch) rather than HTML5 drag, which WebKit does not start on buttons: a small ghost follows the pointer, the target day highlights, and the drop opens the move dialog; the Week's timed blocks still drag by day and time with pointer events. Drags track `pointermove`/`pointerup` on the window rather than calling `setPointerCapture`, because WKWebView (the Mac app) can drop `pointerup` or fire `lostpointercapture` mid-drag on a captured button, which made dragging silently do nothing; leaving a day cell clears the target and cancels. The Move, class and Prepare my week dialogs use wider modals (880, 820 and 760px, capped to the window) with wrapping text and a scrolling "Other classes that would move" list instead of the 560px default; the calendar browser suite can run in WebKit with `E2E_WEBKIT=1`. | Open Calendar wide: month fills the page, no Goals shown; a 1-hour lesson in a 3-hour study time shows its own minutes and two short classes share the slot; a proficient concept's class is gone from the calendar while Today still shows today's finished class; in Week drag a class to another day and 8:30 PM and drop another on the same hour → both side by side, each draggable; with everything ready, **Prepare my week** says so and offers Close | [#793](https://github.com/mixedbits/open-mente/pull/793) |
 | D216 | 2026-12-30 | Study time and course load are one thing (CAL14) | Asked for after use: adding study time changed no course, and nothing on the calendar changed a course's hours. A course's hours a week were set once, when it was made, and the engine gives a course no more than its hours, so added time stayed free. Now one dialog holds both: the courses share all the study time, in proportion to the hours they have; a course given hours of its own keeps them and the others share the rest; one can be paused. When each course would be done is shown before anything is kept. The hours are still stored per course (the roadmap's time fit and the planner read them), so nothing is worked out twice. A length of study time is typed in minutes, not picked from a list | Add a 2-hour study time: every course goes up and says how much sooner it is done; pause one: the others take its hours | [#802](https://github.com/mixedbits/open-mente/pull/802) |
+| D217 | 2026-12-30 | The calendar shows only what is relevant, and Prepare my week is gone (CAL15; changes D211, D212 and D215) | Asked for after use: "the page shows too much info", and preparing the week "is not useful". Every entry carried its kind, course, length and how its lesson stood, so nothing stood out. Now an entry is a time and a title, and only what the learner has to act on is said. Building ahead by itself (BA1) stays. |
 
 
 
@@ -2731,7 +2732,7 @@ requested passage takes priority.
 
 **Not in this:** automatically saving the last place, several bookmarks, the phone.
 
-## 13o. The calendar (CAL1–CAL14; D211, D213, D215, D216)
+## 13o. The calendar (CAL1–CAL15; D211, D213, D215–D217)
 
 **Why.** Asked for: a calendar with all the classes on it, each with a date, so a learner can see what
 their schedule looks like, and change it: move a class, and adjust what a lesson is to teach to the time it has.
@@ -2781,7 +2782,7 @@ How a class gets its date:
 4. Planning runs forward from today, and never changes a roadmap's order to meet a date. A class still planned after an
    exam or due date that covers it, or after its goal's deadline, is flagged. When the goals ask for more hours than the study
    times hold, the dates run later and the calendar says so. Nothing is dropped or squeezed in.
-5. A big topic with no roadmap yet is shown after its prerequisites as "to be planned", with no study times. Maintenance
+5. A big topic with no roadmap yet comes after its prerequisites as "to be planned", with no study times and no day. Maintenance
    goals and finished roadmaps refresh what was practiced longest ago: their refreshers have no dates and take no study
    time in the plan.
 
@@ -2790,14 +2791,24 @@ a new course moves the rest by itself. Planned dates look planned ("planned for"
 study times, the calendar has only the dates given and links to where study times are set. A roadmap not yet
 approved has no classes.
 
-**The page (CAL2; CAL7, CAL8, CAL11).** **Calendar** in the sidebar: a month, a week or a list, starting on today, taking
-the full width the window gives the page. Each entry has its goal's color, and the kinds of entry differ by icon and
-label too. The list is the one for narrow windows and screen readers. The week is an hour grid: hours down a gutter,
-seven day columns, untimed entries (homework, exams, deadlines, untimed classes) in an all-day row on top, study times
-as subtle background buttons, and timed entries placed by start and length; entries that overlap sit side by side in
-columns. Studied classes of a concept that is proficient or mastered are left off the calendar (CAL10); Home's Today
-banner still shows today's finished class. A click opens the class, the homework or the goal. Planned classes can run
-on for months, so the API takes a range of days.
+**The page (CAL2; CAL7, CAL8, CAL11, CAL15).** **Calendar** in the sidebar: a week, a month or a list, starting on
+today, taking the full width the window gives the page. It opens on the week at first, then on the view used last. The
+list is the one for narrow windows and screen readers.
+
+- **An entry is a time and a title**, in its course's color. The course's name is there where there is room (the list, a tall
+  block) and in the tooltip. A class still ahead has no icon or label; what is studied, homework, exams and deadlines have an icon.
+- **More only when the learner has to do something:** a class late for an exam or due date, locked on its day, its
+  lesson failed, or its readings not downloaded. Lessons that are ready or being made say nothing.
+- **What can be done is in its menu**, which shows on the entry the pointer or the keyboard is on (always, on a touch
+  screen): **Move to…**, **Plan it for me**, **Try the lesson again**, **Download readings**.
+- **The week** is an hour grid: seven day columns, untimed entries in an all-day row on top, study times as
+  shading behind, and entries that overlap side by side.
+- **The month** shows four entries a day, the untimed ones (exams, homework) first, and "+3 more", which opens that week.
+- Chosen days that passed are told in one notice for all of them. A big topic with no roadmap yet has no day, so it isn't on the page.
+
+Studied classes of a concept that is proficient or mastered are left off (CAL10); Home's Today banner still shows
+today's finished class. A click opens the class, the homework or the goal. Planned classes can run on for months, so
+the API takes a range of days.
 
 **Study time and course load (CAL14; D216).** **Study time and courses**, on the calendar and wherever study times were
 edited, opens one dialog over the page. On top, the study times: a day, a start and any length from 5 minutes to 12
@@ -2930,12 +2941,9 @@ Writing one takes a minute or two, so the gain is in finding a failed build earl
 - **The computer has to be on.** Nothing is built while it sleeps; the planner catches up when the app runs again, the soonest
   class first. A class whose lesson isn't ready is built on **Start**, as now.
 
-**On the calendar (BA2; BA3).** Each class says how its lesson stands: Ready, Being made, Failed (with **Try again**), Waiting (and on what), or
-nothing when it isn't due to be made yet. **Prepare my week** builds the next seven days' lessons at once, whatever the window is.
-The dialog says what it does (builds those lessons ahead of time; doesn't move classes). It first lists them, with those
-that can't be made and why, the sites readings come from, and the cost; that click is the request that downloads the
-readings, with the app open. When nothing needs building it says all lessons for the next seven days are ready and offers
-Close, not a disabled **Prepare 0 lessons** button.
+**On the calendar (BA2; CAL15).** A class says something about its lesson only when the learner has to act: it failed (with **Try
+the lesson again** in its menu) or its readings aren't downloaded (with **Download readings**). There is no button to
+build a week at once: **Prepare my week** (BA2) was removed (D217); the window above, set to a week, does it without being asked.
 
 **Not in this:** practice made ahead, providers' cheaper batch prices, waking the computer.
 

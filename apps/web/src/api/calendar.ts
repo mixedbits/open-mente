@@ -230,37 +230,6 @@ export const applyCalendarClass = (conceptId: string, input: ClassFitApply) =>
 export const undoCalendarClass = (conceptId: string) =>
   send<{ ok: true; lines: string[]; removedAdded: boolean; keptAdded: boolean }>("POST", `/api/calendar/class/${encodeURIComponent(conceptId)}/undo`, {});
 
-/** **Prepare my week** (BA2): the next seven days' classes, what can't be made and why, reading sites and cost. */
-export interface WeekClass {
-  conceptId: string;
-  goalId: string;
-  goalSlug: string;
-  goalStatement: string;
-  title: string;
-  date: string;
-  start: string | null;
-  status?: LessonStatus;
-  toBuild: boolean;
-  cannot?: string;
-  readings: { waiting: boolean; sites: string[]; count: number };
-}
-
-export interface WeekPlan {
-  from: string;
-  to: string;
-  classes: WeekClass[];
-  toBuild: number;
-  readings: number;
-  sites: string[];
-}
-
-export const getPrepareWeek = () =>
-  call<{ preview: WeekPlan; estimate: Estimate | null }>("/api/calendar/prepare-week");
-
-/** Build the next seven days' lessons (BA2), after the page has downloaded their readings. */
-export const prepareMyWeek = () =>
-  send<{ ok: true; queued: number }>("POST", "/api/calendar/prepare-week", {});
-
 /** Have the build planner catch up now (BA1), after readings were downloaded or a class changed. */
 export const tickAhead = () => send<{ ok: true; queued: number }>("POST", "/api/calendar/ahead", {});
 

@@ -1482,17 +1482,6 @@ describe("lessons the planner builds ahead (BA1)", () => {
     expect(other.view().items.map((i) => i.conceptId)).toEqual([extra]);
   });
 
-  it("builds an explicit Prepare my week lesson even when the planner isn't allowed", async () => {
-    queue.hold(true);
-    let allowed = false;
-    const other = new LessonQueue(store, preparer, { ...queueOpts(), allowedAhead: () => allowed });
-    others.push(other);
-    const row = other.addAhead(goalId, concept.Respiration!, false, true);
-    await until(() => store.queueItem(row!.id).state === "ready");
-    expect(store.queueItem(row!.id).state).toBe("ready");
-    expect(allowed).toBe(false);
-  });
-
   it("counts an attempt when a planner lesson fails before writing it", async () => {
     queue.hold(true);
     store.db.run("UPDATE concepts SET big = 1 WHERE id = ?", concept.Photosynthesis!);

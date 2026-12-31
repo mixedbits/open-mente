@@ -51,15 +51,8 @@ describe("the build-ahead calendar routes (BA1, BA2)", () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it("lists the next seven days and prepares them, then shows each class's lesson status", async () => {
-    const preview = (await (await send("GET", "/api/calendar/prepare-week")).json()) as { preview: { classes: { title: string; toBuild: boolean }[]; toBuild: number } };
-    expect(preview.preview.classes.map((c) => c.title)).toEqual(["Stars"]);
-    expect(preview.preview.toBuild).toBe(1);
-
-    const prepared = (await (await send("POST", "/api/calendar/prepare-week", {})).json()) as { ok: true; queued: number };
-    expect(prepared.queued).toBe(1);
-    expect(store.lessonQueue().filter((q) => q.auto && q.conceptTitle === "Stars")).toHaveLength(1);
-
+  it("shows a class's lesson status once the planner has it (BA2)", async () => {
+    store.enqueueLesson(store.listGoals()[0]!.id, store.concepts(store.listGoals()[0]!.id)[0]!.id, null, false, false, { auto: true });
     const cal = (await (await send("GET", "/api/calendar?from=2026-12-14&to=2026-12-20")).json()) as { calendar: { classes: { conceptId: string | null; lesson?: { state: string; itemId?: string } }[] } };
     const cls = cal.calendar.classes.find((c) => c.lesson) ?? cal.calendar.classes[0]!;
     expect(cls.lesson?.state).toBe("waiting");

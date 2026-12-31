@@ -124,19 +124,13 @@ export class BuildPlanner {
     const config = await this.#config();
     const days = windowDays(prepareWindowOf(config));
     if (days <= 0) return [];
-    return this.#run(config, days, false, null);
+    return this.#run(config, days);
   }
 
-  /** **Prepare my week** (BA2): the next seven days' lessons at once, whatever the window is. */
-  async prepareWeek(learnerId: string | null = null): Promise<QueueRow[]> {
-    const config = await this.#config();
-    return this.#run(config, 7, true, learnerId);
-  }
-
-  async #run(config: Config, days: number, force: boolean, onlyLearner: string | null): Promise<QueueRow[]> {
+  async #run(config: Config, days: number): Promise<QueueRow[]> {
     const { store, queue } = this.#deps;
     const now = this.#now();
-    const learners = onlyLearner ? [store.getLearner(onlyLearner)] : store.listLearners();
+    const learners = store.listLearners();
     // Every learner's classes together, soonest first.
     const classes = learners
       .flatMap((l) => classesAhead(store, l.id, now, days))
@@ -145,7 +139,7 @@ export class BuildPlanner {
     const todayByLearner = new Map(learners.map((l) => [l.id, localDateOf(l, now)]));
     const queued: QueueRow[] = [];
     for (const cls of classes) {
-      if (!force && !(await this.#allowed(config, now))) break;
+      if (!(await this.#allowed(config, now))) break;
       const goal = store.getGoal(cls.goalId);
       if (cannotMakeAhead(store, goal, cls.conceptId)) continue;
       if (readingsOf(store, cls.goalId, cls.conceptId).waiting) continue;
@@ -164,20 +158,18 @@ export class BuildPlanner {
         if (item.auto && (live || (shelf && !stale(shelf)))) {
           // A ready or under-way lesson is there already: a failed planner item for it is obsolete and not retried.
           if (item.state === "failed") queue.remove(item.id);
-          else if (force && item.state !== "ready") store.setQueueItemExplicit(item.id, true);
           continue;
         }
         if (item.auto && shelf && stale(shelf) && item.state !== "building") {
           // A lesson built ahead that went stale is made again at most once, near its day (BA1).
           queue.remove(item.id);
           store.updateSession(shelf.id, { status: "discarded" });
-          const made = queue.addAhead(cls.goalId, cls.conceptId, true, force);
+          const made = queue.addAhead(cls.goalId, cls.conceptId, true);
           if (made) queued.push(made);
           continue;
         }
-        if (force && item.auto && item.state !== "building" && !item.explicit) store.setQueueItemExplicit(item.id, true);
-        // A failed planner build is tried again after an hour, up to three times (BA1); Prepare my week tries now.
-        if (item.state === "failed" && (force || (item.auto && item.attempts < 3 && item.endedAt && now.getTime() - new Date(item.endedAt).getTime() >= 3600_000))) {
+        // A failed planner build is tried again after an hour, up to three times (BA1).
+        if (item.state === "failed" && item.auto && item.attempts < 3 && item.endedAt && now.getTime() - new Date(item.endedAt).getTime() >= 3600_000) {
           queued.push(queue.retry(item.id));
         }
         continue;
@@ -189,13 +181,13 @@ export class BuildPlanner {
           const auto = store.lessonQueue().find((q) => q.kind === "lesson" && q.auto && q.sessionId === shelf.id);
           if (auto) queue.remove(auto.id);
           else store.updateSession(shelf.id, { status: "discarded" });
-          const made = queue.addAhead(cls.goalId, cls.conceptId, true, force);
+          const made = queue.addAhead(cls.goalId, cls.conceptId, true);
           if (made) queued.push(made);
         }
         continue;
       }
 
-      const made = queue.addAhead(cls.goalId, cls.conceptId, false, force);
+      const made = queue.addAhead(cls.goalId, cls.conceptId);
       if (made) queued.push(made);
     }
     return queued;
@@ -221,7 +213,7 @@ export function lessonStatus(store: Store, cls: { goalId: string; goalSlug: stri
       const readings = readingsOf(store, cls.goalId, cls.conceptId);
       if (readings.waiting) return { state: "waiting", message: "Readings not downloaded", itemId: item.id, readings: { count: readings.count, sites: readings.sites } };
       if (cannotMakeAhead(store, goal, cls.conceptId)) return { state: "waiting", message: cannotMakeAhead(store, goal, cls.conceptId)!.reason, itemId: item.id };
-      if (item.auto && !item.explicit && opts.budgetReached) return { state: "waiting", message: "Monthly budget reached", itemId: item.id };
+      if (item.auto && opts.budgetReached) return { state: "waiting", message: "Monthly budget reached", itemId: item.id };
       return { state: "waiting", message: "Waiting for its turn", itemId: item.id };
     }
     if (item.state === "ready") {
@@ -263,71 +255,4 @@ export function dueClasses(store: Store, learnerId: string, now: Date, config: C
     if (c.status === "planned" && c.conceptId && c.days[0] && c.days[0].date >= today && c.days[0].date <= end) out.add(`${c.goalId}:${c.conceptId}`);
   }
   return out;
-}
-
-/** One class in **Prepare my week**'s list (BA2). */
-export interface WeekClass {
-  conceptId: string;
-  goalId: string;
-  goalSlug: string;
-  goalStatement: string;
-  title: string;
-  date: string;
-  start: string | null;
-  /** Its lesson as it stands now; absent when not begun and can't be made. */
-  status?: LessonStatus;
-  /** Whether this click would build it (it has no lesson that is ready or being made, and isn't blocked). */
-  toBuild: boolean;
-  /** Why it can't be built, or is made by hand. */
-  cannot?: string;
-  readings: ClassReadings;
-}
-
-export interface WeekPlan {
-  from: string;
-  to: string;
-  classes: WeekClass[];
-  /** How many lessons this click would build. */
-  toBuild: number;
-  /** How many readings wait to be downloaded for them, and the sites they come from. */
-  readings: number;
-  sites: string[];
-}
-
-/** **Prepare my week**'s list (BA2): the next seven days' classes, what can't be made and why, what readings wait. */
-export function prepareWeekPreview(store: Store, learnerId: string, now: Date, config: Config, preparer?: SessionPreparer): WeekPlan {
-  const learner = store.getLearner(learnerId);
-  const from = localDateOf(learner, now);
-  const to = addLocalDays(from, 6);
-  const classes: WeekClass[] = classesAhead(store, learnerId, now, 7).map((c) => {
-    const goal = store.getGoal(c.goalId);
-    const cannot = cannotMakeAhead(store, goal, c.conceptId)?.reason;
-    const readings = readingsOf(store, c.goalId, c.conceptId);
-    const status = lessonStatus(store, { goalId: c.goalId, goalSlug: c.goalSlug, conceptId: c.conceptId, status: c.status }, { ...(preparer ? { preparer } : {}), config, due: true, now });
-    // Queued and waiting its turn is already being prepared: opening the dialog again must not offer to prepare it twice.
-    const done = status?.state === "ready" || status?.state === "making" || (status?.state === "waiting" && status?.message === "Waiting for its turn");
-    const toBuild = !done && !cannot;
-    return {
-      conceptId: c.conceptId,
-      goalId: c.goalId,
-      goalSlug: c.goalSlug,
-      goalStatement: c.goalStatement,
-      title: c.title,
-      date: c.date,
-      start: c.start,
-      ...(status ? { status } : {}),
-      toBuild,
-      ...(cannot ? { cannot } : {}),
-      readings,
-    };
-  });
-  const building = classes.filter((c) => c.toBuild);
-  return {
-    from,
-    to,
-    classes,
-    toBuild: building.length,
-    readings: building.reduce((n, c) => n + c.readings.count, 0),
-    sites: [...new Set(building.flatMap((c) => c.readings.sites))].sort(),
-  };
 }
