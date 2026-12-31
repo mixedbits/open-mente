@@ -73,36 +73,15 @@ function connectScreen(app: AppState, actions: AppActions) {
 }
 
 function profileScreen(app: AppState, actions: AppActions) {
-  const { profile, setProfile, goal, setView, profileBack, setProfileBack, setGoals, setLearners } = app;
-  const backTo = profileBack === "calendar" || profileBack === "home" ? profileBack : null;
+  const { profile, setProfile, goal, setView, setStudyPlanOpen } = app;
   return (
     <ProfileForm
       initial={profile}
       onSaved={(p) => {
         setProfile(p);
-        if (backTo) {
-          setProfileBack(null);
-          void Promise.all([api.listGoals(), api.listLearners()])
-            .then(([gs, ws]) => {
-              setGoals(gs);
-              setLearners(ws);
-            })
-            .catch(() => {});
-          setView(backTo);
-          return;
-        }
         void actions.load(goal?.goal.slug);
       }}
-      {...(backTo
-        ? {
-            onCancel: () => {
-              setProfileBack(null);
-              setView(backTo);
-            },
-          }
-        : onboarded(app)
-          ? { onCancel: () => setView(pageBehind(app)) }
-          : {})}
+      {...(onboarded(app) ? { onCancel: () => setView(pageBehind(app)), onEditStudyTimes: () => setStudyPlanOpen(true) } : {})}
     />
   );
 }
@@ -136,7 +115,7 @@ function standingScreen(app: AppState, actions: AppActions) {
 }
 
 function homeScreen(app: AppState, actions: AppActions) {
-  const { learners, goals, profile, setView, setGoals, setProfileBack } = app;
+  const { learners, goals, profile, setView, setGoals, setStudyPlanOpen } = app;
   return (
     <Home
       key={learners.find((l) => l.current)?.id ?? ""}
@@ -145,10 +124,7 @@ function homeScreen(app: AppState, actions: AppActions) {
       hasStudyTimes={(profile?.slots.length ?? 0) > 0}
       onOpenGoal={(slug) => void actions.openGoal(slug)}
       onStartLesson={(slug, concept) => void actions.startSession(slug, concept, null)}
-      onEditStudyTimes={() => {
-        setProfileBack("home");
-        setView("profile");
-      }}
+      onEditStudyTimes={() => setStudyPlanOpen(true)}
       onNewGoal={() => setView("goal-new")}
       onGoalStarted={() => void api.listGoals().then(setGoals).catch(() => {})}
     />
@@ -156,7 +132,7 @@ function homeScreen(app: AppState, actions: AppActions) {
 }
 
 function calendarScreen(app: AppState, actions: AppActions) {
-  const { learners, profile, goals, setView, setProfileBack } = app;
+  const { learners, profile, goals, setStudyPlanOpen } = app;
   return (
     <Calendar
       key={learners.find((l) => l.current)?.id ?? ""}
@@ -164,10 +140,7 @@ function calendarScreen(app: AppState, actions: AppActions) {
       slots={profile?.slots ?? []}
       timezone={profile?.timezone ?? "UTC"}
       onOpenGoal={(slug, target) => void actions.openGoal(slug, target)}
-      onEditStudyTimes={() => {
-        setProfileBack("calendar");
-        setView("profile");
-      }}
+      onEditStudyTimes={() => setStudyPlanOpen(true)}
     />
   );
 }

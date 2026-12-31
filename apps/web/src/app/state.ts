@@ -44,9 +44,9 @@ export function useOpenPageState() {
   const [showNote, setShowNote] = useState<{ noteId: number; sessionId: string; seq: number } | null>(null);
   /** What a page asked the goal page behind it to show (CAL2): a class's concept, or one homework assignment. */
   const [openTarget, setOpenTarget] = useState<{ slug: string; conceptId?: string | null; assignmentId?: number | null } | null>(null);
-  /** Where the profile page returns when done (the calendar, when study times were opened from it). */
-  const [profileBack, setProfileBack] = useState<View | null>(null);
-  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, reopened, setReopened, pastLesson, setPastLesson, showNote, setShowNote, openTarget, setOpenTarget, profileBack, setProfileBack };
+  /** Study times and the courses that share them (CAL14), open over the page. */
+  const [studyPlanOpen, setStudyPlanOpen] = useState(false);
+  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, reopened, setReopened, pastLesson, setPastLesson, showNote, setShowNote, openTarget, setOpenTarget, studyPlanOpen, setStudyPlanOpen };
 }
 
 /** Pages with their own state in the app: the budget, the assessment or standing exam being taken, and why a lesson couldn't be queued. */

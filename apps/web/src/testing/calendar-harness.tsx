@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
 import { Calendar } from "../Calendar.tsx";
+import { StudyPlanDialog } from "../StudyPlanDialog.tsx";
 import type { CalendarPlan, Goal } from "../api.ts";
 import { addDays, todayInTimezone, weekdayOf } from "../calendarPage.ts";
 
@@ -65,12 +67,15 @@ const plan: CalendarPlan = {
 
 (window as unknown as { __calendarPlan: CalendarPlan }).__calendarPlan = plan;
 
-createRoot(document.getElementById("root")!).render(
+function Harness() {
+  const [slots, setSlots] = useState([{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]);
+  const [planOpen, setPlanOpen] = useState(location.search === "?plan");
+  return (
   <main className="main">
     <div className="page">
       <Calendar
         goals={goals}
-        slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
+        slots={slots}
         timezone={timezone}
         initialPlan={plan}
         onOpenGoal={(slug, target) => {
@@ -78,8 +83,22 @@ createRoot(document.getElementById("root")!).render(
         }}
         onEditStudyTimes={() => {
           (window as unknown as { __calendarStudy?: boolean }).__calendarStudy = true;
+          setPlanOpen(true);
         }}
       />
+      {planOpen && (
+        <StudyPlanDialog
+          goals={goals}
+          onClose={() => setPlanOpen(false)}
+          onSaved={(next) => {
+            setSlots(next);
+            setPlanOpen(false);
+          }}
+        />
+      )}
     </div>
-  </main>,
-);
+  </main>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<Harness />);

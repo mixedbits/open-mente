@@ -168,6 +168,27 @@ describe("the scheduling engine (CAL1)", () => {
     expect(plan.issues.some((i) => i.kind === "late_class")).toBe(true);
   });
 
+  it("fills the study time when the courses' hours add up to it (CAL14)", () => {
+    // Two courses at 2.5 h share five 1-hour study times: the third hour of each is a half hour, not left free.
+    profile([1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "18:00", minutes: 60 })));
+    for (const name of ["Algebra", "Biology"]) {
+      const g = goal(name, { weeklyHours: 2.5 });
+      concept(g.id, `${name} 1`, 40);
+    }
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") });
+    const week = plan.classes.map((c) => c.days.filter((d) => d.date <= "2026-01-10").reduce((sum, d) => sum + d.minutes, 0));
+    expect(week).toEqual([150, 150]);
+  });
+
+  it("pauses a course with its sub-goals when tried at 0 hours (CAL14)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const g = goal("Algebra");
+    concept(g.id, "Sets", 1);
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), changes: { courses: { [g.id]: 0 } } });
+    expect(plan.classes).toEqual([]);
+    expect(planCalendar(store, { now: new Date("2026-01-05T12:00:00Z") }).classes).toHaveLength(1);
+  });
+
   it("keeps a goal with no date at risk to its weekly hours, and lets a study time stay free", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 60 }, { weekday: 5, start: "18:00", minutes: 60 }]);
     const g = goal("Poetry", { weeklyHours: 1 });

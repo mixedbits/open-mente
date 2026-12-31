@@ -74,7 +74,7 @@ function roadmapScreen(app: AppState, actions: AppActions, goal: GoalSummary) {
       openTarget={openTarget?.slug === goal.goal.slug ? openTarget : null}
       onChanged={() => void actions.load(goal.goal.slug)}
       onEdit={() => setView("goal-edit")}
-      onEditStudyTimes={() => setView("profile")}
+      onEditStudyTimes={() => app.setStudyPlanOpen(true)}
       onPractice={(id) => {
         setPracticeConcept(id);
         setView("practice");

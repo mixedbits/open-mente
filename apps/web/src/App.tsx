@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import * as api from "./api.ts";
 import type { BudgetStatus } from "./api.ts";
 import { QueueContext } from "./queueContext.ts";
 import { HowMadeContext, type MadeTarget } from "./howMade.ts";
@@ -12,6 +13,7 @@ import { AppShell } from "./app/AppShell.tsx";
 import { NewVersion } from "./app/NewVersion.tsx";
 import { keepSessionGoal, sessionGoal } from "./app/asked.ts";
 import { Onboarding, onboardingStep } from "./app/Onboarding.tsx";
+import { StudyPlanDialog } from "./StudyPlanDialog.tsx";
 import { screenFor } from "./app/screens.tsx";
 import { isSettings, SettingsTabs } from "./app/SettingsTabs.tsx";
 import { onboarded, useLoadedState, useOpenPageState, type AppState } from "./app/state.ts";
@@ -22,7 +24,7 @@ export function App() {
   const loaded = useLoadedState();
   const openPage = useOpenPageState();
   const { setup, profile, learners, goals, progress, goal, view, setView, setLoadError } = loaded;
-  const { openTarget, setOpenTarget, profileBack, setProfileBack } = openPage;
+  const { openTarget, setOpenTarget, studyPlanOpen, setStudyPlanOpen } = openPage;
   const lessonQueue = useLessonQueue(view === "loading");
   // Changing models pauses the queue: the lesson being built is built again with the new model once that is done.
   const changingModels = view === "models" || view === "connect";
@@ -55,11 +57,10 @@ export function App() {
     setStudyError(null);
   }, [view, goal?.goal.id]);
 
-  // A calendar target is for opening that page once: leaving the goal lets it go, and the profile's way back belongs to the page it came from.
+  // A calendar target is for opening that page once: leaving the goal lets it go.
   useEffect(() => {
     if (view !== "goal") setOpenTarget(null);
-    if (view !== "profile") setProfileBack(null);
-  }, [view, setOpenTarget, setProfileBack]);
+  }, [view, setOpenTarget]);
 
   // How a lesson or a roadmap was made (PX1): shown over the page it was opened from, which stays as it is.
   const [howMade, setHowMade] = useState<MadeTarget | null>(null);
@@ -96,10 +97,7 @@ export function App() {
         onNewGoal={() => setView("goal-new")}
         onNewSpace={() => setView("space-new")}
         onModel={() => setView("models")}
-        onSettings={() => {
-          setProfileBack(null);
-          setView("profile");
-        }}
+        onSettings={() => setView("profile")}
         settings={isSettings(view)}
         onStanding={() => setView("standing")}
         onNotebooks={() => setView("notebooks")}
@@ -120,6 +118,19 @@ export function App() {
         </div>
       </AppShell>
       </FolderProvider>
+      {studyPlanOpen && (
+        <StudyPlanDialog
+          goals={goals}
+          onClose={() => setStudyPlanOpen(false)}
+          onSaved={(slots) => {
+            setStudyPlanOpen(false);
+            if (profile) loaded.setProfile({ ...profile, slots });
+            // The hours a week changed too: the page shown reads its goals again.
+            if (view === "goal" && goal) void actions.load(goal.goal.slug);
+            else void api.listGoals().then(app.setGoals).catch(() => {});
+          }}
+        />
+      )}
       {howMade && <HowMadeDialog key={`${howMade.kind}-${howMade.id}`} target={howMade} onClose={() => setHowMade(null)} />}
       </HowMadeContext.Provider>
       </QueueContext.Provider>

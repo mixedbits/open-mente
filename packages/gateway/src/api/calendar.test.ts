@@ -159,4 +159,44 @@ describe("/api/calendar (CAL1)", () => {
     expect(res.status).toBe(409);
     expect(store.chosenDayForConcept(b)).toBeNull();
   });
+
+  it("shares study time by course: previews when each is done, keeps both together, and pauses one (CAL14)", async () => {
+    const { goal } = setup();
+    const other = store.createGoal({ kind: "course", statement: "History", weeklyHours: 2, targetLevel: "working", mode: "relaxed", language: "en" });
+    for (const title of ["Rome", "Greece", "Egypt"]) store.addConcept(other.id, { title, pack: "general", masteryCriteria: `Explain ${title}`, estHours: 4 });
+    type Load = { goalId: string; weeklyHours: number; paused: boolean; finish: string | null; late: number };
+    const now = (await (await get("/api/study-plan")).json()) as { slots: unknown[]; courses: Load[] };
+    expect(now.slots).toHaveLength(3);
+    expect(now.courses.map((c) => [c.goalId, c.weeklyHours, c.paused])).toEqual([[goal.id, 3, false], [other.id, 2, false]]);
+
+    const slots = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "18:00", minutes: 120 }));
+    const change = { slots, courses: [{ goalId: goal.id, hours: 3 }, { goalId: other.id, hours: 7 }] };
+    const preview = (await (await post("/api/study-plan/preview", change)).json()) as { courses: Load[] };
+    const before = now.courses[1]!.finish!;
+    expect(preview.courses[1]!.finish! < before).toBe(true);
+    expect(store.getGoal(other.id).weeklyHours).toBe(2);
+    expect(store.currentLearner()!.slots).toHaveLength(3);
+
+    expect((await send("PUT", "/api/study-plan", change)).status).toBe(200);
+    expect(store.getGoal(other.id).weeklyHours).toBe(7);
+    expect(store.currentLearner()!.slots).toHaveLength(5);
+
+    // Paused: off the calendar and still in the list to resume, with its hours kept.
+    expect((await send("PUT", "/api/study-plan", { slots, courses: [{ goalId: other.id, hours: 0 }] })).status).toBe(200);
+    expect(store.getGoal(other.id)).toMatchObject({ status: "paused", weeklyHours: 7 });
+    const paused = (await (await get("/api/study-plan")).json()) as { courses: Load[] };
+    expect(paused.courses[1]).toMatchObject({ goalId: other.id, paused: true, weeklyHours: 7, finish: null });
+    const resumed = (await (await post("/api/study-plan/preview", { slots, courses: [{ goalId: other.id, hours: 5 }] })).json()) as { courses: Load[] };
+    expect(resumed.courses[1]).toMatchObject({ paused: false, weeklyHours: 5, finish: expect.any(String) });
+  });
+
+  it("refuses a study plan with no study times or somebody else's course (CAL14)", async () => {
+    const { goal } = setup();
+    const me = store.currentLearner()!;
+    expect((await send("PUT", "/api/study-plan", { slots: [], courses: [] })).status).toBe(400);
+    store.addLearner({ name: "Bo", language: "en", timezone: "UTC", slots: [{ weekday: 1, start: "18:00", minutes: 60 }] });
+    const res = await send("PUT", "/api/study-plan", { slots: me.slots, courses: [{ goalId: goal.id, hours: 9 }] });
+    expect(res.status).toBe(404);
+    expect(store.getGoal(goal.id).weeklyHours).toBe(3);
+  });
 });

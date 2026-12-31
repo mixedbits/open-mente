@@ -1,20 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "./api.ts";
 import { type Grade, type Profile, type Slot } from "./api.ts";
 import { inDesktopApp } from "./FindBar.tsx";
 import { GradeOptions } from "./GradeOptions.tsx";
-
-// Monday-first for display; values are JS weekdays (0 = Sunday).
-const DAYS = [
-  { value: 1, label: "Monday" },
-  { value: 2, label: "Tuesday" },
-  { value: 3, label: "Wednesday" },
-  { value: 4, label: "Thursday" },
-  { value: 5, label: "Friday" },
-  { value: 6, label: "Saturday" },
-  { value: 0, label: "Sunday" },
-];
-const LENGTHS = [15, 30, 45, 60, 90, 120, 180];
+import { StudyTimes } from "./StudyTimes.tsx";
+import { hoursLabel, slotHours } from "./studyPlan.ts";
 
 const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const zones: string[] = (() => {
@@ -57,24 +47,27 @@ interface Props {
   onCancel?: () => void;
   /** Adding another learner (D99): a student of yours, with their own goals, progress and study times. */
   adding?: boolean;
+  /** Open study times and the courses that share them (CAL14); without it, study times are typed here (setting up). */
+  onEditStudyTimes?: () => void;
 }
 
 /** Onboarding step 2 (and later, settings): language, time zone, and when you can study. */
-export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Props) {
+export function ProfileForm({ initial, onSaved, onCancel, adding = false, onEditStudyTimes }: Props) {
   const [name, setName] = useState(initial?.name ?? "");
   const [language, setLanguage] = useState<string>(initial?.language ?? LANGUAGES[0][0]);
   const [timezone, setTimezone] = useState(initial?.timezone ?? browserZone);
   const [grade, setGrade] = useState<Grade | "">(initial?.grade ?? "");
   const [about, setAbout] = useState(initial?.about ?? "");
-  const [slots, setSlots] = useState<Slot[]>(
+  const [typed, setSlots] = useState<Slot[]>(
     initial?.slots.length ? initial.slots : [{ weekday: 2, start: "19:00", minutes: 60 }, { weekday: 4, start: "19:00", minutes: 60 }],
   );
   const words = wordsFor(initial, adding);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const weeklyHours = useMemo(() => slots.reduce((s, x) => s + x.minutes, 0) / 60, [slots]);
-  const update = (i: number, patch: Partial<Slot>) => setSlots(slots.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  // Kept by their own dialog when there is one: this form then saves them as they are.
+  const slots = onEditStudyTimes && initial ? initial.slots : typed;
+  const weeklyHours = slotHours(slots);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -146,32 +139,17 @@ export function ProfileForm({ initial, onSaved, onCancel, adding = false }: Prop
 
       <div className="section">
         <h2>{words.times}</h2>
-        <ul className="slots" role="list">
-          {slots.map((s, i) => (
-            <li key={i}>
-              <select aria-label="Day" value={s.weekday} onChange={(e) => update(i, { weekday: Number(e.target.value) })}>
-                {DAYS.map((d) => (
-                  <option key={d.value} value={d.value}>{d.label}</option>
-                ))}
-              </select>
-              <input aria-label="Start time" type="time" value={s.start} required onChange={(e) => update(i, { start: e.target.value })} />
-              <select aria-label="Length" value={s.minutes} onChange={(e) => update(i, { minutes: Number(e.target.value) })}>
-                {LENGTHS.map((m) => (
-                  <option key={m} value={m}>{m < 60 ? `${m} min` : `${m / 60} h`}</option>
-                ))}
-              </select>
-              <button type="button" className="icon-btn" aria-label="Remove this study time" title="Remove" onClick={() => setSlots(slots.filter((_, j) => j !== i))}>
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="actions">
-          <button type="button" className="btn secondary small" onClick={() => setSlots([...slots, { weekday: 6, start: "10:00", minutes: 60 }])}>
-            + Add a time
-          </button>
-          <span className="hint">{weeklyHours ? `${weeklyHours.toFixed(1)} hours a week` : "Add at least one time"}</span>
-        </div>
+        {onEditStudyTimes ? (
+          <div className="actions">
+            <button type="button" className="btn secondary small" onClick={onEditStudyTimes}>Study times and courses…</button>
+            <span className="hint">{hoursLabel(weeklyHours)} a week</span>
+          </div>
+        ) : (
+          <>
+            <StudyTimes slots={slots} onChange={setSlots} />
+            <p className="hint">{slots.length ? `${hoursLabel(weeklyHours)} a week` : "Add at least one time"}</p>
+          </>
+        )}
       </div>
 
       {initial && inDesktopApp() && <ThemeChoice />}

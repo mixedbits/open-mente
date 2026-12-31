@@ -43,7 +43,7 @@ import { handleConnections, type ConnectionsApiDeps } from "./api/connections.ts
 import { handleRecords } from "./api/records.ts";
 import { handlePrompts } from "./api/prompts.ts";
 import { handlePromptSettings } from "./api/prompt-settings.ts";
-import { handleCalendar } from "./api/calendar.ts";
+import { handleCalendar, handleStudyPlan } from "./api/calendar.ts";
 import { APP_CSP } from "./net/csp.ts";
 import type { Verifier } from "./verify/verifier.ts";
 
@@ -204,6 +204,7 @@ async function handle(opts: GatewayOptions, req: IncomingMessage, res: ServerRes
     if (await handlePrompts(opts, req, res, url)) return;
     if (await handlePromptSettings(opts, req, res, url.pathname)) return;
     if (await handleCalendar(opts, req, res, url.pathname)) return;
+    if (await handleStudyPlan(opts, req, res, url.pathname)) return;
     if (await handleLearner(opts, req, res, url.pathname)) return;
     sendJson(res, 404, { ok: false, error: "not_found" });
     return;

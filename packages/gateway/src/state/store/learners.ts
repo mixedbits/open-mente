@@ -79,6 +79,26 @@ export function updateLearner(ctx: StoreContext, id: string, p: Profile): Learne
   });
 }
 
+export function saveStudyPlan(ctx: StoreContext, learnerId: string, slots: readonly Slot[], courses: readonly { goalId: string; hours: number }[]): Learner {
+  return ctx.db.tx(() => {
+    ctx.db.run("DELETE FROM slots WHERE learner_id = ?", learnerId);
+    for (const s of slots) ctx.db.run("INSERT INTO slots (learner_id, weekday, start, minutes) VALUES (?, ?, ?, ?)", learnerId, s.weekday, s.start, s.minutes);
+    for (const { goalId, hours } of courses) {
+      const goal = ctx.store.getGoal(goalId);
+      if (goal.learnerId !== learnerId) throw new StateError("not_found", "Goal not found.");
+      if (hours > 0) ctx.store.updateGoal(goal.id, { weeklyHours: hours });
+      const status = hours > 0 ? "active" : "paused";
+      if (goal.status === status) continue;
+      // Its sub-goals are studied in its hours, so they pause and go on with it.
+      for (const g of [goal, ...ctx.store.descendants(goal.id)]) {
+        ctx.db.run("UPDATE goals SET status = ?, updated_at = ? WHERE id = ? AND status IN ('active', 'paused')", status, ctx.iso(), g.id);
+      }
+      ctx.store.addJournal(goal.id, "goal", status === "paused" ? "Paused: no study time for now." : "Study time again: no longer paused.");
+    }
+    return ctx.store.getLearner(learnerId);
+  });
+}
+
 export function switchLearner(ctx: StoreContext, id: string): Learner {
   return ctx.db.tx(() => {
     ctx.store.getLearner(id);

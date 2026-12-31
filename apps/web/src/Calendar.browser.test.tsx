@@ -159,6 +159,7 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
       if (route.request().method() === "DELETE") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true }) });
       return route.continue();
     });
+    await page.route("**/api/study-plan", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ slots: [{ weekday: 1, start: "17:00", minutes: 30 }], courses: [] }) }));
     await page.route("**/api/calendar/prepare-week", async (route) => {
       if (route.request().method() === "POST") {
         preparePosts++;
@@ -453,6 +454,9 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     expect(await study.evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe("none");
     await study.click();
     expect(await page.evaluate(() => (window as unknown as { __calendarStudy?: boolean }).__calendarStudy)).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Study time and courses" }).waitFor({ state: "detached" });
 
     // The week's day headers are headings, and columns are labelled by them.
     expect(await page.locator(".calendar-week-head-day h3").count()).toBe(7);
