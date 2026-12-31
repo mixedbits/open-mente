@@ -147,6 +147,8 @@ export interface CalendarChanges {
   hours?: Readonly<Record<string, number>>;
   /** A class moved to a day of the learner's choosing; null takes the choice back. */
   chosen?: Readonly<Record<string, ChosenDay | null>>;
+  /** A course's hours a week to use instead of its own, by goal id; 0 pauses it with its sub-goals (CAL14). */
+  courses?: Readonly<Record<string, number>>;
 }
 
 export interface CalendarOptions {
@@ -346,6 +348,22 @@ function matchesClass(c: WorkingClass, k: Constraint): boolean {
   return !!k.scope && intersects(c.scopeIds, k.scope);
 }
 
+/** The goals with the courses' hours asked for (CAL14): a course at 0 is paused, and its sub-goals go with it. */
+function withCourseHours(goals: Goal[], courses: Readonly<Record<string, number>> | undefined): Goal[] {
+  if (!courses) return goals;
+  const byId = new Map(goals.map((g) => [g.id, g]));
+  const rootOf = (g: Goal): Goal => {
+    let at = g;
+    for (const seen = new Set([g.id]); at.parentGoalId && !seen.has(at.parentGoalId) && byId.has(at.parentGoalId); seen.add(at.id)) at = byId.get(at.parentGoalId)!;
+    return at;
+  };
+  return goals.map((g) => {
+    const hours = courses[rootOf(g).id];
+    if (hours === undefined || (g.status !== "active" && g.status !== "paused")) return g;
+    return { ...g, status: hours > 0 ? "active" : "paused", weeklyHours: g.parentGoalId || hours <= 0 ? g.weeklyHours : hours };
+  });
+}
+
 /** Show every class of a known input; `calendarInRange` cuts what a page asks for. */
 function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boolean): CalendarPlan {
   const now = options.now ?? new Date();
@@ -378,7 +396,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     .sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
   const minSlotMinutes = slots.length ? Math.min(...slots.map((s) => s.minutes)) : 0;
 
-  const goals = store.goalsOf(learner.id);
+  const goals = withCourseHours(store.goalsOf(learner.id), options.changes?.courses);
   const goalsById = new Map(goals.map((g) => [g.id, g]));
   const goalsBySlug = new Map(goals.map((g) => [g.slug, g]));
   const conceptsByGoal = new Map<string, ConceptView[]>();
@@ -704,9 +722,14 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     }
   }
 
+  // What is studied in a paused course has no date to wait for: it holds up no other course's plan (CAL14).
+  const pausedCovers = new Set(goals.filter((g) => g.status === "paused").flatMap((g) => coveredByGoal.get(g.id) ?? []));
+  const studiedInPaused = (conceptId: string): boolean => pausedCovers.has(conceptId) || goalOfConcept.get(conceptId)?.status === "paused";
+
   const prereqState = (conceptId: string): number | "done" | null => {
     const c = allConcepts.get(conceptId);
     if (c && atLeastProficient(c.status)) return "done";
+    if (studiedInPaused(conceptId) || (c?.sameAs && studiedInPaused(c.sameAs.conceptId))) return "done";
     const end = plannedEnd.get(conceptId);
     if (end !== undefined) return end;
     if (c?.sameAs) {
@@ -1051,7 +1074,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
             }
             const risk = isChosenSlot ? null : riskFor(unit, cursorMs);
             const used = unit.usedByWeek.get(week) ?? 0;
-            if (!isChosenSlot && !risk && used > 0 && used + remainingSlot > unit.weeklyMinutes + 1e-6) continue;
+            if (!isChosenSlot && !risk && used >= unit.weeklyMinutes) continue;
             eligible.push({ unit, risk, chosen: isChosenSlot, behind: unit.weeklyMinutes - used, nearest: nearestDate(unit, date) });
           }
           if (!eligible.length) break;
@@ -1184,6 +1207,7 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
       ...(extra.slots !== undefined ? { slots: extra.slots } : baseChanges?.slots !== undefined ? { slots: baseChanges.slots } : {}),
       hours: { ...hoursOverride, ...(extra.hours ?? {}) },
       ...(Object.keys(chosen).length ? { chosen } : {}),
+      ...(baseChanges?.courses ? { courses: baseChanges.courses } : {}),
     };
     return planCalendarWith(store, { ...options, changes }, false);
   };
@@ -1441,8 +1465,8 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
 }
 
 /** Show every class of a known input (with the fixes for what doesn't fit); `calendarInRange` cuts what a page asks for. */
-export function planCalendar(store: Store, options: CalendarOptions = {}): CalendarPlan {
-  return planCalendarWith(store, options, true);
+export function planCalendar(store: Store, options: CalendarOptions = {}, withFixes = true): CalendarPlan {
+  return planCalendarWith(store, options, withFixes);
 }
 
 /** What a change would do before it is kept: the changed plan and the classes it moves. Nothing is stored. */

@@ -168,6 +168,11 @@ export class Store {
     return goals.updateGoal(this.#ctx, id, patch, opts);
   }
 
+  /** Keep the learner's study times and each course's share of them together (CAL14); 0 hours pauses a course and its sub-goals. */
+  saveStudyPlan(learnerId: string, slots: Profile["slots"], courses: readonly { goalId: string; hours: number }[]): Learner {
+    return learners.saveStudyPlan(this.#ctx, learnerId, slots, courses);
+  }
+
   /** Delete a goal and everything recorded under it. The caller handles workspace files. */
   deleteGoal(id: string): Goal {
     return goals.deleteGoal(this.#ctx, id);

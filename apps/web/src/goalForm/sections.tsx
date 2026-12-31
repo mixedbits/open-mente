@@ -194,7 +194,7 @@ function hoursField({ hours, setHours }: GoalFormState) {
   return (
     <label className="field">
       <span>Hours per week</span>
-      <input type="number" min={0.5} max={80} step={0.5} value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
+      <input type="number" min={0.25} max={80} step="any" value={hours} required onChange={(e) => setHours(Number(e.target.value))} />
     </label>
   );
 }

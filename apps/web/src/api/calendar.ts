@@ -1,4 +1,5 @@
 import { call, send, sendAs } from "./http.ts";
+import type { Slot } from "./learners.ts";
 import type { Estimate } from "./usage.ts";
 
 /** One day a class is on the calendar (CAL1/CAL2). */
@@ -262,3 +263,29 @@ export const prepareMyWeek = () =>
 
 /** Have the build planner catch up now (BA1), after readings were downloaded or a class changed. */
 export const tickAhead = () => send<{ ok: true; queued: number }>("POST", "/api/calendar/ahead", {});
+
+/** One course's share of the study time (CAL14), and when it is done at that pace. */
+export interface CourseLoad {
+  goalId: string;
+  slug: string;
+  statement: string;
+  weeklyHours: number;
+  paused: boolean;
+  /** Its last planned day; null when paused or when some of it isn't reached. */
+  finish: string | null;
+  /** A big topic of it still has no roadmap, so more comes after `finish`. */
+  more: boolean;
+  /** Its classes planned after a date they are needed for. */
+  late: number;
+}
+
+/** Study times and each course's hours a week, kept together; 0 hours pauses the course. */
+export interface StudyPlanChange {
+  slots: Slot[];
+  courses: { goalId: string; hours: number }[];
+}
+
+export const getStudyPlan = () => call<{ slots: Slot[]; courses: CourseLoad[] }>("/api/study-plan");
+/** What a change would do; nothing is kept. */
+export const previewStudyPlan = (change: StudyPlanChange) => send<{ courses: CourseLoad[] }>("POST", "/api/study-plan/preview", change);
+export const saveStudyPlan = (change: StudyPlanChange) => send<{ slots: Slot[] }>("PUT", "/api/study-plan", change);

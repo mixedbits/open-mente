@@ -513,7 +513,8 @@ export function Calendar({
     return () => {
       live = false;
     };
-  }, [range.from, range.to, attempt]);
+    // (New study times plan the classes again.)
+  }, [range.from, range.to, attempt, slots]);
 
   const hasBuilding = !!plan?.classes.some((c) => c.lesson?.state === "making" || c.lesson?.state === "waiting");
   useEffect(() => {
@@ -911,6 +912,7 @@ export function Calendar({
             <LuChevronRight aria-hidden="true" />
           </button>
         </div>
+        <button type="button" className="btn secondary small" onClick={onEditStudyTimes}>Study time and courses</button>
         <button type="button" className="btn secondary small calendar-prepare-week" onClick={() => void openWeek()}>
           Prepare my week
         </button>
@@ -984,15 +986,19 @@ export function Calendar({
         <div className="calendar-notice" role="status">
           <LuCircleAlert aria-hidden="true" />
           <p>
-            Your goals ask for {Math.round((over.requiredWeeklyMinutes ?? 0) / 6) / 10} hours a week and your study times hold{" "}
-            {Math.round((over.availableWeeklyMinutes ?? 0) / 6) / 10}. Some dates run later than their goals’ weekly hours plan.
+            Your courses ask for {Math.round((over.requiredWeeklyMinutes ?? 0) / 6) / 10} hours a week and your study times hold{" "}
+            {Math.round((over.availableWeeklyMinutes ?? 0) / 6) / 10}, so some wait.{" "}
+            <button type="button" className="link" onClick={onEditStudyTimes}>Fit them to your study time</button>
           </p>
         </div>
       )}
-      {beyond && (
+      {beyond && !over && (
         <div className="calendar-notice" role="status">
           <LuCircleAlert aria-hidden="true" />
-          <p>Some classes are still ahead beyond the days this calendar plans: add study time or lower a goal’s hours.</p>
+          <p>
+            Some classes are too far ahead to have a date.{" "}
+            <button type="button" className="link" onClick={onEditStudyTimes}>Change your study time or courses</button>
+          </p>
         </div>
       )}
       {chosenIssues.map((i) => (

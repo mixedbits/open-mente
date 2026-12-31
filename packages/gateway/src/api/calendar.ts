@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { applyClassFit, classUndo, conceptHasWork, conceptStarted, discardLessonsForConcept, givenGoalFlag, oldLessonsCount, proposeClassFit, undoClassFit } from "../calendar/class-fit.ts";
 import { calendarInRange, planCalendar, previewCalendar, type CalendarChanges, type CalendarOptions, type ChosenDay } from "../calendar/engine.ts";
+import { checkCourses, courseLoads } from "../calendar/study-plan.ts";
 import { loadConfig, openmenteHome } from "../config.ts";
 import type { Fields } from "../standing/fields.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
@@ -82,6 +83,12 @@ const ApplyBody = z.strictObject({
       estHours: z.number().positive().max(80),
     })
     .nullish(),
+});
+
+/** The study times and each course's hours a week (CAL14); 0 hours pauses the course. */
+const StudyPlanBody = z.strictObject({
+  slots: z.array(SlotSchema).min(1).max(28),
+  courses: z.array(z.strictObject({ goalId: z.string().min(1).max(64), hours: z.number().min(0).max(80) })).max(500),
 });
 
 const parseDate = (date: string): number => {
@@ -300,6 +307,42 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
   store.clearChosenDay(conceptId);
   sendJson(res, 200, { ok: true });
   return true;
+}
+
+/**
+ * `/api/study-plan` (CAL14): GET the study times and every course's share of them; `PUT { slots, courses }` keeps both
+ * together; `POST /api/study-plan/preview` with the same body says when each course would be done, and keeps nothing.
+ */
+export async function handleStudyPlan(deps: CalendarDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  if (path !== "/api/study-plan" && path !== "/api/study-plan/preview") return false;
+  const { store } = deps;
+  if (!store) throw new HttpError(503, "state_unavailable", "The calendar isn't available.");
+  const method = req.method ?? "GET";
+  const allowed = path === "/api/study-plan" ? ["GET", "PUT"] : ["POST"];
+  if (!allowed.includes(method)) throw new HttpError(405, "method_not_allowed", "Method not allowed.");
+  const learner = store.currentLearner();
+  if (!learner) throw new HttpError(409, "profile_required", "Set up your profile first.");
+  const options = { chosen: storedChosen(store, learner), now: deps.now?.() ?? new Date() };
+  if (method === "GET") {
+    sendJson(res, 200, { slots: learner.slots, courses: courseLoads(store, learner.id, options) });
+    return true;
+  }
+  const body = StudyPlanBody.parse(await readJsonBody(req));
+  try {
+    const courses = checkCourses(store, learner.id, body.courses);
+    if (method === "POST") {
+      sendJson(res, 200, { courses: courseLoads(store, learner.id, options, { slots: body.slots, courses }) });
+      return true;
+    }
+    const saved = store.saveStudyPlan(learner.id, body.slots, body.courses);
+    // Study times and hours a week show up in the goals' files.
+    const home = deps.home ?? openmenteHome();
+    for (const g of store.listGoals()) await writeGoalWorkspace(store, home, g.id);
+    sendJson(res, 200, { slots: saved.slots });
+    return true;
+  } catch (err) {
+    classToHttp(err);
+  }
 }
 
 /** StateError to the HTTP status its kind means. */
