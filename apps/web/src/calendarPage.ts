@@ -301,9 +301,12 @@ export function snapMinutes(minutes: number, step = 15): number {
   return Math.round(minutes / step) * step;
 }
 
-/** A timed entry with a start and a length (not study time, which is drawn behind the grid). */
+/**
+ * An entry the week draws on its hours. Study time is drawn behind them, and what was studied goes above them: when it was
+ * studied doesn't matter any more, and a lesson opened at midnight would stretch the day.
+ */
 export function isTimedEntry(entry: Pick<CalendarEntry, "kind" | "start" | "minutes">): boolean {
-  return entry.kind !== "study" && !!entry.start && entry.minutes !== null && entry.minutes > 0;
+  return entry.kind !== "study" && entry.kind !== "studied" && !!entry.start && entry.minutes !== null && entry.minutes > 0;
 }
 
 export interface DayBlockLayout {
@@ -330,10 +333,9 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
     .filter(isTimedEntry)
     .map((entry) => {
       const startMin = Math.max(0, Math.min(24 * 60, parseClock(entry.start!)));
-      // A studied class can carry a huge recorded length (a session left open); draw it as at most 8 hours.
-      const displayMinutes = entry.kind === "studied" ? Math.min(entry.minutes ?? 0, STUDIED_DISPLAY_CAP_MIN) : (entry.minutes ?? 0);
-      const endMin = Math.max(startMin, Math.min(24 * 60, startMin + displayMinutes));
-      return { entry, startMin, endMin };
+      const endMin = Math.max(startMin, Math.min(24 * 60, startMin + (entry.minutes ?? 0)));
+      // A very short class is drawn taller than its time (20px, in styles.css): what follows it goes beside it, not over it.
+      return { entry, startMin, endMin, takenUntil: Math.max(endMin, startMin + 22) };
     })
     .filter((item) => item.endMin > item.startMin)
     .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin || a.entry.key.localeCompare(b.entry.key));
@@ -350,9 +352,9 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
       let column = columnEnds.findIndex((end) => end <= item.startMin);
       if (column === -1) {
         column = columnEnds.length;
-        columnEnds.push(item.endMin);
+        columnEnds.push(item.takenUntil);
       } else {
-        columnEnds[column] = item.endMin;
+        columnEnds[column] = item.takenUntil;
       }
       assigned.push({ item, column });
     }
@@ -376,14 +378,11 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
   for (const item of timed) {
     if (cluster.length && item.startMin >= clusterEnd) flush();
     cluster.push(item);
-    clusterEnd = Math.max(clusterEnd, item.endMin);
+    clusterEnd = Math.max(clusterEnd, item.takenUntil);
   }
   flush();
   return placed;
 }
-
-/** The most a studied block is drawn as in the week grid (its recorded minutes can be huge). */
-export const STUDIED_DISPLAY_CAP_MIN = 8 * 60;
 
 /**
  * The hours the week grid shows (CAL11): from an hour before the earliest timed entry or study time
@@ -395,7 +394,7 @@ export function weekHourRange(entries: readonly CalendarEntry[]): { startHour: n
   let earliest = Infinity;
   let latest = -Infinity;
   for (const entry of entries) {
-    if (entry.kind === "studied" && (entry.minutes ?? 0) > STUDIED_DISPLAY_CAP_MIN) continue;
+    if (entry.kind === "studied") continue;
     if (!entry.start || entry.minutes === null || entry.minutes <= 0) continue;
     const start = parseClock(entry.start);
     earliest = Math.min(earliest, start);
@@ -405,6 +404,14 @@ export function weekHourRange(entries: readonly CalendarEntry[]): { startHour: n
   const startHour = Math.max(0, Math.floor(earliest / 60) - 1);
   const endHour = Math.min(24, Math.ceil(latest / 60) + 1);
   return { startHour, endHour: Math.max(endHour, startHour + 1) };
+}
+
+/** The minute of the day the week opens at: its first class still ahead, else its first study time. */
+export function weekOpensAt(entries: readonly CalendarEntry[], today: string): number | null {
+  // (Entries are in order of day and time.)
+  const timed = entries.filter(isTimedEntry);
+  const first = timed.find((e) => e.date >= today) ?? timed[0] ?? entries.find((e) => e.kind === "study" && e.start);
+  return first ? parseClock(first.start!) : null;
 }
 
 export interface MoveTimeDefaults {

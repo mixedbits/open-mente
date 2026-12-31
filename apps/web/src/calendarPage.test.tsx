@@ -20,6 +20,7 @@ import {
   snapMinutes,
   todayInTimezone,
   weekHourRange,
+  weekOpensAt,
   weekdayOf,
 } from "./calendarPage.ts";
 
@@ -145,11 +146,23 @@ describe("week time grid and move defaults (CAL11)", () => {
     expect([byTitle("D").column, byTitle("D").columns]).toEqual([0, 1]);
   });
 
+  it("puts what follows a very short class beside it", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    plan.events = [];
+    plan.classes = [
+      { ...plan.classes[0]!, id: "a", title: "A", days: [{ date: today, start: "20:00", minutes: 5 }] },
+      { ...plan.classes[0]!, id: "b", conceptId: "cb", title: "B", days: [{ date: today, start: "20:05", minutes: 55 }] },
+    ];
+    const layouts = layoutDay(calendarEntries(plan, [], calendarRange("week", today)));
+    expect(layouts.map((l) => [l.column, l.columns, l.height])).toEqual([[0, 2, 5], [1, 2, 55]]);
+  });
+
   it("picks visible hours from entries and study times, padded and clamped, defaulting to 8–20", () => {
     const today = todayInTimezone("UTC");
     const plan = samplePlan(today, addDays(today, 1));
     const range = calendarRange("week", today);
-    expect(weekHourRange(calendarEntries(plan, [], range))).toEqual({ startHour: 9, endHour: 20 });
+    expect(weekHourRange(calendarEntries(plan, [], range))).toEqual({ startHour: 17, endHour: 20 });
     // A 17:00 study slot pulls the grid up to 16:00; a late class pushes the end to 22:00.
     plan.classes[0]!.days = [{ date: today, start: "20:30", minutes: 60 }];
     plan.classes[1]!.days = [];
@@ -199,22 +212,23 @@ describe("week time grid and move defaults (CAL11)", () => {
     expect(defaultMoveTime(multi, [], day3)).toEqual({ start: "09:00", minutes: 60 });
   });
 
-  it("keeps a huge studied session from blowing up the week grid or its block height", () => {
+  it("keeps what was studied off the week's hours, and opens the week at its first class still ahead", () => {
     const today = todayInTimezone("UTC");
     const plan = samplePlan(today, addDays(today, 1));
     plan.events = [];
     plan.classes = [
-      { ...plan.classes[1]!, minutes: 8154, days: [{ date: today, start: "10:00", minutes: 8154 }] },
-      { ...plan.classes[0]!, id: "class:p", conceptId: "cp", title: "Planned", status: "planned", minutes: 60, days: [{ date: today, start: "09:00", minutes: 60 }] },
+      { ...plan.classes[1]!, minutes: 8154, days: [{ date: today, start: "00:10", minutes: 8154 }] },
+      { ...plan.classes[0]!, id: "class:p", conceptId: "cp", title: "Planned", status: "planned", minutes: 60, days: [{ date: addDays(today, -1), start: "09:00", minutes: 60 }, { date: today, start: "21:00", minutes: 60 }] },
     ];
-    const entries = calendarEntries(plan, [], calendarRange("week", today));
-    // The studied entry is ignored when framing the week: only the planned 09:00–10:00 class counts.
-    expect(weekHourRange(entries)).toEqual({ startHour: 8, endHour: 11 });
-    const layouts = layoutDay(entries);
-    const byTitle = (title: string) => layouts.find((l) => l.entry.title === title)!;
-    expect(byTitle("Planned")).toMatchObject({ startMin: 540, endMin: 600, height: 60 });
-    // The studied block stays at its start but is drawn no taller than 8 hours.
-    expect(byTitle("Cells")).toMatchObject({ startMin: 600, endMin: 600 + 480, height: 480 });
+    const entries = calendarEntries(plan, [], { from: addDays(today, -1), to: today, days: [addDays(today, -1), today] } as never);
+    expect(weekHourRange(entries)).toEqual({ startHour: 8, endHour: 23 });
+    expect(layoutDay(entries.filter((e) => e.date === today)).map((l) => l.entry.title)).toEqual(["Planned"]);
+    expect(weekOpensAt(entries, today)).toBe(21 * 60);
+    // Tonight's class comes before an early one tomorrow.
+    const tomorrow = { ...entries.find((e) => e.kind === "planned")!, key: "next", date: addDays(today, 1), start: "06:00" };
+    expect(weekOpensAt([...entries, tomorrow], today)).toBe(21 * 60);
+    expect(weekOpensAt(entries, addDays(today, 1))).toBe(9 * 60); // all behind: the week's first
+    expect(weekOpensAt(entries.filter((e) => e.kind === "studied"), today)).toBeNull();
   });
 });
 
