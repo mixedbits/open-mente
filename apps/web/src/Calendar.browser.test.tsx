@@ -561,7 +561,7 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     calendar.classes = [
       ...Array.from({ length: 7 }, (_, i) => ({ ...calendar.classes[2]!, id: `class:s${i}`, conceptId: `s${i}`, title: `Studied ${i}`, days: [{ date: today, start: `00:1${i}`, minutes: 180 }] })),
       { ...calendar.classes[0]!, days: [{ date: today, start: "21:00", minutes: 60 }] },
-      { ...calendar.classes[1]!, days: [{ date: addDays(today, weekdayOf(today) < 6 ? 1 : -1), start: "06:00", minutes: 60 }], status: weekdayOf(today) < 6 ? "studied" : "planned" },
+      { ...calendar.classes[1]!, days: [{ date: addDays(today, weekdayOf(today) < 6 ? 1 : -1), start: "06:00", minutes: 60 }], status: "planned" },
       { ...calendar.classes[1]!, id: "class:early", conceptId: "early", title: "Early", status: "planned", days: [{ date: addDays(today, -weekdayOf(today)), start: weekdayOf(today) ? "06:00" : "21:00", minutes: 60 }] },
     ];
     const small = await browser.newPage({ viewport: { width: 1200, height: 700 } });

@@ -146,6 +146,18 @@ describe("week time grid and move defaults (CAL11)", () => {
     expect([byTitle("D").column, byTitle("D").columns]).toEqual([0, 1]);
   });
 
+  it("puts what follows a very short class beside it", () => {
+    const today = todayInTimezone("UTC");
+    const plan = samplePlan(today, addDays(today, 1));
+    plan.events = [];
+    plan.classes = [
+      { ...plan.classes[0]!, id: "a", title: "A", days: [{ date: today, start: "20:00", minutes: 5 }] },
+      { ...plan.classes[0]!, id: "b", conceptId: "cb", title: "B", days: [{ date: today, start: "20:05", minutes: 55 }] },
+    ];
+    const layouts = layoutDay(calendarEntries(plan, [], calendarRange("week", today)));
+    expect(layouts.map((l) => [l.column, l.columns, l.height])).toEqual([[0, 2, 5], [1, 2, 55]]);
+  });
+
   it("picks visible hours from entries and study times, padded and clamped, defaulting to 8–20", () => {
     const today = todayInTimezone("UTC");
     const plan = samplePlan(today, addDays(today, 1));
@@ -212,6 +224,9 @@ describe("week time grid and move defaults (CAL11)", () => {
     expect(weekHourRange(entries)).toEqual({ startHour: 8, endHour: 23 });
     expect(layoutDay(entries.filter((e) => e.date === today)).map((l) => l.entry.title)).toEqual(["Planned"]);
     expect(weekOpensAt(entries, today)).toBe(21 * 60);
+    // Tonight's class comes before an early one tomorrow.
+    const tomorrow = { ...entries.find((e) => e.kind === "planned")!, key: "next", date: addDays(today, 1), start: "06:00" };
+    expect(weekOpensAt([...entries, tomorrow], today)).toBe(21 * 60);
     expect(weekOpensAt(entries, addDays(today, 1))).toBe(9 * 60); // all behind: the week's first
     expect(weekOpensAt(entries.filter((e) => e.kind === "studied"), today)).toBeNull();
   });

@@ -2206,6 +2206,8 @@ dialog.modal:has(.report-card) { width: min(860px, calc(100vw - 32px)); max-widt
 .calendar-week-block-goal { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar-week-block-title svg.calendar-attention { margin: 0 4px 0 0; vertical-align: -2px; }
 .calendar-week-block-warning { font-size: 11px; font-weight: 600; color: var(--err); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What the keyboard goes to stops below the days' names and the row on top. */
+.calendar-week-block, .calendar-week-study, .calendar-week-menu .icon-btn { scroll-margin-top: 175px; }
 /* No z-index on this wrapper either: only its button lifts above the block, so the fixed RowMenu/backdrop is not confined. */
 .calendar-week-menu { position: absolute; top: 1px; right: 3px; }
 .calendar-week-menu .icon-btn { position: relative; z-index: 3; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; font-size: 14px; line-height: 1; color: var(--muted); background: color-mix(in srgb, var(--surface) 78%, transparent); border-radius: 5px; }

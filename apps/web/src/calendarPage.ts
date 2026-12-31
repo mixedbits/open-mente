@@ -334,7 +334,8 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
     .map((entry) => {
       const startMin = Math.max(0, Math.min(24 * 60, parseClock(entry.start!)));
       const endMin = Math.max(startMin, Math.min(24 * 60, startMin + (entry.minutes ?? 0)));
-      return { entry, startMin, endMin };
+      // A very short class is drawn taller than its time (20px, in styles.css): what follows it goes beside it, not over it.
+      return { entry, startMin, endMin, takenUntil: Math.max(endMin, startMin + 22) };
     })
     .filter((item) => item.endMin > item.startMin)
     .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin || a.entry.key.localeCompare(b.entry.key));
@@ -351,9 +352,9 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
       let column = columnEnds.findIndex((end) => end <= item.startMin);
       if (column === -1) {
         column = columnEnds.length;
-        columnEnds.push(item.endMin);
+        columnEnds.push(item.takenUntil);
       } else {
-        columnEnds[column] = item.endMin;
+        columnEnds[column] = item.takenUntil;
       }
       assigned.push({ item, column });
     }
@@ -377,7 +378,7 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
   for (const item of timed) {
     if (cluster.length && item.startMin >= clusterEnd) flush();
     cluster.push(item);
-    clusterEnd = Math.max(clusterEnd, item.endMin);
+    clusterEnd = Math.max(clusterEnd, item.takenUntil);
   }
   flush();
   return placed;
@@ -407,10 +408,10 @@ export function weekHourRange(entries: readonly CalendarEntry[]): { startHour: n
 
 /** The minute of the day the week opens at: its first class still ahead, else its first study time. */
 export function weekOpensAt(entries: readonly CalendarEntry[], today: string): number | null {
+  // (Entries are in order of day and time.)
   const timed = entries.filter(isTimedEntry);
-  const ahead = timed.filter((e) => e.date >= today);
-  const from = ahead.length > 0 ? ahead : timed.length > 0 ? timed : entries.filter((e) => e.kind === "study" && e.start);
-  return from.length > 0 ? Math.min(...from.map((e) => parseClock(e.start!))) : null;
+  const first = timed.find((e) => e.date >= today) ?? timed[0] ?? entries.find((e) => e.kind === "study" && e.start);
+  return first ? parseClock(first.start!) : null;
 }
 
 export interface MoveTimeDefaults {
