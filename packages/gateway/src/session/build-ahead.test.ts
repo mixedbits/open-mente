@@ -7,7 +7,7 @@ import { planCalendar } from "../calendar/engine.ts";
 import type { QueueRow, Store } from "../state/store.ts";
 import { Store as StoreClass } from "../state/store.ts";
 import { aheadFresh, aheadSnapshot, cannotMakeAhead, readingsOf } from "./ahead.ts";
-import { BuildPlanner, classesAhead, lessonStatus, prepareWeekPreview } from "./build-ahead.ts";
+import { BuildPlanner, classesAhead, lessonStatus } from "./build-ahead.ts";
 import type { Blueprint } from "./blueprint.ts";
 import type { LessonQueue } from "./queue.ts";
 
@@ -96,7 +96,7 @@ describe("lessons built ahead (BA1)", () => {
     // A week covers all four.
     calls.length = 0;
     const week = new BuildPlanner({ store, queue, now: () => NOW, config: async () => cfg({ prepareWindow: "week" }), allowed: () => true });
-    expect(await week.prepareWeek()).toHaveLength(4);
+    expect(await week.tick()).toHaveLength(4);
     expect(calls.map((c) => c[1])).toEqual(ids);
   });
 
@@ -236,40 +236,5 @@ describe("how a class's lesson stands (BA2)", () => {
       message: "Readings not downloaded",
       readings: { sites: ["course.test"], count: 1 },
     });
-  });
-
-  it("lists the next seven days for Prepare my week, what can't be made, reading sites and count", () => {
-    const g = goal("Design");
-    const a = concept(g.id, "Line");
-    const b = concept(g.id, "Shape");
-    const big = concept(g.id, "Whole studio");
-    store.db.run("UPDATE concepts SET big = 1 WHERE id = ?", big);
-    store.db.run("INSERT INTO course_resources (goal_id, concept_id, position, address, status, pages) VALUES (?, ?, 0, 'https://books.test/line.pdf', 'waiting', NULL)", g.id, a);
-    // Shape is outside the window on this week's plan, so leave it out of the first check by having the same days.
-    void b;
-    const preview = prepareWeekPreview(store, store.currentLearner()!.id, NOW, cfg({ prepareWindow: "off" }));
-    expect(preview.from).toBe("2026-12-14");
-    expect(preview.to).toBe("2026-12-20");
-    // Line waits on readings (can be built after downloading); the big topic can't be made ahead.
-    const line = preview.classes.find((c) => c.conceptId === a)!;
-    expect(line.toBuild).toBe(true);
-    expect(line.readings.sites).toEqual(["books.test"]);
-    const whole = preview.classes.find((c) => c.conceptId === big)!;
-    expect(whole).toBeDefined();
-    expect(whole.cannot).toMatch(/big topic/i);
-    expect(whole.toBuild).toBe(false);
-    expect(preview.sites).toContain("books.test");
-  });
-
-  it("counts a queued lesson waiting for its turn as already being prepared (BA3)", () => {
-    const g = goal("Writing");
-    const c = concept(g.id, "Scene");
-    const row = store.enqueueLesson(g.id, c, null, false, false, { auto: true, explicit: true });
-    store.updateQueueItem(row.id, { state: "waiting" });
-    const preview = prepareWeekPreview(store, store.currentLearner()!.id, NOW, cfg({ prepareWindow: "off" }));
-    const scene = preview.classes.find((x) => x.conceptId === c)!;
-    expect(scene.status).toMatchObject({ state: "waiting", message: "Waiting for its turn" });
-    expect(scene.toBuild).toBe(false);
-    expect(preview.toBuild).toBe(0);
   });
 });

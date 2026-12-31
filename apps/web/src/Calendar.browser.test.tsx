@@ -6,7 +6,7 @@ import { chromium, webkit, type Browser, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { addDays, todayInTimezone, weekdayOf } from "./calendarPage.ts";
-import type { CalendarClassDetails, CalendarPlan, WeekPlan } from "./api.ts";
+import type { CalendarClassDetails, CalendarPlan } from "./api.ts";
 
 // CAL2: clicking a class, homework or study time opens it; filters and modes work; a narrow window uses the list; the range is asked for.
 const CHROME = process.env.E2E_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -45,9 +45,6 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
   const previews: unknown[] = [];
   const applied: unknown[] = [];
   let undos = 0;
-  let preparePosts = 0;
-  const emptyWeekPreview = (): WeekPlan => ({ from: "", to: "", classes: [], toBuild: 0, readings: 0, sites: [] });
-  let weekPreview: WeekPlan = emptyWeekPreview();
 
   function freshClassDetails(): CalendarClassDetails {
     return {
@@ -82,6 +79,8 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     const address = server.httpServer!.address() as { port: number };
     browser = await (WEBKIT ? webkit.launch() : chromium.launch({ executablePath: CHROME }));
     page = await browser.newPage({ viewport: { width: 1200, height: 1300 } });
+    // These tests start in the month; the page itself starts in the week (CAL15).
+    await page.addInitScript(() => localStorage.setItem("openmente.calendar.view", "month"));
     await page.route("**/api/calendar/class/**", async (route) => {
       const req = route.request();
       const url = new URL(req.url());
@@ -160,15 +159,6 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
       return route.continue();
     });
     await page.route("**/api/study-plan", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ slots: [{ weekday: 1, start: "17:00", minutes: 30 }], courses: [] }) }));
-    await page.route("**/api/calendar/prepare-week", async (route) => {
-      if (route.request().method() === "POST") {
-        preparePosts++;
-        // The lessons are now being made: the preview the dialog polls reflects that.
-        weekPreview = { ...weekPreview, toBuild: 0, classes: weekPreview.classes.map((c) => ({ ...c, toBuild: false, status: { state: "making" } })) };
-        return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, queued: 2 }) });
-      }
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ preview: weekPreview, estimate: null }) });
-    });
     await page.route("**/api/calendar?**", async (route) => {
       requested.push(new URL(route.request().url()).search);
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar: plan }) });
@@ -186,8 +176,6 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     previews.length = 0;
     applied.length = 0;
     undos = 0;
-    preparePosts = 0;
-    weekPreview = emptyWeekPreview();
     await page.goto(url);
     await page.locator(".calendar-entry").first().waitFor({ timeout: 30_000 });
   });
@@ -240,7 +228,7 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     expect(await page.locator(".calendar-today-label").first().isVisible()).toBe(true);
   });
 
-  it("opens a class at its concept, homework at its assignment and a study time at settings", async () => {
+  it("opens a class at its concept, and homework at its assignment", async () => {
     await page.getByRole("button", { name: /Planned class.*Eigenvalues/ }).click();
     const dialog = page.getByRole("dialog", { name: /Class: Eigenvalues/ });
     await dialog.waitFor();
@@ -254,8 +242,6 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     // A studied class opens its goal at the concept (it has no planned time to fit).
     await page.getByRole("button", { name: /Studied.*Cells/ }).click();
     expect(await page.evaluate(() => (window as unknown as { __calendarOpen?: unknown }).__calendarOpen)).toEqual({ slug: "biology", target: { conceptId: "cb" } });
-    await page.getByRole("button", { name: /Study time/ }).first().click();
-    expect(await page.evaluate(() => (window as unknown as { __calendarStudy?: boolean }).__calendarStudy)).toBe(true);
   });
 
   it("shows a class's goals and forms, applies a fit or a manual change, and undoes it", async () => {
@@ -548,61 +534,59 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     await dialog.waitFor({ state: "detached" });
   });
 
-  it("explains Prepare my week and offers only Close when lessons are ready (BA3)", async () => {
-    const today = todayInTimezone("UTC");
-    weekPreview = {
-      from: today,
-      to: addDays(today, 6),
-      classes: [
-        { conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: today, start: "18:00", status: { state: "ready" }, toBuild: false, readings: { waiting: false, sites: [], count: 0 } },
-      ],
-      toBuild: 0,
-      readings: 0,
-      sites: [],
-    };
-    await page.getByRole("button", { name: "Prepare my week" }).click();
-    const dialog = page.getByRole("dialog", { name: "Prepare my week" });
-    await dialog.waitFor();
-    await dialog.getByText("All lessons for the next seven days are ready.").waitFor();
-    const text = await dialog.innerText();
-    expect(text).toContain("Next seven days: 1 class · 1 ready.");
-    expect(text).toContain("ahead of time");
-    expect(text).toContain("doesn't move or reschedule any classes");
-    expect(await dialog.getByRole("button", { name: /Prepare .*lessons?/ }).count()).toBe(0);
-    await dialog.getByRole("button", { name: "Close" }).click();
-    await dialog.waitFor({ state: "detached" });
+  it("starts in the week, and remembers the view chosen last (CAL15)", { timeout: 30_000 }, async () => {
+    const fresh = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await fresh.route("**/api/calendar?**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar: planForToday() }) }));
+    await fresh.goto(url, { timeout: 30_000 });
+    await fresh.locator(".calendar-week").waitFor();
+    await fresh.getByRole("button", { name: "List", exact: true }).click();
+    await fresh.reload();
+    await fresh.locator(".calendar-list").waitFor();
+    await fresh.close();
   });
 
-  it("lists the lessons Prepare my week would build, and builds them (BA3)", async () => {
-    const today = todayInTimezone("UTC");
-    weekPreview = {
-      from: today,
-      to: addDays(today, 6),
-      classes: [
-        { conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: today, start: "18:00", toBuild: true, readings: { waiting: false, sites: ["course.test"], count: 1 } },
-        { conceptId: "cf", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Fourier series", date: addDays(today, 1), start: "18:30", toBuild: true, readings: { waiting: false, sites: [], count: 0 } },
-      ],
-      toBuild: 2,
-      readings: 1,
-      sites: ["course.test"],
-    };
-    await page.getByRole("button", { name: "Prepare my week" }).click();
-    const dialog = page.getByRole("dialog", { name: "Prepare my week" });
-    await dialog.waitFor();
-    await dialog.getByRole("button", { name: "Prepare 2 lessons" }).waitFor();
-    const text = await dialog.innerText();
-    expect(text).toContain("Next seven days: 2 classes · 2 to build.");
-    expect(text).toContain("reading will download from course.test");
-    expect(text).toContain("Fourier series");
-    const before = preparePosts;
-    await dialog.getByRole("button", { name: "Prepare 2 lessons" }).click();
-    await expect.poll(() => preparePosts).toBe(before + 1);
-    await dialog.getByText("Preparing 2 lessons now — this window updates as they finish.").waitFor();
-    // The dialog keeps polling and says they are ready once they are.
-    weekPreview = { ...weekPreview, toBuild: 0, classes: weekPreview.classes.map((c) => ({ ...c, status: { state: "ready" } })) };
-    await dialog.getByText("All lessons for the next seven days are ready.").waitFor({ timeout: 5000 });
-    await dialog.getByRole("button", { name: "Close" }).click();
-    await dialog.waitFor({ state: "detached" });
+  it("shows a busy day of the month in a few lines, with the rest a click away in its week (CAL15)", async () => {
+    for (let i = 0; i < 6; i++) plan.classes.push({ ...plan.classes[0]!, id: `class:x${i}`, conceptId: `x${i}`, title: `Extra ${i}`, days: [{ date: today, start: `${10 + i}:30`, minutes: 30 }] });
+    await page.reload();
+    const day = page.locator(`.calendar-day[data-date="${today}"]`);
+    await day.getByText("+5 more").waitFor();
+    expect(await day.locator(".calendar-more svg").count()).toBe(0);
+    expect(await day.locator(".calendar-entry").count()).toBe(4);
+    await day.getByText("+5 more").click();
+    await page.locator(`.calendar-week-col[data-date="${today}"] .calendar-week-block`).nth(8).waitFor();
+  });
+
+  it("puts right a failed lesson from its class's menu (CAL15)", async () => {
+    plan.classes[0]!.lesson = { state: "failed", message: "No model", itemId: "q1" };
+    let retried = "";
+    await page.route("**/api/lesson-queue/**", (route) => {
+      retried = new URL(route.request().url()).pathname;
+      return route.fulfill({ contentType: "application/json", body: "{}" });
+    });
+    await page.reload();
+    await page.getByRole("button", { name: /Eigenvalues.*Lesson failed: No model/ }).hover();
+    await page.getByRole("button", { name: "More for Eigenvalues" }).click();
+    await page.getByRole("menuitem", { name: "Try the lesson again" }).click();
+    await expect.poll(() => retried).toContain("q1");
+  });
+
+  it("says when what a busy day hides needs the learner (CAL15)", async () => {
+    for (let i = 0; i < 6; i++) plan.classes.push({ ...plan.classes[0]!, id: `class:x${i}`, conceptId: `x${i}`, title: `Extra ${i}`, days: [{ date: today, start: `${10 + i}:30`, minutes: 30 }] });
+    plan.classes[0]!.lesson = { state: "failed", message: "No model", itemId: "q1" }; // at 18:00, after the four shown
+    await page.reload();
+    await page.getByRole("button", { name: /^5 more on .*needs you$/ }).waitFor();
+  });
+
+  it("keeps an untimed class's course and warning in view in a narrow window (CAL15)", { timeout: 45_000 }, async () => {
+    const calendar = planForToday();
+    calendar.classes[0] = { ...calendar.classes[0]!, title: "A long title that needs all of the width there is in a narrow window", days: [{ date: today, start: null, minutes: 60 }], late: [{ title: "Midterm", date: today, days: 2 }] as never };
+    const narrow = await browser.newPage({ viewport: { width: 400, height: 800 } });
+    await narrow.route("**/api/calendar?**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar }) }));
+    await narrow.goto(url, { timeout: 30_000 });
+    const entry = narrow.locator(".calendar-entry", { hasText: "A long title" });
+    await entry.waitFor({ timeout: 30_000 });
+    for (const part of [".calendar-entry-goal", ".calendar-attention"]) expect((await entry.locator(part).boundingBox())!.width).toBeGreaterThan(40);
+    await narrow.close();
   });
 
   it("uses the list on a narrow window", async () => {

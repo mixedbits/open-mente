@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Calendar } from "./Calendar.tsx";
 import type { CalendarPlan, Goal } from "./api.ts";
 import {
+  attentionOf,
   addDays,
   addMonths,
   calendarEntries,
@@ -15,8 +16,6 @@ import {
   goalColors,
   layoutDay,
   parseClock,
-  PREPARE_WEEK_EXPLANATION,
-  prepareWeekCopy,
   shiftAnchor,
   snapMinutes,
   todayInTimezone,
@@ -75,7 +74,7 @@ describe("calendar page helpers (CAL2)", () => {
     expect(entries.find((e) => e.kind === "study")?.goalSlug).toBeNull();
   });
 
-  it("opens a class at its concept, homework at its assignment, events at their goal and study times at settings", () => {
+  it("opens a class at its concept, homework at its assignment, and events at their goal", () => {
     const today = todayInTimezone("UTC");
     const plan = samplePlan(today, addDays(today, 1));
     const entries = calendarEntries(plan, [{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }], calendarRange("week", today));
@@ -83,7 +82,6 @@ describe("calendar page helpers (CAL2)", () => {
     expect(byTitle("Eigenvalues")).toEqual({ slug: "algebra", target: { conceptId: "ca" } });
     expect(byTitle("Problem set 1")).toEqual({ slug: "biology", target: { assignmentId: 1, conceptId: "cb" } });
     expect(byTitle("Midterm")).toEqual({ slug: "algebra" });
-    expect(entryOpenTarget(entries.find((e) => e.kind === "study")!)).toEqual({ study: true });
   });
 
   it("gives each goal a color, stable for its classes and events", () => {
@@ -218,33 +216,6 @@ describe("week time grid and move defaults (CAL11)", () => {
     // The studied block stays at its start but is drawn no taller than 8 hours.
     expect(byTitle("Cells")).toMatchObject({ startMin: 600, endMin: 600 + 480, height: 480 });
   });
-
-  it("explains Prepare my week and offers only Close when there is nothing to build (BA3)", () => {
-    expect(PREPARE_WEEK_EXPLANATION).toContain("ahead of time");
-    expect(PREPARE_WEEK_EXPLANATION).toContain("doesn't move or reschedule");
-    const one = (status?: { state: "ready" | "making" | "failed" | "waiting"; message?: string }) => [{ conceptId: "ca", goalId: "ga", goalSlug: "algebra", goalStatement: "Algebra", title: "Eigenvalues", date: "2026-01-05", start: "18:00", toBuild: false, readings: { waiting: false, sites: [], count: 0 }, ...(status ? { status } : {}) }];
-    const ready = prepareWeekCopy({ classes: one({ state: "ready" }), toBuild: 0 });
-    expect(ready.summary).toBe("Next seven days: 1 class · 1 ready.");
-    expect(ready.note).toBe("All lessons for the next seven days are ready.");
-    expect(ready.prepareLabel).toBeNull();
-    expect(prepareWeekCopy({ classes: [], toBuild: 0 }).summary).toBe("No classes in the next seven days.");
-    // Being made (or queued and waiting its turn) is not "ready": the window keeps updating until it is.
-    const making = prepareWeekCopy({ classes: one({ state: "making" }), toBuild: 0 }, { done: 2 });
-    expect(making.summary).toBe("Next seven days: 1 class · 1 being made.");
-    expect(making.note).toBe("Preparing 1 lesson now — this window updates as they finish.");
-    expect(making.prepareLabel).toBeNull();
-    const queued = prepareWeekCopy({ classes: one({ state: "waiting", message: "Waiting for its turn" }), toBuild: 0 });
-    expect(queued.note).toContain("Preparing 1 lesson now");
-    const failed = prepareWeekCopy({ classes: one({ state: "failed" }), toBuild: 1 });
-    expect(failed.summary).toBe("Next seven days: 1 class · 1 failed.");
-    expect(failed.note).toContain("try again");
-    expect(failed.prepareLabel).toBe("Try 1 lesson again");
-    const three = prepareWeekCopy({ classes: one(), toBuild: 3 });
-    expect(three.summary).toBe("Next seven days: 1 class · 3 to build.");
-    expect(three.prepareLabel).toBe("Prepare 3 lessons");
-    expect(prepareWeekCopy({ classes: one(), toBuild: 1 }).prepareLabel).toBe("Prepare 1 lesson");
-    expect(prepareWeekCopy({ classes: one(), toBuild: 3 }, { busy: true }).prepareLabel).toBe("Starting…");
-  });
 });
 
 function sampleGoals(): Goal[] {
@@ -318,38 +289,37 @@ describe("the Calendar page (CAL2)", () => {
     expect(html).not.toContain("calendar-goal-filter");
     expect(html).toContain("Algebra");
     expect(html).toContain("Biology");
-    expect(html).toContain("Planned class");
+    expect(html).toContain("Planned class"); // (for a screen reader: on the page a class is its time and title)
     expect(html).toContain("Eigenvalues");
     expect(html).toContain("Studied");
     expect(html).toContain("Homework due");
     expect(html).toContain("Exam");
     expect(html).toContain("Midterm");
     expect(html).toContain("Deadline");
-    expect(html).toContain("Study time");
-    expect(html).toContain("Late after Midterm");
+    expect(html).toContain("Study time and courses");
+    expect(html).toContain("Late for Midterm");
     expect(html).toContain("--goal-color");
     expect(html).toContain('<span class="calendar-today-label">Today</span>');
   });
 
-  it("shows each class's lesson status, with Try again and Download readings (BA2)", () => {
+  it("says only when and what, and what needs the learner (CAL15)", () => {
     const today = todayInTimezone("UTC");
-    const plan = samplePlan(today, addDays(today, 1));
-    plan.classes[0]!.lesson = { state: "failed", message: "No model", itemId: "q1" };
-    plan.classes[1]!.lesson = { state: "waiting", message: "Readings not downloaded", readings: { count: 1, sites: ["course.test"] } };
-    const html = renderToStaticMarkup(
-      <Calendar
-        goals={sampleGoals()}
-        slots={[{ weekday: weekdayOf(today), start: "17:00", minutes: 30 }]}
-        timezone="UTC"
-        initialPlan={plan}
-        onOpenGoal={() => {}}
-        onEditStudyTimes={() => {}}
-      />,
-    );
-    expect(html).toContain("Prepare my week");
-    expect(html).toContain("Lesson failed");
-    expect(html).toContain("Try again");
-    expect(html).toContain("Readings not downloaded");
-    expect(html).toContain("Download readings");
+    const base = samplePlan(today, addDays(today, 1));
+    const planned = { ...base.classes[0]!, late: [] };
+    const plan: CalendarPlan = {
+      ...base,
+      events: [],
+      classes: [
+        { ...planned, id: "1", conceptId: "c1", title: "Ready one", lesson: { state: "ready" } },
+        { ...planned, id: "2", conceptId: "c2", title: "Failed one", lesson: { state: "failed", message: "No model", itemId: "q1" } },
+        { ...planned, id: "3", conceptId: "c3", title: "Reading one", lesson: { state: "waiting", message: "Readings not downloaded", readings: { count: 1, sites: ["course.test"] } } },
+        { ...planned, id: "4", conceptId: "c4", title: "Big topic", status: "to_plan", minutes: null, days: [{ date: today, start: null, minutes: 0 }] },
+      ],
+    };
+    const entries = calendarEntries(plan, [], calendarRange("week", today));
+    expect(entries.map((e) => [e.title, attentionOf(e).map((a) => a.label)])).toEqual([["Failed one", ["Lesson failed"]], ["Reading one", ["Readings needed"]], ["Ready one", []]]);
+    const html = renderToStaticMarkup(<Calendar goals={sampleGoals()} slots={[]} timezone="UTC" initialPlan={plan} onOpenGoal={() => {}} onEditStudyTimes={() => {}} />);
+    for (const gone of ["Prepare my week", "Lesson ready", "Big topic", "Planned class</", "Every class, homework"]) expect(html).not.toContain(gone);
+    expect(html).toContain("Lesson failed: No model");
   });
 });

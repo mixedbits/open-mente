@@ -1,8 +1,8 @@
-import type { CalendarClass, CalendarDay, CalendarEvent, CalendarPlan, ClassMiss, Goal, Slot, WeekPlan } from "./api.ts";
+import type { CalendarClass, CalendarDay, CalendarEvent, CalendarPlan, ClassMiss, Goal, Slot } from "./api.ts";
 
 export type CalendarMode = "month" | "week" | "list";
 
-export type EntryKind = "planned" | "studied" | "to_plan" | "homework" | "exam" | "due" | "deadline" | "study";
+export type EntryKind = "planned" | "studied" | "homework" | "exam" | "due" | "deadline" | "study";
 
 export interface CalendarEntry {
   key: string;
@@ -149,7 +149,6 @@ const KIND_ORDER: Record<EntryKind, number> = {
   study: 0,
   planned: 1,
   studied: 1,
-  to_plan: 2,
   homework: 3,
   exam: 3,
   due: 3,
@@ -162,15 +161,16 @@ export function calendarEntries(plan: CalendarPlan | null, slots: readonly Slot[
   const entries: CalendarEntry[] = [];
   if (plan) {
     for (const c of plan.classes) {
-      const kind: EntryKind = c.status === "planned" ? "planned" : c.status === "studied" ? "studied" : "to_plan";
+      // A big topic with no roadmap yet has no class to go to: its goal's page asks for one, and no day is given to it here.
+      if (c.status === "to_plan") continue;
       c.days.forEach((d: CalendarDay, i: number) => {
         if (!days.has(d.date)) return;
         entries.push({
           key: `class:${c.id}:${i}`,
           date: d.date,
           start: d.start,
-          minutes: c.status === "to_plan" ? null : d.minutes,
-          kind,
+          minutes: d.minutes,
+          kind: c.status === "planned" ? "planned" : "studied",
           title: c.title,
           goalSlug: c.goalSlug,
           goalStatement: c.goalStatement,
@@ -221,7 +221,8 @@ export function calendarEntries(plan: CalendarPlan | null, slots: readonly Slot[
   entries.sort(
     (a, b) =>
       a.date.localeCompare(b.date) ||
-      (a.start ?? "24:00").localeCompare(b.start ?? "24:00") ||
+      // Exams, homework and deadlines have no time: first, so a full day of the month never hides them.
+      (a.start ?? "").localeCompare(b.start ?? "") ||
       KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
       a.title.localeCompare(b.title) ||
       a.key.localeCompare(b.key),
@@ -247,7 +248,6 @@ export function entryTime(entry: Pick<CalendarEntry, "start" | "minutes">): stri
 export const KIND_LABEL: Record<EntryKind, string> = {
   planned: "Planned class",
   studied: "Studied",
-  to_plan: "To be planned",
   homework: "Homework due",
   exam: "Exam",
   due: "Due",
@@ -255,9 +255,19 @@ export const KIND_LABEL: Record<EntryKind, string> = {
   study: "Study time",
 };
 
-/** Where a click on an entry goes: its class's concept, its homework assignment, its goal, or study times. */
-export function entryOpenTarget(entry: CalendarEntry): { study: true } | { slug: string; target?: { conceptId?: string | null; assignmentId?: number | null } } | null {
-  if (entry.kind === "study") return { study: true };
+/** What about an entry needs the learner (CAL15): the only things said on the calendar beside when and what. */
+export function attentionOf(entry: CalendarEntry): { label: string; detail: string }[] {
+  const lesson = entry.class?.lesson;
+  return [
+    ...entry.late.map((m) => ({ label: `Late for ${m.title}`, detail: `Late for ${m.title} (${formatDateShort(m.date)}) by ${m.daysLate} day${m.daysLate === 1 ? "" : "s"}` })),
+    ...(entry.locked ? [{ label: "Locked", detail: "Locked: it builds on a lesson not done yet" }] : []),
+    ...(lesson?.state === "failed" ? [{ label: "Lesson failed", detail: `Lesson failed${lesson.message ? `: ${lesson.message}` : ""}` }] : []),
+    ...(lesson?.state === "waiting" && lesson.readings ? [{ label: "Readings needed", detail: "Readings not downloaded" }] : []),
+  ];
+}
+
+/** Where a click on an entry goes: its class's concept, its homework assignment or its goal. */
+export function entryOpenTarget(entry: CalendarEntry): { slug: string; target?: { conceptId?: string | null; assignmentId?: number | null } } | null {
   if (entry.event) {
     if (entry.event.kind === "homework" && entry.event.assignmentId !== undefined) {
       return { slug: entry.event.goalSlug, target: { assignmentId: entry.event.assignmentId, conceptId: entry.event.conceptId ?? null } };
@@ -429,47 +439,4 @@ export function defaultMoveTime(
   const start = cls.chosen?.start ?? day?.start ?? slot?.start ?? occurrence?.start ?? cls.days[0]?.start ?? "18:00";
   const minutes = cls.chosen?.minutes ?? day?.minutes ?? cls.minutes ?? occurrence?.minutes ?? 60;
   return { start, minutes };
-}
-
-/** What **Prepare my week** explains before it lists anything (BA3). */
-export const PREPARE_WEEK_EXPLANATION =
-  "Builds the lessons for your classes in the next seven days ahead of time, so they are ready before class. It doesn't move or reschedule any classes.";
-
-export interface PrepareWeekCopy {
-  summary: string;
-  /** The plain line under the summary: all ready, no classes, or what is being prepared now. */
-  note: string;
-  /** Null when nothing needs building: only Close is offered, never a disabled "Prepare 0 lessons". */
-  prepareLabel: string | null;
-}
-
-/** The words in **Prepare my week** for its counts, what is being made and its nothing-to-build state (BA3). */
-export function prepareWeekCopy(week: Pick<WeekPlan, "classes" | "toBuild">, options: { done?: number | null; busy?: boolean } = {}): PrepareWeekCopy {
-  const count = week.classes.length;
-  if (count === 0) return { summary: "No classes in the next seven days.", note: "", prepareLabel: null };
-  const ready = week.classes.filter((c) => c.status?.state === "ready").length;
-  const making = week.classes.filter((c) => c.status?.state === "making").length;
-  const queued = week.classes.filter((c) => c.status?.state === "waiting" && c.status?.message === "Waiting for its turn").length;
-  const inProgress = making + queued;
-  const failed = week.classes.filter((c) => c.status?.state === "failed").length;
-  const cannot = week.classes.filter((c) => c.cannot).length;
-  const toBuild = week.toBuild;
-  const parts: string[] = [];
-  if (ready > 0) parts.push(`${ready} ready`);
-  if (inProgress > 0) parts.push(`${inProgress} being made`);
-  if (failed > 0) parts.push(`${failed} failed`);
-  const others = Math.max(0, toBuild - failed);
-  if (others > 0) parts.push(`${others} to build`);
-  if (cannot > 0) parts.push(`${cannot} can’t be made`);
-  const summary = `Next seven days: ${count} class${count === 1 ? "" : "es"}${parts.length ? ` · ${parts.join(" · ")}` : ""}.`;
-  const note =
-    inProgress > 0
-      ? `Preparing ${inProgress} lesson${inProgress === 1 ? "" : "s"} now — this window updates as they finish.`
-      : failed > 0
-        ? "Some lessons couldn’t be made; try again below."
-        : toBuild === 0
-          ? "All lessons for the next seven days are ready."
-          : "";
-  const prepareLabel = toBuild === 0 ? null : options.busy ? "Starting…" : failed === toBuild ? `Try ${toBuild} lesson${toBuild === 1 ? "" : "s"} again` : `Prepare ${toBuild} lesson${toBuild === 1 ? "" : "s"}`;
-  return { summary, note, prepareLabel };
 }

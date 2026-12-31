@@ -7,12 +7,12 @@ import { loadConfig, openmenteHome } from "../config.ts";
 import type { Fields } from "../standing/fields.ts";
 import { chainFor, type Streamer } from "../models/runtime.ts";
 import { LESSON_LENGTHS } from "../session/lesson-length.ts";
-import { BuildPlanner, dueClasses, lessonStatus, prepareWeekPreview } from "../session/build-ahead.ts";
+import { BuildPlanner, dueClasses, lessonStatus } from "../session/build-ahead.ts";
 import type { SessionPreparer } from "../session/prepare.ts";
 import type { LessonQueue } from "../session/queue.ts";
 import { atLeastProficient } from "../state/mastery.ts";
 import { StateError, type Goal, type Learner, type Store } from "../state/store.ts";
-import { estimateCalls, estimateSession, type Estimate } from "../usage/estimate.ts";
+import { estimateCalls, type Estimate } from "../usage/estimate.ts";
 import { budgetStatus } from "../usage/budget.ts";
 import { quickEstimate } from "../usage/features.ts";
 import type { OpenRouterPrices } from "../usage/prices.ts";
@@ -169,8 +169,7 @@ function storedChosen(store: Store, learner: Learner): Record<string, ChosenDay>
 export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
   const clearChosen = /^\/api\/calendar\/chosen\/([A-Za-z0-9-]+)$/.exec(path);
   const classRoute = /^\/api\/calendar\/class\/([A-Za-z0-9-]+)(?:\/(fit|apply|undo))?$/.exec(path);
-  const aheadRoutes = path === "/api/calendar/prepare-week" || path === "/api/calendar/ahead";
-  if (path !== "/api/calendar" && path !== "/api/calendar/preview" && path !== "/api/calendar/chosen" && !aheadRoutes && !clearChosen && !classRoute) return false;
+  if (path !== "/api/calendar" && path !== "/api/calendar/preview" && path !== "/api/calendar/chosen" && path !== "/api/calendar/ahead" && !clearChosen && !classRoute) return false;
   const { store } = deps;
   if (!store) throw new HttpError(503, "state_unavailable", "The calendar isn't available.");
   const method = req.method ?? "GET";
@@ -186,27 +185,6 @@ export async function handleCalendar(deps: CalendarDeps, req: IncomingMessage, r
           config: () => loadConfig(home),
         })
       : null;
-  if (path === "/api/calendar/prepare-week") {
-    if (method !== "GET" && method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
-    const learner = store.currentLearner();
-    if (!learner) throw new HttpError(409, "profile_required", "Set up your profile first.");
-    const config = await loadConfig(home);
-    if (method === "GET") {
-      const preview = prepareWeekPreview(store, learner.id, now, config, deps.preparer);
-      const estimate =
-        preview.toBuild > 0
-          ? await quickEstimate(() => estimateSession({ db: store.db, config, ...(deps.openrouterPrices ? { openrouter: deps.openrouterPrices } : {}) }, [preview.toBuild, preview.toBuild]))
-          : null;
-      sendJson(res, 200, { preview, estimate });
-      return true;
-    }
-    await readJsonBody(req).catch(() => ({}));
-    const build = planner();
-    if (!build) throw new HttpError(503, "state_unavailable", "Building ahead isn't available.");
-    const queued = await build.prepareWeek(learner.id);
-    sendJson(res, 200, { ok: true, queued: queued.length });
-    return true;
-  }
   if (path === "/api/calendar/ahead") {
     if (method !== "POST") throw new HttpError(405, "method_not_allowed", "Method not allowed.");
     await readJsonBody(req).catch(() => ({}));
