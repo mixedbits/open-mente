@@ -296,7 +296,7 @@ describe("the Calendar page (CAL2)", () => {
     expect(html).toContain("Exam");
     expect(html).toContain("Midterm");
     expect(html).toContain("Deadline");
-    expect(html).toContain("Study time");
+    expect(html).toContain("Study time and courses");
     expect(html).toContain("Late for Midterm");
     expect(html).toContain("--goal-color");
     expect(html).toContain('<span class="calendar-today-label">Today</span>');

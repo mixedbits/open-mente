@@ -749,6 +749,7 @@ export function Calendar({
                 const dayEntries = (byDate.get(date) ?? []).filter((e) => e.kind !== "study");
                 // One more than fits isn't worth a "+1 more" in its place.
                 const fits = dayEntries.length > MONTH_DAY_MAX + 1 ? dayEntries.slice(0, MONTH_DAY_MAX) : dayEntries;
+                const hiddenTrouble = dayEntries.slice(fits.length).some((e) => attentionOf(e).length > 0);
                 return (
                   <div
                     key={date}
@@ -765,8 +766,9 @@ export function Calendar({
                     <div className="calendar-day-entries">
                       <DayEntries entries={fits} colors={colors} dragKey={dragging?.entry.key ?? null} {...entryProps} />
                       {fits.length < dayEntries.length && (
-                        <button type="button" className="calendar-more" aria-label={`${dayEntries.length - fits.length} more on ${formatDateLong(date)}`} onClick={() => show("week", date)}>
+                        <button type="button" className="calendar-more" aria-label={`${dayEntries.length - fits.length} more on ${formatDateLong(date)}${hiddenTrouble ? ", with something that needs you" : ""}`} onClick={() => show("week", date)}>
                           +{dayEntries.length - fits.length} more
+                          {hiddenTrouble && <LuTriangleAlert className="calendar-attention" aria-hidden="true" />}
                         </button>
                       )}
                     </div>

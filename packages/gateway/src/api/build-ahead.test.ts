@@ -52,9 +52,8 @@ describe("the build-ahead calendar routes (BA1, BA2)", () => {
   });
 
   it("shows a class's lesson status once the planner has it (BA2)", async () => {
-    store.enqueueLesson(store.listGoals()[0]!.id, store.concepts(store.listGoals()[0]!.id)[0]!.id, null, false, false, { auto: true });
+    expect(await (await send("POST", "/api/calendar/ahead")).json()).toEqual({ ok: true, queued: 1 });
     const cal = (await (await send("GET", "/api/calendar?from=2026-12-14&to=2026-12-20")).json()) as { calendar: { classes: { conceptId: string | null; lesson?: { state: string; itemId?: string } }[] } };
-    const cls = cal.calendar.classes.find((c) => c.lesson) ?? cal.calendar.classes[0]!;
-    expect(cls.lesson?.state).toBe("waiting");
+    expect(cal.calendar.classes[0]!.lesson).toMatchObject({ state: "waiting", itemId: expect.any(String) });
   });
 });

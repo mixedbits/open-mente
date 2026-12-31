@@ -2803,7 +2803,8 @@ list is the one for narrow windows and screen readers.
   screen): **Move to…**, **Plan it for me**, **Try the lesson again**, **Download readings**.
 - **The week** is an hour grid: seven day columns, untimed entries in an all-day row on top, study times as
   shading behind, and entries that overlap side by side.
-- **The month** shows four entries a day, the untimed ones (exams, homework) first, and "+3 more", which opens that week.
+- **The month** shows four entries a day (five when that is all), the untimed ones (exams, homework) first, and "+3 more",
+  which opens that week and is marked when something behind it needs the learner.
 - Chosen days that passed are told in one notice for all of them. A big topic with no roadmap yet has no day, so it isn't on the page.
 
 Studied classes of a concept that is proficient or mastered are left off (CAL10); Home's Today banner still shows
@@ -2934,9 +2935,9 @@ Writing one takes a minute or two, so the gain is in finding a failed build earl
   the lesson's goals nor results on the lessons before it. BA1 needs its own: the lesson's concept, goals and length,
   and results on what it builds on since it was made. It is made again at most once, near its day. A class
   moved keeps its lesson, also when it leaves the window.
-- **What can't be built ahead** waits, and says why: a big topic with no roadmap, a concept locked in a strict goal, and
+- **What can't be built ahead** waits: a big topic with no roadmap, a concept locked in a strict goal, and
   readings not downloaded yet. The app fetches a course's links only when the learner asks (D151), and its PDFs are read in the open page,
-  so readings aren't fetched in the background: the class says "Readings not downloaded", with the button to do it.
+  so readings aren't fetched in the background: the class says "Readings needed", with **Download readings** in its menu.
 - **A failed build** is tried again after an hour, up to three times. The learner is told once, when the class is a day away or less and its lesson is missing.
 - **The computer has to be on.** Nothing is built while it sleeps; the planner catches up when the app runs again, the soonest
   class first. A class whose lesson isn't ready is built on **Start**, as now.
