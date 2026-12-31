@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   LuCalendarDays,
   LuCalendarMinus,
@@ -43,6 +43,7 @@ import {
   todayInTimezone,
   WEEKDAYS,
   weekHourRange,
+  weekOpensAt,
   weekdayOf,
   type CalendarEntry,
   type CalendarMode,
@@ -250,7 +251,7 @@ function WeekEntry({
     >
       <button
         type="button"
-        className={`calendar-week-block kind-${entry.kind}${tiny ? " is-tiny" : short ? " is-short" : ""}`}
+        className={`calendar-week-block kind-${entry.kind}${tiny ? " is-tiny" : ""}`}
         style={{ "--goal-color": color ?? "var(--muted)" } as CSSProperties}
         data-concept-id={cls?.conceptId ?? undefined}
         aria-label={entryDescription(entry)}
@@ -537,6 +538,8 @@ export function Calendar({
     const startY = e.clientY;
     const sourceKey = entry.key;
     let target = { date: entry.date, startMin: originalStart };
+    // From the hours' own top, so scrolling them while dragging counts too.
+    const startOffset = startY - body.getBoundingClientRect().top;
     let moving = false;
 
     const dayAt = (x: number): string => {
@@ -558,7 +561,7 @@ export function Calendar({
       const bodyRect = body.getBoundingClientRect();
       const pxPerMin = bodyRect.height / totalMinutes;
       if (!(pxPerMin > 0)) return;
-      const snapped = snapMinutes(originalStart + (y - startY) / pxPerMin, 15);
+      const snapped = snapMinutes(originalStart + (y - bodyRect.top - startOffset) / pxPerMin, 15);
       const startMin = Math.max(rangeStartMin, Math.min(rangeEndMin - length, snapped));
       // Never drag a class onto a past day: clamp to today when it is in this week, else keep its source day.
       const rawDate = dayAt(x);
@@ -643,6 +646,23 @@ export function Calendar({
   const weekHours = weekHourRange(entries);
   const weekRangeStart = weekHours.startHour * 60;
   const weekTotalMinutes = (weekHours.endHour - weekHours.startHour) * 60;
+
+  // The week opens where its classes are, and stays where it was scrolled to when it is read again.
+  const weekScroll = useRef<{ from: string; top: number } | null>(null);
+  const hasPlan = plan !== null;
+  useLayoutEffect(() => {
+    const grid = weekGridRef.current;
+    if (!grid) return;
+    if (weekScroll.current?.from === range.from) {
+      grid.scrollTop = weekScroll.current.top;
+      return;
+    }
+    const at = weekOpensAt(entries, today);
+    const body = grid.querySelector<HTMLElement>(".calendar-week-body");
+    if (at === null || !body) return;
+    // Half an hour above it, clear of the days' names.
+    grid.scrollTop = ((at - 30 - weekRangeStart) / weekTotalMinutes) * body.offsetHeight;
+  }, [hasPlan, effectiveMode, range.from]);
 
   return (
     <section className="page calendar-page" aria-busy={loading}>
@@ -783,6 +803,9 @@ export function Calendar({
       {plan && effectiveMode === "week" && (
         <div
           ref={weekGridRef}
+          onScroll={(e) => {
+            weekScroll.current = { from: range.from, top: e.currentTarget.scrollTop };
+          }}
           className={`calendar-week${weekDrag ? " is-dragging" : ""}`}
           role="region"
           aria-label={`Week of ${formatDateShort(range.from)}`}
@@ -790,50 +813,52 @@ export function Calendar({
           data-end-hour={weekHours.endHour}
           style={{ "--week-hours": weekHours.endHour - weekHours.startHour } as CSSProperties}
         >
-          <div className="calendar-week-head">
-            <div className="calendar-week-gutter calendar-week-gutter-head" aria-hidden="true" />
-            {range.days.map((date) => {
-              const isToday = date === today;
-              return (
-                <div
-                  key={date}
-                  className={`calendar-week-head-day${isToday ? " today" : ""}${weekDrag?.date === date ? " drop-target" : ""}`}
-                  data-date={date}
-                  title={formatDateLong(date)}
-                  aria-current={isToday ? "date" : undefined}
-                >
-                  <h3 className="calendar-week-head-day-heading" id={`calendar-week-head-${date}`}>
-                    <span className="calendar-week-head-dayname">{WEEKDAYS[weekdayOf(date)]}</span>
-                    <span className="calendar-week-head-date">
-                      {dayNumber(date)}
-                      {isToday && <span className="calendar-today-label">Today</span>}
-                    </span>
-                  </h3>
-                </div>
-              );
-            })}
-          </div>
-          <div className="calendar-week-allday" role="group" aria-label="All day">
-            <div className="calendar-week-gutter calendar-week-allday-label">All day</div>
-            {range.days.map((date) => {
-              const allDay = (byDate.get(date) ?? []).filter((e) => e.kind !== "study" && !isTimedEntry(e));
-              const isToday = date === today;
-              return (
-                <div
-                  key={date}
-                  className={`calendar-week-allday-day${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`}
-                  data-date={date}
-                  role="group"
-                  aria-labelledby={`calendar-week-head-${date}`}
-                >
-                  {allDay.length > 0 && (
-                    <div className="calendar-day-entries">
-                      <DayEntries entries={allDay} colors={colors} dragKey={dragging?.entry.key ?? null} {...entryProps} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+          <div className="calendar-week-top">
+            <div className="calendar-week-head">
+              <div className="calendar-week-gutter calendar-week-gutter-head" aria-hidden="true" />
+              {range.days.map((date) => {
+                const isToday = date === today;
+                return (
+                  <div
+                    key={date}
+                    className={`calendar-week-head-day${isToday ? " today" : ""}${weekDrag?.date === date ? " drop-target" : ""}`}
+                    data-date={date}
+                    title={formatDateLong(date)}
+                    aria-current={isToday ? "date" : undefined}
+                  >
+                    <h3 className="calendar-week-head-day-heading" id={`calendar-week-head-${date}`}>
+                      <span className="calendar-week-head-dayname">{WEEKDAYS[weekdayOf(date)]}</span>
+                      <span className="calendar-week-head-date">
+                        {dayNumber(date)}
+                        {isToday && <span className="calendar-today-label">Today</span>}
+                      </span>
+                    </h3>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="calendar-week-allday" role="group" aria-label="All day">
+              <div className="calendar-week-gutter calendar-week-allday-label">All day</div>
+              {range.days.map((date) => {
+                const allDay = (byDate.get(date) ?? []).filter((e) => e.kind !== "study" && !isTimedEntry(e));
+                const isToday = date === today;
+                return (
+                  <div
+                    key={date}
+                    className={`calendar-week-allday-day${isToday ? " today" : ""}${dragOver === date ? " drag-over" : ""}`}
+                    data-date={date}
+                    role="group"
+                    aria-labelledby={`calendar-week-head-${date}`}
+                  >
+                    {allDay.length > 0 && (
+                      <div className="calendar-day-entries">
+                        <DayEntries entries={allDay} colors={colors} dragKey={dragging?.entry.key ?? null} {...entryProps} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
           <div className="calendar-week-body">
             <div className="calendar-week-hours" aria-hidden="true">

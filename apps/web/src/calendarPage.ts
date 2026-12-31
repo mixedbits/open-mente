@@ -301,9 +301,12 @@ export function snapMinutes(minutes: number, step = 15): number {
   return Math.round(minutes / step) * step;
 }
 
-/** A timed entry with a start and a length (not study time, which is drawn behind the grid). */
+/**
+ * An entry the week draws on its hours. Study time is drawn behind them, and what was studied goes above them: when it was
+ * studied doesn't matter any more, and a lesson opened at midnight would stretch the day.
+ */
 export function isTimedEntry(entry: Pick<CalendarEntry, "kind" | "start" | "minutes">): boolean {
-  return entry.kind !== "study" && !!entry.start && entry.minutes !== null && entry.minutes > 0;
+  return entry.kind !== "study" && entry.kind !== "studied" && !!entry.start && entry.minutes !== null && entry.minutes > 0;
 }
 
 export interface DayBlockLayout {
@@ -330,9 +333,7 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
     .filter(isTimedEntry)
     .map((entry) => {
       const startMin = Math.max(0, Math.min(24 * 60, parseClock(entry.start!)));
-      // A studied class can carry a huge recorded length (a session left open); draw it as at most 8 hours.
-      const displayMinutes = entry.kind === "studied" ? Math.min(entry.minutes ?? 0, STUDIED_DISPLAY_CAP_MIN) : (entry.minutes ?? 0);
-      const endMin = Math.max(startMin, Math.min(24 * 60, startMin + displayMinutes));
+      const endMin = Math.max(startMin, Math.min(24 * 60, startMin + (entry.minutes ?? 0)));
       return { entry, startMin, endMin };
     })
     .filter((item) => item.endMin > item.startMin)
@@ -382,9 +383,6 @@ export function layoutDay(entries: readonly CalendarEntry[]): DayBlockLayout[] {
   return placed;
 }
 
-/** The most a studied block is drawn as in the week grid (its recorded minutes can be huge). */
-export const STUDIED_DISPLAY_CAP_MIN = 8 * 60;
-
 /**
  * The hours the week grid shows (CAL11): from an hour before the earliest timed entry or study time
  * to an hour after the latest end, clamped to 0–24; 8:00–20:00 when nothing has a time.
@@ -395,7 +393,7 @@ export function weekHourRange(entries: readonly CalendarEntry[]): { startHour: n
   let earliest = Infinity;
   let latest = -Infinity;
   for (const entry of entries) {
-    if (entry.kind === "studied" && (entry.minutes ?? 0) > STUDIED_DISPLAY_CAP_MIN) continue;
+    if (entry.kind === "studied") continue;
     if (!entry.start || entry.minutes === null || entry.minutes <= 0) continue;
     const start = parseClock(entry.start);
     earliest = Math.min(earliest, start);
@@ -405,6 +403,14 @@ export function weekHourRange(entries: readonly CalendarEntry[]): { startHour: n
   const startHour = Math.max(0, Math.floor(earliest / 60) - 1);
   const endHour = Math.min(24, Math.ceil(latest / 60) + 1);
   return { startHour, endHour: Math.max(endHour, startHour + 1) };
+}
+
+/** The minute of the day the week opens at: its first class still ahead, else its first study time. */
+export function weekOpensAt(entries: readonly CalendarEntry[], today: string): number | null {
+  const timed = entries.filter(isTimedEntry);
+  const ahead = timed.filter((e) => e.date >= today);
+  const from = ahead.length > 0 ? ahead : timed.length > 0 ? timed : entries.filter((e) => e.kind === "study" && e.start);
+  return from.length > 0 ? Math.min(...from.map((e) => parseClock(e.start!))) : null;
 }
 
 export interface MoveTimeDefaults {

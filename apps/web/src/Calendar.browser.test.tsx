@@ -553,7 +553,34 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     expect(await day.locator(".calendar-more svg").count()).toBe(0);
     expect(await day.locator(".calendar-entry").count()).toBe(4);
     await day.getByText("+5 more").click();
-    await page.locator(`.calendar-week-col[data-date="${today}"] .calendar-week-block`).nth(8).waitFor();
+    await page.locator(`.calendar-week-col[data-date="${today}"] .calendar-week-block`).nth(7).waitFor();
+  });
+
+  it("opens the week at the class still ahead, with what was studied at midnight on top (CAL15)", { timeout: 45_000 }, async () => {
+    const calendar = planForToday();
+    calendar.classes = [
+      ...Array.from({ length: 7 }, (_, i) => ({ ...calendar.classes[2]!, id: `class:s${i}`, conceptId: `s${i}`, title: `Studied ${i}`, days: [{ date: today, start: `00:1${i}`, minutes: 180 }] })),
+      { ...calendar.classes[0]!, days: [{ date: today, start: "21:00", minutes: 60 }] },
+      { ...calendar.classes[1]!, days: [{ date: addDays(today, weekdayOf(today) < 6 ? 1 : -1), start: "06:00", minutes: 60 }], status: weekdayOf(today) < 6 ? "studied" : "planned" },
+      { ...calendar.classes[1]!, id: "class:early", conceptId: "early", title: "Early", status: "planned", days: [{ date: addDays(today, -weekdayOf(today)), start: weekdayOf(today) ? "06:00" : "21:00", minutes: 60 }] },
+    ];
+    const small = await browser.newPage({ viewport: { width: 1200, height: 700 } });
+    await small.route("**/api/calendar?**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ from: "x", to: "y", calendar }) }));
+    await small.addInitScript(() => localStorage.setItem("openmente.calendar.view", "week"));
+    await small.goto(url, { timeout: 30_000 });
+    const block = small.locator('.calendar-week-block[data-concept-id="ca"]');
+    await block.waitFor({ timeout: 30_000 });
+    // (This page starts with a plan of its own; the week opens anew when it is come back to.)
+    await small.getByRole("button", { name: /next/i }).click();
+    await small.getByRole("button", { name: /previous/i }).click();
+    const inView = async () => {
+      const [box, week, top] = [(await block.boundingBox())!, (await small.locator(".calendar-week").boundingBox())!, (await small.locator(".calendar-week-top").boundingBox())!];
+      return box.y >= top.y + top.height && box.y + 20 <= Math.min(week.y + week.height, 700);
+    };
+    await expect.poll(inView).toBe(true);
+    expect(await small.locator(".calendar-week-body .kind-studied").count()).toBe(0);
+    expect(await small.locator(`.calendar-week-allday-day[data-date="${today}"] .kind-studied`).count()).toBe(7);
+    await small.close();
   });
 
   it("puts right a failed lesson from its class's menu (CAL15)", async () => {

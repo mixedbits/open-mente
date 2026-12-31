@@ -2732,7 +2732,7 @@ requested passage takes priority.
 
 **Not in this:** automatically saving the last place, several bookmarks, the phone.
 
-## 13o. The calendar (CAL1–CAL15; D211, D213, D215–D217)
+## 13o. The calendar (CAL1–CAL16; D211, D213, D215–D217)
 
 **Why.** Asked for: a calendar with all the classes on it, each with a date, so a learner can see what
 their schedule looks like, and change it: move a class, and adjust what a lesson is to teach to the time it has.
@@ -2791,7 +2791,7 @@ a new course moves the rest by itself. Planned dates look planned ("planned for"
 study times, the calendar has only the dates given and links to where study times are set. A roadmap not yet
 approved has no classes.
 
-**The page (CAL2; CAL7, CAL8, CAL11, CAL15).** **Calendar** in the sidebar: a week, a month or a list, starting on
+**The page (CAL2; CAL7, CAL8, CAL11, CAL15, CAL16).** **Calendar** in the sidebar: a week, a month or a list, starting on
 today, taking the full width the window gives the page. It opens on the week at first, then on the view used last. The
 list is the one for narrow windows and screen readers.
 
@@ -2801,8 +2801,9 @@ list is the one for narrow windows and screen readers.
   lesson failed, or its readings not downloaded. Lessons that are ready or being made say nothing.
 - **What can be done is in its menu**, which shows on the entry the pointer or the keyboard is on (always, on a touch
   screen): **Move to…**, **Plan it for me**, **Try the lesson again**, **Download readings**.
-- **The week** is an hour grid: seven day columns, untimed entries in an all-day row on top, study times as
-  shading behind, and entries that overlap side by side.
+- **The week** is an hour grid: seven day columns, study times as shading behind, and entries that overlap side by side. Untimed
+  entries and what was studied are in a row on top, which stays in view: a lesson opened after midnight doesn't stretch the day.
+  The hours scroll under it, and open at the first class still ahead.
 - **The month** shows four entries a day (five when that is all), the untimed ones (exams, homework) first, and "+3 more",
   which opens that week and is marked when something behind it needs the learner.
 - Chosen days that passed are told in one notice for all of them. A big topic with no roadmap yet has no day, so it isn't on the page.
