@@ -96,6 +96,8 @@ Using the app for real, for a couple of weeks, is still the best source of what 
 
 ## After the MVP
 
+- 🚧 **MR18 · Local mobile preview.** The opt-in [gateway export](packages/gateway/scripts/local-mobile.ts) supplies a read-only snapshot of the selected learner’s lessons to the two local simulator builds. The watcher ends a preview on a detected learner change. Tests cover isolation, malformed records, the byte limit and a switch in a disposable workspace. The default remains synthetic. Desktop shell pairing, on-demand retrieval, durable progress and submissions remain open.
+
 **Desktop and product**
 
 Follow up on automatic updates (DS3), Windows and Linux builds (DS1), a background gateway service, chat channels (Telegram first with OpenClaw-style pairing), email and syllabus import from PDFs and photos.
