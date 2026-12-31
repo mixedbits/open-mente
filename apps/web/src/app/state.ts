@@ -46,7 +46,9 @@ export function useOpenPageState() {
   const [openTarget, setOpenTarget] = useState<{ slug: string; conceptId?: string | null; assignmentId?: number | null } | null>(null);
   /** Study times and the courses that share them (CAL14), open over the page. */
   const [studyPlanOpen, setStudyPlanOpen] = useState(false);
-  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, reopened, setReopened, pastLesson, setPastLesson, showNote, setShowNote, openTarget, setOpenTarget, studyPlanOpen, setStudyPlanOpen };
+  /** Bumped when they are saved, to have Home read the plan again. */
+  const [studyPlanSaves, setStudyPlanSaves] = useState(0);
+  return { practiceConcept, setPracticeConcept, worksheetId, setWorksheetId, reading, setReading, readingAt, setReadingAt, studyConcept, setStudyConcept, sessionContext, setSessionContext, reopened, setReopened, pastLesson, setPastLesson, showNote, setShowNote, openTarget, setOpenTarget, studyPlanOpen, setStudyPlanOpen, studyPlanSaves, setStudyPlanSaves };
 }
 
 /** Pages with their own state in the app: the budget, the assessment or standing exam being taken, and why a lesson couldn't be queued. */

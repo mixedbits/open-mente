@@ -150,7 +150,7 @@ export function createSubgoal(ctx: StoreContext, conceptId: string, context: str
       integrity: parent.integrity,
       language: parent.language,
     });
-    ctx.db.run("UPDATE goals SET parent_goal_id = ?, parent_concept_id = ?, context = ? WHERE id = ?", parent.id, conceptId, context?.trim() || null, goal.id);
+    ctx.db.run("UPDATE goals SET parent_goal_id = ?, parent_concept_id = ?, context = ?, status = ? WHERE id = ?", parent.id, conceptId, context?.trim() || null, parent.status === "paused" ? "paused" : "active", goal.id);
     ctx.store.addJournal(parent.id, "plan", `"${concept.title}" now has its own roadmap.`);
     return ctx.store.getGoal(goal.id);
   });

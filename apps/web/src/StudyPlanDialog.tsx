@@ -18,7 +18,8 @@ export function StudyPlanDialog({ goals, onClose, onSaved }: { goals: readonly G
   const [paused, setPaused] = useState<ReadonlySet<string>>(new Set());
   /** Once something was changed the courses are shared out again; until then they are shown as they are. */
   const [share, setShare] = useState(false);
-  const [after, setAfter] = useState<{ for: string; courses: CourseLoad[] } | null>(null);
+  /** What the change would do; no courses: it couldn't be worked out. */
+  const [after, setAfter] = useState<{ for: string; courses: CourseLoad[] | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +61,7 @@ export function StudyPlanDialog({ goals, onClose, onSaved }: { goals: readonly G
       api
         .previewStudyPlan(change)
         .then((r) => live && setAfter({ for: changeKey, courses: r.courses }))
-        .catch(() => {});
+        .catch(() => live && setAfter({ for: changeKey, courses: null }));
     }, 350);
     return () => {
       live = false;
@@ -69,8 +70,9 @@ export function StudyPlanDialog({ goals, onClose, onSaved }: { goals: readonly G
   }, [changeKey]);
 
   const colors = useMemo(() => goalColors(goals, null), [goals]);
-  const shown = new Map((change && after?.for === changeKey ? after.courses : courses).map((c) => [c.goalId, c]));
   const waiting = !!change && after?.for !== changeKey;
+  const failed = !!change && !waiting && !after?.courses;
+  const shown = new Map((change ? (waiting ? [] : (after?.courses ?? [])) : courses).map((c) => [c.goalId, c]));
   const pause = (id: string, on: boolean) => {
     setShare(true);
     setPaused((now) => new Set(on ? [...now, id] : [...now].filter((x) => x !== id)));
@@ -122,6 +124,7 @@ export function StudyPlanDialog({ goals, onClose, onSaved }: { goals: readonly G
                 ) : (
                   <p className="hint">Change one course and the others share the rest.</p>
                 )}
+                {failed && <p className="error-text" role="status">Couldn’t work out when each course would be done. You can still save.</p>}
                 <ul className="study-plan-courses" role="list" aria-busy={waiting}>
                   {courses.map((c) => {
                     const off = paused.has(c.goalId);
@@ -133,7 +136,7 @@ export function StudyPlanDialog({ goals, onClose, onSaved }: { goals: readonly G
                         <span className="study-plan-course">
                           <span className="study-plan-name">{c.statement}</span>
                           <span className="hint">
-                            {off ? "Paused" : now?.finish ? `Done ${new Date(`${now.finish}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : "No end date yet"}
+                            {off ? "Paused" : now?.finish ? `Done ${new Date(`${now.finish}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : waiting ? "…" : failed ? "" : "No end date yet"}
                             {!off && shift && <strong> · {shift}</strong>}
                             {!off && now?.more && " · more to plan after"}
                             {!off && !!now?.late && <span className="error-text"> · {now.late} {now.late === 1 ? "class" : "classes"} too late for a due date</span>}

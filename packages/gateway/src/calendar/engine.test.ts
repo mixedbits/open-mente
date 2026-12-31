@@ -180,6 +180,20 @@ describe("the scheduling engine (CAL1)", () => {
     expect(week).toEqual([150, 150]);
   });
 
+  it("doesn't hold up a course on what is studied in a paused one (CAL14)", () => {
+    profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
+    const a = goal("Algebra");
+    const x = concept(a.id, "Sets", 0.5);
+    const b = goal("Biology", { weeklyHours: 1 });
+    const x2 = concept(b.id, "Sets too", 0.5);
+    const y = concept(b.id, "Genes", 0.5);
+    store.addPrereq(x2, y);
+    store.linkSameAs(x2, x);
+    const plan = planCalendar(store, { now: new Date("2026-01-05T12:00:00Z"), changes: { courses: { [a.id]: 0 } } });
+    expect(plan.classes.map((c) => [c.title, c.days.length])).toEqual([["Genes", 1]]);
+    expect(plan.issues).toEqual([]);
+  });
+
   it("pauses a course with its sub-goals when tried at 0 hours (CAL14)", () => {
     profile([{ weekday: 1, start: "18:00", minutes: 60 }]);
     const g = goal("Algebra");

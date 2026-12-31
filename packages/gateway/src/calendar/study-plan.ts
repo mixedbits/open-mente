@@ -1,4 +1,5 @@
 import { StateError, type Goal, type Store } from "../state/store.ts";
+import { courseDaysForLearner } from "./course-days.ts";
 import { planCalendar, type CalendarChanges, type CalendarOptions } from "./engine.ts";
 
 /** One course's share of the learner's study time (CAL14), and when it is done at that pace. */
@@ -29,7 +30,8 @@ export function courseLoads(store: Store, learnerId: string, options: Omit<Calen
     while (at?.parentGoalId && byId.has(at.parentGoalId)) at = byId.get(at.parentGoalId);
     return at;
   };
-  const plan = planCalendar(store, { ...options, learnerId, changes }, false);
+  // (With the days of paused courses too: one may be tried as resumed.)
+  const plan = planCalendar(store, { ...options, learnerId, changes, courseDays: courseDaysForLearner(store, learnerId) }, false);
   const unreached = new Set(plan.issues.filter((i) => i.kind === "beyond_horizon" || i.kind === "no_study_times").flatMap((i) => (i.goals ?? []).map((g) => g.id)));
   const loads = new Map<string, CourseLoad>();
   const loadOf = (g: Goal): CourseLoad => {

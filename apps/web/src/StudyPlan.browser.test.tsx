@@ -87,6 +87,15 @@ describe.runIf(WEBKIT || existsSync(CHROME))("study time and courses in a real b
     expect(saves[0]!.courses).toEqual([{ goalId: "ga", hours: 6 }, { goalId: "gb", hours: 0 }]);
   });
 
+  it("shows no old dates when the new ones can't be worked out", { timeout: 30_000 }, async () => {
+    const dialog = page.getByRole("dialog", { name: "Study time and courses" });
+    expect(await dialog.innerText()).toContain("Done Mar 20, 2027");
+    await page.route("**/api/study-plan/preview", (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }), { times: 1 });
+    await hours("Biology").fill("1");
+    await dialog.getByText("Couldn’t work out when each course would be done").waitFor();
+    expect(await dialog.innerText()).not.toContain("Done Mar 20, 2027");
+  });
+
   it("doesn't save a length that isn't one, or no study times at all", { timeout: 30_000 }, async () => {
     const dialog = page.getByRole("dialog", { name: "Study time and courses" });
     await dialog.getByLabel("Length in minutes").first().fill("2");

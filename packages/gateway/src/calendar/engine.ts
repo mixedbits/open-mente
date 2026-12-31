@@ -722,9 +722,14 @@ function planCalendarWith(store: Store, options: CalendarOptions, withFixes: boo
     }
   }
 
+  // What is studied in a paused course has no date to wait for: it holds up no other course's plan (CAL14).
+  const pausedCovers = new Set(goals.filter((g) => g.status === "paused").flatMap((g) => coveredByGoal.get(g.id) ?? []));
+  const studiedInPaused = (conceptId: string): boolean => pausedCovers.has(conceptId) || goalOfConcept.get(conceptId)?.status === "paused";
+
   const prereqState = (conceptId: string): number | "done" | null => {
     const c = allConcepts.get(conceptId);
     if (c && atLeastProficient(c.status)) return "done";
+    if (studiedInPaused(conceptId) || (c?.sameAs && studiedInPaused(c.sameAs.conceptId))) return "done";
     const end = plannedEnd.get(conceptId);
     if (end !== undefined) return end;
     if (c?.sameAs) {

@@ -188,6 +188,8 @@ describe("/api/calendar (CAL1)", () => {
     expect(paused.courses[1]).toMatchObject({ goalId: other.id, paused: true, weeklyHours: 7, finish: null });
     const resumed = (await (await post("/api/study-plan/preview", { slots, courses: [{ goalId: other.id, hours: 5 }] })).json()) as { courses: Load[] };
     expect(resumed.courses[1]).toMatchObject({ paused: false, weeklyHours: 5, finish: expect.any(String) });
+    // A sub-goal made while it is paused is paused too.
+    expect(store.createSubgoal(store.concepts(other.id)[0]!.id, null).status).toBe("paused");
   });
 
   it("refuses a study plan with no study times or somebody else's course (CAL14)", async () => {

@@ -2811,7 +2811,8 @@ hours. Below, every course with classes ahead: its hours a week, when it would b
 - **Nothing changes by itself.** Courses that ask for more than the study times hold (a course is made with hours of its
   own) stay so until the learner has them fitted; the calendar and the dialog say it, with a link that does it.
 - **Paused** (0 hours): the course and its sub-goals leave the calendar, Today, reminders and building ahead; its lessons
-  can still be opened. Its hours are kept for when it is resumed.
+  can still be opened. Its hours are kept for when it is resumed. A lesson of another course that builds on something
+  studied in it doesn't wait for it: it is planned as if that were done.
 - Setting up (no courses yet) types the study times in the form, as before.
 
 **Moving a class (CAL3; CAL11).** Drag it to another day in the month or list, or by day and time in the week's hour

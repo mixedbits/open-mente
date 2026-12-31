@@ -115,10 +115,10 @@ function standingScreen(app: AppState, actions: AppActions) {
 }
 
 function homeScreen(app: AppState, actions: AppActions) {
-  const { learners, goals, profile, setView, setGoals, setStudyPlanOpen } = app;
+  const { learners, goals, profile, setView, setGoals, setStudyPlanOpen, studyPlanSaves } = app;
   return (
     <Home
-      key={learners.find((l) => l.current)?.id ?? ""}
+      key={`${learners.find((l) => l.current)?.id ?? ""}#${studyPlanSaves}`}
       goals={goals}
       timezone={profile?.timezone ?? "UTC"}
       hasStudyTimes={(profile?.slots.length ?? 0) > 0}

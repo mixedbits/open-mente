@@ -24,7 +24,7 @@ export function App() {
   const loaded = useLoadedState();
   const openPage = useOpenPageState();
   const { setup, profile, learners, goals, progress, goal, view, setView, setLoadError } = loaded;
-  const { openTarget, setOpenTarget, studyPlanOpen, setStudyPlanOpen } = openPage;
+  const { openTarget, setOpenTarget, studyPlanOpen, setStudyPlanOpen, setStudyPlanSaves } = openPage;
   const lessonQueue = useLessonQueue(view === "loading");
   // Changing models pauses the queue: the lesson being built is built again with the new model once that is done.
   const changingModels = view === "models" || view === "connect";
@@ -125,9 +125,10 @@ export function App() {
           onSaved={(slots) => {
             setStudyPlanOpen(false);
             if (profile) loaded.setProfile({ ...profile, slots });
-            // The hours a week changed too: the page shown reads its goals again.
-            if (view === "goal" && goal) void actions.load(goal.goal.slug);
-            else void api.listGoals().then(app.setGoals).catch(() => {});
+            setStudyPlanSaves((n) => n + 1);
+            // The hours a week changed too, also those of the goal behind the page shown.
+            void api.listGoals().then(app.setGoals).catch(() => {});
+            if (goal) void api.getGoal(goal.goal.slug).then((g) => loaded.goalRef.current?.goal.id === g.goal.id && loaded.setGoal(g)).catch(() => {});
           }}
         />
       )}
