@@ -89,7 +89,7 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
         return route.fulfill({
           contentType: "application/json",
           body: JSON.stringify({
-            proposal: { masteryCriteria: "Find eigenvalues of 2×2 matrices", estHours: 1, leftOut: "3×3 matrices and applications", secondClass: { title: "Eigenvectors in depth", masteryCriteria: "Use eigenvectors", estHours: 2 } },
+            proposal: { masteryCriteria: "Find eigenvalues of 2×2 matrices from $\\det(A - \\lambda I)$", estHours: 1, leftOut: "3×3 matrices and applications of $\\lambda$", secondClass: { title: "Eigenvectors in depth", masteryCriteria: "Use $A v = \\lambda v$", estHours: 2 } },
             model: "ollama/test",
             targetHours: 1,
           }),
@@ -253,6 +253,9 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     expect(await dialog.innerText()).toContain("Find eigenvalues of 2×2 matrices");
     expect(await dialog.innerText()).toContain("3×3 matrices and applications");
     expect(await dialog.innerText()).toContain("Eigenvectors in depth");
+    // Formulas are drawn, not shown as their source.
+    expect(await dialog.locator(".calendar-class-proposal .katex").count()).toBe(3);
+    expect(await dialog.locator(".calendar-class-proposal").innerText()).not.toContain("$");
     // Cancel leaves everything as it was.
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     expect(applied).toHaveLength(0);
@@ -260,7 +263,7 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     await dialog.getByText("Before").waitFor();
     await dialog.getByRole("button", { name: "Keep these goals" }).click();
     await expect.poll(() => applied.length).toBe(1);
-    expect(applied[0]).toMatchObject({ masteryCriteria: "Find eigenvalues of 2×2 matrices", estHours: 1, secondClass: { title: "Eigenvectors in depth", estHours: 2 } });
+    expect(applied[0]).toMatchObject({ masteryCriteria: "Find eigenvalues of 2×2 matrices from $\\det(A - \\lambda I)$", estHours: 1, secondClass: { title: "Eigenvectors in depth", estHours: 2 } });
     // The calendar reads again and shows the added second class.
     await expect.poll(() => page.getByRole("button", { name: /Planned class.*Eigenvectors in depth/ }).count()).toBeGreaterThan(0);
     await dialog.getByRole("button", { name: "Undo last change" }).waitFor();
@@ -278,6 +281,19 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     await dialog.getByRole("button", { name: "Undo last change" }).click();
     await expect.poll(() => undos).toBe(2);
     await dialog.getByRole("button", { name: "Close" }).click();
+
+    // A formula in the class's own goals is drawn; the field to change them keeps its source.
+    const plain = classDetails;
+    const formula = "Find $\\sum_j a_{ij} x_j$";
+    classDetails = { ...plain, class: { ...plain.class, masteryCriteria: formula }, undo: { previousMasteryCriteria: formula, previousEstHours: 3, previousLessonLength: null, addedConceptId: null } };
+    await page.getByRole("button", { name: /Planned class.*Eigenvalues/ }).click();
+    const drawn = page.getByRole("dialog", { name: /Class: Eigenvalues/ });
+    await drawn.locator(".calendar-class-facts .katex").waitFor();
+    expect(await drawn.locator(".calendar-class-undo .katex").count()).toBe(1);
+    expect(await drawn.innerText()).not.toContain("$\\sum");
+    expect(await drawn.getByLabel("What mastering it means").inputValue()).toBe(formula);
+    await drawn.getByRole("button", { name: "Close" }).click();
+    classDetails = plain;
 
     // By hand: change the goals, hours and length; no model is called.
     await page.getByRole("button", { name: /Planned class.*Eigenvalues/ }).click();
