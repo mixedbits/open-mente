@@ -292,7 +292,6 @@ describe.runIf(WEBKIT || existsSync(CHROME))("the Calendar page in a real browse
     expect(await drawn.locator(".calendar-class-undo .katex").count()).toBe(1);
     expect(await drawn.innerText()).not.toContain("$\\sum");
     expect(await drawn.getByLabel("What mastering it means").inputValue()).toBe(formula);
-    await drawn.screenshot({ path: process.env.SHOT ?? "/dev/null", type: "png" });
     await drawn.getByRole("button", { name: "Close" }).click();
     classDetails = plain;
 
