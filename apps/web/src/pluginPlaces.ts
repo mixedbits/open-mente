@@ -41,7 +41,6 @@ export const OUTPUT_PLACES: Readonly<Record<string, OutputPlace>> = {
   "GoalTutor.tsx": "block",
   "Advisor.tsx": "block",
   "EarlierConversations.tsx": "line",
-  "CalendarClassDialog.tsx": "line",
   "SpaceTutor.tsx": "block",
   "HomeworkTutor.tsx": "block",
   "TutorArtworks.tsx": "line",
@@ -54,6 +53,7 @@ export const OUTPUT_PLACES: Readonly<Record<string, OutputPlace>> = {
   "RaiseTarget.tsx": "line",
   "goalForm/level.tsx": "line",
   "Home.tsx": "line",
+  "CalendarClassDialog.tsx": "line",
   // The phone
   "phone/question.tsx": "block",
   "phone/choice.tsx": "block",
