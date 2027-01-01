@@ -41,6 +41,7 @@ export const OUTPUT_PLACES: Readonly<Record<string, OutputPlace>> = {
   "GoalTutor.tsx": "block",
   "Advisor.tsx": "block",
   "EarlierConversations.tsx": "line",
+  "CalendarClassDialog.tsx": "line",
   "SpaceTutor.tsx": "block",
   "HomeworkTutor.tsx": "block",
   "TutorArtworks.tsx": "line",

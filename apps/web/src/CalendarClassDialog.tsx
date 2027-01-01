@@ -3,6 +3,7 @@ import * as api from "./api.ts";
 import type { CalendarClassDetails, ClassFitProposal } from "./api.ts";
 import { CostHint } from "./CostEstimate.tsx";
 import { formatDateShort } from "./calendarPage.ts";
+import { InlineText } from "./MathText.tsx";
 import { Modal } from "./Modal.tsx";
 
 const lengths = [
@@ -166,7 +167,7 @@ export function CalendarClassDialog({
             <div className="calendar-class-facts">
               <div>
                 <span className="label">What it teaches</span>
-                <p>{details.class.masteryCriteria}</p>
+                <p><InlineText text={details.class.masteryCriteria} /></p>
               </div>
               <div className="calendar-class-numbers">
                 <div>
@@ -202,7 +203,7 @@ export function CalendarClassDialog({
             {notice.length > 0 && (
               <ul className="calendar-class-lines" role="status">
                 {notice.map((line, i) => (
-                  <li key={i}>{line}</li>
+                  <li key={i}><InlineText text={line} /></li>
                 ))}
               </ul>
             )}
@@ -244,21 +245,21 @@ export function CalendarClassDialog({
                 <div className="calendar-class-before-after">
                   <div>
                     <span className="label">Before</span>
-                    <p>{details.class.masteryCriteria}</p>
+                    <p><InlineText text={details.class.masteryCriteria} /></p>
                     <p className="hint">{hoursText(details.class.estHours)}</p>
                   </div>
                   <div>
                     <span className="label">After</span>
-                    <p>{proposal.masteryCriteria}</p>
+                    <p><InlineText text={proposal.masteryCriteria} /></p>
                     <p className="hint">{hoursText(proposal.estHours)}</p>
                   </div>
                 </div>
-                {proposal.leftOut && <p className="hint"><strong>Left out:</strong> {proposal.leftOut}</p>}
+                {proposal.leftOut && <p className="hint"><strong>Left out:</strong> <InlineText text={proposal.leftOut} /></p>}
                 {proposal.secondClass && (
                   <label className="calendar-class-check">
                     <input type="checkbox" checked={makeSecond} onChange={(e) => setMakeSecond(e.target.checked)} />
                     <span>
-                      Make what is left out a second class after this one: <strong>{proposal.secondClass.title}</strong> ({hoursText(proposal.secondClass.estHours)}): {proposal.secondClass.masteryCriteria}
+                      Make what is left out a second class after this one: <strong><InlineText text={proposal.secondClass.title} /></strong> ({hoursText(proposal.secondClass.estHours)}): <InlineText text={proposal.secondClass.masteryCriteria} />
                     </span>
                   </label>
                 )}
@@ -276,7 +277,7 @@ export function CalendarClassDialog({
                 <button type="button" className="btn ghost small" disabled={busy !== null} onClick={() => void undo()}>
                   {busy === "undoing" ? "Undoing…" : "Undo last change"}
                 </button>
-                <span className="hint">Back to: {details.undo.previousMasteryCriteria} ({hoursText(details.undo.previousEstHours)})</span>
+                <span className="hint">Back to: <InlineText text={details.undo.previousMasteryCriteria} /> ({hoursText(details.undo.previousEstHours)})</span>
               </div>
             )}
             <div className="actions">
